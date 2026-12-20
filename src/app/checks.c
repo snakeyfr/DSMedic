@@ -52,6 +52,7 @@ void app_identify(void)
 {
     for (int i = 0; i < SEC_COUNT; i++)
         sec_init(&A.sec[i], k_sec_ids[i], k_sec_titles[i], k_sec_weights[i]);
+    sec_init(&A.repairs, "repairs", "Repair Mode", 0);
     plat_hwinfo(&A.hw);
 
     uint32_t size = 256 * 1024;
@@ -639,6 +640,14 @@ void results_screen(const int *ids, int n, const char *title)
                 snprintf(b, sizeof(b), "%d failed check%s found", fails, fails == 1 ? "" : "s");
                 ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 164, C_FAIL, b);
             }
+            int fixes, tips;
+            repair_counts(&fixes, &tips);
+            if (fixes)
+            {
+                char b[48];
+                snprintf(b, sizeof(b), "X: Repair Mode (%d possible fix%s)", fixes, fixes == 1 ? "" : "es");
+                ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 178, C_PINK_L, b);
+            }
             ui_clear(SCR_BOT, C_BG);
             bot_title(title, "");
             for (int i = 0; i < n && i < 10; i++)
@@ -655,7 +664,7 @@ void results_screen(const int *ids, int n, const char *title)
                 if (s->ran)
                     ui_status_tag(SCR_BOT, SCR_W - 34, y, s->status);
             }
-            bot_footer("A: details  B: back  START: save report");
+            bot_footer("A: open  B: back  X: repair  START: save");
             plat_snapshot("results");
             redraw = false;
         }
@@ -688,6 +697,11 @@ void results_screen(const int *ids, int n, const char *title)
             write_report(true);
             redraw = true;
         }
+        if (in->down & K_X)
+        {
+            repair_mode();
+            redraw = true;
+        }
         if (in->down & K_B)
             break;
     }
@@ -697,9 +711,8 @@ void results_screen(const int *ids, int n, const char *title)
 // ---------------------------------------------------------------------------
 // quick check / full report
 
-void quick_check(void)
+int quick_check_run(int *ids)
 {
-    int ids[SEC_COUNT];
     int n = 0;
     run_firmware();
     ids[n++] = SEC_FIRMWARE;
@@ -725,6 +738,14 @@ void quick_check(void)
     run_slots();
     ids[n++] = SEC_SLOTS;
 done:
+    return n;
+}
+
+void quick_check(void)
+{
+    int ids[SEC_COUNT];
+    int n = quick_check_run(ids);
+    repair_offer(); // problems that can be repaired: offer Repair Mode first
     results_screen(ids, n, A.basic ? "Basic Health Check" : "Quick Health Check");
 }
 
@@ -756,6 +777,7 @@ void full_report(void)
         for (int i = 0; i < SEC_COUNT; i++)
             if (A.sec[i].ran)
                 ids[n++] = i;
+        repair_offer();
         results_screen(ids, n, "Full Report");
     }
 }
@@ -800,11 +822,13 @@ bool write_report(bool interactive)
             }
         }
     }
-    dm_section *list[SEC_COUNT + INFO_COUNT];
+    dm_section *list[SEC_COUNT + INFO_COUNT + 1];
     int n = 0;
     for (int i = 0; i < SEC_COUNT; i++)
         if (A.sec[i].ran)
             list[n++] = &A.sec[i];
+    if (A.repairs.ran && A.repairs.nlines)
+        list[n++] = &A.repairs;
     for (int i = 0; i < INFO_COUNT; i++)
         if (A.info[i].ran && A.info[i].nlines)
             list[n++] = &A.info[i];

@@ -24,6 +24,60 @@ int dm_weekday_from_civil(int y, int m, int d)
     return (int)((days % 7 + 11) % 7); // 1970-01-01 was a Thursday
 }
 
+void dm_civil_from_unix(int64_t t, int *y, int *m, int *d, int *hh, int *mm, int *ss)
+{
+    // Howard Hinnant's civil_from_days
+    int64_t days = t / 86400, rem = t % 86400;
+    if (rem < 0)
+    {
+        rem += 86400;
+        days--;
+    }
+    *hh = (int)(rem / 3600);
+    *mm = (int)(rem % 3600 / 60);
+    *ss = (int)(rem % 60);
+    days += 719468;
+    int64_t era = (days >= 0 ? days : days - 146096) / 146097;
+    int64_t doe = days - era * 146097;
+    int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    int64_t mp = (5 * doy + 2) / 153;
+    int64_t mon = mp < 10 ? mp + 3 : mp - 9;
+    *d = (int)(doy - (153 * mp + 2) / 5 + 1);
+    *m = (int)mon;
+    *y = (int)(yoe + era * 400 + (mon <= 2));
+}
+
+int dm_days_in_month(int y, int m)
+{
+    static const int mdays[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    if (m < 1 || m > 12)
+        return 0;
+    if (m == 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0))
+        return 29;
+    return mdays[m - 1];
+}
+
+static uint8_t to_bcd(int v)
+{
+    return (uint8_t)(((v / 10) << 4) | (v % 10));
+}
+
+bool dm_rtc_encode(int y, int mo, int d, int hh, int mi, int ss, uint8_t dt[7])
+{
+    if (y < 2000 || y > 2099 || mo < 1 || mo > 12 || d < 1 || d > dm_days_in_month(y, mo) || hh < 0 || hh > 23 ||
+        mi < 0 || mi > 59 || ss < 0 || ss > 59)
+        return false;
+    dt[0] = to_bcd(y - 2000);
+    dt[1] = to_bcd(mo);
+    dt[2] = to_bcd(d);
+    dt[3] = (uint8_t)dm_weekday_from_civil(y, mo, d);
+    dt[4] = to_bcd(hh); // 24-hour mode, written like libnds does (the chip adds the PM flag itself)
+    dt[5] = to_bcd(mi);
+    dt[6] = to_bcd(ss);
+    return true;
+}
+
 bool dm_rtc_to_datetime(const dm_rtc_sample *s, dm_datetime *d)
 {
     memset(d, 0, sizeof(*d));

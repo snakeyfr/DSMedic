@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <fat.h>
+#include <sys/statvfs.h>
 #include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
+#include "dsinand.h"
 #include "ui.h"
 
 #define DM_FIFO FIFO_USER_01
@@ -254,25 +256,25 @@ void plat_snapshot(const char *name)
 // ---------------------------------------------------------------------------
 // ARM7 requests
 
-typedef struct
-{
-    uint32_t magic;
-    uint32_t cmd;
-    uint32_t arg;
-    uint32_t addr;
-    uint32_t seq;
-} dm_a7_req;
 
 static dm_arm7_info g_a7buf __attribute__((aligned(32)));
 static uint32_t g_seq;
 
-bool plat_arm7(int cmd, uint32_t arg, dm_arm7_info *out)
+static bool arm7_call(int cmd, uint32_t arg, const uint8_t *data, uint32_t n, dm_arm7_info *out)
 {
     volatile dm_arm7_info *u = memUncached(&g_a7buf);
     DC_FlushRange(&g_a7buf, sizeof(g_a7buf));
     DC_InvalidateRange(&g_a7buf, (sizeof(g_a7buf) + 31) & ~31u);
     u->magic = 0;
-    dm_a7_req r = { DM_ARM7_MAGIC, (uint32_t)cmd, arg, (uint32_t)(uintptr_t)&g_a7buf, ++g_seq };
+    dm_a7_req r;
+    memset(&r, 0, sizeof(r));
+    r.magic = DM_ARM7_MAGIC;
+    r.cmd = (uint32_t)cmd;
+    r.arg = arg;
+    r.addr = (uint32_t)(uintptr_t)&g_a7buf;
+    r.seq = ++g_seq;
+    if (data && n)
+        memcpy(r.data, data, n > DM_A7_REQ_DATA ? DM_A7_REQ_DATA : n);
     while (fifoCheckValue32(DM_FIFO)) // drop stale replies
         fifoGetValue32(DM_FIFO);
     if (!fifoSendDatamsg(DM_FIFO, sizeof(r), (u8 *)&r))
@@ -290,6 +292,11 @@ bool plat_arm7(int cmd, uint32_t arg, dm_arm7_info *out)
     if (out)
         memcpy(out, (const void *)u, sizeof(*out));
     return true;
+}
+
+bool plat_arm7(int cmd, uint32_t arg, dm_arm7_info *out)
+{
+    return arm7_call(cmd, arg, NULL, 0, out);
 }
 
 // ---------------------------------------------------------------------------
@@ -540,6 +547,184 @@ bool plat_nand_raw(uint32_t sector, void *buf512)
     if (!isDSiMode())
         return false;
     return bounce_read(nand_ReadSectors, sector, 1, buf512);
+}
+
+// ---------------------------------------------------------------------------
+// Repair Mode: writes
+//
+// Only the repair engine (repair.c) uses these, inside a journalled
+// transaction that verifies every sector and rolls back on failure.
+
+// BlocksDS 2.0.2 internals: writing through FatFs' disk_write() keeps the
+// library's sector cache coherent, and f_mount() makes FatFs re-read a
+// volume after its FAT or FSInfo was changed underneath it.
+extern int libnds_disk_write(uint8_t pdrv, const uint8_t *buff, uint32_t sector, unsigned int count);
+extern int libnds_f_getfree(const char *path, uint32_t *nclst, void **fatfs);
+extern int libnds_f_mount(void *fs, const char *path, uint8_t opt);
+extern void cache_sector_invalidate(uint8_t pdrv, uint32_t sector_from, uint32_t sector_to);
+
+static int card_pdrv(void)
+{
+    if (strncmp(g_root, "sd:", 3) == 0)
+        return 1; // DEV_SD
+    if (strncmp(g_root, "fat:", 4) == 0)
+        return 0; // DEV_DLDI
+    return -1;
+}
+
+static bool card_write(void *ctx, uint32_t sector, uint32_t count, const void *buf)
+{
+    (void)ctx;
+    int pdrv = card_pdrv();
+    if (pdrv < 0)
+        return false;
+    const uint8_t *src = buf;
+    while (count)
+    {
+        uint32_t n = count > BOUNCE_SECTORS ? BOUNCE_SECTORS : count;
+        memcpy(g_bounce, src, n * 512);
+        if (libnds_disk_write((uint8_t)pdrv, g_bounce, sector, n) != 0)
+            return false;
+        src += n * 512;
+        sector += n;
+        count -= n;
+    }
+    return true;
+}
+
+static dm_blockdev g_bd_card_rw;
+
+const dm_blockdev *plat_bd_card_rw(void)
+{
+    const dm_blockdev *ro = plat_bd_card();
+    if (!ro || card_pdrv() < 0)
+        return NULL;
+    g_bd_card_rw = *ro;
+    g_bd_card_rw.write = card_write;
+    return &g_bd_card_rw;
+}
+
+static void *g_card_fs;
+
+bool plat_card_prepare(void)
+{
+    int pdrv = card_pdrv();
+    if (pdrv < 0)
+        return false;
+    if (g_card_fs)
+        return true;
+    uint32_t ncl = 0;
+    void *fs = NULL;
+    if (libnds_f_getfree(pdrv == 1 ? "sd:" : "fat:", &ncl, &fs) != 0 || !fs)
+        return false;
+    g_card_fs = fs;
+    return true;
+}
+
+void plat_card_sync(void)
+{
+    int pdrv = card_pdrv();
+    if (pdrv < 0)
+        return;
+    cache_sector_invalidate((uint8_t)pdrv, 0, 0xFFFFFFFFu);
+    if (g_card_fs)
+        libnds_f_mount(g_card_fs, pdrv == 1 ? "sd:" : "fat:", 1);
+}
+
+bool plat_card_free(uint64_t *bytes)
+{
+    struct statvfs st;
+    if (!g_root[0] || statvfs(g_root, &st) != 0)
+        return false;
+    *bytes = (uint64_t)st.f_bfree * (uint64_t)(st.f_frsize ? st.f_frsize : st.f_bsize);
+    return true;
+}
+
+// The NAND may only be written inside the two FAT partitions, never at the
+// partition table, the boot loader area or a partition boot sector.
+static bool nand_write_allowed(uint32_t sector, uint32_t count)
+{
+    uint32_t end = sector + count;
+    if (end < sector)
+        return false;
+    bool p0 = sector > DM_DSI_P0_LBA && end <= DM_DSI_P0_LBA + DM_DSI_P0_SIZE;
+    bool p1 = sector > DM_DSI_P1_LBA && end <= DM_DSI_P1_LBA + DM_DSI_P1_SIZE;
+    return p0 || p1;
+}
+
+static bool nand_dec_write(void *ctx, uint32_t sector, uint32_t count, const void *buf)
+{
+    (void)ctx;
+    const DISC_INTERFACE *io = get_io_dsinand();
+    if (!isDSiMode() || !io || !io->writeSectors || !nand_write_allowed(sector, count))
+        return false;
+    const uint8_t *src = buf;
+    bool ok = true;
+    nand_WriteProtect(false); // only for this call
+    while (count && ok)
+    {
+        uint32_t n = count > BOUNCE_SECTORS ? BOUNCE_SECTORS : count;
+        memcpy(g_bounce, src, n * 512);
+        ok = io->writeSectors(sector, n, g_bounce);
+        src += n * 512;
+        sector += n;
+        count -= n;
+    }
+    nand_WriteProtect(true);
+    return ok;
+}
+
+static dm_blockdev g_bd_nand_rw;
+
+const dm_blockdev *plat_bd_nand_rw(void)
+{
+    const dm_blockdev *ro = plat_bd_nand();
+    if (!ro)
+        return NULL;
+    g_bd_nand_rw = *ro;
+    g_bd_nand_rw.write = nand_dec_write;
+    return &g_bd_nand_rw;
+}
+
+bool plat_nand_raw_read(uint32_t sector, uint32_t count, void *buf)
+{
+    if (!isDSiMode())
+        return false;
+    return bounce_read(nand_ReadSectors, sector, count, buf);
+}
+
+bool plat_nand_footer(uint8_t out[64])
+{
+    static dm_arm7_info a7;
+    bool ok = isDSiMode() && arm7_call(DM_CMD_NAND_FOOTER, 0, NULL, 0, &a7) && a7.footer_ok;
+    if (ok)
+        memcpy(out, a7.footer, 64);
+    // The footer holds the console ID: wipe every other copy right away.
+    memset(&a7, 0, sizeof(a7));
+    volatile uint8_t *u = (volatile uint8_t *)memUncached(&g_a7buf);
+    for (uint32_t i = 0; i < sizeof(g_a7buf); i++)
+        u[i] = 0;
+    return ok;
+}
+
+bool plat_firmware_write(uint32_t off, const void *buf, uint32_t len)
+{
+    static uint8_t page[256] __attribute__((aligned(32)));
+    if ((off & 0xFF) || (len & 0xFF))
+        return false;
+    const uint8_t *src = buf;
+    for (uint32_t done = 0; done < len; done += 256)
+    {
+        memcpy(page, src + done, 256);
+        if (writeFirmware(off + done, page, 256) != 0) // the ARM7 verifies the page
+            return false;
+    }
+    return true;
+}
+
+bool plat_rtc_write(const uint8_t data[9], bool reset_first, dm_arm7_info *out)
+{
+    return arm7_call(DM_CMD_RTC_WRITE, reset_first ? 1 : 0, data, 9, out);
 }
 
 void plat_dldi(dm_dldi_info *d)

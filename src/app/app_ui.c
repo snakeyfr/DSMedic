@@ -82,6 +82,7 @@ static struct
     uint64_t last_us;
     uint64_t start_us;
     bool cancelled;
+    bool locked; // repair in progress: B does nothing
     int spin;
 } W;
 
@@ -118,24 +119,44 @@ static void work_draw(void)
         ui_circle(SCR_TOP, 112 + i * 16, 160, i == beat % 3 ? 5 : 3, i == beat % 3 ? C_PINK : C_PINK_D, true);
 }
 
-void work_begin(const char *title, const char *what)
+static void work_start(const char *title, const char *what, bool locked)
 {
     memset(&W, 0, sizeof(W));
     dm_strlcpy(W.title, title, sizeof(W.title));
     dm_strlcpy(W.what, what ? what : "", sizeof(W.what));
     W.pct = -1;
+    W.locked = locked;
     W.start_us = dm_time_us();
     top_header();
     top_identity(62);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 110, C_PINK_L, "Running diagnostics...");
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 126, C_DIM, "Please keep the console powered on.");
+    if (locked)
+    {
+        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 104, C_WARN, G_WARN " Repair in progress " G_WARN);
+        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 122, C_TEXT, "Do not turn the console off");
+        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 134, C_TEXT, "or take out the SD card.");
+    }
+    else
+    {
+        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 110, C_PINK_L, "Running diagnostics...");
+        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 126, C_DIM, "Please keep the console powered on.");
+    }
     ui_clear(SCR_BOT, C_BG);
     bot_title(title, "");
-    bot_footer("B: Cancel");
+    bot_footer(locked ? "Please wait..." : "B: Cancel");
     work_draw();
-    plat_snapshot("work");
+    plat_snapshot(locked ? "work repair" : "work");
     plat_frame();
     W.last_us = dm_time_us();
+}
+
+void work_begin(const char *title, const char *what)
+{
+    work_start(title, what, false);
+}
+
+void work_begin_repair(const char *title, const char *what)
+{
+    work_start(title, what, true);
 }
 
 bool work_tick(int pct, const char *what)
@@ -151,7 +172,7 @@ bool work_tick(int pct, const char *what)
     W.spin++;
     work_draw();
     plat_frame();
-    if (plat_in()->down & K_B)
+    if ((plat_in()->down & K_B) && !W.locked)
         W.cancelled = true;
     return !W.cancelled;
 }

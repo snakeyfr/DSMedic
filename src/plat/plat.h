@@ -76,6 +76,27 @@ const dm_blockdev *plat_bd_card(void); // device holding plat_root()
 const dm_blockdev *plat_bd_nand(void); // decrypted DSi NAND or NULL
 bool plat_nand_raw(uint32_t sector, void *buf512);
 void plat_dldi(dm_dldi_info *d);
+
+// ---- Repair Mode (the only code that writes outside DSMedic/) -------------------
+// Writable views of the card and the NAND for the repair engine (NULL when
+// not available). The NAND view refuses anything outside its two FAT
+// partitions.
+const dm_blockdev *plat_bd_card_rw(void);
+const dm_blockdev *plat_bd_nand_rw(void);
+// Call before the first raw card write of a session (remembers the volume).
+bool plat_card_prepare(void);
+// After raw card writes: drop cached sectors and make the file system
+// driver re-read the volume.
+void plat_card_sync(void);
+bool plat_card_free(uint64_t *bytes); // free space on plat_root()
+// Raw (encrypted) NAND sectors, several at once (NAND backup).
+bool plat_nand_raw_read(uint32_t sector, uint32_t count, void *buf);
+// no$gba footer for a NAND backup file (DSi mode). Contains the console ID.
+bool plat_nand_footer(uint8_t out[64]);
+// Firmware write: offset and length multiples of 256 (one flash page).
+bool plat_firmware_write(uint32_t off, const void *buf, uint32_t len);
+// RTC write, see DM_CMD_RTC_WRITE. out receives the registers read back.
+bool plat_rtc_write(const uint8_t data[9], bool reset_first, dm_arm7_info *out);
 bool plat_slot2_present(void);
 bool plat_slot2_read(uint32_t off, void *buf, uint32_t len);
 bool plat_slot1_status(uint16_t *scfg_mc, bool *inserted);
@@ -151,5 +172,16 @@ int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t bu
 // ---- simulator hooks -------------------------------------------------------------
 // Called by the app whenever a screen is complete; the simulator can save it.
 void plat_snapshot(const char *name);
+// A named test fault is switched on (simulator option --fault NAME). Always
+// false on the console.
+#ifdef DM_SIM
+bool plat_sim_fault(const char *name);
+#else
+static inline bool plat_sim_fault(const char *name)
+{
+    (void)name;
+    return false;
+}
+#endif
 
 #endif // DM_PLAT_H

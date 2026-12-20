@@ -14,6 +14,7 @@
 #include "net.h"
 #include "plat.h"
 #include "power.h"
+#include "repair.h"
 #include "report.h"
 #include "reportfile.h"
 #include "storage.h"
@@ -119,6 +120,8 @@ typedef struct
     char report_path[DM_PATH_MAX];
     bool report_written;
     int led_result; // power LED test: 0 not run, 1 ok, 2 failed
+    bool pixels_reported; // display test: dead or stuck pixels seen
+    dm_section repairs;   // what Repair Mode did this session (also in the report)
 } dm_app;
 
 extern dm_app A;
@@ -132,6 +135,8 @@ void bot_button(int x, int y, int w, int h, const char *label, bool hot);
 bool hit(int x, int y, int w, int h); // touch began inside the rectangle
 void wait_release(void);
 void work_begin(const char *title, const char *what);
+// Progress screen for a repair: warns to keep the power on, cannot be cancelled.
+void work_begin_repair(const char *title, const char *what);
 bool work_tick(int pct, const char *what); // false = cancelled with B
 bool work_progress_cb(void *ctx, int pct, const char *what);
 void work_end(void);
@@ -179,6 +184,7 @@ void run_setup(void);
 void run_slots(void);
 void build_sysinfo(void);
 void quick_check(void);
+int quick_check_run(int *ids); // runs the Quick Check modules; returns how many ran
 void full_report(void);
 bool write_report(bool interactive);
 void results_screen(const int *ids, int n, const char *title);
@@ -199,5 +205,37 @@ void test_network(void);
 
 // ---- sysinfo.c ----------------------------------------------------------------
 void sysinfo_screen(void);
+
+// ---- repairmode.c: Repair Mode ----------------------------------------------------
+void repair_mode(void);
+// Problems from the last checks: *fixes have a repair, *tips have advice only.
+void repair_counts(int *fixes, int *tips);
+// After a check run: offers Repair Mode when something can be repaired.
+void repair_offer(void);
+
+// ---- repair_io.c: undo journal, logs, backups --------------------------------------
+bool repair_path(const char *name, char *out, size_t len); // DSMedic/<name> on the card
+// Undo journal DSMedic/undo.jnl (allocated in full when created). NULL when
+// the card cannot hold it. Close it before plat_card_sync().
+const dm_jstore *repair_journal(bool create);
+void repair_journal_close(void);
+// Makes the card's FAT driver write back anything pending before a repair reads the original sectors.
+bool repair_journal_settle(void);
+// Identifies the device (dm_devid): never 0 when known.
+uint32_t repair_fingerprint(uint32_t device);
+// Adds a line to the Repair Mode report section and DSMedic/repair_log.txt.
+void repair_log(dm_status st, const char *fmt, ...) DM_PRINTF(2, 3);
+// An interrupted repair (journal left WRITING) is undone here. Returns true
+// when no interrupted repair is left.
+bool repair_resume(bool at_start);
+void repair_startup_check(void);
+// NAND backup of this console on the card (root or DSMedic/), or a new one.
+bool nand_backup_find(char *path, size_t len);
+bool nand_backup_make(char *path, size_t len);
+bool firmware_backup_save(const uint8_t *fw, uint32_t size, char *path, size_t len);
+
+// ---- pixelfix.c ---------------------------------------------------------------------
+// Stuck Pixel Fixer. true = the user says the stuck pixel is gone.
+bool pixel_fixer(void);
 
 #endif // DM_APP_H

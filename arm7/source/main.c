@@ -1,11 +1,14 @@
 // DS Medic - ARM7 core.
 //
 // This is the BlocksDS default ARM7 core (sound, input, system, camera and
-// DSWiFi FIFO services) plus a small read-only probe service for the ARM9:
-// power management registers, Wi-Fi chip ID, SCFG, firmware flash ID, RTC,
-// the DSi power controller (BPTWL) and the eMMC/SD card IDs.
+// DSWiFi FIFO services) plus a small probe service for the ARM9: power
+// management registers, Wi-Fi chip ID, SCFG, firmware flash ID, RTC, the
+// DSi power controller (BPTWL) and the eMMC/SD card IDs.
 //
-// Nothing here writes to the firmware, the RTC, the NAND or the SD card.
+// The only write here is DM_CMD_RTC_WRITE, used by the Repair Mode to set
+// the clock (the ARM9 checks the result and puts the old values back if it
+// does not read back correctly). NAND, SD and firmware writes go through
+// the standard libnds services.
 // SPDX-License-Identifier: Zlib
 // SPDX-FileNotice: main loop structure follows the BlocksDS default ARM7 core.
 
@@ -17,15 +20,6 @@
 #include "hwinfo.h"
 
 #define DM_FIFO FIFO_USER_01
-
-typedef struct
-{
-    uint32_t magic;
-    uint32_t cmd;
-    uint32_t arg;
-    uint32_t addr;
-    uint32_t seq;
-} dm_a7_req;
 
 static volatile bool exit_loop = false;
 static volatile bool req_pending = false;
@@ -51,8 +45,8 @@ static void fifo_datamsg_handler(int bytes, void *userdata)
     if (bytes != (int)sizeof(r) || req_pending)
     {
         // drain and ignore
-        uint8_t junk[32];
-        fifoGetDatamsg(DM_FIFO, bytes > 32 ? 32 : bytes, junk);
+        uint8_t junk[64];
+        fifoGetDatamsg(DM_FIFO, bytes > 64 ? 64 : bytes, junk);
         fifo_errors++;
         return;
     }
@@ -206,6 +200,52 @@ static void read_storage_ids(dm_arm7_info *o)
     o->consoleid_ok = getConsoleID() != 0;
 }
 
+// Repair Mode: sets the clock. d[0] status 1 (24-hour and scratch bits),
+// d[1] status 2, d[2..8] BCD year, month, day, weekday, hour, minute, second.
+static void rtc_write(dm_arm7_info *o, uint32_t arg, const uint8_t *d)
+{
+    uint8_t cmd[8];
+    if (arg & 1)
+    {
+        uint8_t st = 0;
+        cmd[0] = READ_STATUS_REG1;
+        rtcTransaction(cmd, 1, &st, 1);
+        cmd[0] = WRITE_STATUS_REG1;
+        cmd[1] = (uint8_t)(st | STATUS_RESET);
+        rtcTransaction(cmd, 2, 0, 0);
+    }
+    cmd[0] = WRITE_STATUS_REG1;
+    cmd[1] = (uint8_t)(d[0] & (STATUS_24HRS | STATUS_SC0 | STATUS_SC1));
+    rtcTransaction(cmd, 2, 0, 0);
+    cmd[0] = WRITE_STATUS_REG2;
+    cmd[1] = d[1];
+    rtcTransaction(cmd, 2, 0, 0);
+    cmd[0] = WRITE_TIME_AND_DATE;
+    memcpy(cmd + 1, d + 2, 7);
+    rtcTransaction(cmd, 8, 0, 0);
+    resyncClock(); // keep libnds' time() in step
+    read_rtc(o);
+}
+
+// no$gba-style NAND backup footer: "DSi eMMC CID/CPU", eMMC CID, console ID.
+static void nand_footer(dm_arm7_info *o)
+{
+    if (!isDSiMode())
+        return;
+    uint32_t w[4];
+    memset(w, 0, sizeof(w));
+    if (SDMMC_getCidRaw(SDMMC_DEV_eMMC, w) != 0 || !nonzero(w, 16))
+        return;
+    u64 id = getConsoleID();
+    if (id == 0)
+        return;
+    memset(o->footer, 0, sizeof(o->footer));
+    memcpy(o->footer, "DSi eMMC CID/CPU", 16);
+    memcpy(o->footer + 16, w, 16);
+    memcpy(o->footer + 32, &id, 8);
+    o->footer_ok = 1;
+}
+
 static void probe(dm_arm7_info *o)
 {
     o->dsi_mode = isDSiMode();
@@ -283,6 +323,12 @@ static void handle_request(void)
             break;
         case DM_CMD_PM:
             read_pm(o);
+            break;
+        case DM_CMD_RTC_WRITE:
+            rtc_write(o, r.arg, r.data);
+            break;
+        case DM_CMD_NAND_FOOTER:
+            nand_footer(o);
             break;
         default:
             fifo_errors++;

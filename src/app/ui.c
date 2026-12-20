@@ -315,7 +315,9 @@ void ui_text_right(int scr, const ui_font *f, int rx, int y, uint16_t c, const c
     ui_text(scr, f, rx - ui_text_width(f, s), y, c, s);
 }
 
-int ui_wrap(const char *s, int cols, char out[][64], int max_lines)
+// Splits s into lines of at most cols characters, at spaces and at '\n'.
+// *rest: the text that did not fit in max_lines lines ("" when all fitted).
+static int wrap_lines(const char *s, int cols, char out[][64], int max_lines, const char **rest)
 {
     if (cols > 63)
         cols = 63;
@@ -348,6 +350,45 @@ int ui_wrap(const char *s, int cols, char out[][64], int max_lines)
         s += cut;
         while (*s == ' ')
             s++;
+    }
+    while (*s == ' ' || *s == '\n')
+        s++;
+    *rest = s;
+    return n;
+}
+
+int ui_wrap(const char *s, int cols, char out[][64], int max_lines)
+{
+    const char *rest;
+    int n = wrap_lines(s, cols, out, max_lines, &rest);
+#ifdef DM_SIM
+    if (*rest) // text that does not fit its box is lost: the scenario runner flags it
+        plat_text_issue("cut off", -1, cols, max_lines, s);
+#endif
+    return n;
+}
+
+int ui_wrap_clip(const char *s, int cols, char out[][64], int max_lines)
+{
+    const char *rest;
+    int n = wrap_lines(s, cols, out, max_lines, &rest);
+    if (*rest && n > 0)
+    {
+        int room = (cols > 63 ? 63 : cols) - 3;
+        if (room < 0)
+            room = 0;
+        char *l = out[n - 1];
+        int len = (int)strlen(l);
+        if (len > room)
+        {
+            int cut = room;
+            while (cut > room / 2 && l[cut] != ' ')
+                cut--;
+            len = cut > room / 2 ? cut : room;
+        }
+        while (len > 0 && l[len - 1] == ' ')
+            len--;
+        memcpy(l + len, "...", 4);
     }
     return n;
 }

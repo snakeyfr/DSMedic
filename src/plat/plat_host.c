@@ -35,6 +35,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -73,6 +74,22 @@ static struct
     bool mic_dead;
     bool fw_bad_crc;
     int battery_raw;
+    // Repair Mode testing
+    bool writable;      // images may be written (the runner passes copies)
+    long fail_write;    // the Nth device write fails...
+    long fail_write_n;  // ...and the following ones, this many in all (N:K)
+    long corrupt_write; // the Nth device write stores wrong data...
+    long corrupt_write_n;
+    const char *faults[8]; // --fault NAME: named faults inside the app
+    int nfaults;
+    long cut_power;     // the power fails during the Nth device write
+    bool fail_restore;  // after an injected fault every later write fails
+    bool rtc_reset;     // clock lost power: 2000-01-01, 12-hour mode
+    bool rtc_invalid;   // clock holds garbage
+    bool rtc_write_fail;
+    bool fw_bad_copy;   // second user-settings copy corrupt
+    bool fw_write_fail;
+    long card_free_mb;  // -1 = the real free space of --root
 } O;
 
 static bool prof_dsi_mode(void)
@@ -291,7 +308,7 @@ static void finish(int code, const char *why)
     f = fopen(path, "w");
     if (f)
     {
-        dm_section *list[SEC_COUNT + INFO_COUNT];
+        dm_section *list[SEC_COUNT + INFO_COUNT + 1];
         int n = 0;
         for (int i = 0; i < SEC_COUNT; i++)
             if (A.sec[i].ran)
@@ -299,6 +316,8 @@ static void finish(int code, const char *why)
         for (int i = 0; i < INFO_COUNT; i++)
             if (A.info[i].ran)
                 list[n++] = &A.info[i];
+        if (A.repairs.ran && A.repairs.nlines)
+            list[n++] = &A.repairs;
         dm_report_meta m;
         memset(&m, 0, sizeof(m));
         m.edition = DM_EDITION_NAME;
@@ -404,7 +423,7 @@ void plat_text_issue(const char *kind, int scr, int x, int y, const char *s)
         o += (size_t)snprintf(vis + o, sizeof(vis) - o, (uint8_t)*p >= 0x80 || *p == '\n' ? "\\x%02X" : "%c",
                               (uint8_t)*p);
     fprintf(f, "%s\t%s\t%s\t%d,%d\t%s\n", kind, g_snap_count ? g_snaplog[(g_snap_count - 1) % SNAPLOG] : "-",
-            scr == SCR_TOP ? "top" : "bottom", x, y, vis);
+            scr < 0 ? "box" : scr == SCR_TOP ? "top" : "bottom", x, y, vis);
     fclose(f);
 }
 
@@ -673,7 +692,19 @@ static void usage(void)
     die("usage: dsmedic_sim --profile dsi|dsi-dsmode|dslite|ds|3ds --out DIR --root DIR [--script F] [--sd IMG] "
         "[--nand IMG] [--snap-all] [--max-frames N] [--touch-noise N] [--touch-offset DX DY] "
         "[--touch-dead X0 Y0 X1 Y1] [--rtc-stopped] [--wifi-fail] [--no-wfc] [--net-local] [--net-portal] [--dhcp-fail] "
-        "[--cam-dead] [--mic-dead] [--fw-bad-crc] [--battery RAW]");
+        "[--cam-dead] [--mic-dead] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
+        "[--corrupt-write N[:K]] [--cut-power N] [--fail-restore] [--rtc-reset] [--rtc-invalid] [--rtc-write-fail] "
+        "[--fw-bad-copy] [--fw-write-fail] [--card-free-mb N] [--fault NAME]");
+}
+
+// "N" or "N:K" (K writes from the Nth on)
+static void range_arg(const char *s, long *first, long *count)
+{
+    char *end;
+    *first = strtol(s, &end, 0);
+    *count = *end == ':' ? strtol(end + 1, NULL, 0) : 1;
+    if (*count < 1)
+        *count = 1;
 }
 
 static void build_profile(void);
@@ -684,6 +715,7 @@ void plat_init(int argc, char **argv)
     memset(&O, 0, sizeof(O));
     O.max_frames = 400000;
     O.battery_raw = -1;
+    O.card_free_mb = -1;
     for (int i = 1; i < argc; i++)
     {
         const char *a = argv[i];
@@ -752,6 +784,34 @@ void plat_init(int argc, char **argv)
             O.fw_bad_crc = true;
         else if (strcmp(a, "--battery") == 0)
             O.battery_raw = (int)strtol(NEXT(), NULL, 0);
+        else if (strcmp(a, "--writable") == 0)
+            O.writable = true;
+        else if (strcmp(a, "--fail-write") == 0)
+            range_arg(NEXT(), &O.fail_write, &O.fail_write_n);
+        else if (strcmp(a, "--corrupt-write") == 0)
+            range_arg(NEXT(), &O.corrupt_write, &O.corrupt_write_n);
+        else if (strcmp(a, "--fault") == 0)
+        {
+            const char *f = NEXT();
+            if (O.nfaults < 8)
+                O.faults[O.nfaults++] = f;
+        }
+        else if (strcmp(a, "--cut-power") == 0)
+            O.cut_power = atol(NEXT());
+        else if (strcmp(a, "--fail-restore") == 0)
+            O.fail_restore = true;
+        else if (strcmp(a, "--rtc-reset") == 0)
+            O.rtc_reset = true;
+        else if (strcmp(a, "--rtc-invalid") == 0)
+            O.rtc_invalid = true;
+        else if (strcmp(a, "--rtc-write-fail") == 0)
+            O.rtc_write_fail = true;
+        else if (strcmp(a, "--fw-bad-copy") == 0)
+            O.fw_bad_copy = true;
+        else if (strcmp(a, "--fw-write-fail") == 0)
+            O.fw_write_fail = true;
+        else if (strcmp(a, "--card-free-mb") == 0)
+            O.card_free_mb = atol(NEXT());
         else
             usage();
 #undef NEXT
@@ -916,6 +976,8 @@ static void make_firmware(void)
     }
     put_user(g_fw + uoff, 20);
     put_user(g_fw + uoff + 0x100, 21);
+    if (O.fw_bad_copy)
+        g_fw[uoff + 0x100 + 0x10] ^= 0x33; // copy B (the newer one) fails its CRC
     // WFC slot 1: DS mode can only join open/WEP networks, so the DS-mode
     // profiles use the WEP router seen in the scan
     uint8_t *ap = g_fw + uoff - 0x400;
@@ -1004,11 +1066,43 @@ static void build_profile(void)
     g_a7.fw_status = 0x00;
 }
 
+// Simulated RTC: a base time set at a moment of virtual time.
+static struct
+{
+    bool init;
+    int64_t base_unix;
+    uint64_t base_us;
+    uint8_t stat1, stat2;
+    bool garbage;
+    uint8_t raw[7]; // returned as is while 'garbage'
+} g_rtc;
+
+static void rtc_init(void)
+{
+    if (g_rtc.init)
+        return;
+    g_rtc.init = true;
+    g_rtc.stat1 = 0x02; // 24-hour mode
+    g_rtc.base_unix = dm_unix_from_civil(2026, 12, 20, 10, 0, 0);
+    if (O.rtc_reset)
+    {
+        g_rtc.base_unix = dm_unix_from_civil(2000, 1, 1, 0, 0, 0);
+        g_rtc.stat1 = 0x00; // after the chip reset: 12-hour mode
+    }
+    if (O.rtc_invalid)
+    {
+        static const uint8_t junk[7] = { 0x9A, 0x13, 0x45, 0x07, 0x2B, 0x7A, 0x66 };
+        g_rtc.garbage = true;
+        memcpy(g_rtc.raw, junk, 7);
+    }
+}
+
 static void rtc_fill(dm_arm7_info *o)
 {
-    // 2026-12-20 10:00:00 + virtual seconds (frozen if --rtc-stopped)
-    uint64_t secs = O.rtc_stopped ? 0 : g_us / 1000000;
-    int64_t t = dm_unix_from_civil(2026, 12, 20, 10, 0, 0) + (int64_t)secs;
+    rtc_init();
+    // base + virtual seconds (frozen if --rtc-stopped)
+    uint64_t secs = O.rtc_stopped ? 0 : (g_us - g_rtc.base_us) / 1000000;
+    int64_t t = g_rtc.base_unix + (int64_t)secs;
     int64_t days = t / 86400, rem = t % 86400;
     // civil from days (H. Hinnant)
     int64_t z = days + 719468, era = z / 146097, doe = z - era * 146097;
@@ -1020,16 +1114,61 @@ static void rtc_fill(dm_arm7_info *o)
     int hh = (int)(rem / 3600), mm = (int)(rem / 60 % 60), ss = (int)(rem % 60);
 #define BCD(v) ((uint8_t)((((v) / 10) << 4) | ((v) % 10)))
     o->rtc_ok = 1;
-    o->rtc_stat1 = 0x02; // 24-hour mode
-    o->rtc_stat2 = 0x00;
+    o->rtc_stat1 = g_rtc.stat1;
+    o->rtc_stat2 = g_rtc.stat2;
     o->rtc_dt[0] = BCD((int)(y % 100));
     o->rtc_dt[1] = BCD(m);
     o->rtc_dt[2] = BCD(d);
     o->rtc_dt[3] = (uint8_t)dm_weekday_from_civil((int)y, m, d);
-    o->rtc_dt[4] = (uint8_t)(BCD(hh) | (hh >= 12 ? 0x40 : 0));
+    if (g_rtc.stat1 & 0x02)
+        o->rtc_dt[4] = (uint8_t)(BCD(hh) | (hh >= 12 ? 0x40 : 0));
+    else
+        o->rtc_dt[4] = (uint8_t)(BCD(hh % 12) | (hh >= 12 ? 0x40 : 0));
     o->rtc_dt[5] = BCD(mm);
     o->rtc_dt[6] = BCD(ss);
+    if (g_rtc.garbage)
+        memcpy(o->rtc_dt, g_rtc.raw, 7);
 #undef BCD
+}
+
+bool plat_rtc_write(const uint8_t d[9], bool reset_first, dm_arm7_info *out)
+{
+    rtc_init();
+    if (!O.rtc_write_fail)
+    {
+        if (reset_first)
+        {
+            g_rtc.garbage = false;
+            g_rtc.base_unix = dm_unix_from_civil(2000, 1, 1, 0, 0, 0);
+            g_rtc.base_us = g_us;
+            g_rtc.stat1 = 0;
+        }
+        g_rtc.stat1 = d[0] & 0x0E;
+        g_rtc.stat2 = d[1];
+        const uint8_t *t = d + 2;
+        bool ok = true;
+        for (int i = 0; i < 7; i++)
+            ok = ok && dm_bcd_valid(t[i] & (i == 4 ? 0x3F : 0xFF));
+        int yy = (int)dm_bcd2bin(t[0]), mo = (int)dm_bcd2bin(t[1]), dd = (int)dm_bcd2bin(t[2]);
+        int hh = (int)dm_bcd2bin(t[4] & 0x3F), mi = (int)dm_bcd2bin(t[5]), ss = (int)dm_bcd2bin(t[6]);
+        if (!(g_rtc.stat1 & 0x02))
+            hh = hh % 12 + ((t[4] & 0x40) ? 12 : 0);
+        ok = ok && mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31 && hh < 24 && mi < 60 && ss < 60;
+        if (ok)
+        {
+            g_rtc.garbage = false;
+            g_rtc.base_unix = dm_unix_from_civil(2000 + yy, mo, dd, hh, mi, ss);
+            g_rtc.base_us = g_us;
+        }
+        else
+        {
+            g_rtc.garbage = true; // the chip keeps what it was given
+            memcpy(g_rtc.raw, t, 7);
+        }
+    }
+    if (out)
+        plat_arm7(DM_CMD_RTC, 0, out);
+    return true;
 }
 
 bool plat_arm7(int cmd, uint32_t arg, dm_arm7_info *out)
@@ -1089,6 +1228,20 @@ bool plat_firmware_read(uint32_t off, void *buf, uint32_t len)
     return true;
 }
 
+bool plat_firmware_write(uint32_t off, const void *buf, uint32_t len)
+{
+    if ((off & 0xFF) || (len & 0xFF) || off + len > g_fw_size)
+        return false;
+    if (O.fw_write_fail)
+    {
+        // the page program fails half-way (the ARM7 reports a verify error)
+        memcpy(g_fw + off, buf, len / 2);
+        return false;
+    }
+    memcpy(g_fw + off, buf, len);
+    return true;
+}
+
 uint8_t plat_battery_raw(void)
 {
     if (O.battery_raw >= 0)
@@ -1145,9 +1298,89 @@ static bool img_read(void *ctx, uint32_t sector, uint32_t count, void *buf)
     return fread(buf, 512, count, im->f) == count;
 }
 
+// Device writes (Repair Mode), with fault injection for the tests.
+static long g_writes;
+static bool g_writes_broken;
+
+static void sim_note(const char *fmt, ...)
+{
+    char path[1100];
+    snprintf(path, sizeof(path), "%s/faults.txt", O.out);
+    FILE *f = fopen(path, "a");
+    if (!f)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fputc('\n', f);
+    fclose(f);
+}
+
+bool plat_sim_fault(const char *name)
+{
+    for (int i = 0; i < O.nfaults; i++)
+        if (strcmp(O.faults[i], name) == 0)
+        {
+            sim_note("fault %s", name);
+            return true;
+        }
+    return false;
+}
+
+static bool img_write(void *ctx, uint32_t sector, uint32_t count, const void *buf)
+{
+    img_t *im = ctx;
+    if (!im->f || !O.writable || sector + count > im->sectors)
+        return false;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        long n = ++g_writes;
+        const uint8_t *src = (const uint8_t *)buf + i * 512;
+        uint8_t tmp[512];
+        if (g_writes_broken)
+        {
+            sim_note("write %ld sector %lu: refused (device broken)", n, (unsigned long)(sector + i));
+            return false;
+        }
+        if (O.cut_power && n == O.cut_power)
+        {
+            // half of the sector reaches the medium, then the power goes
+            if (fseeko(im->f, (off_t)(sector + i) * 512, SEEK_SET) == 0 && fread(tmp, 1, 512, im->f) == 512)
+            {
+                memcpy(tmp, src, 256);
+                fseeko(im->f, (off_t)(sector + i) * 512, SEEK_SET);
+                fwrite(tmp, 1, 512, im->f);
+                fflush(im->f);
+            }
+            sim_note("write %ld sector %lu: power cut", n, (unsigned long)(sector + i));
+            finish(3, "power cut");
+        }
+        if (O.fail_write && n >= O.fail_write && n < O.fail_write + O.fail_write_n)
+        {
+            sim_note("write %ld sector %lu: injected failure", n, (unsigned long)(sector + i));
+            if (O.fail_restore)
+                g_writes_broken = true;
+            return false;
+        }
+        if (O.corrupt_write && n >= O.corrupt_write && n < O.corrupt_write + O.corrupt_write_n)
+        {
+            memcpy(tmp, src, 512);
+            tmp[17] ^= 0x5A;
+            src = tmp;
+            sim_note("write %ld sector %lu: injected corruption", n, (unsigned long)(sector + i));
+            if (O.fail_restore)
+                g_writes_broken = true;
+        }
+        if (fseeko(im->f, (off_t)(sector + i) * 512, SEEK_SET) != 0 || fwrite(src, 1, 512, im->f) != 512)
+            return false;
+    }
+    return fflush(im->f) == 0;
+}
+
 static void img_open(img_t *im, dm_blockdev *bd, const char *path)
 {
-    im->f = fopen(path, "rb");
+    im->f = fopen(path, O.writable ? "r+b" : "rb");
     if (!im->f)
         die("cannot open image %s", path);
     fseeko(im->f, 0, SEEK_END);
@@ -1207,6 +1440,95 @@ const dm_blockdev *plat_bd_nand(void)
     return g_nand.f ? &g_bd_nand : NULL;
 }
 
+static dm_blockdev g_bd_sd_rw, g_bd_nand_rw;
+
+const dm_blockdev *plat_bd_card_rw(void)
+{
+    if (!g_sd.f)
+        return NULL;
+    g_bd_sd_rw = g_bd_sd;
+    g_bd_sd_rw.write = img_write;
+    return &g_bd_sd_rw;
+}
+
+// Same hard limits as on the console: only inside the two FAT partitions.
+static bool nand_write_guard(void *ctx, uint32_t sector, uint32_t count, const void *buf)
+{
+    uint32_t end = sector + count;
+    bool p0 = sector > DM_DSI_P0_LBA && end <= DM_DSI_P0_LBA + DM_DSI_P0_SIZE;
+    bool p1 = sector > DM_DSI_P1_LBA && end <= DM_DSI_P1_LBA + DM_DSI_P1_SIZE;
+    if (end < sector || !(p0 || p1))
+    {
+        sim_note("NAND write to sector %lu refused by the guard", (unsigned long)sector);
+        return false;
+    }
+    return img_write(ctx, sector, count, buf);
+}
+
+const dm_blockdev *plat_bd_nand_rw(void)
+{
+    if (!g_nand.f)
+        return NULL;
+    g_bd_nand_rw = g_bd_nand;
+    g_bd_nand_rw.write = nand_write_guard;
+    return &g_bd_nand_rw;
+}
+
+bool plat_card_prepare(void)
+{
+    return g_sd.f != NULL;
+}
+
+void plat_card_sync(void)
+{
+}
+
+bool plat_card_free(uint64_t *bytes)
+{
+    if (!g_root[0])
+        return false;
+    if (O.card_free_mb >= 0)
+    {
+        *bytes = (uint64_t)O.card_free_mb << 20;
+        return true;
+    }
+    struct statvfs st;
+    if (statvfs(O.root, &st) != 0)
+        return false;
+    *bytes = (uint64_t)st.f_bavail * st.f_frsize;
+    return true;
+}
+
+// The simulated NAND "encryption": decrypted image XOR a per-sector stream.
+static void nand_keystream(uint32_t sector, uint8_t *b)
+{
+    uint32_t x = 0x9E3779B9u ^ (sector * 2654435761u);
+    for (int i = 0; i < 512; i++)
+    {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        b[i] = (uint8_t)x;
+    }
+}
+
+bool plat_nand_raw_read(uint32_t sector, uint32_t count, void *buf)
+{
+    uint8_t *b = buf;
+    if (!prof_dsi_mode() || !g_nand.f)
+        return false;
+    if (!img_read(&g_nand, sector, count, buf))
+        return false;
+    uint8_t ks[512];
+    for (uint32_t s = 0; s < count; s++)
+    {
+        nand_keystream(sector + s, ks);
+        for (int i = 0; i < 512; i++)
+            b[s * 512 + i] ^= ks[i];
+    }
+    return true;
+}
+
 bool plat_nand_raw(uint32_t sector, void *buf512)
 {
     uint8_t *b = buf512;
@@ -1218,15 +1540,21 @@ bool plat_nand_raw(uint32_t sector, void *buf512)
         memcpy(b + 0x100, "NCSD", 4);
         return true;
     }
-    // looks like ciphertext
-    uint32_t x = 0x9E3779B9u ^ sector;
-    for (int i = 0; i < 512; i++)
-    {
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        b[i] = (uint8_t)x;
-    }
+    if (g_nand.f)
+        return plat_nand_raw_read(sector, 1, buf512);
+    nand_keystream(sector, b); // looks like ciphertext
+    return true;
+}
+
+bool plat_nand_footer(uint8_t out[64])
+{
+    if (!prof_dsi_mode() || O.prof == P_3DS)
+        return false;
+    memset(out, 0, 64);
+    memcpy(out, "DSi eMMC CID/CPU", 16);
+    memcpy(out + 16, g_a7.cid, 16);
+    static const uint8_t fake_id[8] = { 0x5A, 0x1D, 0xC0, 0xDE, 0x01, 0x23, 0x10, 0x08 }; // not a real console
+    memcpy(out + 32, fake_id, 8);
     return true;
 }
 
@@ -1334,7 +1662,10 @@ bool plat_own_header(uint8_t h[0x200])
 
 int64_t plat_unix_time(void)
 {
-    return dm_unix_from_civil(2026, 12, 20, 10, 0, 0) + (int64_t)(g_us / 1000000);
+    rtc_init();
+    if (g_rtc.garbage)
+        return 0;
+    return g_rtc.base_unix + (int64_t)((g_us - g_rtc.base_us) / 1000000);
 }
 
 const char *plat_wifi_lib_version(void)

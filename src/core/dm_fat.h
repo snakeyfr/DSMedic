@@ -2,7 +2,8 @@
 //
 // Used to inspect the DSi NAND (after decryption by libnds), the DSi SD
 // card and flashcart SD cards at sector level, independently of the
-// filesystem driver the app itself uses. Never writes.
+// filesystem driver the app itself uses. This reader never writes; the
+// Repair Mode builds its changes in fatfix.c and writes them via repair.c.
 // SPDX-License-Identifier: MIT
 #ifndef DM_DM_FAT_H
 #define DM_DM_FAT_H
@@ -98,6 +99,9 @@ typedef struct
     bool cache_valid;
     uint8_t cache[DM_FAT_CACHE_SECTORS * 512];
     uint32_t io_errors;
+    // FAT copy used to follow cluster chains (0 normally). The repair
+    // planner checks the volume once per copy to pick the better one.
+    uint8_t active_copy;
 } dm_fat;
 
 typedef struct
@@ -108,6 +112,8 @@ typedef struct
     uint32_t cluster;
     uint32_t size;
     uint16_t wdate, wtime;
+    uint32_t ent_lba; // where the 32-byte short entry is stored
+    uint16_t ent_off; // byte offset inside that sector
 } dm_fat_dirent;
 
 typedef struct
@@ -141,6 +147,20 @@ int dm_fat_mount(dm_fat *v, const dm_blockdev *bd, uint32_t part_lba, uint32_t p
 // Mount by inspecting sector 0: MBR first partition, or a bare VBR.
 int dm_fat_mount_auto(dm_fat *v, const dm_blockdev *bd, dm_mbr *mbr_out);
 const char *dm_fs_name(dm_fs_type t);
+
+static inline bool dm_fat_clus_ok(const dm_fat *v, uint32_t c)
+{
+    return c >= 2 && c < v->num_clusters + 2;
+}
+static inline uint32_t dm_fat_clus_lba(const dm_fat *v, uint32_t c)
+{
+    return v->data_lba + (c - 2) * v->sec_per_clus;
+}
+// Forget cached FAT sectors (after the device was written).
+static inline void dm_fat_drop_cache(dm_fat *v)
+{
+    v->cache_valid = false;
+}
 
 // FAT entry for a cluster, normalised to FAT32 values (EOC = DM_FAT_EOC,
 // bad = DM_FAT_BAD). copy selects the FAT copy. DM_FAT_ERR on read error.
@@ -228,6 +248,10 @@ typedef struct
     uint32_t max_bitmap;  // bytes, 0 = default 1 MB
     dm_progress_fn cb;
     void *ctx;
+    // If set and the whole volume was walked, receives the bitmap of the
+    // clusters referenced by files and folders (bit c = cluster c). The
+    // caller frees it. Left NULL when the walk was incomplete.
+    uint8_t **keep_refmap;
 } dm_chk_opts;
 
 bool dm_fat_check(dm_fat *v, const dm_chk_opts *o, dm_chk_result *r);

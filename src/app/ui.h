@@ -99,6 +99,8 @@ void ui_text_right(int scr, const ui_font *f, int rx, int y, uint16_t c, const c
 // Word wrap: splits s into lines of at most cols characters. Returns the
 // number of lines written into out (each line NUL terminated, max 63 chars).
 int ui_wrap(const char *s, int cols, char out[][64], int max_lines);
+// Like ui_wrap, for previews: when the text does not fit, the last line ends in "...".
+int ui_wrap_clip(const char *s, int cols, char out[][64], int max_lines);
 
 void ui_bar(int scr, int x, int y, int w, int h, int pct, uint16_t fg, uint16_t bg);
 uint16_t ui_status_color(dm_status st);

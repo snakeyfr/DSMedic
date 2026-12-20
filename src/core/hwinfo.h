@@ -12,8 +12,9 @@
 
 #define DM_ARM7_MAGIC 0x49374D44u // "DM7I"
 
-// FIFO commands (FIFO_USER_01). The ARM9 sends the address of a
-// dm_arm7_info with fifoSendAddress(), then a command word.
+// FIFO commands (FIFO_USER_01). The ARM9 sends a dm_a7_req data message
+// holding the address of a dm_arm7_info; the ARM7 fills it and replies with
+// the sequence number.
 enum
 {
     DM_CMD_PROBE = 1,     // static identity: W_ID, PM, SCFG, JEDEC, CID...
@@ -22,7 +23,22 @@ enum
     DM_CMD_LED_BLINK = 4, // arg: 0 = steady, 1 = blink
     DM_CMD_TEMP = 5,      // TSC temperature (DS mode only)
     DM_CMD_PM = 6,        // power management registers
+    // Repair Mode only:
+    DM_CMD_RTC_WRITE = 7,   // data[0] status 1, data[1] status 2, data[2..8] BCD date/time;
+                            // arg bit 0: reset the chip first (clears the power-loss flags)
+    DM_CMD_NAND_FOOTER = 8, // DSi: 64-byte no$gba footer for a NAND backup file
 };
+
+#define DM_A7_REQ_DATA 12
+typedef struct
+{
+    uint32_t magic;
+    uint32_t cmd;
+    uint32_t arg;
+    uint32_t addr;
+    uint32_t seq;
+    uint8_t data[DM_A7_REQ_DATA];
+} dm_a7_req;
 
 #define DM_BPTWL_NREGS 32
 extern const uint8_t dm_bptwl_regs[DM_BPTWL_NREGS];
@@ -84,6 +100,10 @@ typedef struct dm_arm7_info
     uint32_t arm7_vcount_ticks;
     uint32_t arm7_frames;     // VBlank counter on the ARM7
     uint32_t fifo_errors;
+    // DM_CMD_NAND_FOOTER only. Holds the console ID: it is written into the
+    // NAND backup file (where restore tools need it) and wiped right after.
+    uint8_t footer_ok;
+    uint8_t footer[64];
 } dm_arm7_info;
 
 typedef struct dm_hwinfo

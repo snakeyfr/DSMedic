@@ -305,15 +305,8 @@ uint32_t dm_fat_next(dm_fat *v, uint32_t c, int copy)
     return r;
 }
 
-static inline bool clus_ok(const dm_fat *v, uint32_t c)
-{
-    return c >= 2 && c < v->num_clusters + 2;
-}
-
-static inline uint32_t clus_lba(const dm_fat *v, uint32_t c)
-{
-    return v->data_lba + (c - 2) * v->sec_per_clus;
-}
+#define clus_ok dm_fat_clus_ok
+#define clus_lba dm_fat_clus_lba
 
 // --- directories ---------------------------------------------------------
 
@@ -401,7 +394,7 @@ int dm_fat_readdir(dm_fat_dir *d, dm_fat_dirent *e)
         }
         else if (d->sector == v->sec_per_clus)
         {
-            uint32_t n = dm_fat_next(v, d->cluster, 0);
+            uint32_t n = dm_fat_next(v, d->cluster, v->active_copy);
             if (n == DM_FAT_ERR)
             {
                 d->error = true;
@@ -434,6 +427,7 @@ int dm_fat_readdir(dm_fat_dir *d, dm_fat_dirent *e)
             d->buf_valid = true;
         }
         const uint8_t *ent = d->buf + d->index * 32;
+        uint16_t ent_off = (uint16_t)(d->index * 32);
         d->index++;
 
         if (ent[0] == 0x00)
@@ -483,6 +477,8 @@ int dm_fat_readdir(dm_fat_dir *d, dm_fat_dirent *e)
         e->size = dm_rd32le(ent + 28);
         e->wtime = dm_rd16le(ent + 22);
         e->wdate = dm_rd16le(ent + 24);
+        e->ent_lba = lba;
+        e->ent_off = ent_off;
         if (d->lfn_count > 0 && lfn_checksum(ent) == d->lfn_csum)
         {
             size_t o = 0;
@@ -566,7 +562,7 @@ int32_t dm_fat_read(dm_fat *v, const dm_fat_dirent *f, uint32_t offset, void *bu
     uint32_t cb = v->cluster_bytes;
     for (uint32_t i = 0; i < offset / cb; i++)
     {
-        c = dm_fat_next(v, c, 0);
+        c = dm_fat_next(v, c, v->active_copy);
         if (!clus_ok(v, c))
             return -1;
     }
@@ -605,7 +601,7 @@ int32_t dm_fat_read(dm_fat *v, const dm_fat_dirent *f, uint32_t offset, void *bu
         if (pos >= cb && done < len)
         {
             pos = 0;
-            c = dm_fat_next(v, c, 0);
+            c = dm_fat_next(v, c, v->active_copy);
         }
     }
     return (int32_t)done;
@@ -635,7 +631,7 @@ int32_t dm_fat_fread(dm_fat_file *f, void *buf, uint32_t len)
         uint32_t in_clus = f->pos % v->cluster_bytes;
         if (in_clus == 0 && f->pos > 0)
         {
-            uint32_t n = dm_fat_next(v, f->cluster, 0);
+            uint32_t n = dm_fat_next(v, f->cluster, v->active_copy);
             if (!clus_ok(v, n))
             {
                 f->error = true;
@@ -687,7 +683,7 @@ bool dm_fat_count(dm_fat *v, dm_fat_usage *u, dm_progress_fn cb, void *ctx)
     uint32_t last = v->num_clusters + 2;
     for (uint32_t c = 2; c < last; c++)
     {
-        uint32_t n = dm_fat_next(v, c, 0);
+        uint32_t n = dm_fat_next(v, c, v->active_copy);
         if (n == DM_FAT_ERR)
         {
             u->io_error = true;
@@ -859,7 +855,7 @@ static uint32_t walk_chain(dm_fat *v, uint8_t *bm, uint32_t start, dm_chk_result
             *broken = true;
             break;
         }
-        uint32_t n = dm_fat_next(v, c, 0);
+        uint32_t n = dm_fat_next(v, c, v->active_copy);
         if (n == DM_FAT_ERR)
         {
             r->dir_errors++;
@@ -1061,7 +1057,7 @@ bool dm_fat_check(dm_fat *v, const dm_chk_opts *o, dm_chk_result *r)
         uint8_t *tgt = (uint8_t *)calloc(1, bm_bytes);
         for (uint32_t c = 2; c < nbits; c++)
         {
-            uint32_t n = dm_fat_next(v, c, 0);
+            uint32_t n = dm_fat_next(v, c, v->active_copy);
             if (n == DM_FAT_ERR)
                 break;
             if (n == DM_FAT_BAD)
@@ -1089,7 +1085,7 @@ bool dm_fat_check(dm_fat *v, const dm_chk_opts *o, dm_chk_result *r)
             {
                 if ((bm[c >> 3] & (1u << (c & 7))) || (tgt[c >> 3] & (1u << (c & 7))))
                     continue;
-                uint32_t n = dm_fat_next(v, c, 0);
+                uint32_t n = dm_fat_next(v, c, v->active_copy);
                 if (n != 0 && n != 1 && n != DM_FAT_BAD && n != DM_FAT_ERR && !(n >= 0x0FFFFFF0u && n <= 0x0FFFFFF6u))
                     r->lost_chains++;
             }
@@ -1101,6 +1097,15 @@ bool dm_fat_check(dm_fat *v, const dm_chk_opts *o, dm_chk_result *r)
         dm_fat_usage u;
         if (dm_fat_count(v, &u, NULL, NULL))
             r->bad_clusters = u.bad_clusters;
+    }
+    if (o && o->keep_refmap)
+    {
+        *o->keep_refmap = NULL;
+        if (bm && !r->cancelled && !r->truncated)
+        {
+            *o->keep_refmap = bm;
+            bm = NULL;
+        }
     }
     free(bm);
     if (cb)

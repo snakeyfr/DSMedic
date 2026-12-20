@@ -27,7 +27,7 @@ static void splash_draw(const char *status, int beat)
     for (unsigned i = 1; i < sizeof(wave); i++)
         ui_line(SCR_BOT, x + (int)(i - 1) * 4, y0 + wave[i - 1], x + (int)i * 4, y0 + wave[i], C_PINK);
     ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 112, C_TEXT, status);
-    ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 170, C_DIMMER, "Read-only diagnostics " G_BULLET " nothing is changed");
+    ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 170, C_DIMMER, "Checks only read " G_BULLET " repairs ask first");
 }
 
 // ---------------------------------------------------------------------------
@@ -36,6 +36,7 @@ static void splash_draw(const char *status, int beat)
 typedef enum
 {
     M_QUICK,
+    M_REPAIR,
     M_NAND,
     M_STORAGE,
     M_SPEED,
@@ -88,6 +89,10 @@ static void build_menu(void)
                  "Checks firmware, battery, clock, memory, the SD card and the NAND in about a minute, then shows "
                  "an overall health score.",
                  -1);
+    add_item(M_REPAIR, "Repair Mode",
+             "Fixes problems the checks find: file system errors on the card and the NAND, a damaged settings copy, "
+             "the clock and stuck pixels. Explains and asks before every change.",
+             -1);
     if (!A.basic)
         add_item(M_NAND, "NAND Health",
                  "Reads the whole internal NAND (read-only): partitions, file systems, system files, title hashes, "
@@ -269,10 +274,9 @@ static void about(void)
 {
     char t[600];
     snprintf(t, sizeof(t),
-             "DS Medic %s - %s\nA health checker for the Nintendo DS, DS Lite and DSi, inspired by WiiMedic.\n\n"
-             "DS Medic never writes to the NAND or the firmware. Only its own folder (DSMedic) on the card is "
-             "written: reports, the speed test file (deleted after use) and the battery log.\n\nBuilt with "
-             "%s (libnds, DSWiFi). Fonts: X11 misc-fixed (public domain).",
+             "DS Medic %s - %s\nA DS, DS Lite and DSi health checker, inspired by WiiMedic.\n\nThe checks only "
+             "read. Repair Mode asks before every change, keeps undo data, verifies its work and undoes a failed "
+             "repair. Use it at your own risk.\n\nBuilt with %s (libnds, DSWiFi). Fonts: X11 misc-fixed.",
              DM_VERSION_STR, DM_EDITION_NAME, DM_SDK_VERSION);
     msg_box("About DS Medic", t);
 }
@@ -307,6 +311,9 @@ static void main_menu(void)
         {
         case M_QUICK:
             quick_check();
+            break;
+        case M_REPAIR:
+            repair_mode();
             break;
         case M_NAND:
             if (run_nand(A.thorough || A.hash_dsiware))
@@ -406,6 +413,7 @@ int main(int argc, char **argv)
     }
     if (A.basic)
         basic_notice();
+    repair_startup_check(); // an interrupted repair is undone first
     main_menu();
     plat_exit();
     return 0;

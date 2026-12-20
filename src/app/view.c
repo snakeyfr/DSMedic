@@ -283,7 +283,10 @@ static void draw_bottom(dm_section *const *secs, int n, int idx, bool can_rerun)
     bot_button(66, 138, 56, 34, G_DOWN " Down", false);
     bot_button(126, 138, 60, 34, can_rerun ? (s->ran ? "Run again" : "Run") : "-", can_rerun && !s->ran);
     bot_button(190, 138, 60, 34, "Back", false);
-    bot_footer(n > 1 ? "Up/Dn: scroll  L/R: page  X: run  B: back" : "Up/Down: scroll  X: run again  B: back");
+    if (can_rerun)
+        bot_footer(n > 1 ? "Up/Dn: scroll  L/R: page  X: run  B: back" : "Up/Down: scroll  X: run again  B: back");
+    else
+        bot_footer(n > 1 ? "Up/Dn: scroll  L/R: page  B: back" : "Up/Down: scroll  B: back");
 }
 
 void view_sections(dm_section *const *secs, int n, int start, void (*rerun)(int idx))

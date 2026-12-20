@@ -627,13 +627,16 @@ struct Options
     u64 sd_mb = 64;
     long max_frames = 400000;
     bool jit = true;
+    bool fw_bad_copy = false; // settings copy B damaged (its CRC no longer matches)
+    bool rtc_reset = false;   // the clock lost power: 2000-01-01 00:00, 12-hour mode
 };
 
 static void usage()
 {
     fprintf(stderr,
             "usage: emu_harness ROM.nds OUTDIR [--sd DIR | --sd-image FILE] [--script FILE]\n"
-            "                   [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]\n");
+            "                   [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]\n"
+            "                   [--fw-bad-copy] [--rtc-reset]\n");
     exit(2);
 }
 
@@ -663,6 +666,10 @@ static Options parse_args(int argc, char **argv)
             o.jit = false;
         else if (a == "--log-all")
             g_log_all = true;
+        else if (a == "--fw-bad-copy")
+            o.fw_bad_copy = true;
+        else if (a == "--rtc-reset")
+            o.rtc_reset = true;
         else if (a.size() > 1 && a[0] == '-')
             usage();
         else
@@ -924,6 +931,17 @@ int main(int argc, char **argv)
         nds->Reset();
         // fixed clock so runs are repeatable
         nds->RTC.SetDateTime(2026, 12, 20, 12, 0, 0);
+        if (o.rtc_reset)
+        {
+            nds->RTC.SetDateTime(2000, 1, 1, 0, 0, 0);
+            RTC::StateData st;
+            nds->RTC.GetState(st);
+            st.StatusReg1 = 0x80; // power-loss flag, 12-hour mode
+            nds->RTC.SetState(st);
+        }
+        // faults go in after Reset(), which recomputes the firmware checksums
+        if (o.fw_bad_copy)
+            nds->GetFirmware().GetUserData()[1].Bytes[0x02] ^= 0x01; // only in memory: never saved
         std::string romname = fs::path(o.rom).filename().string();
         if (nds->NeedsDirectBoot())
             nds->SetupDirectBoot(romname);

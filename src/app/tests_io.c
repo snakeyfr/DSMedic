@@ -469,10 +469,12 @@ static void display_run(void)
             sec_warn(s, 20, "Several dead/stuck pixels reported");
         else
             sec_warn(s, 8, "A few dead/stuck pixels reported");
-        sec_note(s, "Dead pixels cannot be repaired, only by replacing the screen. Stuck pixels sometimes recover.");
+        sec_note(s, "Dead pixels cannot be repaired, only by replacing the screen. Stuck pixels sometimes recover: "
+                    "try the Stuck Pixel Fixer in Repair Mode.");
     }
     else
         sec_pass(s, "No dead or stuck pixels reported");
+    A.pixels_reported = pixels;
     bool faults = ask_yes_no("Display test",
                              "Did any pattern show lines, wrong or missing colours, flicker or a shifted image?",
                              "Yes", "No");

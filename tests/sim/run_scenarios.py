@@ -31,6 +31,7 @@ import time
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+KEEP = False
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 IMG = os.path.join(ROOT, "build", "testimg")
 
@@ -124,7 +125,7 @@ def card_empty(root):
 # ---------------------------------------------------------------------------
 # scripted user
 
-FULL_MENU = ["quick", "nand", "storage", "speed", "firmware", "power", "clock", "memory", "touch", "buttons",
+FULL_MENU = ["quick", "repair", "nand", "storage", "speed", "firmware", "power", "clock", "memory", "touch", "buttons",
              "display", "audio", "cameras", "wifi", "network", "setup", "slots", "sysinfo", "report", "settings",
              "about", "exit"]
 BASIC_MENU = [m for m in FULL_MENU if m not in ("nand", "cameras")]
@@ -184,8 +185,15 @@ class Script:
             self.shot(shot)
         return self.press("B")
 
-    def quick_check(self, shot="quick_results"):
-        self.menu("quick").until("results", 200000).shot(shot)
+    def quick_check(self, shot="quick_results", offer=None):
+        """offer: the key that answers the Repair Mode offer shown when the checks find something to repair
+        (A = open Repair Mode, B = see the results)."""
+        self.menu("quick")
+        if offer:
+            self.until("ask Problems found", 200000).shot(shot + "_offer").press(offer)
+            if offer == "A":
+                return self
+        self.until("results", 200000).shot(shot)
         return self
 
     def save_report(self, exists=None):
@@ -195,11 +203,14 @@ class Script:
             self.until("ask3 Report already exists").shot("report_exists").press(exists)
         return self.until("msg Report saved").shot("report_saved").press("A").until("results")
 
-    def full_report(self, thorough=False, exists=None):
+    def full_report(self, thorough=False, exists=None, offer=None):
         self.menu("report").until("ask Generate Full Report").press("A" if thorough else "B")
         if exists:
             self.until("ask3 Report already exists", 400000).press(exists)
-        self.until("msg Report saved", 400000).press("A").until("results").shot("full_report_results")
+        self.until("msg Report saved", 400000).press("A")
+        if offer:
+            self.until("ask Problems found").press(offer)
+        self.until("results").shot("full_report_results")
         return self.press("B")
 
     def sysinfo(self, shots=True):
@@ -382,6 +393,14 @@ class Checker:
         found = re.search(pattern, body, re.I | re.M) is not None
         return self.ok(found == present, f"{where} {'contains' if present else 'lacks'} /{pattern}/")
 
+    def sec_text(self, title, pattern, present=True):
+        """Like text(), but only inside one section of sections.txt ("[Title] ..." up to the next section)."""
+        m = re.search(r"^\[" + re.escape(title) + r"\].*?(?=^\[|\Z)", self.r.sections, re.M | re.S)
+        body = m.group(0) if m else ""
+        found = re.search(pattern, body, re.I | re.M) is not None
+        return self.ok(m is not None and found == present,
+                       f"[{title}] {'contains' if present else 'lacks'} /{pattern}/" + ("" if m else " (no section)"))
+
     def report_saved(self):
         return self.ok(self.r.report is not None and len(self.r.report) > 2000,
                        "DSMedic/DSMedic_Report.txt written (%d bytes)" % len(self.r.report or ""))
@@ -402,6 +421,32 @@ class Checker:
         return self.ok(not lines, "no text cut off at the screen edges or drawn with missing glyphs" +
                        (f" ({len(lines)} cases)" if lines else ""))
 
+    def card_text(self, rel, pattern, present=True, count=None):
+        p = os.path.join(self.r.card, rel)
+        body = open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else ""
+        n = len(re.findall(pattern, body, re.I | re.M))
+        if count is not None:
+            return self.ok(n == count, f"{rel} has /{pattern}/ {count} time(s) (got {n})")
+        return self.ok((n > 0) == present, f"{rel} {'contains' if present else 'lacks'} /{pattern}/")
+
+    def fsck(self, key):
+        """The FAT volume in a disk image passes fsck.fat -n (dosfstools)."""
+        img = self.r.imgs.get(key)
+        if not img:
+            return self.ok(False, f"fsck {key}: no image")
+        rc, out = fsck_fat(img, os.path.join(self.r.dir, "img", key + ".part"))
+        if rc != 0:
+            with open(os.path.join(self.r.dir, f"fsck_{key}.txt"), "w") as f:
+                f.write(out)
+        return self.ok(rc == 0, f"fsck.fat finds no problem in the {key} image" +
+                       ("" if rc == 0 else f" (exit {rc}: {out.strip().splitlines()[-1] if out.strip() else ''})"))
+
+    def image_unchanged(self, key):
+        """The disk image is byte for byte what it was before the run (after a rollback)."""
+        img, ref = self.r.imgs.get(key), self.r.imgs.get(key + "_orig")
+        same = img and ref and files_equal(img, ref)
+        return self.ok(same, f"{key} image identical to before the repair")
+
     def no_sanitizer_errors(self):
         bad = re.search(r"runtime error|AddressSanitizer|LeakSanitizer|UndefinedBehavior", self.r.stderr)
         return self.ok(bad is None, "no sanitizer reports" + ("" if bad is None else f": {bad.group(0)}"))
@@ -414,10 +459,14 @@ SCENARIOS = []
 
 
 def scenario(name, edition, profile, card, sd="fat32_small.img", nand="dsinand.img", args=(), basic=False,
-             seed=None, desc=""):
+             seed=None, desc="", writable=False, prep=None, args2=None):
+    """writable: the scenario works on copies of the disk images (repairs write to them).
+    prep(ctx): makes faults in those copies or adds files to the card before the run.
+    args2: options of a second run on the same card and images (set "script2" on the scenario)."""
     def deco(fn):
         SCENARIOS.append(dict(name=name, edition=edition, profile=profile, card=card, sd=sd, nand=nand,
-                              args=list(args), basic=basic, script_fn=fn, seed=seed, desc=desc))
+                              args=list(args), basic=basic, script_fn=fn, seed=seed, desc=desc,
+                              writable=writable, prep=prep, args2=None if args2 is None else list(args2)))
         return fn
     return deco
 
@@ -551,7 +600,12 @@ SCENARIOS[-1]["check"] = _check
           desc="Fault injection: stopped clock, firmware CRC error, damaged NAND with Unlaunch, almost empty "
                "battery, damaged TWiLight files, dead cameras and microphone")
 def _(s):
-    s.boot().quick_check().save_report()
+    s.boot().quick_check(offer="A")
+    s.until("msg Repair Mode").shot("repair_intro").press("A")
+    s.until("repair list").shot("repair_list")
+    s.press("A").until("repair detail").shot("repair_detail").press("B")
+    s.until("repair list").press("DOWN").press("DOWN").press("DOWN").shot("repair_list_tip")
+    s.press("B").until("results").shot("quick_results").save_report()
     s.press("B")
     s.menu("cameras").until("camera_inner_start").until("camera", 2000).shot("camera_dead").press("B")
     s.menu("audio").until("ask Audio test").press("A")
@@ -577,6 +631,8 @@ def _check(c):
     c.text(r"no sound|microphone")
     c.overall(0, 79)
     c.report_saved()
+    for n in ["quick_results_offer", "repair_intro", "repair_list", "repair_detail", "repair_list_tip"]:
+        c.screen(n)
 
 
 SCENARIOS[-1]["check"] = _check
@@ -997,6 +1053,692 @@ SCENARIOS[-1]["check"] = _check
 
 
 # ---------------------------------------------------------------------------
+# Repair Mode scenarios (they write to copies of the disk images)
+
+
+def repair_open(s, index=0):
+    """Repair Mode list -> item -> detail -> go ahead."""
+    s.until("repair list")
+    for _ in range(index):
+        s.press("DOWN")
+    return s.press("A").until("repair detail").press("A")
+
+
+def card_repair(s, shot=None, result="Repaired"):
+    """A card repair from its detail screen: warning, plan, confirmation, result."""
+    s.until("warning").press("A")
+    s.until("ask Start the repair?").press("A")
+    s.until(f"msg {result}", 200000)
+    if shot:
+        s.shot(shot)
+    return s.press("A")
+
+
+def enter_from_offer(s):
+    s.until("msg Repair Mode").shot("repair_intro").press("A")
+    return s.until("repair list")
+
+
+def nand_backup_prep(ctx):
+    fake_nand_backup(ctx["nand"], os.path.join(ctx["card"], "nand_dsi_backup.bin"))
+
+
+def check_twlcfg_fixed(c):
+    fi = FatImage(c.r.imgs["nand"], NAND_MAIN)
+    a, b = fi.read_file("/shared1/TWLCFG0.dat"), fi.read_file("/shared1/TWLCFG1.dat")
+    c.ok(a is not None and a == b and b.count(0xFF) < len(b), "TWLCFG1.dat on the NAND image now equals TWLCFG0.dat")
+    rc, out = fsck_fat(c.r.imgs["nand"], os.path.join(c.r.dir, "img", "nand.part"), lba=NAND_MAIN)
+    c.ok(rc == 0, "fsck.fat finds no problem in the NAND's main partition" + ("" if rc == 0 else f": {out[-300:]}"))
+
+
+# R1 ------------------------------------------------------------------------
+@scenario("twl_repair_nand", "twl", "dsi", card_twl, nand="dsinand_unl.img", writable=True, prep=nand_backup_prep,
+          desc="Repair Mode: blank TWLCFG1.dat on the NAND. The NOT-responsible warning needs L+R+A (A alone and B "
+               "do nothing), the NAND backup is found, the file is rebuilt from its twin and checked again")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s).shot("repair_list")
+    s.press("A").until("repair detail").shot("repair_detail").press("A")
+    s.until("warning strong").shot("warning_nand").press("A").wait(5).shot("warning_hint")
+    s.press("B").until("repair list")  # cancelled: nothing written
+    repair_open(s)
+    s.until("warning strong").press("L+R+A")
+    s.until("msg NAND backup found").shot("backup_found").press("A")
+    s.until("ask Start the repair?").shot("confirm").press("A")
+    s.until("msg Repaired", 200000).shot("repaired").press("A")
+    s.until("repair list").shot("repair_list_after").press("UP").until("repair list").press("A")
+    s.until("repairs").shot("repair_log").press("B")
+    s.until("repair list").press("B")
+    s.until("results").save_report()
+    s.press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.sec_text("NAND Health", r"Blank/erased: /shared1/TWLCFG1\.dat", present=False)
+    c.sec_text("NAND Health", r"Missing: /sys/TWLFontTable\.dat")  # no twin: advice only, left alone
+    c.text(r"^\[Repair Mode\]", "report")
+    c.text(r"TWLCFG1\.dat blank: repaired and verified", "report")
+    c.card_text("DSMedic/repair_log.txt", r"TWLCFG1\.dat blank: repaired and verified", count=1)
+    c.file("DSMedic/undo.jnl")
+    check_twlcfg_fixed(c)
+    for n in ["repair_list", "repair_detail", "warning_nand", "warning_hint", "backup_found", "confirm", "repaired",
+              "repair_list_after", "repair_log"]:
+        c.screen(n)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R2 ------------------------------------------------------------------------
+@scenario("twl_repair_nand_backup", "twl", "dsi", card_twl, nand="dsinand_unl.img", writable=True,
+          desc="NAND repair without a NAND backup on the card: DS Medic makes one first (read back and checked), "
+               "then repairs")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    s.until("warning strong").press("L+R+A")
+    s.until("ask NAND backup needed").shot("backup_needed").press("A")
+    s.until("msg NAND backup saved", 390000).shot("backup_saved").press("A")
+    s.until("ask Start the repair?").press("A")
+    s.until("msg Repaired", 200000).press("A")
+    s.until("repair list").press("B")
+    s.until("results").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    p = os.path.join(c.r.card, "DSMedic", "nand_backup.bin")
+    ok = os.path.exists(p) and os.path.getsize(p) == 0xF000040
+    c.ok(ok, "DSMedic/nand_backup.bin is a complete no$gba-style backup (0xF000040 bytes)")
+    if ok:
+        with open(p, "rb") as f, open(c.r.imgs["nand_orig"], "rb") as g:
+            head = bytearray(g.read(16 * 512))
+            for sec in range(16):
+                ks = nand_keystream(sec)
+                for i in range(512):
+                    head[sec * 512 + i] ^= ks[i]
+            c.ok(f.read(16 * 512) == bytes(head), "the backup starts with the raw (encrypted) NAND sectors")
+            f.seek(0xF000000)
+            c.ok(f.read(16) == b"DSi eMMC CID/CPU", "the backup ends with the no$gba footer")
+    c.card_text("DSMedic/repair_log.txt", r"NAND backup")
+    c.card_text("DSMedic/repair_log.txt", r"repaired and verified", count=1)
+    c.sec_text("NAND Health", r"Blank/erased: /shared1/TWLCFG1\.dat", present=False)
+    check_twlcfg_fixed(c)
+    c.screen("backup_needed")
+    c.screen("backup_saved")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R3 ------------------------------------------------------------------------
+@scenario("twl_repair_card", "twl", "dsi", card_twl, writable=True,
+          prep=lambda ctx: card_faults(ctx, ["lost", "fatdiff", "dirty", "fsinfo", "backup"]),
+          desc="SD card with five file system faults (FAT copies differ, not safely removed, FSInfo damaged, "
+               "backup boot sector differs, lost clusters): thorough Full Report, then all five repairs; fsck.fat "
+               "agrees afterwards")
+def _(s):
+    s.boot().menu("report").until("ask Generate Full Report").press("A")
+    s.until("msg Report saved", 400000).press("A")
+    s.until("ask Problems found").shot("offer").press("A")
+    enter_from_offer(s).shot("card_list")
+    for name in ["fatsync", "dirty", "fsinfo", "backupboot", "lost"]:
+        s.until("repair list").press("A").until("repair detail").shot(f"card_{name}").press("A")
+        card_repair(s, shot=f"card_{name}_done")
+    s.until("repair list").shot("card_list_after").press("B")
+    s.until("results").shot("results_after").save_report(exists="A")
+    s.press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    for t in [r"FAT copies differ", r"not safely removed", r"FSInfo sector damaged", r"Backup boot sector differs",
+              r"lost cluster"]:
+        c.sec_text("Storage / SD Card", t, present=False)
+    c.status("storage", "PASS", "WARN", min_score=90)  # the one warning left: a FAT32 volume this small
+    c.sec_text("Repair Mode", r"SD card: lost clusters: repaired and verified")
+    c.card_text("DSMedic/repair_log.txt", r"repaired and verified", count=5)
+    c.text(r"^\[Repair Mode\]", "report")
+    c.fsck("sd")
+    for n in ["offer", "card_list", "card_fatsync", "card_dirty_done", "card_lost_done", "card_list_after"]:
+        c.screen(n)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+def dirty_card(ctx):
+    card_faults(ctx, ["dirty"])
+
+
+# R4 ------------------------------------------------------------------------
+@scenario("twl_repair_card_retry", "twl", "dsi", card_twl, writable=True, prep=dirty_card, args=["--fail-write", "2:2"],
+          desc="A card write fails twice (so the retry fails too): the first sector is put back, the user is told, "
+               "and the repair works when tried again")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    card_repair(s, shot="put_back", result="Failed - put back")
+    repair_open(s)
+    card_repair(s, shot="repaired")
+    s.until("repair list").press("B")
+    s.until("results").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.card_text("DSMedic/repair_log.txt", r"write failed .*everything put back", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"repaired and verified", count=1)
+    c.sec_text("Storage / SD Card", r"not safely removed", present=False)
+    c.fsck("sd")
+    c.screen("put_back")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R5 ------------------------------------------------------------------------
+@scenario("twl_repair_card_corrupt", "twl", "dsi", card_twl, writable=True, prep=dirty_card,
+          args=["--corrupt-write", "2:2"],
+          desc="A card write stores wrong data twice: the read-back catches it and the card is put back exactly "
+               "as it was, byte for byte")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    card_repair(s, shot="put_back", result="Failed - put back")
+    s.until("repair list").press("B")
+    s.until("results").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.image_unchanged("sd")
+    c.card_text("DSMedic/repair_log.txt", r"everything put back", count=1)
+    c.sec_text("Storage / SD Card", r"not safely removed")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R6 ------------------------------------------------------------------------
+@scenario("twl_repair_card_damaged", "twl", "dsi", card_twl, writable=True, prep=dirty_card,
+          args=["--fail-write", "2", "--fail-restore"], args2=[],
+          desc="The card stops taking writes in the middle of a repair, so even the rollback fails: the user is "
+               "warned, a retry fails too, and the next start of DS Medic puts everything back")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    card_repair(s, shot="repair_failed", result="Repair failed")
+    s.until("ask Repair failed").shot("retry").press("A")
+    s.until("ask Repair failed").press("B")
+    s.until("repair list").press("B")
+    s.until("results").press("B")
+    return s.exit()
+
+
+def _second(s):
+    s.until("ask Interrupted repair").shot("interrupted").press("A")
+    s.until("msg Repair undone").shot("undone").press("A")
+    s.until("DS Medic")
+    return s.exit()
+
+
+def _check(c):
+    c.ok(c.r.first is not None and c.r.first.code == 0, "first run exits normally")
+    c.exit_ok()
+    c.image_unchanged("sd")
+    c.card_text("DSMedic/repair_log.txt", r"rollback was incomplete", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"Interrupted repair undone", count=1)
+    c.screen("interrupted")
+    c.screen("undone")
+
+
+SCENARIOS[-1]["check"] = _check
+SCENARIOS[-1]["script2"] = _second
+
+
+# R7 ------------------------------------------------------------------------
+@scenario("twl_repair_card_powercut", "twl", "dsi", card_twl, writable=True, prep=dirty_card,
+          args=["--cut-power", "2"], args2=[],
+          desc="The power fails half-way through writing a sector: at the next start DS Medic puts the card back "
+               "exactly as it was")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    s.until("warning").press("A")
+    s.until("ask Start the repair?").press("A")
+    return s.wait(2000)  # the power cut ends the run
+
+
+def _check(c):
+    c.ok(c.r.first is not None and c.r.first.code == 3, "first run ends with the power cut (exit 3, got %s)" %
+         (c.r.first.code if c.r.first else None))
+    c.exit_ok()
+    c.image_unchanged("sd")
+    c.card_text("DSMedic/repair_log.txt", r"Interrupted repair undone \(.*\): \d+ sector\(s\) put back and verified", count=1)
+    c.screen("interrupted")
+
+
+SCENARIOS[-1]["check"] = _check
+SCENARIOS[-1]["script2"] = _second
+
+
+# R8 ------------------------------------------------------------------------
+@scenario("twl_repair_card_postcheck", "twl", "dsi", card_twl, writable=True, prep=dirty_card,
+          args=["--fault", "post-check"],
+          desc="The check after a repair fails: the repair is undone at once and the card is exactly as before")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    card_repair(s, shot="undone", result="Repair undone")
+    s.until("repair list").press("B")
+    s.until("results").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.image_unchanged("sd")
+    c.card_text("DSMedic/repair_log.txt", r"check after the repair failed .*everything put back", count=1)
+    c.screen("undone")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R9 ------------------------------------------------------------------------
+@scenario("twl_repair_clock", "twl", "dsi", card_twl, args=["--rtc-reset"],
+          desc="Clock reset to 2000-01-01: the date is set in the clock editor, written, read back and checked "
+               "that it keeps counting")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    s.until("clock editor").shot("clock_editor")
+    for k in ["RIGHT", "RIGHT", "RIGHT", "UP", "UP"]:  # hour + 2
+        s.press(k)
+    s.until("clock editor").shot("clock_editor_changed").press("A")
+    s.until("ask Set the clock").press("A")
+    s.until("msg Clock set", 200000).shot("clock_set").press("A")
+    s.until("repair list").press("B")
+    s.until("results").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.status("clock", "PASS", "INFO")
+    c.card_text("DSMedic/repair_log.txt", r"clock set to \d{4}-\d\d-\d\d 14:00 and checked", count=1)
+    c.screen("clock_editor")
+    c.screen("clock_set")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R10 -----------------------------------------------------------------------
+@scenario("twl_repair_clock_fail", "twl", "dsi", card_twl, args=["--rtc-reset", "--rtc-write-fail"],
+          desc="The clock chip ignores the new time: DS Medic notices on read-back and puts the old settings back")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    s.until("clock editor").press("A")
+    s.until("ask Set the clock").press("A")
+    s.until("msg Failed - put back", 200000).shot("clock_put_back").press("A")
+    s.until("repair list").press("B")
+    s.until("results").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.card_text("DSMedic/repair_log.txt", r"setting the clock failed .*old settings put back", count=1)
+    c.screen("clock_put_back")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R11 -----------------------------------------------------------------------
+@scenario("twl_repair_firmware", "twl", "dsi", card_twl, args=["--fw-bad-copy"],
+          desc="One firmware settings copy damaged: L+R+A warning, firmware backup on the card, the copy is "
+               "rebuilt from the good one and both read back intact")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    s.until("warning strong").shot("warning_fw").press("L+R+A")
+    s.until("ask Start the repair?").shot("confirm_fw").press("A")
+    s.until("msg Repaired", 200000).shot("fw_repaired").press("A")
+    s.until("repair list").press("B")
+    s.until("results").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.sec_text("Firmware & Settings", r"One settings copy is damaged", present=False)
+    c.status("firmware", "PASS", "INFO", "WARN")
+    c.file("DSMedic/firmware_backup.bin")
+    c.card_text("DSMedic/repair_log.txt", r"settings copy . rebuilt from copy . and verified", count=1)
+    c.screen("warning_fw")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R12 -----------------------------------------------------------------------
+@scenario("twl_repair_firmware_fail", "twl", "dsi", card_twl, args=["--fw-bad-copy", "--fw-write-fail"],
+          desc="The flash chip fails the page write half-way: the damaged copy is put back as it was and the good "
+               "copy is never touched")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    s.until("warning strong").press("L+R+A")
+    s.until("ask Start the repair?").press("A")
+    s.until("msg Failed - put back", 200000).shot("fw_put_back").press("A")
+    s.until("repair list").press("B")
+    s.until("results").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.sec_text("Firmware & Settings", r"One settings copy is damaged")
+    c.card_text("DSMedic/repair_log.txt", r"write failed .*old data put back", count=1)
+    c.screen("fw_put_back")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R13 -----------------------------------------------------------------------
+@scenario("twl_repair_pixels", "twl", "dsi", card_twl,
+          desc="Stuck pixels reported in the display test: Repair Mode offers the Stuck Pixel Fixer (warning, "
+               "settings, square placed over the pixel, flashing, stopped early with B)")
+def _(s):
+    s.boot().display(answers=("A", "B", "B", "B"))
+    s.menu("repair")
+    enter_from_offer(s).shot("pixel_list")
+    repair_open(s)
+    s.until("pixel warning").shot("pixel_warning").press("A")
+    s.until("pixel settings").press("DOWN").press("RIGHT").until("pixel settings").shot("pixel_settings").press("A")
+    s.until("pixel place").press("RIGHT").press("RIGHT").press("X").wait(20).shot("pixel_place").press("A")
+    s.until("pixel run").wait(30).shot("pixel_run").wait(120).press("B")
+    s.until("ask Stuck Pixel Fixer").shot("pixel_ask").press("A")
+    s.until("msg Pixel recovered").press("A")
+    s.until("repair list").shot("pixel_done").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.card_text("DSMedic/repair_log.txt", r"Stuck Pixel Fixer: Top screen, small square .*recovered", count=1)
+    for n in ["pixel_list", "pixel_warning", "pixel_settings", "pixel_place", "pixel_run", "pixel_ask", "pixel_done"]:
+        c.screen(n)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R14 -----------------------------------------------------------------------
+@scenario("pico_dslite_repair", "pico", "dslite", card_pico, basic=True,
+          desc="Repair Mode on a DS Lite before any check: it offers to run the checks first, then lists what "
+               "applies (no NAND on a DS Lite)")
+def _(s):
+    s.boot().menu("repair")
+    s.until("ask Repair Mode").shot("run_checks_first").press("A")
+    s.until("msg Repair Mode", 200000).press("A")
+    s.until("repair list").shot("dslite_list").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.status("firmware", "PASS", "INFO", "WARN")
+    c.not_ran("nand")
+    c.screen("run_checks_first")
+    c.screen("dslite_list")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# disk images for the repair scenarios: copies of the test images with faults
+
+
+def sparse_copy(src, dst):
+    subprocess.run(["cp", "--sparse=always", src, dst], check=True)
+    return dst
+
+
+def files_equal(a, b):
+    if os.path.getsize(a) != os.path.getsize(b):
+        return False
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        while True:
+            x, y = fa.read(1 << 20), fb.read(1 << 20)
+            if x != y:
+                return False
+            if not x:
+                return True
+
+
+class FatImage:
+    """Just enough of FAT16/FAT32 to damage a copy of a test image the way real cards get damaged."""
+
+    def __init__(self, path, lba=None):
+        self.path = path
+        with open(path, "rb") as f:
+            s0 = f.read(512)
+            if lba is None:
+                vbr = s0[0] in (0xEB, 0xE9) and (s0[0x36:0x39] == b"FAT" or s0[0x52:0x57] == b"FAT32")
+                lba = 0 if vbr else struct.unpack_from("<I", s0, 0x1C6)[0]
+            f.seek(lba * 512)
+            b = f.read(512)
+        self.lba = lba
+        self.spc = b[13]
+        self.res = struct.unpack_from("<H", b, 14)[0]
+        self.nf = b[16]
+        root_ent = struct.unpack_from("<H", b, 17)[0]
+        tot = struct.unpack_from("<H", b, 19)[0] or struct.unpack_from("<I", b, 32)[0]
+        fsz16 = struct.unpack_from("<H", b, 22)[0]
+        self.fat32 = fsz16 == 0
+        self.fsz = fsz16 or struct.unpack_from("<I", b, 36)[0]
+        self.fsinfo = struct.unpack_from("<H", b, 48)[0] if self.fat32 else 0
+        self.bkboot = struct.unpack_from("<H", b, 50)[0] if self.fat32 else 0
+        self.root_cluster = struct.unpack_from("<I", b, 44)[0] if self.fat32 else 0
+        self.fat_lba = lba + self.res
+        self.root_lba = self.fat_lba + self.nf * self.fsz
+        self.root_secs = (root_ent * 32 + 511) // 512
+        self.data_lba = self.root_lba + self.root_secs
+        self.tot = tot
+        self.nclus = (tot - (self.data_lba - lba)) // self.spc
+
+    def _pos(self, copy, cl):
+        w = 4 if self.fat32 else 2
+        return (self.fat_lba + copy * self.fsz) * 512 + cl * w, w
+
+    def get(self, cl, copy=0):
+        pos, w = self._pos(copy, cl)
+        with open(self.path, "rb") as f:
+            f.seek(pos)
+            v = int.from_bytes(f.read(w), "little")
+        return v & 0x0FFFFFFF if self.fat32 else v
+
+    def set(self, cl, val, copies=None):
+        for k in range(self.nf) if copies is None else copies:
+            pos, w = self._pos(k, cl)
+            with open(self.path, "r+b") as f:
+                f.seek(pos)
+                old = int.from_bytes(f.read(w), "little")
+                if self.fat32:
+                    val = (old & 0xF0000000) | (val & 0x0FFFFFFF)
+                f.seek(pos)
+                f.write(val.to_bytes(w, "little"))
+
+    def eoc(self):
+        return 0x0FFFFFFF if self.fat32 else 0xFFFF
+
+    def free(self, n, skip=()):
+        out, cl = [], self.nclus + 1
+        while cl >= 2 and len(out) < n:
+            if cl not in skip and all(self.get(cl, k) == 0 for k in range(self.nf)):
+                out.append(cl)
+            cl -= 1
+        return out
+
+    def chain(self, clusters, copies=None):
+        for a, b in zip(clusters, clusters[1:] + [None]):
+            self.set(a, b if b else self.eoc(), copies)
+
+    def poke(self, lba, off, data):
+        with open(self.path, "r+b") as f:
+            f.seek(lba * 512 + off)
+            f.write(data)
+
+    def set_dirty(self):
+        """'Not safely removed': clears the clean-shutdown bit of FAT[1] in every copy."""
+        for k in range(self.nf):
+            pos, w = self._pos(k, 1)
+            with open(self.path, "r+b") as f:
+                f.seek(pos)
+                v = bytearray(f.read(w))
+                v[w - 1] &= 0xF7 if self.fat32 else 0x7F
+                f.seek(pos)
+                f.write(v)
+
+    def break_fsinfo(self):
+        self.poke(self.lba + self.fsinfo, 0, b"XXXX")
+
+    def break_backup_boot(self):
+        self.poke(self.lba + self.bkboot, 3, b"BROKEN!!")
+
+    # -- reading files (to check a repair independently of DS Medic) --------
+    def _clusters(self, first):
+        out, c = [], first
+        while 2 <= c <= self.nclus + 1 and len(out) < 100000:
+            out.append(c)
+            c = self.get(c)
+        return out
+
+    def _read_chain(self, first, size=None):
+        data = bytearray()
+        with open(self.path, "rb") as f:
+            for c in self._clusters(first):
+                f.seek((self.data_lba + (c - 2) * self.spc) * 512)
+                data += f.read(self.spc * 512)
+        return bytes(data if size is None else data[:size])
+
+    def _dir_entries(self, first):
+        if first == 0 and not self.fat32:
+            with open(self.path, "rb") as f:
+                f.seek(self.root_lba * 512)
+                raw = f.read(self.root_secs * 512)
+        else:
+            raw = self._read_chain(first or self.root_cluster)
+        for o in range(0, len(raw), 32):
+            e = raw[o:o + 32]
+            if e[0] == 0:
+                break
+            if e[0] == 0xE5 or e[11] == 0x0F or e[11] & 0x08:
+                continue
+            name = e[0:8].decode("latin-1").rstrip()
+            ext = e[8:11].decode("latin-1").rstrip()
+            cl = struct.unpack_from("<H", e, 26)[0] | (struct.unpack_from("<H", e, 20)[0] << 16 if self.fat32 else 0)
+            yield (name + ("." + ext if ext else "")).upper(), e[11], cl, struct.unpack_from("<I", e, 28)[0]
+
+    def read_file(self, path):
+        cl, size = 0, None
+        for part in [p for p in path.upper().split("/") if p]:
+            hit = [e for e in self._dir_entries(cl) if e[0] == part]
+            if not hit:
+                return None
+            _, attr, cl, size = hit[0]
+        return self._read_chain(cl, size) if size else b""
+
+
+def fsck_fat(img, part_path, lba=None):
+    """Runs fsck.fat -n on the FAT volume of a disk image (its partition is copied out first)."""
+    fi = FatImage(img, lba)
+    with open(img, "rb") as f, open(part_path, "wb") as g:
+        f.seek(fi.lba * 512)
+        left = fi.tot * 512
+        while left > 0:
+            b = f.read(min(left, 1 << 20))
+            if not b:
+                break
+            left -= len(b)
+            if b.count(0) == len(b):
+                g.seek(len(b), 1)
+            else:
+                g.write(b)
+        g.truncate()
+    p = subprocess.run(["fsck.fat", "-n", "-v", part_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    os.remove(part_path)
+    return p.returncode, p.stdout.decode(errors="replace")
+
+
+NAND_MAIN = 0x877  # main partition of the test NAND
+
+
+def nand_keystream(sector):
+    """The simulator's stand-in for the console's NAND encryption (plat_host.c)."""
+    x = (0x9E3779B9 ^ (sector * 2654435761)) & 0xFFFFFFFF
+    out = bytearray(512)
+    for i in range(512):
+        x ^= (x << 13) & 0xFFFFFFFF
+        x ^= x >> 17
+        x ^= (x << 5) & 0xFFFFFFFF
+        out[i] = x & 0xFF
+    return out
+
+
+def fake_nand_backup(nand_img, path):
+    """A NAND backup file DS Medic recognises as this console's: the right size and the same first
+    sectors as the raw NAND (the rest is left sparse)."""
+    with open(nand_img, "rb") as f:
+        head = bytearray(f.read(16 * 512))
+    for s in range(16):
+        ks = nand_keystream(s)
+        for i in range(512):
+            head[s * 512 + i] ^= ks[i]
+    with open(path, "wb") as f:
+        f.write(head)
+        f.truncate(0xF000000 + 64)
+
+
+def card_faults(ctx, kinds):
+    """Damages the copy of the SD card image: fatdiff, dirty, fsinfo, backup, lost."""
+    fi = FatImage(ctx["sd"])
+    if "lost" in kinds:
+        fi.chain(fi.free(3))
+    if "fatdiff" in kinds:
+        fi.chain(fi.free(2), copies=[1])
+    if "dirty" in kinds:
+        fi.set_dirty()
+    if "fsinfo" in kinds:
+        fi.break_fsinfo()
+    if "backup" in kinds:
+        fi.break_backup_boot()
+
+
+# ---------------------------------------------------------------------------
 # seeds
 
 def battery_log(kind):
@@ -1061,32 +1803,68 @@ def run_one(sc, bindir, outroot):
     os.makedirs(card)
     sc["card"](card)
     seed_card(card, sc["seed"])
-    script = sc["script_fn"](Script(sc["basic"]))
-    with open(os.path.join(out, "script.txt"), "w") as f:
-        f.write(script.text())
+    imgs = {}
+    sd = os.path.join(IMG, sc["sd"]) if sc["sd"] else None
+    nand = os.path.join(IMG, sc["nand"]) if sc["nand"] and sc["profile"] in ("dsi", "3ds") else None
+    if sc.get("writable"):
+        os.makedirs(os.path.join(out, "img"))
+        if sd:
+            sd = sparse_copy(sd, os.path.join(out, "img", "sd.img"))
+        if nand:
+            nand = sparse_copy(nand, os.path.join(out, "img", "nand.img"))
+    if sc.get("prep"):
+        sc["prep"](dict(out=out, card=card, sd=sd, nand=nand))
+    if sc.get("writable"):
+        # the damaged images as they were before the run, to check rollbacks byte for byte
+        if sd:
+            imgs["sd_orig"] = sparse_copy(sd, os.path.join(out, "img", "sd_orig.img"))
+        if nand:
+            imgs["nand_orig"] = sparse_copy(nand, os.path.join(out, "img", "nand_orig.img"))
+    imgs.update({k: v for k, v in (("sd", sd), ("nand", nand)) if v})
     exe = os.path.join(bindir, "dsmedic_sim_" + sc["edition"])
-    cmd = [exe, "--profile", sc["profile"], "--out", out, "--root", card, "--script",
-           os.path.join(out, "script.txt")]
-    if sc["sd"]:
-        cmd += ["--sd", os.path.join(IMG, sc["sd"])]
-    if sc["nand"] and sc["profile"] in ("dsi", "3ds"):
-        cmd += ["--nand", os.path.join(IMG, sc["nand"])]
-    cmd += sc["args"]
     env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0:abort_on_error=0:halt_on_error=1",
                UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+
+    def sim(run_out, script_fn, args):
+        os.makedirs(run_out, exist_ok=True)
+        script = script_fn(Script(sc["basic"]))
+        with open(os.path.join(run_out, "script.txt"), "w") as f:
+            f.write(script.text())
+        cmd = [exe, "--profile", sc["profile"], "--out", run_out, "--root", card, "--script",
+               os.path.join(run_out, "script.txt")]
+        if sd:
+            cmd += ["--sd", sd]
+        if nand:
+            cmd += ["--nand", nand]
+        if sc.get("writable"):
+            cmd += ["--writable"]
+        cmd += args
+        try:
+            p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=1800)
+            code, err = p.returncode, p.stderr.decode(errors="replace")
+        except subprocess.TimeoutExpired:
+            code, err = -9, "timeout"
+        with open(os.path.join(run_out, "stderr.txt"), "w") as f:
+            f.write(err)
+        for name in os.listdir(run_out):
+            if name.endswith(".png"):
+                recompress_png(os.path.join(run_out, name))
+        return code, err
+
     t0 = time.time()
-    try:
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=1800)
-        code, err = p.returncode, p.stderr.decode(errors="replace")
-    except subprocess.TimeoutExpired:
-        code, err = -9, "timeout"
+    first = None
+    if sc.get("script2"):
+        # two starts of DS Medic on the same card (for example after a power cut)
+        code1, err1 = sim(os.path.join(out, "run1"), sc["script_fn"], sc["args"])
+        first = Run(sc, os.path.join(out, "run1"), code1, 0, err1)
+        code, err = sim(out, sc["script2"], sc["args2"] or [])
+        err = err1 + err
+    else:
+        code, err = sim(out, sc["script_fn"], sc["args"])
     wall = time.time() - t0
-    with open(os.path.join(out, "stderr.txt"), "w") as f:
-        f.write(err)
-    for name in os.listdir(out):
-        if name.endswith(".png"):
-            recompress_png(os.path.join(out, name))
     r = Run(sc, out, code, wall, err)
+    r.first = first
+    r.imgs = imgs
     c = Checker(r)
     c.no_sanitizer_errors()
     c.no_clipped_text()
@@ -1094,6 +1872,14 @@ def run_one(sc, bindir, outroot):
         sc["check"](c)
     except Exception as e:  # a broken check is a failed check
         c.ok(False, f"check raised {type(e).__name__}: {e}")
+    if not KEEP:
+        # the image copies and NAND backups are big: keep them only when asked
+        shutil.rmtree(os.path.join(out, "img"), ignore_errors=True)
+        for dirpath, _, files in os.walk(card):
+            for name in files:
+                p = os.path.join(dirpath, name)
+                if os.path.getsize(p) > 32 << 20:
+                    os.remove(p)
     return r, c
 
 
@@ -1104,7 +1890,10 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--jobs", type=int, default=max(1, min(8, os.cpu_count() or 1)))
+    ap.add_argument("--keep", action="store_true", help="keep the image copies and NAND backups of the repair runs")
     a = ap.parse_args()
+    global KEEP
+    KEEP = a.keep
     if a.list:
         for sc in SCENARIOS:
             print(f"{sc['name']:24} {sc['edition']:5} {sc['profile']:11} {sc['desc']}")

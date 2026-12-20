@@ -17,6 +17,7 @@ Layout of the zip:
 Run "make check-all" first so the test results and screenshots are current;
 missing ones are skipped with a warning.
 """
+import glob
 import os
 import sys
 import zipfile
@@ -28,35 +29,54 @@ ROMS = [("build/DSMedic_Pico.nds", "DSpico/DSMedic_Pico.nds"),
         ("build/DSMedic_TWL.nds", "TWiLightMenu/DSMedic_TWL.nds")]
 
 # (source under build/, name in the zip). sim = DS Medic code run by the PC
-# simulator; emu = the real ROM in melonDS.
+# simulator; emu = the real ROM in melonDS. Screenshots are named by the
+# scenario's shot name: "*_" stands for the number the runner gave it.
 SHOTS = [
-    ("sim/twl_dsi_quick/000_main_menu.png", "01_dsi_main_menu.png"),
-    ("sim/twl_dsi_quick/001_quick_results.png", "02_dsi_quick_health_check.png"),
-    ("sim/twl_dsi_interactive/030_nand_report.png", "03_dsi_nand_health.png"),
-    ("sim/twl_dsi_quick/004_sysinfo_console.png", "04_dsi_system_info_console.png"),
-    ("sim/twl_dsi_quick/005_sysinfo_cpu.png", "05_dsi_system_info_cpu.png"),
-    ("sim/twl_dsi_interactive/006_touch_report.png", "06_dsi_touch_screen.png"),
-    ("sim/twl_dsi_interactive/001_buttons_live.png", "07_dsi_buttons_and_hinge.png"),
-    ("sim/twl_dsi_interactive/008_display_bars.png", "08_dsi_display_colour_bars.png"),
-    ("sim/twl_dsi_interactive/014_mic_loud.png", "09_dsi_microphone.png"),
-    ("sim/twl_dsi_interactive/016_camera_inner.png", "10_dsi_camera.png"),
-    ("sim/twl_dsi_interactive/020_wifi_scan.png", "11_dsi_wifi_scan.png"),
-    ("sim/twl_dsi_interactive/022_network_report.png", "12_dsi_network_test.png"),
-    ("sim/twl_dsi_battery_worn/001_quick_results.png", "13_dsi_worn_battery.png"),
-    ("sim/twl_dsi_faults/001_quick_results.png", "14_dsi_faults_found.png"),
-    ("emu/out/pico_dslite_basic/000_basic_notice.png", "20_dslite_dspico_basic_notice_melonDS.png"),
-    ("emu/out/pico_dslite_basic/002_quick_results.png", "21_dslite_basic_health_check_melonDS.png"),
-    ("emu/out/pico_dslite_basic/004_sysinfo_console.png", "22_dslite_system_info_melonDS.png"),
-    ("emu/out/pico_dslite_interactive/002_touch_accuracy.png", "23_dslite_touch_accuracy_melonDS.png"),
-    ("emu/out/pico_dslite_interactive/017_wifi_scan.png", "24_dslite_wifi_scan_melonDS.png"),
-    ("emu/out/twl_dslite_fat32/005_setup_check.png", "25_dslite_twilight_setup_check_melonDS.png"),
+    ("sim/twl_dsi_quick/*_main_menu.png", "01_dsi_main_menu.png"),
+    ("sim/twl_dsi_quick/*_quick_results.png", "02_dsi_quick_health_check.png"),
+    ("sim/twl_dsi_interactive/*_nand_report.png", "03_dsi_nand_health.png"),
+    ("sim/twl_dsi_quick/*_sysinfo_console.png", "04_dsi_system_info_console.png"),
+    ("sim/twl_dsi_quick/*_sysinfo_cpu.png", "05_dsi_system_info_cpu.png"),
+    ("sim/twl_dsi_interactive/*_touch_report.png", "06_dsi_touch_screen.png"),
+    ("sim/twl_dsi_interactive/*_buttons_live.png", "07_dsi_buttons_and_hinge.png"),
+    ("sim/twl_dsi_interactive/*_display_bars.png", "08_dsi_display_colour_bars.png"),
+    ("sim/twl_dsi_interactive/*_mic_loud.png", "09_dsi_microphone.png"),
+    ("sim/twl_dsi_interactive/*_camera_inner.png", "10_dsi_camera.png"),
+    ("sim/twl_dsi_interactive/*_wifi_scan.png", "11_dsi_wifi_scan.png"),
+    ("sim/twl_dsi_interactive/*_network_report.png", "12_dsi_network_test.png"),
+    ("sim/twl_dsi_battery_worn/*_quick_results.png", "13_dsi_worn_battery.png"),
+    ("sim/twl_dsi_faults/*_quick_results.png", "14_dsi_faults_found.png"),
+    ("sim/twl_repair_card/*_offer.png", "15_repair_mode_offer.png"),
+    ("sim/twl_repair_card/*_card_list.png", "16_repair_mode_list.png"),
+    ("sim/twl_repair_card/*_card_fatsync.png", "17_repair_mode_sd_card_repair.png"),
+    ("sim/twl_repair_nand/*_warning_nand.png", "18_repair_mode_nand_warning.png"),
+    ("sim/twl_repair_nand/*_backup_found.png", "19_repair_mode_nand_backup.png"),
+    ("sim/twl_repair_nand/*_repaired.png", "20_repair_mode_repaired.png"),
+    ("sim/twl_repair_card_retry/*_put_back.png", "21_repair_mode_failed_put_back.png"),
+    ("sim/twl_repair_card_powercut/*_interrupted.png", "22_repair_mode_power_cut_undo.png"),
+    ("sim/twl_repair_clock/*_clock_editor_changed.png", "23_repair_mode_clock.png"),
+    ("sim/twl_repair_pixels/*_pixel_settings.png", "24_stuck_pixel_fixer_settings.png"),
+    ("sim/twl_repair_pixels/*_pixel_place.png", "25_stuck_pixel_fixer_place.png"),
+    ("emu/out/pico_dslite_basic/*_basic_notice.png", "30_dslite_dspico_basic_notice_melonDS.png"),
+    ("emu/out/pico_dslite_basic/*_quick_results.png", "31_dslite_basic_health_check_melonDS.png"),
+    ("emu/out/pico_dslite_basic/*_sysinfo_console.png", "32_dslite_system_info_melonDS.png"),
+    ("emu/out/pico_dslite_interactive/*_touch_accuracy.png", "33_dslite_touch_accuracy_melonDS.png"),
+    ("emu/out/pico_dslite_interactive/*_wifi_scan.png", "34_dslite_wifi_scan_melonDS.png"),
+    ("emu/out/twl_dslite_fat32/*_setup_check.png", "35_dslite_twilight_setup_check_melonDS.png"),
+    ("emu/out/pico_dslite_repair_fw_clock/*_repair_list.png", "36_dslite_repair_mode_melonDS.png"),
+    ("emu/out/pico_dslite_repair_fw_clock/*_warning_fw.png", "37_dslite_firmware_repair_warning_melonDS.png"),
+    ("emu/out/twl_dslite_repair_card/*_repair_list_after.png", "38_dslite_card_repaired_melonDS.png"),
 ]
 
 REPORTS = [
     ("sim/twl_dsi_quick/card/DSMedic/DSMedic_Report.txt", "DSi_TWiLight_simulated.txt"),
     ("sim/twl_dsi_faults/card/DSMedic/DSMedic_Report.txt", "DSi_with_faults_simulated.txt"),
+    ("sim/twl_repair_card/card/DSMedic/DSMedic_Report.txt", "DSi_after_Repair_Mode_simulated.txt"),
+    ("sim/twl_repair_card/card/DSMedic/repair_log.txt", "DSi_repair_log_simulated.txt"),
     ("emu/out/pico_dslite_basic/sd/DSMedic/DSMedic_Report.txt", "DSLite_DSpico_real_ROM_in_melonDS.txt"),
     ("emu/out/pico_dslite_interactive/sd/DSMedic/DSMedic_Report.txt", "DSLite_full_report_real_ROM_in_melonDS.txt"),
+    ("emu/out/twl_dslite_repair_card/sd/DSMedic/DSMedic_Report.txt",
+     "DSLite_after_Repair_Mode_real_ROM_in_melonDS.txt"),
 ]
 
 RESULTS = [
@@ -99,9 +119,9 @@ def main():
         z.write(os.path.join(ROOT, "LICENSE"), f"{top}/LICENSE")
         for group, items in (("screenshots", SHOTS), ("sample-reports", REPORTS), ("test-results", RESULTS)):
             for src, dst in items:
-                p = os.path.join(B, src)
-                if os.path.exists(p):
-                    z.write(p, f"{top}/{group}/{dst}")
+                found = sorted(glob.glob(os.path.join(B, src)))
+                if found:
+                    z.write(found[0], f"{top}/{group}/{dst}")
                 else:
                     missing.append(src)
         n = 0

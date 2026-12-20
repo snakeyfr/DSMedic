@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define DM_VERSION_STR "1.0.0"
+#define DM_VERSION_STR "1.1.0"
 #define DM_APP_NAME "DS Medic"
 
 #define DM_ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
@@ -84,13 +84,16 @@ static inline bool dm_bcd_valid(uint8_t v)
     return ((v >> 4) <= 9) && ((v & 0xF) <= 9);
 }
 
-// A minimal read-only block device (512-byte sectors). Used for NAND, the
-// DSi SD card, DLDI devices and disk images in the host tests.
+// A minimal block device (512-byte sectors). Used for NAND, the DSi SD
+// card, DLDI devices and disk images in the host tests. The diagnostics only
+// ever read; 'write' is set only on the devices handed to the repair engine
+// (repair.c), which writes inside a journalled, verified transaction.
 typedef struct dm_blockdev
 {
     bool (*read)(void *ctx, uint32_t sector, uint32_t count, void *buf);
     void *ctx;
     uint32_t num_sectors; // 0 = unknown
+    bool (*write)(void *ctx, uint32_t sector, uint32_t count, const void *buf); // NULL = read-only
 } dm_blockdev;
 
 static inline bool dm_bd_read(const dm_blockdev *bd, uint32_t sector, uint32_t count, void *buf)
@@ -98,6 +101,13 @@ static inline bool dm_bd_read(const dm_blockdev *bd, uint32_t sector, uint32_t c
     if (bd == NULL || bd->read == NULL)
         return false;
     return bd->read(bd->ctx, sector, count, buf);
+}
+
+static inline bool dm_bd_write(const dm_blockdev *bd, uint32_t sector, uint32_t count, const void *buf)
+{
+    if (bd == NULL || bd->write == NULL)
+        return false;
+    return bd->write(bd->ctx, sector, count, buf);
 }
 
 // Monotonic microsecond clock, provided by the platform layer.

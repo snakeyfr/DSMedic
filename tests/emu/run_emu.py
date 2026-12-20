@@ -25,6 +25,7 @@ import struct
 import subprocess
 import sys
 import time
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -53,7 +54,9 @@ class EmuRun:
         self.screens = (read("screens.txt") or "").split()
         self.result = dict(l.split("=", 1) for l in (read("result.txt") or "").splitlines() if "=" in l)
         self.report = read("sd", "DSMedic", "DSMedic_Report.txt")
+        self.repair_log = read("sd", "DSMedic", "repair_log.txt")
         self.fsck = read("fsck.txt")
+        self.files = read("files.txt")
 
 
 class EmuChecker:
@@ -91,6 +94,20 @@ class EmuChecker:
     def text(self, pattern, present=True):
         found = re.search(pattern, self.r.report or "", re.M) is not None
         return self.ok(found == present, f"report {'contains' if present else 'lacks'} /{pattern}/")
+
+    def sec_text(self, title, pattern, present=True):
+        """Like text(), but only inside one section of the report."""
+        m = re.search(r"^\[" + re.escape(title) + r"\].*?(?=^\[|\Z)", self.r.report or "", re.M | re.S)
+        found = m is not None and re.search(pattern, m.group(0), re.M) is not None
+        return self.ok(m is not None and found == present,
+                       f"[{title}] {'contains' if present else 'lacks'} /{pattern}/" + ("" if m else " (no section)"))
+
+    def log_text(self, pattern, count=None):
+        """DSMedic/repair_log.txt on the card has the pattern (count times)."""
+        n = len(re.findall(pattern, self.r.repair_log or "", re.M))
+        if count is not None:
+            return self.ok(n == count, f"repair_log.txt has /{pattern}/ {count} time(s) (got {n})")
+        return self.ok(n > 0, f"repair_log.txt contains /{pattern}/")
 
     def section(self, title, *allowed, min_score=None):
         m = re.search(r"^\[" + re.escape(title) + r"\]\s+(?:Score: (\d+)/100 \(\w+\)\s+)?Status: (\w+)",
@@ -142,6 +159,14 @@ class EmuChecker:
         return self.ok(good, "fsck.fat: card file system consistent after the ROM wrote to it" +
                        ("" if good else ": " + " / ".join(out.splitlines()[:4])))
 
+    def files_intact(self):
+        """Every file of the card image's manifest is still there, unchanged."""
+        first = (self.r.files or "(not checked)").splitlines()[0]
+        m = re.match(r"ok (\d+) bad (\d+)", first)
+        good = m is not None and int(m.group(1)) > 0 and int(m.group(2)) == 0
+        return self.ok(good, "every file on the card is unchanged (size and CRC-32): " + first +
+                       ("" if good else " " + " / ".join((self.r.files or "").splitlines()[1:4])))
+
     def no_emulator_errors(self):
         bad = [l for l in self.r.log.splitlines()
                if re.search(r"undefined instruction|data abort|prefetch abort|exception|guru", l, re.I)]
@@ -154,12 +179,13 @@ class EmuChecker:
 SCENARIOS = []
 
 
-def scenario(name, rom, card=None, jit=True, sd_image=None, desc=""):
+def scenario(name, rom, card=None, jit=True, sd_image=None, desc="", args=(), sd_prep=None):
     """card: function filling the SD folder (fresh 64 MB FAT16 image synced
-    with it); sd_image: a card image from build/testimg used as it is."""
+    with it); sd_image: a card image from build/testimg, copied for the run;
+    sd_prep(path): damages that copy first; args: more harness options."""
     def deco(fn):
         SCENARIOS.append(dict(name=name, rom=rom, card=card, jit=jit, sd_image=sd_image, script_fn=fn,
-                              desc=desc))
+                              desc=desc, args=list(args), sd_prep=sd_prep))
         fn.check = None
         return fn
     return deco
@@ -343,6 +369,130 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
+# kinds of damage made, problems that must be gone afterwards, repairs Repair Mode makes. On FAT32 the
+# console's own FAT driver (FatFs) rewrites a damaged FSInfo sector as soon as DS Medic saves the report,
+# so that problem is gone before Repair Mode gets to it: four repairs for five problems.
+CARD_FAULTS = {
+    "fat32": (["lost", "fatdiff", "dirty", "fsinfo", "backup"],
+              [r"FAT copies differ", r"not safely removed", r"FSInfo sector damaged", r"Backup boot sector differs",
+               r"lost cluster"], 4),
+    "fat16": (["lost", "fatdiff", "dirty"], [r"FAT copies differ", r"not safely removed", r"lost cluster"], 3),
+}
+
+
+def card_repairs(s, n):
+    """Full Report (thorough), then n card repairs from Repair Mode, then the report again."""
+    s.boot().menu("report").until("ask Generate Full Report").press("A")
+    s.until("msg Report saved", 400000).press("A")
+    s.until("ask Problems found").shot("offer").press("A")
+    s.until("msg Repair Mode").press("A")
+    for i in range(n):
+        s.until("repair list").press("A").until("repair detail").press("A")
+        s.until("warning").press("A")
+        s.until("ask Start the repair?").press("A")
+        s.until("msg Repaired", 200000).shot(f"repaired_{i + 1}").press("A")
+    s.until("repair list").shot("repair_list_after").press("B")
+    s.until("results").save_report(exists="A")
+    return s.press("B").exit()
+
+
+def check_card_repairs(c, fs):
+    kinds, problems, n = CARD_FAULTS[fs]
+    c.exit_ok("powered off")
+    c.no_emulator_errors()
+    c.reached("ask Problems found", "msg Repair Mode", "repair list", *(["msg Repaired"] * n), "results",
+              "msg Report saved", "ask Exit")
+    c.report_saved()
+    c.text(r"^\[Repair Mode\]")
+    c.log_text(r"Card: .*: repaired and verified", count=n)
+    c.log_text(r"put back|failed", count=0)
+    for t in problems:
+        c.sec_text("Storage / SD Card", t, present=False)
+    c.fsck_clean()
+    c.files_intact()
+    c.privacy()
+
+
+# fat32.img: melonDS's own FAT driver cannot mount fat32_small.img (too few clusters for FAT32, the
+# quirk DS Medic warns about) and would format a new card instead
+@scenario("twl_dslite_repair_card", "DSMedic_TWL.nds", sd_image="fat32.img",
+          sd_prep=lambda img: sim.card_faults(dict(sd=img), CARD_FAULTS["fat32"][0]),
+          desc="Repair Mode on a FAT32 card with five faults, through the DLDI driver: each repair is written, "
+               "read back and checked, and fsck.fat agrees afterwards")
+def _(s):
+    card_repairs(s, CARD_FAULTS["fat32"][2])
+
+
+def _check(c):
+    check_card_repairs(c, "fat32")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@scenario("pico_dslite_repair_fat16", "DSMedic_Pico.nds", sd_image="fat16.img",
+          sd_prep=lambda img: sim.card_faults(dict(sd=img), CARD_FAULTS["fat16"][0]),
+          desc="DSpico edition: the same on a FAT16 card with files (FAT copies differ, dirty flag, lost "
+               "clusters); no file may change")
+def _(s):
+    card_repairs(s, CARD_FAULTS["fat16"][2])
+
+
+def _check(c):
+    check_card_repairs(c, "fat16")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@scenario("pico_dslite_repair_fw_clock", "DSMedic_Pico.nds", sim.card_pico, args=["--fw-bad-copy", "--rtc-reset"],
+          desc="Repair Mode on the real firmware flash and clock chip (emulated): damaged settings copy rebuilt "
+               "(after the L+R+A warning and a firmware backup), reset clock set, Stuck Pixel Fixer run")
+def _(s):
+    s.boot().display(answers=("A", "B", "B", "B"))
+    s.quick_check(offer="A")
+    s.until("msg Repair Mode").press("A")
+    # all three are warnings: listed in the order firmware, clock, pixels
+    s.until("repair list").shot("repair_list").press("A").until("repair detail").press("A")
+    s.until("warning strong").shot("warning_fw").press("L+R+A")
+    s.until("ask Start the repair?").press("A")
+    s.until("msg Repaired", 30000).shot("fw_repaired").press("A")
+    s.until("repair list").press("A").until("repair detail").press("A")
+    s.until("clock editor").shot("clock_editor").press("A")
+    s.until("ask Set the clock").press("A")
+    s.until("msg Clock set", 30000).shot("clock_set").press("A")
+    s.until("repair list").press("A").until("repair detail").press("A")
+    s.until("pixel warning").press("A")
+    s.until("pixel settings").press("A")
+    s.until("pixel run").wait(180).shot("pixel_run").press("B")
+    s.until("ask Stuck Pixel Fixer").press("B")
+    s.until("msg Still stuck").press("A")
+    s.until("repair list").shot("repair_list_after").press("B")
+    s.until("results").save_report()
+    s.press("B").exit()
+
+
+def _check(c):
+    c.exit_ok("powered off")
+    c.no_emulator_errors()
+    c.reached("ask Problems found", "warning strong", "msg Repaired", "clock editor", "msg Clock set",
+              "pixel run", "msg Still stuck", "results", "msg Report saved", "ask Exit")
+    c.report_saved()
+    c.section("Clock (RTC)", "PASS", min_score=100)
+    c.section("Firmware & Settings", "PASS", min_score=100)
+    c.text(r"One settings copy is damaged", present=False)
+    c.log_text(r"Clock: wrong or reset: clock set to \d{4}-\d\d-\d\d \d\d:\d\d and checked", count=1)
+    c.log_text(r"settings copy B rebuilt from copy A and verified", count=1)
+    c.log_text(r"Stuck Pixel Fixer: Both screens, whole screen for \d+ min: the pixel is still stuck", count=1)
+    p = os.path.join(c.r.sd, "DSMedic", "firmware_backup.bin")
+    size = os.path.getsize(p) if os.path.exists(p) else 0
+    c.ok(size in (0x20000, 0x40000, 0x80000), f"SD card has DSMedic/firmware_backup.bin (got {size} bytes)")
+    c.privacy()
+
+
+SCENARIOS[-1]["check"] = _check
+
+
 # ---------------------------------------------------------------------------
 # runner
 
@@ -356,6 +506,8 @@ def run_one(sc, harness, romdir, outroot):
     if sc["sd_image"]:
         image = os.path.join(out, "card.img")
         subprocess.run(["cp", "--sparse=always", os.path.join(sim.IMG, sc["sd_image"]), image], check=True)
+        if sc["sd_prep"]:
+            sc["sd_prep"](image)
     else:
         sc["card"](sd)
     s = sim.Script(basic=True)
@@ -367,6 +519,7 @@ def run_one(sc, harness, romdir, outroot):
     cmd += ["--sd-image", image] if image else ["--sd", sd]
     if not sc["jit"]:
         cmd.append("--no-jit")
+    cmd += sc["args"]
     t0 = time.time()
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900)
@@ -377,7 +530,8 @@ def run_one(sc, harness, romdir, outroot):
     with open(os.path.join(out, "harness.txt"), "w") as f:
         f.write(log)
     if image:
-        inspect_image(image, sd, out)
+        manifest = os.path.join(sim.IMG, sc["sd_image"] + ".manifest")
+        inspect_image(image, sd, out, manifest if os.path.exists(manifest) else None)
     # FAT image files are large and only useful while running
     for junk in ("sd.img", "sd.img.idx", "card.img", "partition.img"):
         try:
@@ -393,24 +547,52 @@ def run_one(sc, harness, romdir, outroot):
     return run, c
 
 
-def inspect_image(image, sd, out):
-    """Copies the report out of a card image (mtools) and checks the file
-    system with fsck.fat (read-only)."""
+def check_files(image, lba, manifest, out):
+    """Compares every file of the image's manifest ("F /path size crc32") with the card after the run."""
+    tmp = os.path.join(out, "files")
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    subprocess.run(["mcopy", "-s", "-n", "-i", f"{image}@@{lba * 512}", "::/", tmp],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ok, bad = 0, []
+    for line in open(manifest, encoding="utf-8"):
+        f = line.rstrip("\n").split(" ")
+        if f[0] != "F":
+            continue
+        path, size, crc = " ".join(f[1:-2]), int(f[-2]), f[-1]
+        p = os.path.join(tmp, path.lstrip("/"))
+        data = open(p, "rb").read() if os.path.exists(p) else None
+        if data is not None and len(data) == size and "%08x" % (zlib.crc32(data) & 0xFFFFFFFF) == crc:
+            ok += 1
+        else:
+            bad.append(f"{path}: {'missing' if data is None else 'changed'}")
+    shutil.rmtree(tmp, ignore_errors=True)
+    with open(os.path.join(out, "files.txt"), "w") as fo:
+        fo.write(f"ok {ok} bad {len(bad)}\n" + "".join(b + "\n" for b in bad))
+
+
+def inspect_image(image, sd, out, manifest=None):
+    """Copies the report and the repair log out of a card image (mtools),
+    checks the file system with fsck.fat (read-only) and, with a manifest,
+    that every file is unchanged."""
     with open(image, "rb") as f:
         mbr = f.read(512)
     lba, count = struct.unpack_from("<II", mbr, 0x1BE + 8)
     if mbr[510:512] != b"\x55\xaa" or mbr[0x1BE + 4] == 0:
         lba, count = 0, os.path.getsize(image) // 512  # no partition table
     os.makedirs(os.path.join(sd, "DSMedic"), exist_ok=True)
-    subprocess.run(["mcopy", "-n", "-i", f"{image}@@{lba * 512}", "::/DSMedic/DSMedic_Report.txt",
-                    os.path.join(sd, "DSMedic", "DSMedic_Report.txt")],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for name in ("DSMedic_Report.txt", "repair_log.txt"):
+        subprocess.run(["mcopy", "-n", "-i", f"{image}@@{lba * 512}", "::/DSMedic/" + name,
+                        os.path.join(sd, "DSMedic", name)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     part = os.path.join(out, "partition.img")
     subprocess.run(["dd", f"if={image}", f"of={part}", "bs=512", f"skip={lba}", f"count={count}",
                     "conv=sparse", "status=none"], check=True)
     p = subprocess.run(["fsck.fat", "-n", part], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     with open(os.path.join(out, "fsck.txt"), "w") as f:
         f.write(f"rc={p.returncode}\n" + p.stdout.decode("utf-8", "replace"))
+    if manifest:
+        check_files(image, lba, manifest, out)
 
 
 def main():
