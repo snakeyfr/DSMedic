@@ -1,0 +1,5 @@
+SUITE(fat_tests)
+SUITE(nand_tests)
+SUITE(firmware_tests)
+SUITE(module_tests)
+SUITE(iotest_tests)

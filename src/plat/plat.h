@@ -1,0 +1,155 @@
+// DS Medic - platform interface.
+//
+// plat_ds.c implements it with libnds/dswifi on the console; plat_host.c
+// implements it as a scripted simulator so the whole application can run
+// (and be tested) on a PC.
+// SPDX-License-Identifier: MIT
+#ifndef DM_PLAT_H
+#define DM_PLAT_H
+
+#include "carts.h"
+#include "dm_common.h"
+#include "hwinfo.h"
+#include "net.h"
+
+// Key bits (same layout as libnds)
+#define K_A (1u << 0)
+#define K_B (1u << 1)
+#define K_SELECT (1u << 2)
+#define K_START (1u << 3)
+#define K_RIGHT (1u << 4)
+#define K_LEFT (1u << 5)
+#define K_UP (1u << 6)
+#define K_DOWN (1u << 7)
+#define K_R (1u << 8)
+#define K_L (1u << 9)
+#define K_X (1u << 10)
+#define K_Y (1u << 11)
+#define K_TOUCH (1u << 12)
+#define K_LID (1u << 13)
+#define K_ALL_BUTTONS 0x0FFFu
+
+typedef struct
+{
+    uint32_t held, down, up, repeat;
+    bool touching;
+    int16_t px, py;     // calibrated pixel position
+    uint16_t rawx, rawy; // ADC values
+    uint16_t z1, z2;     // pressure (DS-mode TSC only)
+} plat_input;
+
+// ---- lifecycle ----------------------------------------------------------
+void plat_init(int argc, char **argv);
+// Waits for the next frame, copies dirty framebuffers, reads input.
+void plat_frame(void);
+const plat_input *plat_in(void);
+uint32_t plat_frames(void);
+// Samples the ARM9 key register (A B SELECT START D-pad R L) continuously
+// until just before the next frame and records every change with its time,
+// so switch bounce shorter than a frame can be seen. Returns the count.
+#ifdef DM_SIM
+// Simulator only: text that does not fit on the screen or uses a glyph the
+// font lacks (reported by the UI, checked by the scenario runner).
+void plat_text_issue(const char *kind, int scr, int x, int y, const char *s);
+#endif
+
+int plat_keys_burst(uint16_t *state, uint32_t *t_us, int max);
+// Current backlight level 1..5 (libnds scale), or -1 when unknown.
+int plat_backlight_get(void);
+bool plat_quit_requested(void); // DSi power button
+void plat_exit(void);
+
+// ---- hardware -------------------------------------------------------------
+void plat_hwinfo(dm_hwinfo *hw);
+bool plat_arm7(int cmd, uint32_t arg, dm_arm7_info *out);
+bool plat_firmware_read(uint32_t off, void *buf, uint32_t len);
+uint8_t plat_battery_raw(void);
+bool plat_backlight(int level); // 0..4 (DS Lite) / 1..5 (DSi); false = unsupported
+void plat_led(int mode);        // 0 = on, 1 = blink slow, 2 = blink fast
+void plat_sleep_allowed(bool allow);
+uint32_t plat_heap_free(void);
+
+// ---- storage ----------------------------------------------------------------
+const char *plat_root(void);    // "sd:/", "fat:/" or "" when no file system
+const char *plat_root_name(void);
+const dm_blockdev *plat_bd_card(void); // device holding plat_root()
+const dm_blockdev *plat_bd_nand(void); // decrypted DSi NAND or NULL
+bool plat_nand_raw(uint32_t sector, void *buf512);
+void plat_dldi(dm_dldi_info *d);
+bool plat_slot2_present(void);
+bool plat_slot2_read(uint32_t off, void *buf, uint32_t len);
+bool plat_slot1_status(uint16_t *scfg_mc, bool *inserted);
+
+// ---- registers / CPU (System Info) --------------------------------------------------
+typedef struct
+{
+    bool valid;
+    uint32_t dispcnt_a, dispcnt_b;
+    uint16_t dispstat, vcount;
+    uint16_t keyinput, keyxy;
+    uint16_t powcnt1, exmemcnt;
+    uint8_t vramcnt[9];
+    uint8_t wramcnt;
+    uint16_t ime;
+    uint32_t ie, iflags;
+    uint32_t cp15_id, cp15_cache, cp15_tcm, cp15_ctrl;
+    uint32_t itcm_reg, dtcm_reg;
+    uint32_t sp;
+} plat_regs;
+
+void plat_regs_read(plat_regs *r);
+// Copy of the header of the running .nds (placed in RAM by the loader).
+bool plat_own_header(uint8_t h[0x200]);
+int64_t plat_unix_time(void); // system clock (from the RTC), 0 if unknown
+const char *plat_wifi_lib_version(void);
+
+// ---- memory test regions -------------------------------------------------------
+// Prepares a malloc'ed block for a RAM test: flushes it from the data cache
+// and returns an uncached alias, so the test hits the RAM chips.
+volatile uint32_t *plat_uncached(void *p, uint32_t len);
+// Returns an uncached pointer to a free VRAM bank mapped for CPU access, or
+// NULL. Banks: 0..n-1 (bank names via plat_vram_name).
+int plat_vram_count(void);
+const char *plat_vram_name(int i);
+volatile uint32_t *plat_vram_map(int i, uint32_t *bytes);
+void plat_vram_unmap(int i);
+
+// ---- audio --------------------------------------------------------------------
+void plat_tone(int freq, int vol, int pan); // freq 0 stops
+bool plat_mic_start(void);
+// Peak and RMS (0..32767) of the audio captured since the last call.
+bool plat_mic_level(int *peak, int *rms);
+void plat_mic_stop(void);
+
+// ---- cameras (DSi mode) --------------------------------------------------------
+bool plat_cam_init(void);
+bool plat_cam_select(int which); // 0 inner, 1 outer
+// Starts/continues a preview transfer into dst (256x192 BGR555). Returns true
+// once a complete frame has arrived since the previous call.
+bool plat_cam_poll(uint16_t *dst);
+void plat_cam_stop(void);
+
+// ---- Wi-Fi / network ------------------------------------------------------------
+bool plat_wifi_init(void);
+bool plat_wifi_dsi_mode(void); // Atheros (WPA2) driver active
+int plat_wifi_wfc_count(void);
+void plat_wifi_scan_start(void);
+void plat_wifi_off(void); // radio off (scan finished)
+void plat_wifi_scan_get(dm_scan *sc);
+// Connection state machine (WFC settings). Returns 0 in progress, 1 done, -1 failed.
+int plat_net_connect_start(void);
+int plat_net_connect_poll(dm_net_result *r);
+void plat_net_disconnect(void);
+bool plat_net_dns(const char *host, uint8_t ip[4], uint32_t *ms);
+// TCP connect test: 1 = port open, 0 = refused (the host answered), -1 = no answer.
+int plat_net_tcp(const uint8_t ip[4], uint16_t port, uint32_t timeout_ms, uint32_t *ms);
+// HTTP GET; fills buf (NUL terminated, may be truncated) and returns the
+// total number of bytes received, or -1.
+int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t buflen, uint32_t timeout_ms,
+                      uint32_t *ms_first_byte, uint32_t *ms_total);
+
+// ---- simulator hooks -------------------------------------------------------------
+// Called by the app whenever a screen is complete; the simulator can save it.
+void plat_snapshot(const char *name);
+
+#endif // DM_PLAT_H

@@ -1,0 +1,1659 @@
+// DS Medic - host simulator platform layer.
+//
+// Runs the real application code (src/app + src/core) on a PC with a
+// synthetic console: hardware profiles (DSi, DSi in DS mode, DS Lite, DS,
+// 3DS), disk images for the SD card and the NAND, a scripted user (buttons,
+// stylus, lid, microphone), simulated Wi-Fi/internet, fault injection and
+// PNG screenshots of both screens. Used by `make sim`.
+//
+//   dsmedic_sim --profile dsi --script s.txt --out dir --root carddir
+//               [--sd sd.img] [--nand nand.img] [options]
+//
+// Script commands (one per line, # comments):
+//   wait N                 idle frames
+//   press KEYS [N]         hold keys (A, B, X, Y, L, R, START, SELECT, UP,
+//                          DOWN, LEFT, RIGHT; join with +) for N frames
+//   tap X Y [N]            touch a point for N frames
+//   drag X0 Y0 X1 Y1 N     stylus stroke over N frames
+//   scribble               paint the whole touch screen (450 frames)
+//   lid close|open         lid switch state
+//   mic LEVEL              microphone RMS level from now on
+//   bounce KEY             the next press of KEY bounces (switch chatter)
+//   shot NAME              save both screens as NAME.png
+//   until NAME             idle until the app shows the screen NAME (its
+//                          plat_snapshot name, e.g. "results", "ask Exit";
+//                          a trailing * matches a prefix); fails the run
+//                          with exit code 4 after the frame limit
+//   limit N                frame limit for the following until commands
+//   quit                   save the results and exit
+// SPDX-License-Identifier: MIT
+#include "plat.h"
+
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "app.h"
+#include "hash.h"
+#include "ui.h"
+
+// ---------------------------------------------------------------------------
+// options
+
+typedef enum
+{
+    P_DSI = 0,
+    P_DSI_DSMODE,
+    P_DSLITE,
+    P_DS,
+    P_3DS,
+} profile_t;
+
+static struct
+{
+    profile_t prof;
+    char script[512];
+    char out[512];
+    char root[512];
+    char sd[512];
+    char nand[512];
+    long max_frames;
+    int touch_noise;
+    int touch_dx, touch_dy;
+    int dead_x0, dead_y0, dead_x1, dead_y1; // dead digitizer rectangle
+    bool snap_all;
+    bool rtc_stopped;
+    bool wifi_fail, no_wfc, net_local, net_portal, dhcp_fail;
+    bool cam_dead;
+    bool mic_dead;
+    bool fw_bad_crc;
+    int battery_raw;
+} O;
+
+static bool prof_dsi_mode(void)
+{
+    return O.prof == P_DSI || O.prof == P_3DS;
+}
+
+static void die(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    fprintf(stderr, "dsmedic_sim: ");
+    vfprintf(stderr, fmt, ap);
+    fprintf(stderr, "\n");
+    va_end(ap);
+    exit(2);
+}
+
+// ---------------------------------------------------------------------------
+// virtual time: every call costs 25 us of "CPU time", frames are 16.715 ms
+
+#define FRAME_US 16715ull
+static uint64_t g_us, g_frame_us;
+
+uint64_t dm_time_us(void)
+{
+    g_us += 25;
+    return g_us;
+}
+
+// ---------------------------------------------------------------------------
+// screenshots (PNG with stored deflate blocks, no zlib needed)
+
+static uint32_t g_crc_tab[256];
+
+static void crc_init(void)
+{
+    for (uint32_t n = 0; n < 256; n++)
+    {
+        uint32_t c = n;
+        for (int k = 0; k < 8; k++)
+            c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        g_crc_tab[n] = c;
+    }
+}
+
+static uint32_t crc_upd(uint32_t c, const uint8_t *b, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        c = g_crc_tab[(c ^ b[i]) & 0xFF] ^ (c >> 8);
+    return c;
+}
+
+static void be32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24);
+    p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);
+    p[3] = (uint8_t)v;
+}
+
+static void png_chunk(FILE *f, const char *type, const uint8_t *data, uint32_t len)
+{
+    uint8_t h[8];
+    be32(h, len);
+    memcpy(h + 4, type, 4);
+    fwrite(h, 1, 8, f);
+    if (len)
+        fwrite(data, 1, len, f);
+    uint32_t c = crc_upd(0xFFFFFFFFu, (const uint8_t *)type, 4);
+    c = crc_upd(c, data, len) ^ 0xFFFFFFFFu;
+    uint8_t t[4];
+    be32(t, c);
+    fwrite(t, 1, 4, f);
+}
+
+static void write_png(const char *path, int w, int h, const uint8_t *rgb)
+{
+    size_t rowlen = (size_t)w * 3 + 1;
+    size_t rawlen = rowlen * (size_t)h;
+    uint8_t *raw = malloc(rawlen);
+    for (int y = 0; y < h; y++)
+    {
+        raw[y * rowlen] = 0;
+        memcpy(raw + y * rowlen + 1, rgb + (size_t)y * w * 3, (size_t)w * 3);
+    }
+    size_t nblocks = (rawlen + 65534) / 65535;
+    size_t zlen = 2 + rawlen + nblocks * 5 + 4;
+    uint8_t *z = malloc(zlen);
+    size_t o = 0;
+    z[o++] = 0x78;
+    z[o++] = 0x01;
+    uint32_t a = 1, b = 0;
+    for (size_t i = 0; i < rawlen; i++)
+    {
+        a = (a + raw[i]) % 65521;
+        b = (b + a) % 65521;
+    }
+    for (size_t pos = 0; pos < rawlen; pos += 65535)
+    {
+        size_t n = rawlen - pos < 65535 ? rawlen - pos : 65535;
+        z[o++] = (pos + n >= rawlen) ? 1 : 0;
+        z[o++] = (uint8_t)n;
+        z[o++] = (uint8_t)(n >> 8);
+        z[o++] = (uint8_t)~n;
+        z[o++] = (uint8_t)(~n >> 8);
+        memcpy(z + o, raw + pos, n);
+        o += n;
+    }
+    be32(z + o, (b << 16) | a);
+    o += 4;
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        die("cannot write %s", path);
+    static const uint8_t sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+    fwrite(sig, 1, 8, f);
+    uint8_t ihdr[13];
+    be32(ihdr, (uint32_t)w);
+    be32(ihdr + 4, (uint32_t)h);
+    ihdr[8] = 8;  // bit depth
+    ihdr[9] = 2;  // RGB
+    ihdr[10] = 0; // deflate
+    ihdr[11] = 0;
+    ihdr[12] = 0;
+    png_chunk(f, "IHDR", ihdr, 13);
+    png_chunk(f, "IDAT", z, (uint32_t)o);
+    png_chunk(f, "IEND", NULL, 0);
+    fclose(f);
+    free(raw);
+    free(z);
+}
+
+#define GAP 6
+static int g_shot_no;
+static uint32_t g_last_shot_hash;
+
+static uint32_t screens_hash(void)
+{
+    uint32_t h = 2166136261u;
+    for (int s = 0; s < 2; s++)
+    {
+        const uint16_t *fb = ui_fb(s);
+        for (int i = 0; i < SCR_W * SCR_H; i += 3)
+            h = (h ^ fb[i]) * 16777619u;
+    }
+    return h;
+}
+
+static void save_shot(const char *name)
+{
+    int w = SCR_W, h = SCR_H * 2 + GAP;
+    uint8_t *rgb = malloc((size_t)w * h * 3);
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            uint8_t *p = rgb + ((size_t)y * w + x) * 3;
+            uint16_t c;
+            if (y < SCR_H)
+                c = ui_fb(SCR_TOP)[y * SCR_W + x];
+            else if (y < SCR_H + GAP)
+                c = RGB15C(0x30, 0x30, 0x30);
+            else
+                c = ui_fb(SCR_BOT)[(y - SCR_H - GAP) * SCR_W + x];
+            if (!(c & 0x8000))
+                c = 0; // transparent pixels show the black backdrop
+            int r = c & 31, g = (c >> 5) & 31, bl = (c >> 10) & 31;
+            p[0] = (uint8_t)((r << 3) | (r >> 2));
+            p[1] = (uint8_t)((g << 3) | (g >> 2));
+            p[2] = (uint8_t)((bl << 3) | (bl >> 2));
+        }
+    }
+    char path[1100];
+    snprintf(path, sizeof(path), "%s/%03d_%s.png", O.out, g_shot_no++, name);
+    for (char *q = path + strlen(O.out) + 1; *q; q++)
+        if (*q == ' ' || *q == '/' || *q == '&' || *q == '(' || *q == ')')
+            *q = '_';
+    write_png(path, w, h, rgb);
+    free(rgb);
+    g_last_shot_hash = screens_hash();
+    char log[1100];
+    snprintf(log, sizeof(log), "%s/screens.txt", O.out);
+    FILE *f = fopen(log, "a");
+    if (f)
+    {
+        fprintf(f, "%s\n", path + strlen(O.out) + 1);
+        fclose(f);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// results
+
+static void finish(int code, const char *why)
+{
+    char path[1100];
+    snprintf(path, sizeof(path), "%s/results.tsv", O.out);
+    FILE *f = fopen(path, "w");
+    if (f)
+    {
+        fprintf(f, "# exit=%d %s\n", code, why);
+        fprintf(f, "# basic=%d dsi_mode=%d frames=%lu model=%s\n", A.basic, A.hw.dsi_mode,
+                (unsigned long)plat_frames(), A.con.short_name);
+        for (int i = 0; i < SEC_COUNT; i++)
+        {
+            const dm_section *s = &A.sec[i];
+            fprintf(f, "%s\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%s\n", s->id, s->ran, s->scored, s->score,
+                    dm_status_tag(s->status), s->n_pass, s->n_warn, s->n_fail, s->summary);
+        }
+        int fails = 0;
+        fprintf(f, "overall\t1\t1\t%d\t-\t0\t0\t%d\t-\n", app_overall(&fails), fails);
+        fclose(f);
+    }
+    // full text of every section that ran, in report format
+    snprintf(path, sizeof(path), "%s/sections.txt", O.out);
+    f = fopen(path, "w");
+    if (f)
+    {
+        dm_section *list[SEC_COUNT + INFO_COUNT];
+        int n = 0;
+        for (int i = 0; i < SEC_COUNT; i++)
+            if (A.sec[i].ran)
+                list[n++] = &A.sec[i];
+        for (int i = 0; i < INFO_COUNT; i++)
+            if (A.info[i].ran)
+                list[n++] = &A.info[i];
+        dm_report_meta m;
+        memset(&m, 0, sizeof(m));
+        m.edition = DM_EDITION_NAME;
+        m.console = A.con.name;
+        m.mode = A.hw.dsi_mode ? "DSi mode" : "DS mode";
+        m.datetime = "simulator";
+        m.boot = "simulator";
+        m.privacy = A.privacy;
+        dm_report_write(f, &m, list, n);
+        fclose(f);
+    }
+    save_shot(code == 0 ? "final" : "aborted");
+    fflush(stdout);
+    exit(code);
+}
+
+// ---------------------------------------------------------------------------
+// script
+
+#define MAXARGS 8
+
+typedef struct
+{
+    char cmd[16];
+    char a[MAXARGS][48];
+    int n;
+} sline;
+
+static sline *g_lines;
+static int g_nlines, g_pc;
+
+// active action
+typedef enum
+{
+    ACT_NONE,
+    ACT_WAIT,
+    ACT_KEYS,
+    ACT_TOUCH,
+    ACT_DRAG,
+    ACT_SCRIBBLE,
+    ACT_GAP,
+    ACT_UNTIL,
+} act_t;
+
+static struct
+{
+    act_t act;
+    int left, total;
+    uint32_t keys;
+    int x0, y0, x1, y1;
+    int frame;
+} S;
+
+// screens shown since the last input action (for "until")
+#define SNAPLOG 64
+static char g_snaplog[SNAPLOG][72];
+static uint32_t g_snap_count, g_snap_mark;
+static char g_until[400];
+static long g_until_limit = 30000;
+static bool g_until_hit;
+
+static bool until_match(const char *name)
+{
+    size_t n = strlen(g_until);
+    if (n && g_until[n - 1] == '*')
+        return strncmp(name, g_until, n - 1) == 0;
+    return strcmp(name, g_until) == 0;
+}
+
+void plat_snapshot(const char *name)
+{
+    dm_strlcpy(g_snaplog[g_snap_count % SNAPLOG], name, sizeof(g_snaplog[0]));
+    g_snap_count++;
+    if (S.act == ACT_UNTIL && until_match(name))
+        g_until_hit = true;
+    if (O.snap_all && screens_hash() != g_last_shot_hash)
+        save_shot(name);
+}
+
+void plat_text_issue(const char *kind, int scr, int x, int y, const char *s)
+{
+    // one line per distinct text, so the scenario runner can flag layout bugs
+    static uint32_t seen[256];
+    static int nseen;
+    uint32_t h = 2166136261u;
+    for (const char *p = kind; *p; p++)
+        h = (h ^ (uint8_t)*p) * 16777619u;
+    for (const char *p = s; *p; p++)
+        h = (h ^ (uint8_t)*p) * 16777619u;
+    for (int i = 0; i < nseen; i++)
+        if (seen[i] == h)
+            return;
+    if (nseen < 256)
+        seen[nseen++] = h;
+    char path[1100];
+    snprintf(path, sizeof(path), "%s/clipped.txt", O.out);
+    FILE *f = fopen(path, "a");
+    if (!f)
+        return;
+    char vis[160];
+    size_t o = 0;
+    for (const char *p = s; *p && o + 5 < sizeof(vis); p++)
+        o += (size_t)snprintf(vis + o, sizeof(vis) - o, (uint8_t)*p >= 0x80 || *p == '\n' ? "\\x%02X" : "%c",
+                              (uint8_t)*p);
+    fprintf(f, "%s\t%s\t%s\t%d,%d\t%s\n", kind, g_snap_count ? g_snaplog[(g_snap_count - 1) % SNAPLOG] : "-",
+            scr == SCR_TOP ? "top" : "bottom", x, y, vis);
+    fclose(f);
+}
+
+static bool g_lid_closed;
+static int g_mic_level = 60;
+static uint32_t g_bounce_key;
+static plat_input g_in;
+static uint32_t g_frames;
+static uint32_t g_held_frames[16];
+static int g_touch_frames;
+
+static void load_script(void)
+{
+    if (!O.script[0])
+        return;
+    FILE *f = fopen(O.script, "r");
+    if (!f)
+        die("cannot open script %s", O.script);
+    char line[256];
+    int cap = 0;
+    while (fgets(line, sizeof(line), f))
+    {
+        char *p = line;
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (*p == '#' || *p == '\n' || *p == '\r' || !*p)
+            continue;
+        if (g_nlines == cap)
+        {
+            cap = cap ? cap * 2 : 64;
+            g_lines = realloc(g_lines, (size_t)cap * sizeof(sline));
+        }
+        sline *l = &g_lines[g_nlines++];
+        memset(l, 0, sizeof(*l));
+        char *tok = strtok(p, " \t\r\n");
+        dm_strlcpy(l->cmd, tok ? tok : "", sizeof(l->cmd));
+        while ((tok = strtok(NULL, " \t\r\n")) && l->n < MAXARGS)
+            dm_strlcpy(l->a[l->n++], tok, sizeof(l->a[0]));
+    }
+    fclose(f);
+}
+
+static uint32_t parse_keys(const char *s)
+{
+    static const struct
+    {
+        const char *n;
+        uint32_t k;
+    } names[] = {
+        { "A", K_A },         { "B", K_B },         { "X", K_X },       { "Y", K_Y },
+        { "L", K_L },         { "R", K_R },         { "START", K_START }, { "SELECT", K_SELECT },
+        { "UP", K_UP },       { "DOWN", K_DOWN },   { "LEFT", K_LEFT }, { "RIGHT", K_RIGHT },
+    };
+    uint32_t k = 0;
+    char buf[64];
+    dm_strlcpy(buf, s, sizeof(buf));
+    for (char *t = strtok(buf, "+"); t; t = strtok(NULL, "+"))
+    {
+        bool found = false;
+        for (unsigned i = 0; i < DM_ARRAY_LEN(names); i++)
+            if (strcmp(t, names[i].n) == 0)
+            {
+                k |= names[i].k;
+                found = true;
+            }
+        if (!found)
+            die("unknown key %s", t);
+    }
+    return k;
+}
+
+// Runs instantaneous commands until one that produces input or waits.
+static void next_action(void)
+{
+    while (g_pc < g_nlines)
+    {
+        sline *l = &g_lines[g_pc++];
+        int n1 = l->n > 0 ? atoi(l->a[0]) : 0;
+        if (strcmp(l->cmd, "wait") == 0)
+        {
+            S.act = ACT_WAIT;
+            S.left = n1 > 0 ? n1 : 1;
+            return;
+        }
+        if (strcmp(l->cmd, "until") == 0)
+        {
+            g_until[0] = '\0';
+            for (int i = 0; i < l->n; i++)
+            {
+                size_t ul = strlen(g_until);
+                snprintf(g_until + ul, sizeof(g_until) - ul, "%s%s", i ? " " : "", l->a[i]);
+            }
+            S.act = ACT_UNTIL;
+            S.left = (int)g_until_limit;
+            // the screen may already have appeared since the last input action
+            g_until_hit = false;
+            uint32_t from = g_snap_count - g_snap_mark > SNAPLOG ? g_snap_count - SNAPLOG : g_snap_mark;
+            for (uint32_t i = from; i < g_snap_count; i++)
+                if (until_match(g_snaplog[i % SNAPLOG]))
+                    g_until_hit = true;
+            return;
+        }
+        if (strcmp(l->cmd, "limit") == 0)
+        {
+            g_until_limit = n1 > 0 ? n1 : 30000;
+            continue;
+        }
+        if (strcmp(l->cmd, "press") == 0 || strcmp(l->cmd, "tap") == 0 || strcmp(l->cmd, "drag") == 0 ||
+            strcmp(l->cmd, "scribble") == 0)
+            g_snap_mark = g_snap_count;
+        if (strcmp(l->cmd, "press") == 0)
+        {
+            S.act = ACT_KEYS;
+            S.keys = parse_keys(l->a[0]);
+            S.left = l->n > 1 ? atoi(l->a[1]) : 2;
+            return;
+        }
+        if (strcmp(l->cmd, "tap") == 0)
+        {
+            S.act = ACT_TOUCH;
+            S.x0 = atoi(l->a[0]);
+            S.y0 = atoi(l->a[1]);
+            S.left = l->n > 2 ? atoi(l->a[2]) : 3;
+            S.frame = 0;
+            return;
+        }
+        if (strcmp(l->cmd, "drag") == 0)
+        {
+            S.act = ACT_DRAG;
+            S.x0 = atoi(l->a[0]);
+            S.y0 = atoi(l->a[1]);
+            S.x1 = atoi(l->a[2]);
+            S.y1 = atoi(l->a[3]);
+            S.total = S.left = l->n > 4 ? atoi(l->a[4]) : 30;
+            S.frame = 0;
+            return;
+        }
+        if (strcmp(l->cmd, "scribble") == 0)
+        {
+            S.act = ACT_SCRIBBLE;
+            S.frame = 0;
+            S.left = 25 * 18;
+            return;
+        }
+        if (strcmp(l->cmd, "lid") == 0)
+            g_lid_closed = strcmp(l->a[0], "close") == 0;
+        else if (strcmp(l->cmd, "mic") == 0)
+            g_mic_level = n1;
+        else if (strcmp(l->cmd, "bounce") == 0)
+            g_bounce_key = parse_keys(l->a[0]);
+        else if (strcmp(l->cmd, "shot") == 0)
+            save_shot(l->n ? l->a[0] : "shot");
+        else if (strcmp(l->cmd, "quit") == 0)
+            finish(0, "quit");
+        else
+            die("unknown script command '%s' (line %d)", l->cmd, g_pc);
+    }
+    finish(0, "end of script");
+}
+
+static void set_touch(int x, int y)
+{
+    // deterministic noise
+    static uint32_t seed = 12345;
+    int nx = 0, ny = 0;
+    if (O.touch_noise)
+    {
+        seed = seed * 1103515245u + 12345u;
+        nx = (int)((seed >> 16) % (2 * O.touch_noise + 1)) - O.touch_noise;
+        seed = seed * 1103515245u + 12345u;
+        ny = (int)((seed >> 16) % (2 * O.touch_noise + 1)) - O.touch_noise;
+    }
+    if (O.dead_x1 > O.dead_x0 && x >= O.dead_x0 && x < O.dead_x1 && y >= O.dead_y0 && y < O.dead_y1)
+        return; // dead zone: no contact registered
+    int px = DM_CLAMP(x + O.touch_dx + nx, 0, SCR_W - 1);
+    int py = DM_CLAMP(y + O.touch_dy + ny, 0, SCR_H - 1);
+    g_in.touching = true;
+    g_in.px = (int16_t)px;
+    g_in.py = (int16_t)py;
+    // raw ADC through the firmware calibration used by the synthetic firmware
+    g_in.rawx = (uint16_t)(0x02DF + (px - 32) * (0x0D3B - 0x02DF) / (224 - 32));
+    g_in.rawy = (uint16_t)(0x032C + (py - 32) * (0x0CE7 - 0x032C) / (160 - 32));
+    if (!prof_dsi_mode())
+    {
+        int p = DM_MIN(g_touch_frames, 200);
+        g_in.z1 = (uint16_t)(250 + p * 6);
+        g_in.z2 = (uint16_t)(3400 - p * 8);
+    }
+}
+
+static void script_input(uint32_t *held)
+{
+    if (S.act == ACT_UNTIL)
+    {
+        if (g_until_hit)
+        {
+            // found: two idle frames so the screen's wait_release() passes
+            S.act = ACT_GAP;
+            S.left = 2;
+        }
+        else if (--S.left <= 0)
+        {
+            static char why[480];
+            snprintf(why, sizeof(why), "timeout waiting for screen '%s' (last: '%s')", g_until,
+                     g_snap_count ? g_snaplog[(g_snap_count - 1) % SNAPLOG] : "-");
+            finish(4, why);
+        }
+    }
+    if (S.act == ACT_NONE)
+        next_action();
+    g_in.touching = false;
+    switch (S.act)
+    {
+    case ACT_WAIT:
+        break;
+    case ACT_KEYS:
+        *held |= S.keys;
+        break;
+    case ACT_TOUCH:
+        set_touch(S.x0, S.y0);
+        break;
+    case ACT_DRAG:
+    {
+        int f = S.total - S.left;
+        int d = DM_MAX(S.total - 1, 1);
+        set_touch(S.x0 + (S.x1 - S.x0) * f / d, S.y0 + (S.y1 - S.y0) * f / d);
+        break;
+    }
+    case ACT_SCRIBBLE:
+    {
+        // zig-zag rows 8 px apart, 15 px steps, edge to edge
+        int f = S.frame++;
+        int row = f / 18, col = f % 18;
+        int x = (row & 1) ? 253 - col * 15 : 2 + col * 15;
+        int y = DM_MIN(2 + row * 8, SCR_H - 2);
+        set_touch(x, y);
+        break;
+    }
+    default:
+        break;
+    }
+    if (g_in.touching)
+        *held |= K_TOUCH;
+    if (S.act != ACT_NONE && S.act != ACT_GAP && S.act != ACT_UNTIL)
+    {
+        if (--S.left <= 0)
+        {
+            // after input actions leave two idle frames so "down" is seen again
+            bool input = S.act == ACT_KEYS || S.act == ACT_TOUCH || S.act == ACT_DRAG || S.act == ACT_SCRIBBLE;
+            S.act = input ? ACT_GAP : ACT_NONE;
+            S.left = 2;
+        }
+    }
+    else if (S.act == ACT_GAP)
+    {
+        if (--S.left <= 0)
+            S.act = ACT_NONE;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// lifecycle
+
+static void usage(void)
+{
+    die("usage: dsmedic_sim --profile dsi|dsi-dsmode|dslite|ds|3ds --out DIR --root DIR [--script F] [--sd IMG] "
+        "[--nand IMG] [--snap-all] [--max-frames N] [--touch-noise N] [--touch-offset DX DY] "
+        "[--touch-dead X0 Y0 X1 Y1] [--rtc-stopped] [--wifi-fail] [--no-wfc] [--net-local] [--net-portal] [--dhcp-fail] "
+        "[--cam-dead] [--mic-dead] [--fw-bad-crc] [--battery RAW]");
+}
+
+static void build_profile(void);
+static void open_images(void);
+
+void plat_init(int argc, char **argv)
+{
+    memset(&O, 0, sizeof(O));
+    O.max_frames = 400000;
+    O.battery_raw = -1;
+    for (int i = 1; i < argc; i++)
+    {
+        const char *a = argv[i];
+#define NEXT() (i + 1 < argc ? argv[++i] : (usage(), ""))
+        if (strcmp(a, "--profile") == 0)
+        {
+            const char *p = NEXT();
+            if (strcmp(p, "dsi") == 0)
+                O.prof = P_DSI;
+            else if (strcmp(p, "dsi-dsmode") == 0)
+                O.prof = P_DSI_DSMODE;
+            else if (strcmp(p, "dslite") == 0)
+                O.prof = P_DSLITE;
+            else if (strcmp(p, "ds") == 0)
+                O.prof = P_DS;
+            else if (strcmp(p, "3ds") == 0)
+                O.prof = P_3DS;
+            else
+                usage();
+        }
+        else if (strcmp(a, "--script") == 0)
+            dm_strlcpy(O.script, NEXT(), sizeof(O.script));
+        else if (strcmp(a, "--out") == 0)
+            dm_strlcpy(O.out, NEXT(), sizeof(O.out));
+        else if (strcmp(a, "--root") == 0)
+            dm_strlcpy(O.root, NEXT(), sizeof(O.root));
+        else if (strcmp(a, "--sd") == 0)
+            dm_strlcpy(O.sd, NEXT(), sizeof(O.sd));
+        else if (strcmp(a, "--nand") == 0)
+            dm_strlcpy(O.nand, NEXT(), sizeof(O.nand));
+        else if (strcmp(a, "--snap-all") == 0)
+            O.snap_all = true;
+        else if (strcmp(a, "--max-frames") == 0)
+            O.max_frames = atol(NEXT());
+        else if (strcmp(a, "--touch-noise") == 0)
+            O.touch_noise = atoi(NEXT());
+        else if (strcmp(a, "--touch-offset") == 0)
+        {
+            O.touch_dx = atoi(NEXT());
+            O.touch_dy = atoi(NEXT());
+        }
+        else if (strcmp(a, "--touch-dead") == 0)
+        {
+            O.dead_x0 = atoi(NEXT());
+            O.dead_y0 = atoi(NEXT());
+            O.dead_x1 = atoi(NEXT());
+            O.dead_y1 = atoi(NEXT());
+        }
+        else if (strcmp(a, "--rtc-stopped") == 0)
+            O.rtc_stopped = true;
+        else if (strcmp(a, "--wifi-fail") == 0)
+            O.wifi_fail = true;
+        else if (strcmp(a, "--no-wfc") == 0)
+            O.no_wfc = true;
+        else if (strcmp(a, "--net-local") == 0)
+            O.net_local = true;
+        else if (strcmp(a, "--net-portal") == 0)
+            O.net_portal = true;
+        else if (strcmp(a, "--dhcp-fail") == 0)
+            O.dhcp_fail = true;
+        else if (strcmp(a, "--cam-dead") == 0)
+            O.cam_dead = true;
+        else if (strcmp(a, "--mic-dead") == 0)
+            O.mic_dead = true;
+        else if (strcmp(a, "--fw-bad-crc") == 0)
+            O.fw_bad_crc = true;
+        else if (strcmp(a, "--battery") == 0)
+            O.battery_raw = (int)strtol(NEXT(), NULL, 0);
+        else
+            usage();
+#undef NEXT
+    }
+    if (!O.out[0])
+        usage();
+    mkdir(O.out, 0777);
+    crc_init();
+    load_script();
+    build_profile();
+    open_images();
+    ui_clear(SCR_TOP, C_BG);
+    ui_clear(SCR_BOT, C_BG);
+}
+
+void plat_frame(void)
+{
+    g_frames++;
+    if ((long)g_frames > O.max_frames)
+        finish(3, "frame budget exceeded (stuck screen?)");
+    // advance virtual time to the next frame boundary
+    g_frame_us += FRAME_US;
+    if (g_us < g_frame_us)
+        g_us = g_frame_us;
+    else
+        g_frame_us = g_us;
+    for (int s = 0; s < 2; s++)
+        ui_clean(s);
+
+    uint32_t held = 0;
+    script_input(&held);
+    if (g_lid_closed)
+        held |= K_LID;
+    uint32_t prev = g_in.held;
+    g_in.held = held;
+    g_in.down = held & ~prev;
+    g_in.up = prev & ~held;
+    g_in.repeat = g_in.down;
+    for (int b = 0; b < 16; b++)
+    {
+        if (held & (1u << b))
+        {
+            g_held_frames[b]++;
+            if (g_held_frames[b] > 20 && (g_held_frames[b] - 20) % 4 == 0)
+                g_in.repeat |= 1u << b;
+        }
+        else
+            g_held_frames[b] = 0;
+    }
+    g_touch_frames = g_in.touching ? g_touch_frames + 1 : 0;
+}
+
+const plat_input *plat_in(void)
+{
+    return &g_in;
+}
+
+uint32_t plat_frames(void)
+{
+    return g_frames;
+}
+
+int plat_keys_burst(uint16_t *state, uint32_t *t_us, int max)
+{
+    // A key that was just pressed bounces once: off after 1 ms, on again
+    // 8 ms later (the app must count it as chatter, not a second press).
+    if (g_bounce_key && (g_in.held & g_bounce_key) && max >= 2)
+    {
+        uint16_t base = (uint16_t)(g_in.held & 0x3FF);
+        uint64_t now = g_us;
+        state[0] = (uint16_t)(base & ~g_bounce_key);
+        t_us[0] = (uint32_t)(now + 1000);
+        state[1] = base;
+        t_us[1] = (uint32_t)(now + 9000);
+        g_us = now + 9100;
+        g_bounce_key = 0;
+        return 2;
+    }
+    return 0;
+}
+
+bool plat_quit_requested(void)
+{
+    return false;
+}
+
+void plat_exit(void)
+{
+    finish(0, "exit");
+}
+
+// ---------------------------------------------------------------------------
+// hardware profile
+
+static uint8_t *g_fw;
+static uint32_t g_fw_size;
+static dm_arm7_info g_a7;
+static int g_backlight = 3;
+
+static void put_user(uint8_t *u, uint16_t counter)
+{
+    memset(u, 0, 0x100);
+    dm_wr16le(u + 0x00, 5);
+    u[0x02] = 11; // pink
+    u[0x03] = 4;
+    u[0x04] = 15;
+    const char *name = "Medic";
+    for (size_t i = 0; i < 5; i++)
+        dm_wr16le(u + 0x06 + i * 2, (uint16_t)name[i]);
+    dm_wr16le(u + 0x1A, 5);
+    const char *msg = "DS Medic test unit";
+    for (size_t i = 0; i < strlen(msg); i++)
+        dm_wr16le(u + 0x1C + i * 2, (uint16_t)msg[i]);
+    dm_wr16le(u + 0x50, (uint16_t)strlen(msg));
+    u[0x52] = 7;
+    u[0x53] = 30;
+    dm_wr16le(u + 0x58, 0x02DF);
+    dm_wr16le(u + 0x5A, 0x032C);
+    u[0x5C] = 0x20;
+    u[0x5D] = 0x20;
+    dm_wr16le(u + 0x5E, 0x0D3B);
+    dm_wr16le(u + 0x60, 0x0CE7);
+    u[0x62] = 0xE0;
+    u[0x63] = 0xA0;
+    dm_wr16le(u + 0x64, (uint16_t)(1 | (2 << 4) | (1 << 10) | (1 << 11) | (1 << 12)));
+    u[0x66] = 26;
+    dm_wr16le(u + 0x70, counter);
+    dm_wr16le(u + 0x72, dm_crc16(0xFFFF, u, 0x70));
+}
+
+static void make_firmware(void)
+{
+    bool dsi_fam = O.prof == P_DSI || O.prof == P_DSI_DSMODE || O.prof == P_3DS;
+    g_fw_size = dsi_fam ? 128 * 1024 : 256 * 1024;
+    g_fw = malloc(g_fw_size);
+    memset(g_fw, 0xFF, g_fw_size);
+    memset(g_fw, 0, 0x200);
+    memcpy(g_fw + 0x08, "MACP", 4);
+    static const uint8_t stamp_lite[5] = { 0x33, 0x21, 0x05, 0x02, 0x06 };
+    static const uint8_t stamp_dsi[5] = { 0x00, 0x12, 0x01, 0x03, 0x08 };
+    memcpy(g_fw + 0x18, dsi_fam ? stamp_dsi : stamp_lite, 5);
+    g_fw[0x1D] = dsi_fam ? 0x57 : (O.prof == P_DS ? 0xFF : 0x20);
+    uint32_t uoff = g_fw_size - 0x200;
+    dm_wr16le(g_fw + 0x20, (uint16_t)(uoff / 8));
+    dm_wr16le(g_fw + 0x2C, 0x138);
+    g_fw[0x2F] = O.prof == P_3DS ? 0x41 : (dsi_fam ? 15 : 5);
+    static const uint8_t mac[6] = { 0x00, 0x09, 0xBF, 0x12, 0x34, 0x56 };
+    memcpy(g_fw + 0x36, mac, 6);
+    dm_wr16le(g_fw + 0x3C, 0x3FFE);
+    g_fw[0x40] = 3;
+    g_fw[0x41] = 0x94;
+    g_fw[0x42] = 0x29;
+    dm_wr16le(g_fw + 0x2A, dm_crc16(0, g_fw + 0x2C, 0x138));
+    if (O.fw_bad_crc)
+        g_fw[0x2B] ^= 0x5A;
+    for (int i = 0x17C; i < 0x200; i++)
+        g_fw[i] = 0xFF;
+    if (dsi_fam)
+    {
+        g_fw[0x1FD] = O.prof == P_3DS ? 3 : 1;
+        g_fw[0x1FE] = 0x20;
+    }
+    put_user(g_fw + uoff, 20);
+    put_user(g_fw + uoff + 0x100, 21);
+    // WFC slot 1: DS mode can only join open/WEP networks, so the DS-mode
+    // profiles use the WEP router seen in the scan
+    uint8_t *ap = g_fw + uoff - 0x400;
+    memset(ap, 0, 0x100);
+    const char *ssid = prof_dsi_mode() ? "HomeNet" : "OldRouter";
+    memcpy(ap + 0x40, ssid, strlen(ssid));
+    ap[0xE7] = prof_dsi_mode() ? 0x00 : 0x01;
+    ap[0xE8] = 7;
+    ap[0xC0] = 192, ap[0xC1] = 168, ap[0xC2] = 1, ap[0xC3] = 50;
+    dm_wr16le(ap + 0xEA, 1400);
+    dm_wr16le(ap + 0xFE, dm_crc16(0, ap, 0xFE));
+}
+
+static void build_profile(void)
+{
+    make_firmware();
+    memset(&g_a7, 0, sizeof(g_a7));
+    g_a7.magic = DM_ARM7_MAGIC;
+    g_a7.dsi_mode = prof_dsi_mode();
+    g_a7.pm_ok = 1;
+    g_a7.pm[0] = 0x0D;
+    g_a7.pm[1] = 0x00;
+    g_a7.pm[2] = 0x01;
+    g_a7.pm[3] = 0x00;
+    switch (O.prof)
+    {
+    case P_DS:
+        g_a7.wifi_id = 0x1440;
+        g_a7.pm[4] = 0x00;
+        g_a7.pm[5] = 0x00;
+        g_backlight = 5;
+        break;
+    case P_DSLITE:
+        g_a7.wifi_id = 0xC340;
+        g_a7.pm[4] = 0x43; // DS Lite style, brightness 3 of 0..3
+        g_a7.pm[5] = 0x03;
+        g_backlight = 5;
+        break;
+    default: // DSi family
+        g_a7.wifi_id = 0xC340;
+        g_a7.pm[4] = 0x40;
+        g_a7.pm[5] = 0x00;
+        g_backlight = 3;
+        break;
+    }
+    if (prof_dsi_mode())
+    {
+        g_a7.scfg_ok = 1;
+        g_a7.scfg_rom7 = 0x0101;
+        g_a7.scfg_clk7 = 0x0187;
+        g_a7.scfg_ext7 = 0x93FFFB06;
+        g_a7.scfg_mc = 0x0008;
+        g_a7.scfg_wl = 0x0001;
+        g_a7.scfg_op = 0x0000;
+        g_a7.bptwl_ok = 1;
+        static const uint8_t bp[DM_BPTWL_NREGS] = { 0x33, 0x00, 0x50, 0x00, 0x00, 0x00, 0x0F, 0x00, 0x01, 0x00,
+                                                    0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                                    0x00, 0x00 };
+        memcpy(g_a7.bptwl, bp, sizeof(bp));
+        for (int i = 0; i < DM_BPTWL_NREGS; i++)
+            if (dm_bptwl_regs[i] == 0x41)
+                g_a7.bptwl[i] = (uint8_t)(g_backlight - 1);
+        g_a7.cid_ok = 1;
+        g_a7.cid_parsed_ok = 1;
+        static const uint8_t cid_be[16] = { 0x15, 0x01, 0x00, 0x4D, 0x41, 0x47, 0x32, 0x47, 0x43,
+                                            0x11, 0x0B, 0xAD, 0xC0, 0xDE, 0x7A, 0x00 };
+        memcpy(g_a7.cid_parsed, cid_be, 16);
+        for (int i = 0; i < 16; i++)
+            g_a7.cid[i] = cid_be[15 - i];
+        g_a7.consoleid_ok = 1;
+        g_a7.emmc_sectors = 0x77000;
+        g_a7.sd_cid_ok = 1;
+        static const uint8_t sd_cid[16] = { 0x03, 'S', 'D', 'S', 'C', '3', '2', 'G', 0x80,
+                                            0x12, 0x34, 0x56, 0x78, 0x01, 0x36, 0x00 };
+        memcpy(g_a7.sd_cid, sd_cid, 16);
+        g_a7.sd_sectors = 62333952;
+    }
+    else
+    {
+        g_a7.tsc_ok = 1;
+        g_a7.tsc_temp = 31 << 12 | 0x800; // 31.5 C
+    }
+    g_a7.jedec = prof_dsi_mode() || O.prof == P_DSI_DSMODE ? 0x204011 : 0x204012;
+    g_a7.fw_ok = 1;
+    g_a7.fw_status = 0x00;
+}
+
+static void rtc_fill(dm_arm7_info *o)
+{
+    // 2026-12-20 10:00:00 + virtual seconds (frozen if --rtc-stopped)
+    uint64_t secs = O.rtc_stopped ? 0 : g_us / 1000000;
+    int64_t t = dm_unix_from_civil(2026, 12, 20, 10, 0, 0) + (int64_t)secs;
+    int64_t days = t / 86400, rem = t % 86400;
+    // civil from days (H. Hinnant)
+    int64_t z = days + 719468, era = z / 146097, doe = z - era * 146097;
+    int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    int64_t y = yoe + era * 400, doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+    int d = (int)(doy - (153 * mp + 2) / 5 + 1), m = (int)(mp < 10 ? mp + 3 : mp - 9);
+    if (m <= 2)
+        y++;
+    int hh = (int)(rem / 3600), mm = (int)(rem / 60 % 60), ss = (int)(rem % 60);
+#define BCD(v) ((uint8_t)((((v) / 10) << 4) | ((v) % 10)))
+    o->rtc_ok = 1;
+    o->rtc_stat1 = 0x02; // 24-hour mode
+    o->rtc_stat2 = 0x00;
+    o->rtc_dt[0] = BCD((int)(y % 100));
+    o->rtc_dt[1] = BCD(m);
+    o->rtc_dt[2] = BCD(d);
+    o->rtc_dt[3] = (uint8_t)dm_weekday_from_civil((int)y, m, d);
+    o->rtc_dt[4] = (uint8_t)(BCD(hh) | (hh >= 12 ? 0x40 : 0));
+    o->rtc_dt[5] = BCD(mm);
+    o->rtc_dt[6] = BCD(ss);
+#undef BCD
+}
+
+bool plat_arm7(int cmd, uint32_t arg, dm_arm7_info *out)
+{
+    (void)arg;
+    if (!out)
+        return true;
+    *out = g_a7;
+    out->last_cmd = (uint32_t)cmd;
+    out->arm7_frames = g_frames;
+    rtc_fill(out);
+    if (prof_dsi_mode())
+        for (int i = 0; i < DM_BPTWL_NREGS; i++)
+            if (dm_bptwl_regs[i] == 0x41)
+                out->bptwl[i] = (uint8_t)(g_backlight - 1);
+    return true;
+}
+
+void plat_hwinfo(dm_hwinfo *hw)
+{
+    memset(hw, 0, sizeof(*hw));
+    hw->dsi_mode = prof_dsi_mode();
+    hw->arm7_ok = plat_arm7(DM_CMD_PROBE, 0, &hw->a7);
+    if (hw->dsi_mode)
+    {
+        hw->scfg9_ok = true;
+        hw->scfg_rom9 = 0x01;
+        hw->scfg_clk9 = 0x0187;
+        hw->scfg_ext9 = 0x8307F100;
+        hw->scfg_mc9 = 0x0008;
+        hw->ram_bytes = (O.prof == P_3DS ? 32u : 16u) << 20;
+        hw->nand_ok = O.nand[0] != 0;
+        hw->nand_sectors = 0x77000;
+        hw->nand_ncsd = O.prof == P_3DS;
+    }
+    else
+        hw->ram_bytes = 4u << 20;
+    hw->heap_total = hw->ram_bytes - (512u << 10);
+    hw->heap_free = plat_heap_free();
+    hw->stack_free = 12 * 1024;
+    dm_strlcpy(hw->argv0, hw->dsi_mode ? "sd:/_nds/DSMedic.nds" : "fat:/DSMedic.nds", sizeof(hw->argv0));
+    dm_dldi_info d;
+    plat_dldi(&d);
+    hw->dldi_present = d.present;
+    dm_strlcpy(hw->dldi_name, d.name, sizeof(hw->dldi_name));
+    memcpy(hw->dldi_iotype, d.io_type, sizeof(hw->dldi_iotype));
+    hw->dldi_features = d.features;
+    hw->powcnt1 = 0x820F;
+    hw->exmemcnt = hw->dsi_mode ? 0xE880 : 0x6800;
+}
+
+bool plat_firmware_read(uint32_t off, void *buf, uint32_t len)
+{
+    if (off + len > g_fw_size)
+        return false;
+    memcpy(buf, g_fw + off, len);
+    return true;
+}
+
+uint8_t plat_battery_raw(void)
+{
+    if (O.battery_raw >= 0)
+        return (uint8_t)O.battery_raw;
+    return prof_dsi_mode() ? 0x0F : 0x0F;
+}
+
+bool plat_backlight(int level)
+{
+    g_backlight = level;
+    return true;
+}
+
+int plat_backlight_get(void)
+{
+    return g_backlight;
+}
+
+void plat_led(int mode)
+{
+    (void)mode;
+}
+
+void plat_sleep_allowed(bool allow)
+{
+    (void)allow;
+}
+
+uint32_t plat_heap_free(void)
+{
+    return prof_dsi_mode() ? 12u << 20 : (3u << 20) - (256u << 10);
+}
+
+// ---------------------------------------------------------------------------
+// storage
+
+typedef struct
+{
+    FILE *f;
+    uint32_t sectors;
+} img_t;
+
+static img_t g_sd, g_nand;
+static dm_blockdev g_bd_sd, g_bd_nand;
+static char g_root[520];
+
+static bool img_read(void *ctx, uint32_t sector, uint32_t count, void *buf)
+{
+    img_t *im = ctx;
+    if (!im->f || sector + count > im->sectors)
+        return false;
+    if (fseeko(im->f, (off_t)sector * 512, SEEK_SET) != 0)
+        return false;
+    return fread(buf, 512, count, im->f) == count;
+}
+
+static void img_open(img_t *im, dm_blockdev *bd, const char *path)
+{
+    im->f = fopen(path, "rb");
+    if (!im->f)
+        die("cannot open image %s", path);
+    fseeko(im->f, 0, SEEK_END);
+    im->sectors = (uint32_t)(ftello(im->f) / 512);
+    bd->read = img_read;
+    bd->ctx = im;
+    bd->num_sectors = im->sectors;
+}
+
+static void open_images(void)
+{
+    if (O.sd[0])
+        img_open(&g_sd, &g_bd_sd, O.sd);
+    if (O.nand[0] && prof_dsi_mode())
+        img_open(&g_nand, &g_bd_nand, O.nand);
+    if (O.root[0])
+    {
+        mkdir(O.root, 0777);
+        snprintf(g_root, sizeof(g_root), "%s/", O.root);
+    }
+}
+
+const char *plat_root(void)
+{
+    return g_root;
+}
+
+static bool twl_sd(void)
+{
+#ifdef DM_EDITION_PICO
+    return false;
+#else
+    return prof_dsi_mode();
+#endif
+}
+
+const char *plat_root_name(void)
+{
+    if (!g_root[0])
+        return "none";
+    if (twl_sd())
+        return "DSi SD card";
+#ifdef DM_EDITION_PICO
+    return "Flashcart (DSpico)";
+#else
+    return "Flashcart (R4i-SDHC)";
+#endif
+}
+
+const dm_blockdev *plat_bd_card(void)
+{
+    return g_sd.f ? &g_bd_sd : NULL;
+}
+
+const dm_blockdev *plat_bd_nand(void)
+{
+    return g_nand.f ? &g_bd_nand : NULL;
+}
+
+bool plat_nand_raw(uint32_t sector, void *buf512)
+{
+    uint8_t *b = buf512;
+    if (!prof_dsi_mode())
+        return false;
+    if (O.prof == P_3DS)
+    {
+        memset(b, 0, 512);
+        memcpy(b + 0x100, "NCSD", 4);
+        return true;
+    }
+    // looks like ciphertext
+    uint32_t x = 0x9E3779B9u ^ sector;
+    for (int i = 0; i < 512; i++)
+    {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        b[i] = (uint8_t)x;
+    }
+    return true;
+}
+
+void plat_dldi(dm_dldi_info *d)
+{
+    memset(d, 0, sizeof(*d));
+    if (twl_sd())
+        return;
+#ifdef DM_EDITION_PICO
+    d->present = true;
+    dm_strlcpy(d->name, "DSpico", sizeof(d->name));
+    memcpy(d->io_type, "PICO", 4);
+#else
+    d->present = true;
+    dm_strlcpy(d->name, "R4i-SDHC (r4isdhc.com)", sizeof(d->name));
+    memcpy(d->io_type, "R4IS", 4);
+#endif
+    d->features = 0x23;
+    d->driver_size_log2 = 0x0E;
+    d->alloc_size_log2 = 0x0F;
+    d->version = 1;
+}
+
+static uint8_t g_gba[0xC0];
+
+bool plat_slot2_present(void)
+{
+    if (O.prof != P_DSLITE)
+        return false;
+    memset(g_gba, 0, sizeof(g_gba));
+    memcpy(g_gba + 0xA0, "DSMEDIC TEST", 12);
+    memcpy(g_gba + 0xAC, "BDME", 4);
+    memcpy(g_gba + 0xB0, "01", 2);
+    g_gba[0xB2] = 0x96;
+    int chk = 0;
+    for (int i = 0xA0; i <= 0xBC; i++)
+        chk -= g_gba[i];
+    g_gba[0xBD] = (uint8_t)((chk - 0x19) & 0xFF);
+    return true;
+}
+
+bool plat_slot2_read(uint32_t off, void *buf, uint32_t len)
+{
+    if (O.prof != P_DSLITE || off + len > sizeof(g_gba))
+        return false;
+    plat_slot2_present();
+    memcpy(buf, g_gba + off, len);
+    return true;
+}
+
+bool plat_slot1_status(uint16_t *scfg_mc, bool *inserted)
+{
+    if (!prof_dsi_mode())
+        return false;
+    *scfg_mc = 0x0008;
+    *inserted = true;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// registers / misc
+
+void plat_regs_read(plat_regs *r)
+{
+    memset(r, 0, sizeof(*r));
+    r->valid = true;
+    r->dispcnt_a = 0x00010805;
+    r->dispcnt_b = 0x00010805;
+    r->dispstat = 0x0008;
+    r->vcount = (uint16_t)(g_frames % 263);
+    r->keyinput = (uint16_t)(~g_in.held & 0x3FF);
+    r->powcnt1 = 0x820F;
+    r->exmemcnt = prof_dsi_mode() ? 0xE880 : 0x6800;
+    static const uint8_t v[9] = { 0x81, 0x00, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    memcpy(r->vramcnt, v, 9);
+    r->wramcnt = 3;
+    r->ime = 1;
+    r->ie = 0x00040001;
+    r->iflags = 0;
+    r->cp15_id = 0x41059461;
+    r->cp15_cache = 0x0F0D2112;
+    r->cp15_tcm = 0x00140180;
+    r->cp15_ctrl = 0x0005707D;
+    r->itcm_reg = 0x00000020;
+    r->dtcm_reg = 0x0080000A;
+    r->sp = 0x00803EC0;
+}
+
+bool plat_own_header(uint8_t h[0x200])
+{
+    memset(h, 0, 0x200);
+    memcpy(h, "HOMEBREW", 8);
+    memcpy(h + 0x0C, "####", 4);
+    h[0x12] = 0x02;
+    h[0x14] = 0x02;
+    h[0x1C] = 0x01;
+    dm_wr32le(h + 0x20, 0x4000);
+    dm_wr32le(h + 0x24, 0x02000800);
+    dm_wr32le(h + 0x28, 0x02000000);
+    dm_wr32le(h + 0x2C, 0x56C14);
+    dm_wr32le(h + 0x84, 0x4000);
+    dm_wr16le(h + 0x15E, dm_crc16(0xFFFF, h, 0x15E));
+    return true;
+}
+
+int64_t plat_unix_time(void)
+{
+    return dm_unix_from_civil(2026, 12, 20, 10, 0, 0) + (int64_t)(g_us / 1000000);
+}
+
+const char *plat_wifi_lib_version(void)
+{
+    return "DSWiFi 0.4.2 (simulated)";
+}
+
+volatile uint32_t *plat_uncached(void *p, uint32_t len)
+{
+    (void)len;
+    return p;
+}
+
+static const struct
+{
+    const char *name;
+    uint32_t bytes;
+} k_vram[] = {
+    { "VRAM B (128 KB)", 128 * 1024 }, { "VRAM D (128 KB)", 128 * 1024 }, { "VRAM E (64 KB)", 64 * 1024 },
+    { "VRAM F (16 KB)", 16 * 1024 },   { "VRAM G (16 KB)", 16 * 1024 },   { "VRAM H (32 KB)", 32 * 1024 },
+    { "VRAM I (16 KB)", 16 * 1024 },
+};
+static uint32_t *g_vram[7];
+
+int plat_vram_count(void)
+{
+    return (int)DM_ARRAY_LEN(k_vram);
+}
+
+const char *plat_vram_name(int i)
+{
+    return (i >= 0 && i < plat_vram_count()) ? k_vram[i].name : "?";
+}
+
+volatile uint32_t *plat_vram_map(int i, uint32_t *bytes)
+{
+    if (i < 0 || i >= plat_vram_count())
+        return NULL;
+    if (!g_vram[i])
+        g_vram[i] = malloc(k_vram[i].bytes);
+    *bytes = k_vram[i].bytes;
+    return g_vram[i];
+}
+
+void plat_vram_unmap(int i)
+{
+    (void)i;
+}
+
+// ---------------------------------------------------------------------------
+// audio
+
+static int g_tone_freq;
+static bool g_mic_on;
+
+void plat_tone(int freq, int vol, int pan)
+{
+    (void)vol;
+    (void)pan;
+    g_tone_freq = freq;
+}
+
+bool plat_mic_start(void)
+{
+    if (O.mic_dead)
+        return true; // starts, but only silence arrives
+    g_mic_on = true;
+    return true;
+}
+
+bool plat_mic_level(int *peak, int *rms)
+{
+    static uint32_t last;
+    if (g_frames == last)
+        return false;
+    last = g_frames;
+    int lvl = O.mic_dead ? 3 : g_mic_level;
+    *rms = lvl + (int)(g_frames % 7);
+    *peak = DM_MIN(lvl * 4 + 40, 32767);
+    return true;
+}
+
+void plat_mic_stop(void)
+{
+    g_mic_on = false;
+}
+
+// ---------------------------------------------------------------------------
+// cameras
+
+static bool g_cam_on;
+static int g_cam_which;
+static uint32_t g_cam_last;
+
+bool plat_cam_init(void)
+{
+    g_cam_on = prof_dsi_mode();
+    return g_cam_on;
+}
+
+bool plat_cam_select(int which)
+{
+    g_cam_which = which;
+    return g_cam_on;
+}
+
+bool plat_cam_poll(uint16_t *dst)
+{
+    if (!g_cam_on || O.cam_dead)
+        return false;
+    if (g_frames - g_cam_last < 4)
+        return false;
+    g_cam_last = g_frames;
+    // synthetic scene: gradient sky, moving bar, a "face" for the inner camera
+    for (int y = 0; y < SCR_H; y++)
+        for (int x = 0; x < SCR_W; x++)
+        {
+            int r = 8 + x / 12, g = 6 + y / 10, b = 20 - y / 16;
+            if (((x + (int)g_frames * 2) % 64) < 6)
+                r = g = b = 28;
+            if (g_cam_which == 0)
+            {
+                int dx = x - 128, dy = y - 96;
+                if (dx * dx + dy * dy < 60 * 60)
+                    r = 26, g = 20, b = 16;
+            }
+            dst[y * SCR_W + x] = (uint16_t)(DM_CLAMP(r, 0, 31) | (DM_CLAMP(g, 0, 31) << 5) | (DM_CLAMP(b, 0, 31) << 10));
+        }
+    return true;
+}
+
+void plat_cam_stop(void)
+{
+    g_cam_on = false;
+}
+
+// ---------------------------------------------------------------------------
+// Wi-Fi / network
+
+static bool g_wifi;
+static uint32_t g_scan_start, g_conn_start;
+
+bool plat_wifi_init(void)
+{
+    g_wifi = !O.wifi_fail;
+    return g_wifi;
+}
+
+bool plat_wifi_dsi_mode(void)
+{
+    return g_wifi && prof_dsi_mode();
+}
+
+int plat_wifi_wfc_count(void)
+{
+    return (g_wifi && !O.no_wfc) ? 1 : 0;
+}
+
+void plat_wifi_scan_start(void)
+{
+    g_scan_start = g_frames;
+}
+
+void plat_wifi_off(void)
+{
+}
+
+void plat_wifi_scan_get(dm_scan *sc)
+{
+    static const struct
+    {
+        const char *ssid;
+        int ch, dbm;
+        dm_sec sec;
+    } aps[] = {
+        { "HomeNet", 6, -48, DM_SEC_WPA2 },     { "HomeNet-Guest", 6, -52, DM_SEC_OPEN },
+        { "Neighbour5G", 11, -71, DM_SEC_WPA2 }, { "OldRouter", 1, -66, DM_SEC_WEP },
+        { "CoffeeShop", 1, -80, DM_SEC_OPEN },  { "PrinterSetup", 11, -84, DM_SEC_WPA },
+        { "", 6, -77, DM_SEC_WPA2 },
+    };
+    memset(sc, 0, sizeof(*sc));
+    sc->dsi_mode = plat_wifi_dsi_mode();
+    if (!g_wifi)
+        return;
+    int visible = DM_MIN((int)((g_frames - g_scan_start) / 30) + 2, (int)DM_ARRAY_LEN(aps));
+    for (int i = 0; i < visible; i++)
+    {
+        dm_ap *o = &sc->ap[sc->n++];
+        dm_strlcpy(o->ssid, aps[i].ssid, sizeof(o->ssid));
+        static const uint8_t base[6] = { 0x02, 0x1A, 0x11, 0x00, 0x00, 0x00 };
+        memcpy(o->bssid, base, 6);
+        o->bssid[5] = (uint8_t)(0x10 + i);
+        o->channel = (uint8_t)aps[i].ch;
+        // DS mode reports a raw 0..255-ish value instead of dBm
+        o->rssi = sc->dsi_mode ? aps[i].dbm : (aps[i].dbm + 100) * 4;
+        o->security = aps[i].sec;
+        o->compatible = sc->dsi_mode ? aps[i].sec != DM_SEC_OTHER : (aps[i].sec == DM_SEC_OPEN || aps[i].sec == DM_SEC_WEP);
+    }
+}
+
+int plat_net_connect_start(void)
+{
+    if (!g_wifi || O.no_wfc)
+        return -1;
+    g_conn_start = g_frames;
+    return 0;
+}
+
+int plat_net_connect_poll(dm_net_result *r)
+{
+    uint32_t f = g_frames - g_conn_start;
+    if (f < 60)
+        return 0;
+    if (!r->associated)
+    {
+        r->associated = true;
+        r->assoc_ms = 1830;
+        dm_ap tmp;
+        memset(&tmp, 0, sizeof(tmp));
+        tmp.rssi = prof_dsi_mode() ? -48 : (-66 + 100) * 4;
+        r->ap_signal_pct = dm_signal_percent(&tmp, prof_dsi_mode());
+    }
+    if (O.dhcp_fail)
+    {
+        if (f < 400)
+            return 0;
+        dm_strlcpy(r->error, "DHCP timed out", sizeof(r->error));
+        return -1;
+    }
+    if (f < 110)
+        return 0;
+    dm_strlcpy(r->ap_ssid, prof_dsi_mode() ? "HomeNet" : "OldRouter", sizeof(r->ap_ssid));
+    static const uint8_t ip[4] = { 192, 168, 1, 50 }, gw[4] = { 192, 168, 1, 1 }, mask[4] = { 255, 255, 255, 0 };
+    memcpy(r->ip, ip, 4);
+    memcpy(r->gw, gw, 4);
+    memcpy(r->mask, mask, 4);
+    memcpy(r->dns1, gw, 4);
+    r->dhcp_ok = true;
+    return 1;
+}
+
+void plat_net_disconnect(void)
+{
+}
+
+bool plat_net_dns(const char *host, uint8_t ip[4], uint32_t *ms)
+{
+    *ms = 23;
+    if (O.net_local)
+        return false;
+    uint32_t h = 2166136261u;
+    for (const char *p = host; *p; p++)
+        h = (h ^ (uint8_t)*p) * 16777619u;
+    ip[0] = 93;
+    ip[1] = (uint8_t)(h >> 8);
+    ip[2] = (uint8_t)(h >> 16);
+    ip[3] = (uint8_t)(h >> 24);
+    return true;
+}
+
+int plat_net_tcp(const uint8_t ip[4], uint16_t port, uint32_t timeout_ms, uint32_t *ms)
+{
+    (void)port;
+    bool local = ip[0] == 192 && ip[1] == 168;
+    if (O.net_local && !local)
+    {
+        *ms = timeout_ms;
+        return -1;
+    }
+    *ms = local ? 3 : 18 + ip[0] % 17;
+    return 1;
+}
+
+int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t buflen, uint32_t timeout_ms,
+                      uint32_t *ms_first, uint32_t *ms_total)
+{
+    (void)timeout_ms;
+    if (O.net_local)
+        return -1;
+    char date[64];
+    int64_t now = plat_unix_time();
+    static const char *wd[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+    static const char *mo[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    int64_t days = now / 86400, rem = now % 86400;
+    int64_t z = days + 719468, era = z / 146097, doe = z - era * 146097;
+    int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    int64_t y = yoe + era * 400, doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+    int d = (int)(doy - (153 * mp + 2) / 5 + 1), m = (int)(mp < 10 ? mp + 3 : mp - 9);
+    if (m <= 2)
+        y++;
+    snprintf(date, sizeof(date), "%s, %02d %s %04d %02d:%02d:%02d GMT", wd[dm_weekday_from_civil((int)y, m, d)], d,
+             mo[m - 1], (int)y, (int)(rem / 3600), (int)(rem / 60 % 60), (int)(rem % 60));
+    char resp[600];
+    int32_t total;
+    if (strstr(host, "detectportal") && O.net_portal)
+    {
+        snprintf(resp, sizeof(resp), "HTTP/1.1 302 Found\r\nDate: %s\r\nLocation: http://login.hotspot/\r\n\r\n", date);
+        total = (int32_t)strlen(resp);
+    }
+    else if (strstr(host, "detectportal"))
+    {
+        snprintf(resp, sizeof(resp), "HTTP/1.1 200 OK\r\nDate: %s\r\nContent-Length: 8\r\n\r\nsuccess\n", date);
+        total = (int32_t)strlen(resp);
+    }
+    else if (strstr(path, "MB.zip"))
+    {
+        snprintf(resp, sizeof(resp), "HTTP/1.1 200 OK\r\nDate: %s\r\nContent-Type: application/zip\r\n\r\n", date);
+        total = 600 * 1024;
+    }
+    else
+    {
+        snprintf(resp, sizeof(resp),
+                 "HTTP/1.1 200 OK\r\nDate: %s\r\nContent-Type: text/html\r\nContent-Length: 1256\r\n\r\n<!doctype html>"
+                 "<html><head><title>Example Domain</title></head></html>",
+                 date);
+        total = 1256 + 120;
+    }
+    dm_strlcpy(buf, resp, buflen);
+    *ms_first = 41;
+    *ms_total = strstr(path, "MB.zip") ? 4000 : 55;
+    return total;
+}

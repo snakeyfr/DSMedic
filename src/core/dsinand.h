@@ -1,0 +1,123 @@
+// DS Medic - DSi NAND (eMMC) health analysis.
+//
+// Works on the decrypted sector view of the NAND (libnds decrypts with the
+// console's AES keys on real hardware; the host tests use a plain image).
+// Strictly read-only.
+// SPDX-License-Identifier: MIT
+#ifndef DM_DSINAND_H
+#define DM_DSINAND_H
+
+#include "dm_common.h"
+#include "dm_fat.h"
+#include "report.h"
+
+#define DM_NAND_MAX_TITLES 64
+
+typedef struct
+{
+    uint32_t tid_high, tid_low;
+    char name[28];
+    uint16_t version;
+    uint16_t num_contents;
+    uint32_t tmd_size;
+    bool tmd_ok;          // parsed, title ID matches folder
+    bool content_present; // boot content file exists
+    bool size_ok;
+    bool hash_checked;
+    bool hash_ok;
+    bool read_error;
+    uint64_t content_size; // from TMD
+    uint32_t file_size;    // actual
+    bool is_system;
+    bool unlaunch_safe_marker;
+} dm_title;
+
+typedef struct
+{
+    bool installed;
+    bool patches; // launcher patches enabled (known version marker)
+    bool safe_install;
+    char version[16];
+} dm_unlaunch;
+
+typedef struct
+{
+    const char *path;
+    bool required;
+    bool present;
+    uint32_t size;
+    uint32_t expect_size; // 0 = any
+    bool blank;           // all 00 or all FF
+} dm_sysfile;
+
+typedef struct
+{
+    // input
+    const dm_blockdev *bd;  // decrypted NAND view
+    uint32_t total_sectors;
+    bool is_3ds;            // NCSD header found in raw sector 0
+    // MBR
+    dm_mbr mbr;
+    bool mbr_ok;
+    bool mbr_layout_ok;     // partitions 0/1 match the DSi layout
+    bool boot_code_zero;
+    // partitions
+    dm_fat main, photo;
+    int main_rc, photo_rc;
+    dm_fat_usage main_usage, photo_usage;
+    bool main_usage_ok, photo_usage_ok;
+    dm_chk_result main_chk, photo_chk;
+    bool main_chk_ran, photo_chk_ran;
+    int32_t main_fatdiff, photo_fatdiff;
+    // HWINFO
+    bool hwinfo_ok;
+    uint8_t region;
+    char serial[13];
+    uint32_t launcher_tid; // low word (484E41xx)
+    char region_letter;
+    bool hwinfo_n_ok;
+    // system files
+    dm_sysfile sys[12];
+    int nsys;
+    bool devkp_present;
+    uint32_t devkp_size;
+    uint32_t sysmenu_log_size;
+    uint32_t sysmenu_log_lines;
+    char sysmenu_log_last[64];
+    // titles
+    dm_title titles[DM_NAND_MAX_TITLES];
+    int ntitles;
+    int n_dsiware;
+    int n_system;
+    bool launcher_found;
+    dm_unlaunch unl;
+    // photos
+    uint32_t photo_count;
+} dm_nand;
+
+typedef struct
+{
+    bool verify_hashes;    // SHA-1 of title contents
+    bool include_dsiware;  // hash user titles too (slower)
+    bool run_chkdsk;
+    bool compare_fats;
+    dm_progress_fn cb;
+    void *ctx;
+} dm_nand_opts;
+
+// Runs the full analysis; returns false only if cancelled.
+bool dm_nand_analyze(dm_nand *n, const dm_blockdev *dec, const uint8_t *raw_sector0, const dm_nand_opts *o);
+void dm_nand_report(const dm_nand *n, dm_section *health, dm_section *info, bool privacy);
+
+const char *dm_title_name(uint32_t tid_high, uint32_t tid_low, char *buf, size_t len);
+bool dm_tmd_parse(const uint8_t *tmd, uint32_t size, uint64_t *title_id, uint16_t *version, uint16_t *ncont,
+                  uint32_t *content_id, uint64_t *content_size, uint8_t sha1[20]);
+void dm_unlaunch_detect(const uint8_t *tmd, uint32_t size, dm_unlaunch *u);
+
+// Expected DSi partition layout (sector numbers).
+#define DM_DSI_P0_LBA 0x877u
+#define DM_DSI_P0_SIZE 0x66F89u
+#define DM_DSI_P1_LBA 0x6784Du
+#define DM_DSI_P1_SIZE 0x105B3u
+
+#endif // DM_DSINAND_H

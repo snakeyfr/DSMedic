@@ -1,0 +1,122 @@
+// DS Medic - raw hardware snapshot shared between the ARM7 and the ARM9.
+//
+// The ARM7 fills dm_arm7_info in main RAM when the ARM9 asks for it; the
+// ARM9 adds its own registers to dm_hwinfo. The host simulator fills the
+// same structures with synthetic values, so every decoder can be tested.
+// SPDX-License-Identifier: MIT
+#ifndef DM_HWINFO_H
+#define DM_HWINFO_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define DM_ARM7_MAGIC 0x49374D44u // "DM7I"
+
+// FIFO commands (FIFO_USER_01). The ARM9 sends the address of a
+// dm_arm7_info with fifoSendAddress(), then a command word.
+enum
+{
+    DM_CMD_PROBE = 1,     // static identity: W_ID, PM, SCFG, JEDEC, CID...
+    DM_CMD_RTC = 2,       // RTC status + date/time
+    DM_CMD_BPTWL = 3,     // DSi power controller register dump
+    DM_CMD_LED_BLINK = 4, // arg: 0 = steady, 1 = blink
+    DM_CMD_TEMP = 5,      // TSC temperature (DS mode only)
+    DM_CMD_PM = 6,        // power management registers
+};
+
+#define DM_BPTWL_NREGS 32
+extern const uint8_t dm_bptwl_regs[DM_BPTWL_NREGS];
+
+typedef struct dm_arm7_info
+{
+    uint32_t magic;
+    uint32_t seq;
+    uint32_t last_cmd;
+    uint8_t dsi_mode;
+    uint8_t pm_ok;
+    uint8_t pm[8]; // SPI power management registers 0..5
+    uint16_t wifi_id;
+    uint16_t pad0;
+    // DSi SCFG as seen from the ARM7
+    uint8_t scfg_ok;
+    uint8_t pad1;
+    uint16_t scfg_rom7;
+    uint16_t scfg_clk7;
+    uint16_t scfg_jtag;
+    uint32_t scfg_ext7;
+    uint16_t scfg_mc;
+    uint16_t scfg_card_insert_delay;
+    uint16_t scfg_card_pwroff_delay;
+    uint16_t scfg_wl;
+    uint16_t scfg_op;
+    uint16_t pad2;
+    // SPI firmware flash
+    uint32_t jedec; // 24-bit JEDEC ID (manufacturer << 16 | type << 8 | capacity)
+    uint8_t fw_status;
+    uint8_t fw_ok;
+    // RTC
+    uint8_t rtc_ok;
+    uint8_t rtc_stat1, rtc_stat2;
+    uint8_t rtc_dt[7]; // BCD: year, month, day, weekday, hour, minute, second
+    uint8_t rtc_alarm1[3], rtc_alarm2[3];
+    uint8_t rtc_adjust;
+    uint8_t rtc_free;
+    // DSi BPTWL (I2C 4Ah)
+    uint8_t bptwl_ok;
+    uint8_t bptwl[DM_BPTWL_NREGS];
+    // TSC (DS mode only)
+    uint8_t tsc_ok;
+    int32_t tsc_temp; // 20.12 fixed point degrees Celsius
+    uint16_t tsc_temp1, tsc_temp2;
+    // DSi codec / eMMC / console ID
+    uint8_t cdc_ok;
+    uint8_t cid_ok;
+    uint8_t cid[16]; // raw CID as returned by the controller (NAND crypto order)
+    uint8_t cid_parsed_ok;
+    uint8_t cid_parsed[16]; // big-endian MMC CID, CRC byte zeroed
+    uint8_t consoleid_ok; // the console ID itself is never copied out
+    uint32_t emmc_sectors;
+    uint8_t emmc_status;
+    uint8_t sd_status;
+    uint8_t sd_cid_ok;
+    uint8_t sd_cid[16]; // DSi SD slot card CID, big-endian
+    uint32_t sd_sectors;
+    uint32_t arm7_vcount_ticks;
+    uint32_t arm7_frames;     // VBlank counter on the ARM7
+    uint32_t fifo_errors;
+} dm_arm7_info;
+
+typedef struct dm_hwinfo
+{
+    bool dsi_mode;
+    bool arm7_ok;
+    dm_arm7_info a7;
+    // ARM9 registers (DSi only)
+    bool scfg9_ok;
+    uint8_t scfg_rom9;
+    uint16_t scfg_clk9;
+    uint32_t scfg_ext9;
+    uint16_t scfg_mc9;
+    // memory
+    uint32_t ram_bytes;       // detected main RAM size
+    uint32_t heap_free;       // free heap
+    uint32_t heap_total;      // total heap
+    uint32_t stack_free;      // DTCM stack headroom (approx.)
+    // emulator detection
+    char nocash_id[17];       // 0x04FFFA00 string (no$gba)
+    // NAND (DSi)
+    bool nand_ok;
+    uint32_t nand_sectors;
+    bool nand_ncsd; // 3DS TWL NAND
+    // boot
+    char argv0[96];
+    bool dldi_present;
+    char dldi_name[48];
+    char dldi_iotype[5];
+    uint32_t dldi_features;
+    // video/sound misc
+    uint16_t powcnt1;
+    uint16_t exmemcnt;
+} dm_hwinfo;
+
+#endif // DM_HWINFO_H

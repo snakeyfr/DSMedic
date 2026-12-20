@@ -1,0 +1,114 @@
+// DS Medic - common definitions shared by every module.
+// SPDX-License-Identifier: MIT
+#ifndef DM_COMMON_H
+#define DM_COMMON_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#define DM_VERSION_STR "1.0.0"
+#define DM_APP_NAME "DS Medic"
+
+#define DM_ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
+#define DM_MIN(a, b) ((a) < (b) ? (a) : (b))
+#define DM_MAX(a, b) ((a) > (b) ? (a) : (b))
+#define DM_CLAMP(v, lo, hi) ((v) < (lo) ? (lo) : ((v) > (hi) ? (hi) : (v)))
+
+#if defined(__GNUC__)
+#define DM_PRINTF(fmt_idx, arg_idx) __attribute__((format(printf, fmt_idx, arg_idx)))
+#else
+#define DM_PRINTF(fmt_idx, arg_idx)
+#endif
+
+static inline uint16_t dm_rd16le(const void *p)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    return (uint16_t)(b[0] | (b[1] << 8));
+}
+static inline uint32_t dm_rd32le(const void *p)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    return (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+}
+static inline uint64_t dm_rd64le(const void *p)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    return (uint64_t)dm_rd32le(b) | ((uint64_t)dm_rd32le(b + 4) << 32);
+}
+static inline uint16_t dm_rd16be(const void *p)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    return (uint16_t)((b[0] << 8) | b[1]);
+}
+static inline uint32_t dm_rd32be(const void *p)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    return ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | (uint32_t)b[3];
+}
+static inline uint64_t dm_rd64be(const void *p)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    return ((uint64_t)dm_rd32be(b) << 32) | (uint64_t)dm_rd32be(b + 4);
+}
+static inline void dm_wr16le(void *p, uint16_t v)
+{
+    uint8_t *b = (uint8_t *)p;
+    b[0] = (uint8_t)v;
+    b[1] = (uint8_t)(v >> 8);
+}
+static inline void dm_wr32le(void *p, uint32_t v)
+{
+    uint8_t *b = (uint8_t *)p;
+    b[0] = (uint8_t)v;
+    b[1] = (uint8_t)(v >> 8);
+    b[2] = (uint8_t)(v >> 16);
+    b[3] = (uint8_t)(v >> 24);
+}
+static inline void dm_wr32be(void *p, uint32_t v)
+{
+    uint8_t *b = (uint8_t *)p;
+    b[0] = (uint8_t)(v >> 24);
+    b[1] = (uint8_t)(v >> 16);
+    b[2] = (uint8_t)(v >> 8);
+    b[3] = (uint8_t)v;
+}
+
+static inline unsigned dm_bcd2bin(uint8_t v)
+{
+    return (unsigned)((v >> 4) * 10 + (v & 0xF));
+}
+static inline bool dm_bcd_valid(uint8_t v)
+{
+    return ((v >> 4) <= 9) && ((v & 0xF) <= 9);
+}
+
+// A minimal read-only block device (512-byte sectors). Used for NAND, the
+// DSi SD card, DLDI devices and disk images in the host tests.
+typedef struct dm_blockdev
+{
+    bool (*read)(void *ctx, uint32_t sector, uint32_t count, void *buf);
+    void *ctx;
+    uint32_t num_sectors; // 0 = unknown
+} dm_blockdev;
+
+static inline bool dm_bd_read(const dm_blockdev *bd, uint32_t sector, uint32_t count, void *buf)
+{
+    if (bd == NULL || bd->read == NULL)
+        return false;
+    return bd->read(bd->ctx, sector, count, buf);
+}
+
+// Monotonic microsecond clock, provided by the platform layer.
+uint64_t dm_time_us(void);
+
+// Format helpers (all write NUL-terminated strings).
+void dm_fmt_size(char *out, size_t outlen, uint64_t bytes);       // "31.9 GB"
+void dm_fmt_hex(char *out, size_t outlen, const uint8_t *d, size_t n, char sep);
+void dm_fmt_mac(char *out, size_t outlen, const uint8_t mac[6], bool mask);
+size_t dm_strlcpy(char *dst, const char *src, size_t size);
+void dm_utf16_to_ascii(char *out, size_t outlen, const uint8_t *utf16le, size_t nchars);
+bool dm_is_printable_ascii(const uint8_t *s, size_t n);
+
+#endif // DM_COMMON_H

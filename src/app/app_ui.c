@@ -1,0 +1,478 @@
+// DS Medic - shared screen elements, dialogs and the progress screen.
+// SPDX-License-Identifier: MIT
+#include "app.h"
+
+#include <stdio.h>
+#include <string.h>
+
+dm_app A;
+
+// ---------------------------------------------------------------------------
+// common chrome
+
+void top_header(void)
+{
+    ui_clear(SCR_TOP, C_BG);
+    ui_gradient_v(SCR_TOP, 0, 0, SCR_W, 52, C_HEADER, ui_mix(C_HEADER, C_BG, 128));
+    ui_image_draw(SCR_TOP, &img_logo, (SCR_W - img_logo.w) / 2, 4);
+    ui_hline(SCR_TOP, 0, 52, SCR_W, C_PINK_D);
+    ui_hline(SCR_TOP, 0, 53, SCR_W, C_PINK);
+}
+
+void top_identity(int y)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "%s", A.con.name[0] ? A.con.name : "Nintendo DS");
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, y, C_TEXT, line);
+    snprintf(line, sizeof(line), "%s mode " G_BULLET " %s%s", A.hw.dsi_mode ? "DSi" : "DS", DM_EDITION_NAME,
+             A.basic ? " " G_BULLET " Basic" : "");
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, y + 14, C_DIM, line);
+}
+
+void bot_title(const char *title, const char *right)
+{
+    ui_rect(SCR_BOT, 0, 0, SCR_W, 17, C_HEADER);
+    ui_image_draw(SCR_BOT, &img_badge, 3, 0);
+    ui_text(SCR_BOT, &font_bold, 23, 2, C_PINK_L, title);
+    if (right && right[0])
+        ui_text_right(SCR_BOT, &font_small, SCR_W - 4, 4, C_DIM, right);
+    ui_hline(SCR_BOT, 0, 17, SCR_W, C_PINK);
+}
+
+void bot_footer(const char *hint)
+{
+    ui_rect(SCR_BOT, 0, SCR_H - 12, SCR_W, 12, C_PANEL);
+    ui_hline(SCR_BOT, 0, SCR_H - 13, SCR_W, C_LINE);
+    ui_textn(SCR_BOT, &font_small, 4, SCR_H - 11, C_DIM, hint, 42);
+}
+
+void bot_button(int x, int y, int w, int h, const char *label, bool hot)
+{
+    ui_round_rect(SCR_BOT, x, y, w, h, hot ? C_PINK : C_PANEL2);
+    ui_frame(SCR_BOT, x + 1, y + 1, w - 2, h - 2, hot ? C_PINK_L : C_LINE);
+    ui_text_center(SCR_BOT, &font_small, x + w / 2, y + (h - 10) / 2, hot ? C_BLACK : C_TEXT, label);
+}
+
+bool hit(int x, int y, int w, int h)
+{
+    const plat_input *in = plat_in();
+    if (!(in->down & K_TOUCH))
+        return false;
+    return in->px >= x && in->px < x + w && in->py >= y && in->py < y + h;
+}
+
+void wait_release(void)
+{
+    for (int i = 0; i < 600; i++)
+    {
+        plat_frame();
+        if ((plat_in()->held & (K_ALL_BUTTONS | K_TOUCH)) == 0)
+            return;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// progress screen
+
+static struct
+{
+    char title[40];
+    char what[64];
+    int pct;
+    uint64_t last_us;
+    uint64_t start_us;
+    bool cancelled;
+    int spin;
+} W;
+
+static void work_draw(void)
+{
+    ui_rect(SCR_BOT, 0, 18, SCR_W, SCR_H - 31, C_BG);
+    ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 50, C_TEXT, W.title);
+    char lines[3][64];
+    int n = ui_wrap(W.what, 40, lines, 3);
+    for (int i = 0; i < n; i++)
+        ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 72 + i * 11, C_DIM, lines[i]);
+    if (W.pct >= 0)
+    {
+        ui_bar(SCR_BOT, 28, 112, 200, 12, W.pct, C_PINK, C_PANEL2);
+        char p[8];
+        snprintf(p, sizeof(p), "%d%%", W.pct);
+        ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 128, C_PINK_L, p);
+    }
+    else
+    {
+        // indeterminate: moving block
+        ui_rect(SCR_BOT, 28, 112, 200, 12, C_PANEL2);
+        int x = (W.spin * 6) % 170;
+        ui_rect(SCR_BOT, 29 + x, 113, 30, 10, C_PINK);
+    }
+    uint32_t secs = (uint32_t)((dm_time_us() - W.start_us) / 1000000);
+    char t[24];
+    snprintf(t, sizeof(t), "%lu:%02lu elapsed", (unsigned long)(secs / 60), (unsigned long)(secs % 60));
+    ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 150, C_DIMMER, t);
+    // heartbeat on the top screen
+    int beat = (W.spin / 4) % 8;
+    ui_rect(SCR_TOP, 100, 150, 56, 20, C_BG);
+    for (int i = 0; i < 3; i++)
+        ui_circle(SCR_TOP, 112 + i * 16, 160, i == beat % 3 ? 5 : 3, i == beat % 3 ? C_PINK : C_PINK_D, true);
+}
+
+void work_begin(const char *title, const char *what)
+{
+    memset(&W, 0, sizeof(W));
+    dm_strlcpy(W.title, title, sizeof(W.title));
+    dm_strlcpy(W.what, what ? what : "", sizeof(W.what));
+    W.pct = -1;
+    W.start_us = dm_time_us();
+    top_header();
+    top_identity(62);
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 110, C_PINK_L, "Running diagnostics...");
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 126, C_DIM, "Please keep the console powered on.");
+    ui_clear(SCR_BOT, C_BG);
+    bot_title(title, "");
+    bot_footer("B: Cancel");
+    work_draw();
+    plat_snapshot("work");
+    plat_frame();
+    W.last_us = dm_time_us();
+}
+
+bool work_tick(int pct, const char *what)
+{
+    if (pct >= 0)
+        W.pct = DM_CLAMP(pct, 0, 100);
+    if (what && what[0])
+        dm_strlcpy(W.what, what, sizeof(W.what));
+    uint64_t now = dm_time_us();
+    if (now - W.last_us < 50000)
+        return !W.cancelled;
+    W.last_us = now;
+    W.spin++;
+    work_draw();
+    plat_frame();
+    if (plat_in()->down & K_B)
+        W.cancelled = true;
+    return !W.cancelled;
+}
+
+bool work_progress_cb(void *ctx, int pct, const char *what)
+{
+    (void)ctx;
+    return work_tick(pct, what);
+}
+
+void work_end(void)
+{
+    wait_release();
+}
+
+// ---------------------------------------------------------------------------
+// dialogs
+
+static void draw_text_block(const char *text, int y0, int max_lines)
+{
+    char lines[14][64];
+    int n = ui_wrap(text, 40, lines, max_lines < 14 ? max_lines : 14);
+    for (int i = 0; i < n; i++)
+        ui_text(SCR_BOT, &font_small, 8, y0 + i * 11, C_TEXT, lines[i]);
+}
+
+// Screenshot/test hook named after the dialog, e.g. "ask Display test".
+static void snap_named(const char *kind, const char *title)
+{
+    char n[72];
+    snprintf(n, sizeof(n), "%s %s", kind, title);
+    plat_snapshot(n);
+}
+
+void msg_box(const char *title, const char *text)
+{
+    ui_clear(SCR_BOT, C_BG);
+    bot_title(title, "");
+    draw_text_block(text, 26, 11);
+    bot_button(88, 150, 80, 24, "A: OK", true);
+    bot_footer("A/B: Close");
+    snap_named("msg", title);
+    wait_release();
+    for (;;)
+    {
+        plat_frame();
+        const plat_input *in = plat_in();
+        if ((in->down & (K_A | K_B)) || hit(88, 150, 80, 24))
+            break;
+    }
+    wait_release();
+}
+
+bool ask_yes_no(const char *title, const char *text, const char *yes, const char *no)
+{
+    ui_clear(SCR_BOT, C_BG);
+    bot_title(title, "");
+    draw_text_block(text, 26, 10);
+    char a[32], b[32];
+    snprintf(a, sizeof(a), "A: %s", yes);
+    snprintf(b, sizeof(b), "B: %s", no);
+    bot_button(14, 146, 108, 28, a, true);
+    bot_button(134, 146, 108, 28, b, false);
+    bot_footer("A: Yes  B: No");
+    snap_named("ask", title);
+    wait_release();
+    for (;;)
+    {
+        plat_frame();
+        const plat_input *in = plat_in();
+        if ((in->down & K_A) || hit(14, 146, 108, 28))
+        {
+            wait_release();
+            return true;
+        }
+        if ((in->down & K_B) || hit(134, 146, 108, 28))
+        {
+            wait_release();
+            return false;
+        }
+    }
+}
+
+int ask_choice3(const char *title, const char *text, const char *a, const char *y, const char *b)
+{
+    ui_clear(SCR_BOT, C_BG);
+    bot_title(title, "");
+    draw_text_block(text, 26, 8);
+    char la[40], ly[40], lb[40];
+    snprintf(la, sizeof(la), "A: %s", a);
+    snprintf(ly, sizeof(ly), "Y: %s", y);
+    snprintf(lb, sizeof(lb), "B: %s", b);
+    bot_button(14, 116, 228, 20, la, true);
+    bot_button(14, 138, 228, 20, ly, false);
+    bot_button(14, 160, 228, 18, lb, false);
+    snap_named("ask3", title);
+    wait_release();
+    for (;;)
+    {
+        plat_frame();
+        const plat_input *in = plat_in();
+        if ((in->down & K_A) || hit(14, 116, 228, 20))
+        {
+            wait_release();
+            return 0;
+        }
+        if ((in->down & K_Y) || hit(14, 138, 228, 20))
+        {
+            wait_release();
+            return 1;
+        }
+        if ((in->down & K_B) || hit(14, 160, 228, 18))
+        {
+            wait_release();
+            return -1;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// scores
+
+void draw_score_panel(int scr, int x, int y, int w, int score, const char *caption)
+{
+    ui_round_rect(scr, x, y, w, 52, C_PANEL);
+    ui_text(scr, &font_small, x + 8, y + 5, C_DIM, caption);
+    char num[8];
+    uint16_t col = ui_score_color(score);
+    if (score >= 0)
+        snprintf(num, sizeof(num), "%d", score);
+    else
+        dm_strlcpy(num, "--", sizeof(num));
+    int nx = ui_text(scr, &font_big, x + 8, y + 18, col, num);
+    ui_text(scr, &font_small, nx + 2, y + 27, C_DIM, "/100");
+    if (score >= 0)
+    {
+        ui_text(scr, &font_bold, x + 84, y + 18, col, dm_verdict(score));
+        ui_bar(scr, x + 84, y + 34, w - 92, 8, score, col, C_PANEL2);
+    }
+    else
+        ui_text(scr, &font_small, x + 84, y + 22, C_DIM, "Run a check to see it");
+}
+
+int app_overall(int *fails)
+{
+    dm_section *list[SEC_COUNT];
+    for (int i = 0; i < SEC_COUNT; i++)
+        list[i] = &A.sec[i];
+    return dm_overall_score(list, SEC_COUNT, fails);
+}
+
+bool app_on_dsi_sd(void)
+{
+    return strstr(plat_root_name(), "DSi SD") != NULL;
+}
+
+const char *sec_short_status(const dm_section *s, char *buf, size_t len)
+{
+    if (!s->ran)
+        dm_strlcpy(buf, "", len);
+    else if (s->scored && s->score >= 0)
+        snprintf(buf, len, "%d", s->score);
+    else
+        dm_strlcpy(buf, dm_status_tag(s->status), len);
+    return buf;
+}
+
+// ---------------------------------------------------------------------------
+// generic menu
+
+#define MENU_ROW_H 15
+#define MENU_Y0 21
+#define MENU_ROWS 10
+
+void top_describe(const char *label, const char *desc, int sec)
+{
+    top_header();
+    top_identity(58);
+    ui_round_rect(SCR_TOP, 6, 88, SCR_W - 12, 98, C_PANEL);
+    ui_text(SCR_TOP, &font_bold, 14, 93, C_PINK_L, label);
+    char lines[6][64];
+    int n = ui_wrap(desc ? desc : "", 39, lines, 6);
+    for (int i = 0; i < n; i++)
+        ui_text(SCR_TOP, &font_small, 14, 110 + i * 11, C_TEXT, lines[i]);
+    if (sec >= 0 && sec < SEC_COUNT && A.sec[sec].ran)
+    {
+        const dm_section *s = &A.sec[sec];
+        int y = 172;
+        ui_hline(SCR_TOP, 12, y - 4, SCR_W - 24, C_LINE);
+        int x = 14;
+        x += ui_status_tag(SCR_TOP, x, y, s->status) + 4;
+        char b[64];
+        if (s->scored && s->score >= 0)
+            snprintf(b, sizeof(b), "%d/100 " G_BULLET " %s", s->score, s->summary);
+        else
+            snprintf(b, sizeof(b), "%s", s->summary);
+        ui_textn(SCR_TOP, &font_small, x, y, s->scored && s->score >= 0 ? ui_score_color(s->score) : C_DIM, b,
+                 (SCR_W - 14 - x) / 6);
+    }
+}
+
+static void menu_draw(const char *title, const menu_item *items, int n, int sel, int first)
+{
+    ui_clear(SCR_BOT, C_BG);
+    char right[16];
+    snprintf(right, sizeof(right), "%d/%d", sel + 1, n);
+    bot_title(title, right);
+    for (int r = 0; r < MENU_ROWS && first + r < n; r++)
+    {
+        int i = first + r;
+        const menu_item *it = &items[i];
+        int y = MENU_Y0 + r * MENU_ROW_H;
+        bool on = i == sel;
+        if (on)
+        {
+            ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, MENU_ROW_H - 1, C_SEL);
+            ui_text(SCR_BOT, &font_small, 6, y + 2, C_PINK, G_CURSOR);
+        }
+        uint16_t col = it->disabled ? C_DIMMER : (on ? C_WHITE : C_TEXT);
+        ui_text(SCR_BOT, &font_small, 16, y + 2, col, it->label);
+        if (it->sec >= 0 && it->sec < SEC_COUNT && A.sec[it->sec].ran)
+        {
+            const dm_section *s = &A.sec[it->sec];
+            if (s->scored && s->score >= 0)
+            {
+                char b[8];
+                snprintf(b, sizeof(b), "%d", s->score);
+                ui_text_right(SCR_BOT, &font_small, SCR_W - 42, y + 2, ui_score_color(s->score), b);
+            }
+            ui_status_tag(SCR_BOT, SCR_W - 38, y + 2, s->status);
+        }
+        else if (it->disabled)
+            ui_text_right(SCR_BOT, &font_small, SCR_W - 12, y + 2, C_DIMMER, "n/a");
+    }
+    // scrollbar
+    if (n > MENU_ROWS)
+    {
+        int track = MENU_ROWS * MENU_ROW_H;
+        int h = DM_MAX(track * MENU_ROWS / n, 8);
+        int y = MENU_Y0 + (track - h) * first / (n - MENU_ROWS);
+        ui_rect(SCR_BOT, SCR_W - 5, MENU_Y0, 3, track, C_PANEL2);
+        ui_rect(SCR_BOT, SCR_W - 5, y, 3, h, C_PINK_D);
+    }
+    bot_footer("A/tap: open  B: back  " G_UP G_DOWN ": move");
+}
+
+int menu_pick(const char *title, const menu_item *items, int n, int *sel, void (*draw_top)(int idx))
+{
+    int cur = DM_CLAMP(*sel, 0, n - 1);
+    int first = 0;
+    bool redraw = true;
+    wait_release();
+    for (;;)
+    {
+        if (cur < first)
+            first = cur;
+        if (cur >= first + MENU_ROWS)
+            first = cur - MENU_ROWS + 1;
+        if (redraw)
+        {
+            menu_draw(title, items, n, cur, first);
+            if (draw_top)
+                draw_top(cur);
+            else
+                top_describe(items[cur].label, items[cur].disabled && items[cur].why ? items[cur].why : items[cur].desc,
+                             items[cur].sec);
+            plat_snapshot(title);
+            redraw = false;
+        }
+        plat_frame();
+        const plat_input *in = plat_in();
+        int old = cur;
+        int choose = -1;
+        if (in->repeat & K_DOWN)
+            cur = (cur + 1) % n;
+        if (in->repeat & K_UP)
+            cur = (cur + n - 1) % n;
+        if (in->repeat & K_RIGHT)
+            cur = DM_MIN(cur + MENU_ROWS, n - 1);
+        if (in->repeat & K_LEFT)
+            cur = DM_MAX(cur - MENU_ROWS, 0);
+        if (in->down & K_TOUCH)
+        {
+            if (in->px < SCR_W - 8 && in->py >= MENU_Y0 && in->py < MENU_Y0 + MENU_ROWS * MENU_ROW_H)
+            {
+                int i = first + (in->py - MENU_Y0) / MENU_ROW_H;
+                if (i < n)
+                {
+                    if (i == cur)
+                        choose = i;
+                    cur = i;
+                }
+            }
+            else if (in->px >= SCR_W - 8 && n > MENU_ROWS)
+            {
+                // scrollbar: jump
+                int rel = DM_CLAMP(in->py - MENU_Y0, 0, MENU_ROWS * MENU_ROW_H - 1);
+                cur = rel * n / (MENU_ROWS * MENU_ROW_H);
+            }
+        }
+        if (in->down & K_A)
+            choose = cur;
+        if (cur != old)
+            redraw = true;
+        if (choose >= 0)
+        {
+            *sel = choose;
+            if (items[choose].disabled)
+            {
+                msg_box(items[choose].label, items[choose].why ? items[choose].why : "Not available here.");
+                redraw = true;
+                continue;
+            }
+            wait_release();
+            return choose;
+        }
+        if (in->down & K_B)
+        {
+            *sel = cur;
+            wait_release();
+            return -1;
+        }
+    }
+}

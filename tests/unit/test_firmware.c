@@ -1,0 +1,477 @@
+// DS Medic - firmware parser + console identification tests.
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+
+#include "console.h"
+#include "firmware.h"
+#include "hash.h"
+#include "tt.h"
+
+typedef struct
+{
+    uint8_t type;
+    uint32_t size;
+    const uint8_t *stamp;
+    const char *ident;
+    uint8_t wifi_version, wifi_board;
+} fwspec;
+
+static void put_user(uint8_t *u, uint16_t counter, const char *name, uint8_t lang)
+{
+    memset(u, 0, 0x100);
+    dm_wr16le(u + 0x00, 5);
+    u[0x02] = 3; // pink
+    u[0x03] = 12;
+    u[0x04] = 24;
+    size_t nl = strlen(name);
+    for (size_t i = 0; i < nl; i++)
+        dm_wr16le(u + 0x06 + i * 2, (uint16_t)name[i]);
+    dm_wr16le(u + 0x1A, (uint16_t)nl);
+    const char *msg = "Hello";
+    for (size_t i = 0; i < 5; i++)
+        dm_wr16le(u + 0x1C + i * 2, (uint16_t)msg[i]);
+    dm_wr16le(u + 0x50, 5);
+    u[0x52] = 7;
+    u[0x53] = 30;
+    dm_wr16le(u + 0x58, 0x02DF);
+    dm_wr16le(u + 0x5A, 0x032C);
+    u[0x5C] = 0x20;
+    u[0x5D] = 0x20;
+    dm_wr16le(u + 0x5E, 0x0D3B);
+    dm_wr16le(u + 0x60, 0x0CE7);
+    u[0x62] = 0xE0;
+    u[0x63] = 0xA0;
+    dm_wr16le(u + 0x64, (uint16_t)(lang | (2 << 4) | (1 << 10) | (1 << 11) | (1 << 12)));
+    u[0x66] = 26;
+    dm_wr16le(u + 0x70, counter);
+    dm_wr16le(u + 0x72, dm_crc16(0xFFFF, u, 0x70));
+}
+
+static uint8_t *make_fw(const fwspec *sp)
+{
+    uint8_t *fw = (uint8_t *)malloc(sp->size);
+    memset(fw, 0xFF, sp->size);
+    memset(fw, 0, 0x200);
+    memcpy(fw + 0x08, sp->ident, 4);
+    memcpy(fw + 0x18, sp->stamp, 5);
+    fw[0x1D] = sp->type;
+    uint32_t uoff = sp->size - 0x200;
+    dm_wr16le(fw + 0x20, (uint16_t)(uoff / 8));
+    dm_wr16le(fw + 0x2C, 0x138);
+    fw[0x2F] = sp->wifi_version;
+    static const uint8_t mac[6] = { 0x00, 0x09, 0xBF, 0x12, 0x34, 0x56 };
+    memcpy(fw + 0x36, mac, 6);
+    dm_wr16le(fw + 0x3C, 0x3FFE);
+    fw[0x40] = 3;
+    fw[0x41] = 0x94;
+    fw[0x42] = 0x29;
+    dm_wr16le(fw + 0x2A, dm_crc16(0, fw + 0x2C, 0x138));
+    for (int i = 0x17C; i < 0x200; i++)
+        fw[i] = 0xFF;
+    if (sp->type == 0x57)
+    {
+        fw[0x1FD] = sp->wifi_board;
+        fw[0x1FE] = 0x20;
+    }
+    put_user(fw + uoff, 10, "Medic", 1);
+    put_user(fw + uoff + 0x100, 11, "Medic", 1);
+    // AP slot 1
+    uint8_t *ap = fw + uoff - 0x400;
+    memset(ap, 0, 0x100);
+    memcpy(ap + 0x40, "HomeNet", 7);
+    ap[0xE7] = 0x00;
+    ap[0xE8] = 7;
+    ap[0xC0] = 192, ap[0xC1] = 168, ap[0xC2] = 1, ap[0xC3] = 50;
+    dm_wr16le(ap + 0xEA, 1400);
+    dm_wr16le(ap + 0xFE, dm_crc16(0, ap, 0xFE));
+    return fw;
+}
+
+static const uint8_t stamp_v6[5] = { 0x33, 0x21, 0x05, 0x02, 0x06 };
+static const uint8_t stamp_dsi[5] = { 0x00, 0x12, 0x01, 0x03, 0x08 };
+
+static void test_fw_dslite(void)
+{
+    fwspec sp = { 0x20, 0x40000, stamp_v6, "MAC\0", 5, 0xFF };
+    uint8_t *fw = make_fw(&sp);
+    dm_fw_info fi;
+    CHECK(dm_fw_parse(fw, sp.size, &fi));
+    CHECK_EQ(fi.size, 0x40000);
+    CHECK_EQ(fi.user_off, 0x3FE00);
+    CHECK_STR(fi.version, "v6 (DS Lite)");
+    CHECK(fi.wifi_crc_ok);
+    CHECK(!fi.flashme);
+    CHECK_EQ(fi.active, 1); // counter 11 newer than 10
+    CHECK_STR(fi.us.name, "Medic");
+    CHECK_STR(fi.us.message, "Hello");
+    CHECK_EQ(fi.us.color, 3);
+    CHECK_EQ(fi.us.language, 1);
+    CHECK_EQ(fi.n_ap, 3);
+    CHECK(fi.ap[0].configured && fi.ap[0].crc_ok);
+    CHECK_STR(fi.ap[0].ssid, "HomeNet");
+    CHECK(!fi.ap[1].configured);
+    CHECK_STR(dm_color_name(fi.us.color), "Pink");
+
+    dm_section s;
+    sec_init(&s, "fw", "Firmware", 10);
+    dm_fw_check(&fi, &s);
+    sec_finish(&s);
+    CHECK_EQ(s.score, 100);
+    CHECK_EQ(tt_find(&s, "Both settings copies are intact"), ST_PASS);
+    CHECK_EQ(tt_find(&s, "Calibration values look sane"), ST_PASS);
+    sec_free(&s);
+
+    // privacy masking in the descriptive listing
+    sec_init(&s, "fwi", "Firmware info", 0);
+    dm_fw_describe(&fi, &s, true);
+    dm_fw_describe_wifi(&fi, &s, true);
+    sec_finish(&s);
+    CHECK(tt_find(&s, "Medic") < 0);
+    CHECK(tt_find(&s, "HomeNet") < 0);
+    CHECK(tt_find(&s, "00:09:BF:xx:xx:xx") >= 0);
+    CHECK(tt_find(&s, "1-13") >= 0);
+    sec_free(&s);
+    sec_init(&s, "fwi", "Firmware info", 0);
+    dm_fw_describe(&fi, &s, false);
+    dm_fw_describe_wifi(&fi, &s, false);
+    CHECK(tt_find(&s, "Medic") >= 0);
+    CHECK(tt_find(&s, "HomeNet") >= 0);
+    sec_free(&s);
+
+    // Corrupt copy B -> active A, warning
+    fw[0x3FE00 + 0x100 + 0x10] ^= 0x55;
+    CHECK(dm_fw_parse(fw, sp.size, &fi));
+    CHECK_EQ(fi.active, 0);
+    sec_init(&s, "fw", "Firmware", 10);
+    dm_fw_check(&fi, &s);
+    sec_finish(&s);
+    CHECK_EQ(tt_find(&s, "One settings copy is damaged"), ST_WARN);
+    sec_free(&s);
+    // Both corrupt -> FAIL
+    fw[0x3FE00 + 0x10] ^= 0x55;
+    CHECK(dm_fw_parse(fw, sp.size, &fi));
+    CHECK_EQ(fi.active, -1);
+    sec_init(&s, "fw", "Firmware", 10);
+    dm_fw_check(&fi, &s);
+    sec_finish(&s);
+    CHECK_EQ(tt_find(&s, "Both user settings copies are corrupt"), ST_FAIL);
+    CHECK(s.score < 70);
+    sec_free(&s);
+    // Wi-Fi CRC broken
+    free(fw);
+    fw = make_fw(&sp);
+    fw[0x50] ^= 1;
+    CHECK(dm_fw_parse(fw, sp.size, &fi));
+    CHECK(!fi.wifi_crc_ok);
+    sec_init(&s, "fw", "Firmware", 10);
+    dm_fw_check(&fi, &s);
+    sec_finish(&s);
+    CHECK_EQ(tt_find(&s, "Wi-Fi config checksum mismatch"), ST_FAIL);
+    sec_free(&s);
+    // FlashMe area used
+    free(fw);
+    fw = make_fw(&sp);
+    fw[0x180] = 0x12;
+    CHECK(dm_fw_parse(fw, sp.size, &fi));
+    CHECK(fi.flashme);
+    free(fw);
+}
+
+static void test_fw_counter_wrap(void)
+{
+    fwspec sp = { 0x20, 0x40000, stamp_v6, "MAC\0", 5, 0xFF };
+    uint8_t *fw = make_fw(&sp);
+    // copy A counter 0x7F, copy B counter 0x00 -> B is newer (wraps)
+    put_user(fw + 0x3FE00, 0x7F, "A", 1);
+    put_user(fw + 0x3FF00, 0x00, "B", 1);
+    dm_fw_info fi;
+    CHECK(dm_fw_parse(fw, sp.size, &fi));
+    CHECK_EQ(fi.active, 1);
+    CHECK_STR(fi.us.name, "B");
+    put_user(fw + 0x3FE00, 0x05, "A", 1);
+    put_user(fw + 0x3FF00, 0x04, "B", 1);
+    CHECK(dm_fw_parse(fw, sp.size, &fi));
+    CHECK_EQ(fi.active, 0);
+    free(fw);
+}
+
+static void test_fw_dsi_and_emulator(void)
+{
+    fwspec sp = { 0x57, 0x20000, stamp_dsi, "\0\0\0\0", 24, 2 };
+    uint8_t *fw = make_fw(&sp);
+    dm_fw_info fi;
+    CHECK(dm_fw_parse(fw, sp.size, &fi));
+    CHECK(fi.dsi_family_fw);
+    CHECK_EQ(fi.n_ap, 6);
+    CHECK_EQ(fi.wifi_board, 2);
+    CHECK_STR(dm_wifi_board_name(fi.wifi_board), "DWM-W024 (DSi)");
+    CHECK_STR(fi.version, "DSi/3DS (TWL)");
+    CHECK(!fi.flashme);
+    free(fw);
+
+    fwspec mel = { 0x20, 0x40000, stamp_v6, "MELN", 5, 0xFF };
+    fw = make_fw(&mel);
+    memset(fw + 0x18, 0, 5);
+    CHECK(dm_fw_parse(fw, mel.size, &fi));
+    CHECK(fi.generated_by_emulator);
+    CHECK_STR(fi.version, "Emulator-generated");
+    free(fw);
+
+    // Garbage / too small
+    uint8_t tiny[16] = { 0 };
+    CHECK(!dm_fw_parse(tiny, sizeof(tiny), &fi));
+    dm_section s;
+    sec_init(&s, "fw", "Firmware", 10);
+    dm_fw_check(&fi, &s);
+    sec_finish(&s);
+    CHECK_EQ(s.status, ST_FAIL);
+    sec_free(&s);
+}
+
+static void test_calibration_quality(void)
+{
+    dm_user_settings u;
+    memset(&u, 0, sizeof(u));
+    char why[64];
+    CHECK_EQ(dm_fw_calibration_quality(&u, why, sizeof(why)), 2);
+    u.cal_adc_x1 = 0x02DF, u.cal_adc_y1 = 0x032C, u.cal_px1 = 0x20, u.cal_py1 = 0x20;
+    u.cal_adc_x2 = 0x0D3B, u.cal_adc_y2 = 0x0CE7, u.cal_px2 = 0xE0, u.cal_py2 = 0xA0;
+    CHECK_EQ(dm_fw_calibration_quality(&u, why, sizeof(why)), 0);
+    u.cal_adc_x2 = 0x0200; // reversed
+    CHECK_EQ(dm_fw_calibration_quality(&u, why, sizeof(why)), 2);
+    u.cal_adc_x2 = 0x0D3B;
+    u.cal_adc_y2 = 0x0500; // compressed scale
+    CHECK_EQ(dm_fw_calibration_quality(&u, why, sizeof(why)), 1);
+}
+
+static void hw_base(dm_hwinfo *hw, bool dsi, uint16_t wid, uint8_t pm4, uint8_t pm5)
+{
+    memset(hw, 0, sizeof(*hw));
+    hw->dsi_mode = dsi;
+    hw->arm7_ok = true;
+    hw->a7.pm_ok = 1;
+    hw->a7.wifi_id = wid;
+    hw->a7.pm[4] = pm4;
+    hw->a7.pm[5] = pm5;
+    if (dsi)
+    {
+        hw->scfg9_ok = true;
+        hw->scfg_ext9 = 0x8307F100;
+        hw->scfg_clk9 = 0x0187;
+        hw->a7.scfg_ok = 1;
+        hw->nand_ok = true;
+    }
+}
+
+static void test_console_identify(void)
+{
+    dm_hwinfo hw;
+    dm_console c;
+    dm_fw_info fw;
+    memset(&fw, 0, sizeof(fw));
+    fw.valid = true;
+
+    hw_base(&hw, false, 0x1440, 0x0C, 0x01);
+    fw.console_type = 0xFF;
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_DS);
+    CHECK(!c.cpu20);
+    CHECK_EQ(c.backlight_levels, 2);
+    CHECK(!c.has_nand && !c.has_sd && !c.has_cameras);
+
+    hw_base(&hw, false, 0x1440, 0x41, 0x41);
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_DS);
+    CHECK(c.cpu20);
+    CHECK_EQ(c.backlight_levels, 4);
+
+    hw_base(&hw, false, 0xC340, 0x42, 0x42);
+    fw.console_type = 0x20;
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_DS_LITE);
+    CHECK_STR(c.short_name, "DS Lite");
+    fw.console_type = 0x63;
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_IQUE_LITE);
+
+    // DSi in DSi mode
+    hw_base(&hw, true, 0xC340, 0x00, 0x00);
+    fw.console_type = 0x57;
+    fw.wifi_version = 24;
+    fw.wifi_board = 2;
+    fw.dsi_family_fw = true;
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_DSI);
+    CHECK(c.has_nand && c.has_sd && c.has_cameras && c.has_wpa);
+    CHECK_EQ(c.cpu_mhz, 134);
+    CHECK_EQ(c.ram_mb, 16);
+    CHECK(c.retail);
+
+    // DSi running in DS mode (flashcart on DSi)
+    hw_base(&hw, false, 0xC340, 0x00, 0x00);
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_DSI_FAMILY);
+    CHECK(c.dsi_family);
+    CHECK(!c.has_nand);
+
+    // 3DS: unknown Wi-Fi firmware version in the DSi family
+    hw_base(&hw, true, 0xC340, 0x00, 0x00);
+    fw.wifi_version = 5;
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_3DS);
+    CHECK(c.is_3ds);
+    // 3DS by NCSD
+    fw.wifi_version = 24;
+    hw.nand_ncsd = true;
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_3DS);
+    CHECK(!c.has_nand);
+
+    // The DSi firmware byte marks the DSi family even if PM reg 5 is set
+    hw_base(&hw, false, 0xC340, 0x42, 0x42);
+    fw.console_type = 0x57;
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_DSI_FAMILY);
+
+    // melonDS in DS mode: its firmware says DS Lite and the emulator does
+    // not mirror PM register 4 at register 5
+    hw_base(&hw, false, 0xC340, 0x40, 0x00);
+    fw.console_type = 0x20;
+    fw.dsi_family_fw = false;
+    fw.generated_by_emulator = true;
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_DS_LITE);
+    CHECK(!c.dsi_family);
+    CHECK_STR(c.emulator, "melonDS");
+    // ... and when it emulates a DSi (app in DS mode), its firmware says DSi
+    hw_base(&hw, false, 0xC340, 0x40, 0x00);
+    fw.console_type = 0x57;
+    fw.dsi_family_fw = true;
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_DSI_FAMILY);
+    fw.generated_by_emulator = false;
+
+    // ARM7 silent: fall back to firmware byte
+    hw_base(&hw, false, 0, 0, 0);
+    hw.arm7_ok = false;
+    fw.console_type = 0x20;
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_EQ(c.model, DM_MODEL_DS_LITE);
+
+    // Emulators
+    fw.generated_by_emulator = true;
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_STR(c.emulator, "melonDS");
+    fw.generated_by_emulator = false;
+    strcpy(hw.nocash_id, "no$gba v3.05");
+    dm_console_identify(&hw, &fw, &c);
+    CHECK_STR(c.emulator, "no$gba");
+
+    // describe functions don't crash and mask the console ID
+    hw_base(&hw, true, 0xC340, 0, 0);
+    hw.a7.consoleid_ok = 1;
+    hw.a7.bptwl_ok = 1;
+    hw.a7.rtc_ok = 1;
+    uint8_t dt[7] = { 0x26, 0x12, 0x20, 0x00, 0x14, 0x30, 0x00 };
+    memcpy(hw.a7.rtc_dt, dt, 7);
+    hw.a7.fw_ok = 1;
+    hw.a7.jedec = 0x204012;
+    dm_section s;
+    sec_init(&s, "sys", "System", 0);
+    dm_console_identify(&hw, &fw, &c);
+    dm_console_describe(&hw, &c, &s, true);
+    dm_scfg_describe(&hw, &s);
+    dm_pm_describe(&hw, &c, &s);
+    dm_bptwl_describe(&hw, &s);
+    dm_rtc_describe(&hw, &s);
+    dm_emmc_describe(&hw, &s, true);
+    sec_finish(&s);
+    CHECK(tt_find(&s, "present (hidden for privacy)") >= 0);
+    CHECK(tt_find(&s, "2026-12-20 Sun 14:30:00") >= 0);
+    CHECK(tt_find(&s, "ST/Numonyx/Micron, 256 KB") >= 0);
+    CHECK(tt_find(&s, "ARM9 134 MHz") >= 0);
+    sec_free(&s);
+}
+
+static void test_cid_decode(void)
+{
+    // Big-endian MMC CID: MID 15 (Samsung), OID 01, PNM "BAG4FA", PRV 0x10,
+    // PSN 0x12345678, MDT month 3 year 13 (2010)
+    uint8_t be[16] = { 0x15, 0x00, 0x01, 'B', 'A', 'G', '4', 'F', 'A', 0x10, 0x12, 0x34, 0x56, 0x78, 0x3D, 0x00 };
+    dm_mmc_cid c;
+    CHECK(dm_cid_decode(be, &c));
+    CHECK_EQ(c.mid, 0x15);
+    CHECK_STR(c.pnm, "BAG4FA");
+    CHECK_EQ(c.month, 3);
+    CHECK_EQ(c.year, 2010);
+    CHECK_EQ(c.psn, 0x12345678);
+    CHECK_STR(dm_mmc_vendor(c.mid), "Samsung");
+    // the DSi controller order is the reverse of bytes 0..14
+    uint8_t raw[16], back[16];
+    for (int i = 0; i < 15; i++)
+        raw[i] = be[14 - i];
+    raw[15] = 0;
+    dm_cid_from_raw(raw, back);
+    CHECK(memcmp(back, be, 15) == 0);
+    dm_hwinfo hw;
+    memset(&hw, 0, sizeof(hw));
+    hw.a7.cid_ok = 1;
+    memcpy(hw.a7.cid, raw, 16);
+    dm_section s;
+    sec_init(&s, "e", "eMMC", 0);
+    dm_emmc_describe(&hw, &s, true);
+    CHECK(tt_find(&s, "Samsung") >= 0);
+    CHECK(tt_find(&s, "BAG4FA rev 1.0") >= 0);
+    CHECK(tt_find(&s, "(hidden)") >= 0);
+    CHECK(tt_find(&s, "12345678") < 0);
+    sec_free(&s);
+}
+
+static void test_sd_cid_decode(void)
+{
+    // SD CID: MID 03 (SanDisk), OID "SD", PNM "SC32G", PRV 8.0, PSN
+    // 0x12345678, MDT 2019-06 (offset 19, month 6 -> 0x136)
+    uint8_t be[16] = { 0x03, 'S', 'D', 'S', 'C', '3', '2', 'G', 0x80, 0x12, 0x34, 0x56, 0x78, 0x01, 0x36, 0x00 };
+    dm_sd_cid c;
+    CHECK(dm_sd_cid_decode(be, &c));
+    CHECK_EQ(c.mid, 0x03);
+    CHECK_STR(c.oid, "SD");
+    CHECK_STR(c.pnm, "SC32G");
+    CHECK_EQ(c.prv, 0x80);
+    CHECK_EQ(c.psn, 0x12345678);
+    CHECK_EQ(c.year, 2019);
+    CHECK_EQ(c.month, 6);
+    CHECK_STR(dm_sd_vendor(0x03), "SanDisk");
+    dm_hwinfo hw;
+    memset(&hw, 0, sizeof(hw));
+    hw.a7.sd_cid_ok = 1;
+    memcpy(hw.a7.sd_cid, be, 16);
+    dm_section s;
+    sec_init(&s, "sd", "SD", 0);
+    dm_sdcard_describe(&hw, &s, true);
+    CHECK(tt_find(&s, "SanDisk (MID 03, OEM \"SD\")") >= 0);
+    CHECK(tt_find(&s, "SC32G rev 8.0") >= 0);
+    CHECK(tt_find(&s, "06/2019") >= 0);
+    CHECK(tt_find(&s, "12345678") < 0); // serial hidden in privacy mode
+    sec_free(&s);
+    sec_init(&s, "sd", "SD", 0);
+    dm_sdcard_describe(&hw, &s, false);
+    CHECK(tt_find(&s, "12345678") >= 0);
+    sec_free(&s);
+    // unbranded card: no manufacturer ID
+    be[0] = 0x00;
+    memcpy(hw.a7.sd_cid, be, 16);
+    sec_init(&s, "sd", "SD", 0);
+    dm_sdcard_describe(&hw, &s, true);
+    CHECK(tt_find(&s, "counterfeit") >= 0);
+    sec_free(&s);
+    // invalid month
+    be[14] = 0x30;
+    CHECK(!dm_sd_cid_decode(be, &c));
+}
+
+const tt_case firmware_tests[] = {
+    TT_CASE(test_fw_dslite),        TT_CASE(test_fw_counter_wrap), TT_CASE(test_fw_dsi_and_emulator),
+    TT_CASE(test_calibration_quality), TT_CASE(test_console_identify), TT_CASE(test_cid_decode),
+    TT_CASE(test_sd_cid_decode),     { NULL, NULL },
+};
