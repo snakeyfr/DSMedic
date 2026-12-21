@@ -8,8 +8,13 @@
 #include <stdint.h>
 #include <string.h>
 
-#define DM_VERSION_STR "1.1.0"
+#define DM_VERSION_STR "1.2.0"
 #define DM_APP_NAME "DS Medic"
+// The project's page, for QR codes a phone opens (releases, feedback). A fork
+// puts its own here.
+#ifndef DM_PROJECT_URL
+#define DM_PROJECT_URL "https://github.com/snakeyfr/DSMedic"
+#endif
 
 #define DM_ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 #define DM_MIN(a, b) ((a) < (b) ? (a) : (b))

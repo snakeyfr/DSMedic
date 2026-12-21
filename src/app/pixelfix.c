@@ -89,7 +89,7 @@ static void pf_settings_draw(const pf_opts *o, int row)
 {
     top_header();
     ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 12, 61, C_PINK_L, "Stuck Pixel Fixer");
+    ui_text(SCR_TOP, &font_bold, 12, 61, C_ACC_L, "Stuck Pixel Fixer");
     const char *help;
     if (row == 0)
         help = "Choose the screen with the stuck pixel. Both screens flash at once if you are not sure.";
@@ -119,9 +119,9 @@ static void pf_settings_draw(const pf_opts *o, int row)
             snprintf(v, sizeof(v), "%s", k_area_names[o->area]);
         else
             snprintf(v, sizeof(v), "%d minutes", k_minutes[o->time]);
-        ui_text(SCR_BOT, &font_small, 96, y + 2, on ? C_PINK_L : C_DIM, G_LEFT);
+        ui_text(SCR_BOT, &font_small, 96, y + 2, on ? C_ACC_L : C_DIM, G_LEFT);
         ui_text_center(SCR_BOT, &font_small, 170, y + 2, on ? C_WHITE : C_TEXT, v);
-        ui_text(SCR_BOT, &font_small, 238, y + 2, on ? C_PINK_L : C_DIM, G_RIGHT);
+        ui_text(SCR_BOT, &font_small, 238, y + 2, on ? C_ACC_L : C_DIM, G_RIGHT);
     }
     bot_button(14, 146, 108, 28, "A: Start", true);
     bot_button(134, 146, 108, 28, "B: Back", false);
@@ -207,7 +207,7 @@ static bool pf_place(pf_opts *o)
             {
                 top_header();
                 ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-                ui_text(SCR_TOP, &font_bold, 12, 61, C_PINK_L, "Place the square");
+                ui_text(SCR_TOP, &font_bold, 12, 61, C_ACC_L, "Place the square");
                 char b[200];
                 snprintf(b, sizeof(b),
                          "Move the pink frame on the bottom screen over the stuck pixel: touch it, or use the D-pad "
@@ -234,7 +234,7 @@ static bool pf_place(pf_opts *o)
             redraw = false;
         }
         ui_clear(scr, k_find_bg[bg]);
-        uint16_t fc = (f / 16) % 2 ? C_PINK : (bg == 1 ? C_BLACK : C_WHITE);
+        uint16_t fc = (f / 16) % 2 ? C_ACC : (bg == 1 ? C_BLACK : C_WHITE);
         ui_frame(scr, o->sx - 1, o->sy - 1, SQ + 2, SQ + 2, fc);
         if (f == 0)
             plat_snapshot("pixel place");
@@ -288,7 +288,7 @@ static void pf_status(int scr, const pf_opts *o, uint32_t left_s)
         bot_footer("B or START: stop");
     }
     int y = scr == SCR_TOP ? 66 : 34;
-    ui_text_center(scr, &font_bold, SCR_W / 2, y, C_PINK_L, "Stuck Pixel Fixer running");
+    ui_text_center(scr, &font_bold, SCR_W / 2, y, C_ACC_L, "Stuck Pixel Fixer running");
     char b[48];
     snprintf(b, sizeof(b), "%02lu:%02lu left", (unsigned long)(left_s / 60), (unsigned long)(left_s % 60));
     ui_text_center(scr, &font_big, SCR_W / 2, y + 22, C_TEXT, b);

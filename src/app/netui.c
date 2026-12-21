@@ -35,7 +35,7 @@ static void scan_draw(const dm_scan *sc, int first, uint32_t ms, bool live)
     int order[DM_MAX_APS];
     scan_sort(sc, order);
     top_header();
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 60, C_PINK_L, live ? "Scanning for networks..." : "Scan complete");
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 60, C_ACC_L, live ? "Scanning for networks..." : "Scan complete");
     char b[64];
     snprintf(b, sizeof(b), "%d network%s found " G_BULLET " %lu.%lu s", sc->n, sc->n == 1 ? "" : "s",
              (unsigned long)(ms / 1000), (unsigned long)(ms % 1000 / 100));
@@ -55,7 +55,7 @@ static void scan_draw(const dm_scan *sc, int first, uint32_t ms, bool live)
     {
         int x = 16 + (c - 1) * 17;
         int h = used[c] * 44 / maxu;
-        ui_rect(SCR_TOP, x, 164 - h, 13, h, (c == 1 || c == 6 || c == 11) ? C_PINK : C_PINK_D);
+        ui_rect(SCR_TOP, x, 164 - h, 13, h, (c == 1 || c == 6 || c == 11) ? C_ACC : C_ACC_D);
         char n[4];
         snprintf(n, sizeof(n), "%d", c);
         ui_text_center(SCR_TOP, &font_small, x + 6, 168, C_DIM, n);
@@ -91,7 +91,7 @@ static void scan_draw(const dm_scan *sc, int first, uint32_t ms, bool live)
         int h = DM_MAX(track * SCAN_ROWS / sc->n, 8);
         int y = 32 + (track - h) * first / (sc->n - SCAN_ROWS);
         ui_rect(SCR_BOT, SCR_W - 4, 32, 3, track, C_PANEL2);
-        ui_rect(SCR_BOT, SCR_W - 4, y, 3, h, C_PINK_D);
+        ui_rect(SCR_BOT, SCR_W - 4, y, 3, h, C_ACC_D);
     }
     bot_footer(live ? "A: finish now  B: cancel  " G_UP G_DOWN ": scroll" : "A: report  B: back  " G_UP G_DOWN ": scroll");
 }
@@ -229,7 +229,7 @@ static void net_draw(const char *status)
 {
     top_header();
     top_identity(58);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 96, C_PINK_L, "Network Test");
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 96, C_ACC_L, "Network Test");
     char lines[4][64];
     int n = ui_wrap(status, 40, lines, 4);
     for (int i = 0; i < n; i++)
@@ -246,7 +246,7 @@ static void net_draw(const char *status)
         {
         case STEP_RUN:
             g = G_RIGHT;
-            c = C_PINK;
+            c = C_ACC;
             break;
         case STEP_OK:
             g = G_CHECK;

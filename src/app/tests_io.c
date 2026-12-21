@@ -41,8 +41,8 @@ static void btn_colors(const dm_btn_stat *b, uint16_t *fill, uint16_t *edge, uin
 {
     if (b->down)
     {
-        *fill = C_PINK;
-        *edge = C_PINK_L;
+        *fill = C_ACC;
+        *edge = C_ACC_L;
         *txt = C_BLACK;
     }
     else if (b->chatter)
@@ -89,7 +89,7 @@ static void buttons_draw(const dm_btn_test *t, int hold)
         ui_text(SCR_TOP, &font_small, sh->x + (sh->w - tw) / 2, sh->y + (sh->h - 9) / 2, txt, sh->label);
     }
     // lid switch
-    uint16_t lf = t->lid_closed ? C_PINK : (t->lid_closes ? ui_mix(C_PASS, C_BG, 160) : C_PANEL2);
+    uint16_t lf = t->lid_closed ? C_ACC : (t->lid_closes ? ui_mix(C_PASS, C_BG, 160) : C_PANEL2);
     ui_round_rect(SCR_TOP, 98, 84, 60, 38, lf);
     ui_text_center(SCR_TOP, &font_bold, 128, 87, t->lid_closed ? C_BLACK : C_TEXT, "LID");
     ui_text_center(SCR_TOP, &font_small, 128, 106, t->lid_closed ? C_BLACK : C_DIM,
@@ -115,7 +115,7 @@ static void buttons_draw(const dm_btn_test *t, int hold)
         const dm_btn_stat *s = &t->b[i];
         uint16_t c = s->chatter ? C_WARN : (s->seen ? C_PASS : C_DIM);
         ui_text(SCR_BOT, &font_small, x, y, c, s->chatter ? G_WARN : (s->seen ? G_CHECK : G_BULLET));
-        ui_text(SCR_BOT, &font_small, x + 9, y, s->down ? C_PINK : C_TEXT, dm_btn_name(i));
+        ui_text(SCR_BOT, &font_small, x + 9, y, s->down ? C_ACC : C_TEXT, dm_btn_name(i));
         char v[24];
         if (s->chatter)
             snprintf(v, sizeof(v), "%u (%u bounce)", s->presses, s->chatter);
@@ -127,7 +127,7 @@ static void buttons_draw(const dm_btn_test *t, int hold)
     ui_text(SCR_BOT, &font_small, 6, 153, C_DIMMER, "Sampled ~1000x per frame");
     bot_button(DONE_X, DONE_Y, DONE_W, DONE_H, "Done", true);
     if (hold > 0)
-        ui_bar(SCR_BOT, DONE_X, DONE_Y + DONE_H + 2, DONE_W, 4, hold * 100 / 120, C_PINK, C_PANEL2);
+        ui_bar(SCR_BOT, DONE_X, DONE_Y + DONE_H + 2, DONE_W, 4, hold * 100 / 120, C_ACC, C_PANEL2);
     bot_footer("Tap Done, or hold START+SELECT for 2 s");
 }
 
@@ -307,8 +307,8 @@ static void pat_border(int scr)
         ui_vline(scr, x, 4, SCR_H - 8, RGB15C(64, 64, 64));
     for (int y = 16; y < SCR_H; y += 16)
         ui_hline(scr, 4, y, SCR_W - 8, RGB15C(64, 64, 64));
-    ui_line(scr, 0, 0, SCR_W - 1, SCR_H - 1, C_PINK);
-    ui_line(scr, SCR_W - 1, 0, 0, SCR_H - 1, C_PINK);
+    ui_line(scr, 0, 0, SCR_W - 1, SCR_H - 1, C_ACC);
+    ui_line(scr, SCR_W - 1, 0, 0, SCR_H - 1, C_ACC);
 }
 
 static const struct
@@ -347,7 +347,7 @@ static bool show_patterns(void)
                 ui_round_rect(SCR_BOT, 8, 150, 240, 34, C_PANEL);
                 char b[48];
                 snprintf(b, sizeof(b), "%d/%d  %s", i + 1, NPAT, k_patterns[i].name);
-                ui_text(SCR_BOT, &font_bold, 14, 152, C_PINK_L, b);
+                ui_text(SCR_BOT, &font_bold, 14, 152, C_ACC_L, b);
                 ui_textn(SCR_BOT, &font_small, 14, 168, C_TEXT, k_patterns[i].look, 38);
             }
             plat_snapshot(k_patterns[i].name);
@@ -388,7 +388,7 @@ static bool show_patterns(void)
 static void big_number(int scr, const char *title, int n, const char *sub)
 {
     ui_clear(scr, C_BG);
-    ui_text_center(scr, &font_bold, SCR_W / 2, 60, C_PINK_L, title);
+    ui_text_center(scr, &font_bold, SCR_W / 2, 60, C_ACC_L, title);
     char b[8];
     snprintf(b, sizeof(b), "%d", n);
     ui_text_center(scr, &font_big, SCR_W / 2, 84, C_WHITE, b);
@@ -530,7 +530,7 @@ static void audio_screen(const char *title, const char *l1, const char *l2)
 {
     top_header();
     top_identity(58);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 100, C_PINK_L, title);
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 100, C_ACC_L, title);
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 120, C_TEXT, l1);
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 134, C_DIM, l2);
     ui_clear(SCR_BOT, C_BG);
@@ -541,14 +541,14 @@ static void audio_screen(const char *title, const char *l1, const char *l2)
 
 static void speaker_icon(int x, int y, bool on)
 {
-    uint16_t c = on ? C_PINK : C_DIMMER;
+    uint16_t c = on ? C_ACC : C_DIMMER;
     ui_rect(SCR_BOT, x, y + 8, 10, 14, c);
     for (int i = 0; i < 10; i++)
         ui_vline(SCR_BOT, x + 10 + i, y + 8 - i, 14 + 2 * i, c);
     if (on)
         for (int r = 0; r < 3; r++)
             for (int a = -6; a <= 6; a++)
-                ui_pixel(SCR_BOT, x + 26 + r * 6 + (a * a) / (12 + r * 4), y + 15 + a * (r + 2) / 2, C_PINK_L);
+                ui_pixel(SCR_BOT, x + 26 + r * 6 + (a * a) / (12 + r * 4), y + 15 + a * (r + 2) / 2, C_ACC_L);
 }
 
 // Plays a tone; returns false when B was pressed.
@@ -606,9 +606,9 @@ static bool mic_phase(int frames, const char *title, const char *l1, const char 
                 pmax = pk;
             ui_rect(SCR_BOT, 0, 30, SCR_W, 120, C_BG);
             ui_text(SCR_BOT, &font_small, 20, 40, C_DIM, "Level (RMS)");
-            meter(52, rms, 8000, C_PINK);
+            meter(52, rms, 8000, C_ACC);
             ui_text(SCR_BOT, &font_small, 20, 74, C_DIM, "Peak");
-            meter(86, pk, 32767, pk > 30000 ? C_WARN : C_PINK_L);
+            meter(86, pk, 32767, pk > 30000 ? C_WARN : C_ACC_L);
             char b[48];
             snprintf(b, sizeof(b), "%d s left", (frames - f + 59) / 60);
             ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 120, C_TEXT, b);
@@ -742,7 +742,7 @@ static bool camera_preview(int which, dm_cam_result *r)
     bot_button(60, 120, 136, 30, "A: Looks good / next", true);
     bot_footer("A: continue  B: stop");
     ui_clear(SCR_TOP, C_BLACK);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 90, C_PINK_L, "Starting camera...");
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 90, C_ACC_L, "Starting camera...");
     plat_snapshot(which ? "camera_outer_start" : "camera_inner_start");
     uint16_t *fb = ui_fb(SCR_TOP);
     uint64_t t0 = dm_time_us();

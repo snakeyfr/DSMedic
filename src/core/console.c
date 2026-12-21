@@ -121,7 +121,7 @@ void dm_console_identify(const dm_hwinfo *hw, const dm_fw_info *fw, dm_console *
 
     dm_strlcpy(c->name, dm_model_name(c->model), sizeof(c->name));
     if (c->model == DM_MODEL_DS && c->cpu20)
-        dm_strlcpy(c->name, "Nintendo DS (late CPU-20)", sizeof(c->name));
+        dm_strlcpy(c->name, "Nintendo DS (late model)", sizeof(c->name));
     static const char *shorts[] = { "?", "DS", "DS Lite", "iQue DS", "iQue Lite", "DSi", "3DS", "DSi/3DS" };
     dm_strlcpy(c->short_name, shorts[c->model], sizeof(c->short_name));
 
@@ -414,6 +414,24 @@ void dm_rtc_describe(const dm_hwinfo *hw, dm_section *s)
     sec_kv(s, ST_NONE, "RTC adjust", "%02X, free reg %02X", a7->rtc_adjust, a7->rtc_free);
 }
 
+bool dm_emmc_cid(const dm_hwinfo *hw, dm_mmc_cid *cid)
+{
+    const dm_arm7_info *a7 = &hw->a7;
+    uint8_t be[16];
+    bool ok = false;
+    memset(cid, 0, sizeof(*cid));
+    if (a7->cid_parsed_ok)
+        ok = dm_cid_decode(a7->cid_parsed, cid);
+    if (!ok && a7->cid_ok)
+    {
+        dm_cid_from_raw(a7->cid, be);
+        ok = dm_cid_decode(be, cid);
+    }
+    if (!ok && a7->cid_ok)
+        ok = dm_cid_decode(a7->cid, cid);
+    return ok;
+}
+
 void dm_emmc_describe(const dm_hwinfo *hw, dm_section *s, bool privacy)
 {
     const dm_arm7_info *a7 = &hw->a7;
@@ -422,18 +440,8 @@ void dm_emmc_describe(const dm_hwinfo *hw, dm_section *s, bool privacy)
         sec_kv(s, ST_NONE, "eMMC CID", "not available");
         return;
     }
-    uint8_t be[16];
     dm_mmc_cid cid;
-    bool ok = false;
-    if (a7->cid_parsed_ok)
-        ok = dm_cid_decode(a7->cid_parsed, &cid);
-    if (!ok && a7->cid_ok)
-    {
-        dm_cid_from_raw(a7->cid, be);
-        ok = dm_cid_decode(be, &cid);
-    }
-    if (!ok && a7->cid_ok)
-        ok = dm_cid_decode(a7->cid, &cid);
+    bool ok = dm_emmc_cid(hw, &cid);
     if (!ok)
     {
         sec_kv(s, ST_NONE, "eMMC CID", "present (unrecognised layout)");
@@ -536,7 +544,6 @@ void dm_console_describe(const dm_hwinfo *hw, const dm_console *c, dm_section *s
 {
     (void)privacy;
     const dm_arm7_info *a7 = &hw->a7;
-    sec_kv(s, ST_NONE, "Model", "%s", c->name);
     sec_kv(s, ST_NONE, "Running in", "%s mode", hw->dsi_mode ? "DSi (TWL)" : "DS (NTR)");
     if (c->dsi_family && !hw->dsi_mode)
         sec_note(s, "DSi-only checks need DSi mode.");

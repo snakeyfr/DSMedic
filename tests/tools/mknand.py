@@ -54,6 +54,28 @@ def tmd(tid_high, tid_low, version, cid, content, unlaunch=None, safe=False):
     return bytes(t)
 
 
+def verdata(ver):
+    """Version Data content: 80h-byte signature + NARC with version.bin."""
+    files = [(b"eula_url.bin", b"https://cfh.t.app.nintendowifi.net/eula/\0"),
+             (b"nup_host.bin", b"nus.t.shop.nintendowifi.net:443\0"),
+             (b"time_stamp.bin", b"00281108"),
+             (b"version.bin", struct.pack("<HH", 1, 4) + ver.encode("utf-16-le").ljust(0x1C, b"\0"))]
+    fat, data = b"", b""
+    for _, d in files:
+        fat += struct.pack("<II", len(data), len(data) + len(d))
+        data += d + b"\0" * (-len(d) % 4)
+    btaf = b"BTAF" + struct.pack("<IHH", 12 + len(fat), len(files), 0) + fat
+    names = b"".join(bytes([len(n)]) + n for n, _ in files) + b"\0"
+    tab = struct.pack("<IHH", 8, 0, 1) + names
+    tab += b"\0" * (-len(tab) % 4)
+    btnf = b"BTNF" + struct.pack("<I", 8 + len(tab)) + tab
+    gmif = b"GMIF" + struct.pack("<I", 8 + len(data)) + data
+    body = btaf + btnf + gmif
+    narc = b"NARC" + struct.pack("<HHIHH", 0xFFFE, 0x0100, 16 + len(body), 16, 3) + body
+    out = bytes(0x80) + narc
+    return out + bytes(0x1B50 - len(out)) if len(out) < 0x1B50 else out
+
+
 def build(name, unlaunch=False, damage=False):
     rng = random.Random(42)
     rb = lambda n: bytes(rng.getrandbits(8) for _ in range(n))
@@ -93,6 +115,7 @@ def build(name, unlaunch=False, damage=False):
         (0x00030017, 0x484E4145, 0x0700, 0x00000002, 300000),  # launcher
         (0x00030015, 0x484E4245, 0x0300, 0x00000004, 150000),  # settings
         (0x0003000F, 0x484E4341, 0x0100, 0x00000001, 90000),   # wifi fw
+        (0x0003000F, 0x484E4C45, 0x0900, 0x00000009, 0),       # version data (1.4.5U)
         (0x00030005, 0x484E4545, 0x0200, 0x00000003, 70000),   # pictochat
         (0x00030004, 0x4B475545, 0x0000, 0x00000000, 400000),  # DSiWare
     ]
@@ -104,7 +127,7 @@ def build(name, unlaunch=False, damage=False):
         run("mmd", "-i", t0, "::" + base)
         run("mmd", "-i", t0, "::" + base + "/content")
         run("mmd", "-i", t0, "::" + base + "/data")
-        content = rb(size)
+        content = verdata("1.4.5U") if (th, tl) == (0x0003000F, 0x484E4C45) else rb(size)
         unl = (0xE439, 0x382E3176) if (unlaunch and th == 0x00030017) else None
         put(t0, base + "/content/title.tmd", tmd(th, tl, ver, cid, content, unl))
         if damage and th == 0x00030004:

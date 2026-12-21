@@ -76,6 +76,7 @@ typedef struct
     uint32_t launcher_tid; // low word (484E41xx)
     char region_letter;
     bool hwinfo_n_ok;
+    char sysver[16]; // System Menu version from the Version Data title ("1.4.5U"), "" = unknown
     // system files
     dm_sysfile sys[12];
     int nsys;
@@ -113,6 +114,25 @@ const char *dm_title_name(uint32_t tid_high, uint32_t tid_low, char *buf, size_t
 bool dm_tmd_parse(const uint8_t *tmd, uint32_t size, uint64_t *title_id, uint16_t *version, uint16_t *ncont,
                   uint32_t *content_id, uint64_t *content_size, uint8_t sha1[20]);
 void dm_unlaunch_detect(const uint8_t *tmd, uint32_t size, dm_unlaunch *u);
+
+// Quick identity read (no full check): serial number, region and System
+// Menu version. Mounts the system partition read-only.
+typedef struct
+{
+    bool hwinfo_ok;
+    char serial[13];
+    uint8_t region;
+    uint32_t launcher_tid;
+    char sysver[16];
+} dm_nand_ident;
+bool dm_nand_identity(const dm_blockdev *dec, dm_nand_ident *out);
+
+// Finds a file in the root folder of a NARC (Nitro archive): offset and
+// length inside the buffer.
+bool dm_narc_find(const uint8_t *narc, uint32_t size, const char *name, uint32_t *off, uint32_t *len);
+// Version Data content (title 0003000F-484E4Cxx: RSA signature + NARC):
+// reads version.bin, e.g. "1.4.5U". major/minor may be NULL.
+bool dm_verdata_parse(const uint8_t *app, uint32_t size, char *out, size_t outlen, int *major, int *minor);
 
 // Expected DSi partition layout (sector numbers).
 #define DM_DSI_P0_LBA 0x877u

@@ -100,6 +100,12 @@ uint32_t dm_nominal_runtime_min(const char *model, int bl, bool dsi_mode)
     // these gameplay figures.
     if (strstr(model, "3DS"))
         return 240;
+    if (strstr(model, "DSi XL") || strstr(model, "DSi LL"))
+    {
+        // DSi XL: 13-17 hours at the lowest brightness, 4-5 at the highest
+        static const uint16_t t[6] = { 900, 900, 660, 510, 390, 270 }; // levels 1..5
+        return t[DM_CLAMP(bl, 1, 5)];
+    }
     if (strstr(model, "DSi") || dsi_mode)
     {
         static const uint16_t t[6] = { 690, 690, 510, 390, 300, 210 }; // levels 1..5

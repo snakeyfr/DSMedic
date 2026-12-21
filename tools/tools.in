@@ -1,0 +1,171 @@
+; DS Medic tools list (template)
+;
+; "Install Tools" in DS Medic, and Repair Mode's "missing or damaged files"
+; repair, download from YOUR OWN DS Medic server: the app has no download
+; addresses and no keys built in. This file says what the server offers.
+;
+; To set up a server:
+;   1. Put the files in <data>/tools/ on the computer that runs
+;      tools/diag_server.py, at the paths given by "file" below. Take them
+;      from each project's official release page (listed with each tool) and
+;      check the names there: releases sometimes change them.
+;   2. python3 tools/make_tools_list.py --data <data>
+;      writes <data>/tools.txt with the size and SHA-1 of every file it
+;      finds. Tools whose file is not there are left out.
+;   3. python3 tools/diag_server.py --data <data>
+;      and set server=http://<that computer>:8080/dsmedic/ in
+;      DSMedic/settings.ini on the console's card.
+; The console checks every download against the size and SHA-1 in the list
+; before using it, so a damaged or swapped file is never installed.
+;
+; Each [tool] block is one entry:
+;   id       letters, digits, - and _ (up to 23)
+;   name     up to 39 characters
+;   version  optional, up to 15 characters
+;   file     where it is under <data>/tools/ (letters, digits, . _ - + and /)
+;   install  where it goes on the card. Not allowed: DS Medic's own folder,
+;            and the sys, title, ticket, shared1, shared2, import, tmp and
+;            progress folders of a hiyaCFW SD NAND
+;   where    any | sd (the DSi's own SD card) | card (a flashcart's microSD)
+;   card     optional: only these flashcarts (words from the card's name,
+;            | between alternatives); means where = card
+;   console  any | dsi (DSi and DSi XL, never a 3DS) | dsi-family | ds
+;   kind     file | installer (a program the user runs afterwards)
+;   nand     yes | no: it changes the console's NAND when run. DS Medic then
+;            shows its strongest warning (L+R+A) and offers a NAND backup.
+;            Default: yes for an installer with console = dsi
+;   fixes    optional: words from Setup Check lines this file fixes, | between
+;            alternatives. A line that names the install path always counts.
+;   about    what it is (more about lines are joined; the DS shows about 300
+;            characters)
+;   note     shown after installing, e.g. how to run an installer
+;   size, sha1  filled in by make_tools_list.py
+; Lines that start with ; are comments. Keep to plain ASCII.
+
+[tools]
+updated = auto
+
+; ---- TWiLight Menu++ (https://github.com/DS-Homebrew/TWiLightMenu/releases)
+; The DSi edition and the flashcard edition each have their own BOOT.NDS.
+
+[tool]
+id = twlmenu-main
+name = TWiLight Menu++ main menu
+file = twlmenu/main.srldr
+install = /_nds/TWiLightMenu/main.srldr
+fixes = TWiLight main menu
+about = The main menu program of TWiLight Menu++ (_nds/TWiLightMenu/main.srldr
+about = in the release). Replaces a missing or damaged copy; settings and
+about = themes are not touched.
+
+[tool]
+id = twlmenu-boot-dsi
+name = TWiLight Menu++ BOOT.NDS (DSi)
+file = twlmenu/dsi/BOOT.NDS
+install = /BOOT.NDS
+where = sd
+fixes = BOOT.NDS
+about = The file Unlaunch (or Memory Pit) starts on a DSi: it opens TWiLight
+about = Menu++. From the DSi edition of the release.
+
+[tool]
+id = twlmenu-boot-card
+name = TWiLight Menu++ BOOT.NDS (card)
+file = twlmenu/flashcard/BOOT.NDS
+install = /BOOT.NDS
+where = card
+fixes = BOOT.NDS
+about = TWiLight Menu++'s launcher for flashcarts. From the flashcard edition
+about = of the release.
+
+; ---- nds-bootstrap (https://github.com/DS-Homebrew/nds-bootstrap/releases)
+
+[tool]
+id = nds-bootstrap-release
+name = nds-bootstrap (release)
+file = nds-bootstrap/nds-bootstrap-release.nds
+install = /_nds/nds-bootstrap-release.nds
+fixes = nds-bootstrap not found | nds-bootstrap release
+about = The loader TWiLight Menu++ uses to start DS games from the card.
+
+[tool]
+id = nds-bootstrap-nightly
+name = nds-bootstrap (nightly)
+file = nds-bootstrap/nds-bootstrap-nightly.nds
+install = /_nds/nds-bootstrap-nightly.nds
+fixes = nds-bootstrap nightly
+about = The newest test build of nds-bootstrap. Use it when a game does not
+about = work with the release build.
+
+; ---- Unlaunch (https://problemkaputt.de/unlaunch.htm)
+
+[tool]
+id = unlaunch
+name = Unlaunch installer
+file = unlaunch/UNLAUNCH.DSI
+install = /UNLAUNCH.DSI
+where = sd
+console = dsi
+kind = installer
+nand = yes
+about = Unlaunch starts homebrew from the DSi's SD card when the console turns
+about = on, and protects it from many bricks. This is its installer: DS Medic
+about = only puts it on the SD card.
+note = Make a NAND backup first. Then start UNLAUNCH.DSI from TWiLight Menu++
+note = (or with Memory Pit) and choose Install now. Never on a 3DS.
+
+; ---- Memory Pit, by shutterbug2000 (https://dsibrew.org/wiki/Memory_Pit)
+; It comes in two versions, for Camera app builds with and without the
+; Facebook upload feature: serve the one that matches your consoles.
+
+[tool]
+id = memory-pit
+name = Memory Pit
+file = memory-pit/pit.bin
+install = /private/ds/app/484E494A/pit.bin
+where = sd
+console = dsi
+about = The DSi Camera exploit: opening the SD card album in the Camera app
+about = starts BOOT.NDS from the SD card. The way to start the Unlaunch
+about = installer the first time.
+note = Finish the Camera app's tutorial first. Then open the Camera app, tap
+note = SD card and open the album. Delete pit.bin once Unlaunch is installed.
+
+; ---- GodMode9i (https://github.com/DS-Homebrew/GodMode9i/releases)
+
+[tool]
+id = godmode9i
+name = GodMode9i
+file = godmode9i/GodMode9i.nds
+install = /GodMode9i.nds
+about = A file manager for the card. On a DSi it can also back up the NAND,
+about = and on any DS it can dump game cards and their saves.
+
+; ---- DSpico (https://github.com/LNH-team)
+
+[tool]
+id = pico-launcher
+name = Pico Launcher
+file = pico/_picoboot.nds
+install = /_picoboot.nds
+card = DSpico
+fixes = Pico Launcher
+about = The DSpico's menu (_picoboot.nds in the Pico Launcher release).
+
+[tool]
+id = pico-loader7
+name = Pico Loader (ARM7)
+file = pico/picoLoader7.bin
+install = /_pico/picoLoader7.bin
+card = DSpico
+fixes = Pico Loader ARM7
+about = Part of Pico Loader, which starts games on the DSpico.
+
+[tool]
+id = pico-loader9
+name = Pico Loader (ARM9)
+file = pico/picoLoader9.bin
+install = /_pico/picoLoader9.bin
+card = DSpico
+fixes = Pico Loader ARM9
+about = Part of Pico Loader, which starts games on the DSpico.

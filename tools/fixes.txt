@@ -1,0 +1,589 @@
+; DS Medic fixes list
+;
+; Repair Mode shows these as tips for the problems the checks find. A copy is
+; built into the app (make fixes turns this file into src/core/fixes_builtin.c).
+; "Check online for fixes" in Repair Mode downloads the newest list from your
+; DS Medic server: tools/diag_server.py serves this file as <server>fixes.txt.
+;
+; Each [fix] block is one tip:
+;   section  = the check it belongs to: nand firmware storage speed power clock
+;              memory touch input display audio camera wifi network setup
+;              slots, extra (More Tests), or * for any check
+;   status   = results it is for: PASS INFO WARN FAIL (default: WARN FAIL)
+;   contains = optional words from the result line, any case; | separates
+;              alternatives. A tip with words wins over a tip without, and a
+;              tip for one check wins over a * tip; otherwise the first wins.
+;   title    = up to 36 characters
+;   text     = up to 320 characters. More text lines are joined with a space;
+;              \n starts a new line. The DS shows 9 lines of 40 characters.
+; Lines that start with ; are comments. Keep to plain ASCII.
+
+[fixes]
+updated = 2026-12-21
+
+; ---- SD card / flashcart storage ---------------------------------------
+
+[fix]
+section = storage
+contains = exFAT | NTFS
+title = Reformat the card as FAT32
+text = DS homebrew can only read FAT. Copy everything on the card to a PC,
+text = format it FAT32 with 32 KB clusters (Windows: guiformat for cards over
+text = 32 GB, macOS: Disk Utility "MS-DOS (FAT)", Linux: mkfs.fat -F 32 -s 64),
+text = then copy the files back.
+
+[fix]
+section = storage
+contains = GPT
+title = Use an MBR partition table
+text = DS homebrew cannot read GPT partition tables. Copy the files off, then
+text = give the card an MBR table with one FAT32 partition (macOS: Disk
+text = Utility, Scheme "Master Boot Record"; Windows: SD Card Formatter for
+text = cards up to 32 GB). Copy the files back.
+
+[fix]
+section = storage
+contains = past the end | larger than its partition
+title = Partition bigger than the card
+text = The partition is bigger than the card: the card may be fake (it claims
+text = more space than it has) or hold an image copied from a bigger card.
+text = Test it with H2testw (Windows) or F3 (macOS/Linux), then repartition,
+text = format FAT32 and copy your files back.
+
+[fix]
+section = storage
+contains = Cluster size | Small cluster
+title = Use 32 KB clusters
+text = Bigger clusters load faster and help nds-bootstrap. Copy everything off
+text = the card and format it FAT32 with 32 KB clusters (Windows: guiformat,
+text = macOS Terminal: newfs_msdos -F 32 -c 64, Linux: mkfs.fat -F 32 -s 64),
+text = then copy the files back.
+
+[fix]
+section = storage
+contains = FAT16 | FAT12
+title = Use FAT32
+text = nds-bootstrap and many homebrew apps work best on FAT32. Copy everything
+text = off the card, format it FAT32 with 32 KB clusters (Windows: guiformat,
+text = Linux: mkfs.fat -F 32 -s 64) and copy the files back.
+
+[fix]
+section = storage
+contains = dirty flag | not safely removed
+title = Eject the card safely
+text = The card was taken out while it was being written. Check it on a PC
+text = (Windows: chkdsk X: /f, macOS: Disk Utility First Aid, Linux:
+text = fsck.fat -a) to clear the flag. Next time, eject it on the PC and turn
+text = the DS off before you take the card out.
+
+[fix]
+section = storage
+contains = lost cluster
+title = Free the lost space
+text = Lost clusters are space that no file uses, usually left by a crash or a
+text = card pulled out while writing. Repair Mode frees them when it is safe;
+text = a PC check does the same (Windows: chkdsk X: /f, macOS: First Aid).
+
+[fix]
+section = storage
+contains = FAT copies differ | Backup boot sector | FSInfo
+title = Sync the file system copies
+text = The card keeps two copies of its file tables, and they no longer agree.
+text = Repair Mode fixes this when the right copy is clear. If it offers no
+text = repair, check the card on a PC (Windows: chkdsk X: /f, macOS: Disk
+text = Utility First Aid).
+
+[fix]
+section = storage
+contains = cross-linked | looping | broken cluster | shorter than | invalid directory
+title = Repair the file system on a PC
+text = The file system has damage DS Medic cannot repair safely. Copy what you
+text = can to a PC first, then check the card (Windows: chkdsk X: /f, macOS:
+text = Disk Utility First Aid, Linux: fsck.fat -a). Copy damaged files again
+text = from where they came from.
+
+[fix]
+section = storage
+contains = unreadable | read error | disk I/O errors
+title = Back up this card now
+text = Read errors mean the card is failing. Copy everything you can to a PC
+text = straight away and move to a new card. Fake and cheap cards fail often:
+text = buy a known brand from a trusted shop and test it with H2testw
+text = (Windows) or F3 (macOS/Linux) before use.
+
+[fix]
+section = storage
+contains = does not respond | No SD card | No readable | No file system
+title = Check that the card is seated
+text = Take the card out, check that its contacts are clean, and push it back
+text = in until it clicks. On a flashcart, check its microSD slot too. If a PC
+text = cannot read the card either, the card has failed.
+
+[fix]
+section = storage
+contains = Almost full | Low space
+title = Free up space
+text = Delete games, videos and backups you no longer use, or move them to a
+text = PC. nds-bootstrap and TWiLight Menu++ need free space for saves and
+text = their cache, and a full card is slower.
+
+[fix]
+section = storage
+contains = not aligned
+title = Align the partition
+text = A partition that does not start on a 4 MB boundary writes slower and
+text = wears the card. Copy the files off, format the card with SD Card
+text = Formatter (cards up to 32 GB) or repartition it, format FAT32 and copy
+text = the files back.
+
+[fix]
+section = *
+contains = marked bad | slow area
+title = The card is wearing out
+text = Parts of the card are slow or marked bad, which is how flash memory
+text = wears out. Keep a copy of the card on a PC and plan to replace it. A
+text = good card from a known brand lasts much longer.
+
+[fix]
+section = *
+contains = DATA CORRUPTION
+title = Data changed on the card
+text = Data read back did not match what was written. Run the test again. If
+text = it happens again, try another card: a failing or fake card is the
+text = usual cause. If every card fails, the console's card slot or memory
+text = may be faulty.
+
+[fix]
+section = storage
+title = Check the card on a PC
+text = Copy everything on the card to a PC, then check it there (Windows:
+text = chkdsk X: /f, macOS: Disk Utility First Aid, Linux: fsck.fat -a). If
+text = the problems come back, replace the card.
+
+[fix]
+section = speed
+title = Use a faster card
+text = A slow card makes games load slowly and can make nds-bootstrap stutter.
+text = Use a good card from a known brand (Class 10 / U1 or better), formatted
+text = FAT32 with 32 KB clusters. Test new cards with H2testw or F3: fake
+text = cards are slow and lose data.
+
+; ---- power ----------------------------------------------------------------
+
+[fix]
+section = power
+contains = worn out | wearing out
+title = Replace the battery
+text = Batteries wear out with age, and new ones are easy to fit: DS Lite
+text = USG-003, DSi TWL-003, DSi XL UTL-003, original DS NTR-003. Choose a
+text = good quality one. A swollen battery must come out at once: stop
+text = charging it.
+
+[fix]
+section = power
+contains = Low-voltage
+title = Check the charger
+text = The power supply dropped too low. Use a working charger (DSi and DSi XL
+text = share one, the DS Lite has its own), check the charging port for dirt
+text = or bent pins, and charge fully. If it keeps happening with a good
+text = charger, the battery is failing.
+
+[fix]
+section = power
+contains = critically low | level: LOW | level 0
+title = Charge the console
+text = The battery is nearly empty. Charge the console fully, then run the
+text = check again. If it never fills up, or runs down within an hour, the
+text = battery needs replacing.
+
+[fix]
+section = power
+title = Power problems
+text = Charge the console fully with a working charger. A battery that runs
+text = down fast or does not charge needs replacing (DSi and DS Lite batteries
+text = are easy to swap).
+
+; ---- clock ------------------------------------------------------------------
+
+[fix]
+section = clock
+contains = reset value | too early | Power-loss | invalid date
+title = Set the date and time
+text = The clock was reset. Set the date and time in System Settings. The clock
+text = runs from the main battery, so it resets when the battery runs flat or
+text = is taken out. If it resets while the battery is fine, the clock needs a
+text = repair.
+
+[fix]
+section = clock
+contains = not counting | wrong rate | does not respond | Second reading
+title = Clock hardware fault
+text = The clock chip or its crystal is not working properly, which needs a
+text = repair shop. Until then, games that use the time (save dates, daily
+text = events) can act oddly.
+
+[fix]
+section = clock
+title = Check the clock
+text = Set the date and time in System Settings. A clock that stops or runs at
+text = the wrong speed has a hardware fault and needs a repair shop.
+
+; ---- memory -----------------------------------------------------------------
+
+[fix]
+section = memory
+title = Memory errors
+text = Run the Memory Test again with the console at room temperature. Errors
+text = that come back are a fault in the console's RAM, which needs a repair
+text = shop. A one-off error can come from a weak battery: charge it and test
+text = again.
+
+; ---- firmware -----------------------------------------------------------------
+
+[fix]
+section = firmware
+contains = Settings lost
+title = Save your settings again
+text = The console thinks its settings were lost. Open System Settings, check
+text = the language, date, time and user name, and save. Saving clears the
+text = flag. If it comes back every time, the settings area of the firmware
+text = may be wearing out.
+
+[fix]
+section = firmware
+contains = settings copy | settings copies | Extended (language)
+title = Rewrite the user settings
+text = The console keeps two copies of your settings. Open System Settings and
+text = save once: the console writes both copies again. Repair Mode can also
+text = copy the good settings over a damaged copy.
+
+[fix]
+section = firmware
+contains = Wi-Fi config | Connection slot | No Wi-Fi channels
+title = Set up the Wi-Fi again
+text = The saved Wi-Fi settings are damaged. Delete the connection and set it
+text = up again: on DSi in System Settings > Internet, on DS and DS Lite in the
+text = Nintendo WFC setup of a Wi-Fi game.
+
+[fix]
+section = *
+contains = calibration
+title = Recalibrate the touch screen
+text = Open System Settings and choose Touch Screen (DS Lite: Settings, then
+text = Touch Screen). Tap the centre of each mark with the stylus. Take off
+text = any screen protector with bubbles first.
+
+[fix]
+section = firmware
+contains = MAC address | Header checksum | header unreadable | could not read the firmware
+title = Firmware damage
+text = Part of the firmware (the console's settings chip) is damaged. DS Medic
+text = does not write there. Ask for help with your DS Medic report before
+text = trying a firmware restore: a wrong restore can stop a DS from starting.
+
+[fix]
+section = firmware
+title = Save the settings again
+text = Open System Settings and save your settings again: this rewrites the
+text = settings copies. Damage to the firmware header or the Wi-Fi calibration
+text = cannot be fixed by DS Medic; ask for help with your DS Medic report.
+
+; ---- touch, buttons, lid ----------------------------------------------------
+
+[fix]
+section = touch
+contains = little off | inaccurate
+title = Recalibrate the touch screen
+text = Open System Settings and choose Touch Screen (DS Lite: Settings, then
+text = Touch Screen). Tap the centre of each mark with the stylus. Take off
+text = any screen protector with bubbles first.
+
+[fix]
+section = touch
+contains = dead zone | dropped out | gap | wavy | jitter | jump around | backwards
+title = The touch panel is worn
+text = Clean the screen edges: dirt under the bezel presses on the touch
+text = panel. If the problem stays in one area, the touch panel (digitizer) is
+text = worn or damaged. Replacement panels are cheap and fit with a small
+text = screwdriver.
+
+[fix]
+section = touch
+title = Touch screen problems
+text = Recalibrate the touch screen in System Settings and clean the edges of
+text = the screen. If the problem stays, the touch screen (digitizer) needs
+text = replacing.
+
+[fix]
+section = input
+contains = Opposite directions
+title = Clean the D-pad
+text = Left and right (or up and down) were pressed at the same time, which
+text = usually means dirt or a worn rubber pad under the D-pad. Clean around it
+text = with isopropyl alcohol; if that does not help, replace the rubber pad.
+
+[fix]
+section = input
+contains = lid
+title = Lid sensor
+text = The console senses the lid with a magnet in the top half. If the lid
+text = state is wrong, the sensor or magnet is faulty, or a magnet is nearby
+text = (phone cases, speakers). The DS may not sleep when closed, or may sleep
+text = while open.
+
+[fix]
+section = input
+title = Button problems
+text = Clean around worn or bouncing buttons with isopropyl alcohol. If that
+text = does not help, the button contacts or rubber pads need replacing.
+
+; ---- display, audio, camera ---------------------------------------------------
+
+[fix]
+section = display
+contains = Lines, colour or flicker
+title = Screen cable or LCD fault
+text = Lines, flicker or wrong colours usually come from the ribbon cable
+text = between the two halves or from the LCD. If it changes when you move the
+text = hinge, the cable is damaged. Both need a hardware repair.
+
+[fix]
+section = display
+contains = backlight | Stains
+title = Backlight problems
+text = Check the brightness setting first. Uneven light, stains or a dead
+text = backlight come from the screen or its backlight; on DS and DS Lite a
+text = worn hinge cable is a common cause. Both need a hardware repair.
+
+[fix]
+section = display
+title = Screen problems
+text = Lines, flicker or colour faults usually come from the screen cable or
+text = the LCD itself and need a hardware repair.
+
+[fix]
+section = audio
+contains = no sound reported | Crackle
+title = Speaker problems
+text = Turn the volume up, unplug headphones and test again. A speaker that
+text = stays silent or crackles is damaged or has a loose cable, which needs a
+text = repair. Headphones still work if only the speakers are bad.
+
+[fix]
+section = audio
+contains = No sound picked up | weak response | noise while silent | Microphone
+title = Microphone problems
+text = Speak close to the microphone (a small hole, usually by the hinge) and
+text = check that nothing covers it. A microphone that hears nothing or only
+text = noise needs a repair.
+
+[fix]
+section = audio
+title = Sound problems
+text = Check the volume and that nothing is plugged into the headphone socket.
+text = Silent or crackling speakers need a hardware repair.
+
+[fix]
+section = camera
+title = Camera problems
+text = Close the lid, open it again and retry. If the camera also fails in the
+text = DSi Camera app, its module or ribbon cable is faulty and needs a repair
+text = shop. A black picture with the lens covered is normal.
+
+; ---- Wi-Fi and network --------------------------------------------------------
+
+[fix]
+section = wifi
+contains = open/WEP
+title = Joining Wi-Fi in DS mode
+text = DS games can only join open or WEP networks; WPA2 needs DSi mode. Use a
+text = phone hotspot or a spare router set to WEP for DS games, and switch it
+text = off afterwards. DSi software can use WPA2 (System Settings > Internet,
+text = Advanced Setup).
+
+[fix]
+section = wifi
+contains = weak
+title = Weak Wi-Fi signal
+text = Every network is weak. Move closer to the router and away from
+text = microwaves and metal. If the signal stays weak next to the router, the
+text = antenna cable inside the console may be loose or damaged.
+
+[fix]
+section = wifi
+contains = No access points | No joinable | did not start | did not initialise
+title = No networks found
+text = Make sure the router is on and close by. On DSi, check that Wireless
+text = Communications is on in System Settings. If no network is ever found,
+text = the Wi-Fi board or its antenna needs a repair.
+
+[fix]
+section = wifi
+title = Wi-Fi problems
+text = Move closer to the router and scan again. DS-mode software only joins
+text = open or WEP networks; WPA2 needs DSi mode.
+
+[fix]
+section = network
+contains = captive portal
+title = A login page blocks the internet
+text = This network (hotel, school or cafe Wi-Fi) shows a login page first,
+text = which the DS cannot open. Use a home network or a phone hotspot instead.
+
+[fix]
+section = network
+contains = DHCP | No IP
+title = No address from the router
+text = The router did not give the console an address. Turn DHCP on in the
+text = router and restart it, or set the IP address by hand in the connection
+text = settings. Some routers limit how many devices can join, or block
+text = devices by MAC address.
+
+[fix]
+section = network
+contains = Internet: NONE | LOCAL ONLY | PARTIAL
+title = The router has no internet
+text = The console joined the router, but the internet did not answer. Check
+text = that other devices can get online. If they can, set DNS to Auto in the
+text = connection settings and check the router's parental controls or
+text = firewall.
+
+[fix]
+section = network
+contains = Could not connect
+title = Could not join the network
+text = Check the network name and password in the connection settings. DS
+text = games use connections 1-3 (open or WEP only); DSi software can also use
+text = 4-6 for WPA2. Restart the router and move closer to it.
+
+[fix]
+section = network
+title = Network problems
+text = Check the connection settings in System Settings, then the router. Some
+text = routers block older devices or need WEP/WPA2 settings the DS can use.
+
+; ---- setup, NAND, cartridge -------------------------------------------------
+
+[fix]
+section = *
+contains = No NAND backup
+title = Make a NAND backup
+text = A NAND backup can bring back a DSi whose system memory gets damaged.
+text = Use "Make a NAND backup" in Repair Mode, then copy the backup to a PC
+text = and keep it safe. Make a new one after big changes.
+
+[fix]
+section = setup
+contains = nds-bootstrap
+title = Install nds-bootstrap
+text = TWiLight Menu++ needs nds-bootstrap to run DS games. Download the latest
+text = TWiLight Menu++ release and copy its _nds folder to the root of the
+text = card: nds-bootstrap is included.
+
+[fix]
+section = setup
+contains = TWiLight Menu++ folder
+title = Reinstall TWiLight Menu++
+text = Download the latest TWiLight Menu++ release and copy its _nds folder
+text = and BOOT.NDS to the root of the card, replacing the old files. Your
+text = games stay where they are.
+
+[fix]
+section = setup
+contains = _pico
+title = Reinstall Pico Launcher
+text = Copy the _pico folder from the latest Pico Launcher release to the root
+text = of the card. Without it, the DSpico cannot show its menu or load games.
+
+[fix]
+section = setup
+contains = bios
+title = Dump the BIOS files again
+text = A BIOS file has the wrong size, so it is damaged or incomplete. Dump it
+text = again from your own console with GodMode9i and copy it to the same
+text = place on the card.
+
+[fix]
+section = setup
+title = Fix the setup
+text = Reinstall the latest release of your loader (TWiLight Menu++ or Pico
+text = Launcher) to replace missing or outdated files. Your games and saves
+text = stay where they are.
+
+[fix]
+section = nand
+contains = free on the system partition
+title = Free some system memory
+text = Open System Settings, then Data Management, and delete DSiWare you do
+text = not use. A full system memory can stop the DSi from saving settings or
+text = photos.
+
+[fix]
+section = nand
+contains = Missing | launcher | Blank/erased | cannot be read | could not be opened | Partition table
+title = Get help before changing anything
+text = Important system data is missing or damaged. Do not delete or install
+text = anything on the console. If it still starts, make a NAND backup now,
+text = then ask for help with your DS Medic report (for example through the
+text = guide at dsi.cfw.guide).
+
+[fix]
+section = nand
+title = NAND problems
+text = DS Medic cannot repair this safely. If the console still starts, keep a
+text = NAND backup. Restoring a backup made before the problem (with a NAND
+text = restore tool such as SafeNANDManager) fixes NAND damage. Ask for help
+text = with your DS Medic report first.
+
+[fix]
+section = slots
+title = Clean the cartridge contacts
+text = Clean the cartridge contacts and the slot with isopropyl alcohol on a
+text = cotton bud (never wet), let it dry and insert the cartridge firmly. A
+text = cartridge that fails in every console is faulty.
+
+; ---- More Tests -------------------------------------------------------
+
+[fix]
+section = extra
+contains = Clock gains | Clock loses | clock stopped
+title = Set the clock, then time it again
+text = Set the date and time (Repair Mode can), then run Clock Accuracy again
+text = a day later. A clock that is still far off needs its 32.768 kHz
+text = crystal, next to the clock chip, re-soldered or replaced by a repair
+text = shop.
+
+[fix]
+section = extra
+contains = microphone picked up no sound
+title = Check the microphone
+text = Run the microphone part of the Audio test. Gently clean the mic hole in
+text = the hinge with a dry, soft brush. If it still hears nothing, the
+text = microphone or its connector needs replacing.
+
+[fix]
+section = extra
+contains = speaker | No test tone
+title = Check the speakers
+text = Turn the volume up, unplug headphones and listen in the Audio test. A
+text = silent or rattling speaker usually has a torn cone or a broken wire;
+text = the speakers are in the top half, next to the top screen. A new
+text = speaker is cheap, but fitting it means opening the console.
+
+[fix]
+section = extra
+contains = under load
+title = Let it cool, then test again
+text = Let the console cool for 15 minutes and run the Stability Test again,
+text = once on battery and once with the charger in. Errors that come back
+text = point to failing memory, a weak power regulator or a worn battery that
+text = cannot give enough current. A repair shop can test these parts.
+
+[fix]
+section = extra
+contains = flickered
+title = Replace the hinge cable
+text = If the screens are steady while the lid stays still and only flicker
+text = when it moves, the ribbon cable through the hinge is worn. A repair
+text = shop can replace it (on the DS Lite it comes with the top screen).
+text = Until then, avoid opening the lid all the way.

@@ -1,0 +1,135 @@
+// DS Medic - "What's new" after an update, and the changelog.
+// SPDX-License-Identifier: MIT
+#include "app.h"
+
+#include <stdio.h>
+#include <string.h>
+
+typedef struct
+{
+    const char *version;
+    const char *when;
+    const char *const *items;
+} cl_version;
+
+static const char *const k_v120[] = {
+    "Diagnostics you control: at the first start DS Medic asks if it may collect basic diagnostic data to help "
+    "improve the app (OK or Opt out). After a test it asks \"Upload info?\" (this won't be shared).",
+    "\"Send device diagnostics info?\" button below the main menu (SELECT): connects to your access point and "
+    "sends the results, errors, model, versions and serial number. Never names, messages, Wi-Fi names or "
+    "addresses.",
+    "See exactly what a report holds before it is sent, send one report while opted out, or show a summary as a "
+    "QR code to scan with a phone.",
+    "System Info shows the DSi system version (for example 1.4.5U) on the Console and Software pages.",
+    "Repair Mode tips: advice for every kind of problem from a fixes list, and \"Check online for fixes\" "
+    "downloads the newest list from the DS Medic server.",
+    "Flashcart Edition (was the DSpico Edition): runs from over 40 flashcarts, from the DSpico, R4, Acekard 2i, "
+    "DSTT and DSTWO to GBA-slot cards. Setup Check names your card, finds its menu files and lists what works with "
+    "it; a test the card can't do says why, and which cards can.",
+    "Boot protection for NAND repairs: from TWiLight Menu++, DS Medic can turn on autorun for itself while the "
+    "repair runs, so after a power cut the console goes straight back to DS Medic to undo it. Elsewhere it "
+    "recommends Unlaunch.",
+    "New colours: DS Medic now takes the favourite colour chosen in the console's own settings, like the DSi "
+    "Menu. Settings > Colours picks another (Pink is still there). The icon is blue now.",
+    "Install Tools: gets tools and replacement files (nds-bootstrap, TWiLight Menu++, the Unlaunch installer...) "
+    "from your DS Medic server, each checked against its SHA-1 first. Anything that changes the NAND shows a "
+    "strong warning before it is put on the card.",
+    "Repair Mode can download new copies of missing or damaged files, move macOS junk files out of the way, and "
+    "\"Search online\" shows a QR code that looks a problem up on your phone.",
+    "Battery Health Test in the main menu: a guided 2 minute test of the charge at rest, under load and after a "
+    "rest, with a clear health verdict.",
+    "More Tests: clock accuracy, an automatic speaker and microphone test, a burn-in test and a hinge cable test.",
+    "Motherboard revision and a more exact model (DSi or DSi XL, and which board revision) in System Info.",
+    "A clock and a battery icon at the top of every screen, a simple view of the results (Y), and Show IDs in "
+    "System Info to unmask serial numbers until DS Medic is closed.",
+    "Check for Updates: asks your DS Medic server for a newer version, shows what changed, and checks the "
+    "download before it replaces this copy (the old one is kept as .bak).",
+    "Send Feedback: report a problem, an idea or what you like, typed on an on-screen keyboard. It goes to your "
+    "DS Medic server, or a QR code opens it as a GitHub issue on your phone. No names or serial numbers.",
+    "Fixed: Clock accuracy could warn about a good clock (the measurement itself was too coarse).",
+    "This changelog, and a short \"What's new\" after each update.",
+    NULL,
+};
+
+static const char *const k_v110[] = {
+    "Repair Mode: lists every problem as FIX (DS Medic can repair it) or TIP (advice), and shows what it will "
+    "change before anything is written.",
+    "SD card repairs: FAT copies that differ, the \"not safely removed\" flag, the FSInfo sector, the backup boot "
+    "sector and lost clusters.",
+    "NAND repairs (DSi mode, with a NAND backup): FAT copies and blank TWLCFG files. Firmware: a damaged "
+    "settings copy. Clock: a date and time editor.",
+    "Undo journal: every write is checked, and a failed repair (or a power cut) puts everything back.",
+    "Stuck Pixel Fixer, and a NAND backup tool.",
+    NULL,
+};
+
+static const char *const k_v100[] = {
+    "First release: health checks for NAND, firmware, SD card, card speed, battery, clock, memory, touch screen, "
+    "buttons, screens, sound, cameras, Wi-Fi and the internet.",
+    "Full System Info with every detail DS Medic can read, and a report file on the card.",
+    "Two editions: TWiLight Menu++ and the DSpico flashcart, with a Basic Health Check on a DS or DS Lite.",
+    NULL,
+};
+
+static const cl_version k_versions[] = {
+    { "1.2.0", "December 2026", k_v120 },
+    { "1.1.0", "December 2026", k_v110 },
+    { "1.0.0", "December 2026", k_v100 },
+};
+
+void changelog_screen(void)
+{
+    dm_section s;
+    sec_init(&s, "changelog", "What's New / Changelog", 0);
+    sec_unscored(&s);
+    for (size_t v = 0; v < DM_ARRAY_LEN(k_versions); v++)
+    {
+        const cl_version *cv = &k_versions[v];
+        sec_head(&s, "Version %s%s (%s)", cv->version, strcmp(cv->version, DM_VERSION_STR) ? "" : ", this one",
+                 cv->when);
+        for (int i = 0; cv->items[i]; i++)
+            sec_add(&s, ST_INFO, LN_TEXT, "%s", cv->items[i]);
+    }
+    sec_finish(&s);
+    dm_strlcpy(s.summary, "What changed in each version", sizeof(s.summary));
+    view_section(&s, NULL);
+    sec_free(&s);
+}
+
+// DS Medic was used before this start (an older version leaves its folder).
+static bool used_before(void)
+{
+    static const char *const k_files[] = { "DSMedic_Report.txt", "repair_log.txt", "nand_backup.bin",
+                                           "firmware_backup.bin" };
+    char path[DM_PATH_MAX];
+    for (size_t i = 0; i < DM_ARRAY_LEN(k_files); i++)
+    {
+        if (!repair_path(k_files[i], path, sizeof(path)))
+            continue;
+        FILE *f = fopen(path, "rb");
+        if (f)
+        {
+            fclose(f);
+            return true;
+        }
+    }
+    return false;
+}
+
+void whats_new_startup(void)
+{
+    if (!strcmp(A.set.last_version, DM_VERSION_STR))
+        return;
+    // after an update only: a first start has nothing "new"
+    bool updated = A.set.last_version[0] != 0 || used_before();
+    dm_strlcpy(A.set.last_version, DM_VERSION_STR, sizeof(A.set.last_version));
+    app_settings_save();
+    if (!updated)
+        return;
+    char t[600];
+    snprintf(t, sizeof(t),
+             G_BULLET " Diagnostics you control: send a basic report to help improve DS Medic, or opt out.\n" G_BULLET
+             " Battery Health Test, More Tests, Install Tools.\n" G_BULLET " Check for Updates and Send "
+             "Feedback.\n\nThe full list is in What's New / Changelog in the menu.");
+    msg_box("What's new in " DM_VERSION_STR, t);
+}

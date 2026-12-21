@@ -1,0 +1,75 @@
+; DS Medic simulator: the test server's tools list. run_scenarios.py makes
+; the files and runs tools/make_tools_list.py on this template, the way a
+; real server is set up.
+
+[tools]
+updated = auto
+
+[tool]
+id = godmode9i
+name = GodMode9i
+version = 3.6.0
+file = godmode9i/GodMode9i.nds
+install = /GodMode9i.nds
+about = A file manager for the card.
+
+[tool]
+id = nds-bootstrap-release
+name = nds-bootstrap (release)
+version = 1.0.0
+file = nds-bootstrap/nds-bootstrap-release.nds
+install = /_nds/nds-bootstrap-release.nds
+fixes = nds-bootstrap not found | nds-bootstrap release
+about = The loader TWiLight Menu++ uses to start DS games from the card.
+
+[tool]
+id = twlmenu-main
+name = TWiLight Menu++ main menu
+file = twlmenu/main.srldr
+install = /_nds/TWiLightMenu/main.srldr
+fixes = TWiLight main menu
+about = The main menu program of TWiLight Menu++.
+
+[tool]
+id = unlaunch
+name = Unlaunch installer
+version = 2.0
+file = unlaunch/UNLAUNCH.DSI
+install = /UNLAUNCH.DSI
+where = sd
+console = dsi
+kind = installer
+nand = yes
+about = Unlaunch starts homebrew when the DSi turns on.
+note = Make a NAND backup first. Then start UNLAUNCH.DSI from TWiLight Menu++
+note = and choose Install now.
+
+[tool]
+id = pico-loader7
+name = Pico Loader (ARM7)
+file = pico/picoLoader7.bin
+install = /_pico/picoLoader7.bin
+card = DSpico
+fixes = Pico Loader ARM7
+about = Part of Pico Loader, which starts games on the DSpico.
+
+[tool]
+id = broken
+name = Damaged download
+file = broken.nds
+install = /broken.nds
+about = Arrives with one byte changed (the simulator flips it).
+
+[tool]
+id = cutoff
+name = Cut-off download
+file = cutoff.nds
+install = /cutoff.nds
+about = The connection drops halfway (the simulator stops sending).
+
+; left out by make_tools_list.py: no such file on the server
+[tool]
+id = not-there
+name = Not on the server
+file = missing.nds
+install = /missing.nds

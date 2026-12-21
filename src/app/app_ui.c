@@ -1,6 +1,7 @@
 // DS Medic - shared screen elements, dialogs and the progress screen.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "qr.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -10,13 +11,56 @@ dm_app A;
 // ---------------------------------------------------------------------------
 // common chrome
 
+// The clock and the battery in the top right corner of the header (read at
+// most once a second).
+static void status_bar(void)
+{
+    static uint64_t last_us;
+    static bool have;
+    static char clock[8];
+    static dm_battery b;
+    uint64_t now = dm_time_us();
+    if (!have || now - last_us >= 1000000)
+    {
+        have = true;
+        last_us = now;
+        clock[0] = 0;
+        dm_rtc_sample r;
+        dm_datetime d;
+        if (app_rtc_time(&r) && r.ok && dm_rtc_to_datetime(&r, &d))
+            snprintf(clock, sizeof(clock), "%02d:%02d", d.hour, d.min);
+        dm_battery_decode(plat_battery_raw(), A.hw.dsi_mode, &b);
+    }
+    if (b.valid)
+    {
+        int x = SCR_W - 27, y = 9;
+        ui_frame(SCR_TOP, x, y, 20, 10, C_TEXT);
+        ui_rect(SCR_TOP, x + 20, y + 3, 2, 4, C_TEXT);
+        uint16_t c = b.bars >= 2 ? C_TEXT : (b.bars == 1 ? C_WARN : C_FAIL);
+        int w = b.bars <= 0 ? 2 : b.bars * 4;
+        ui_rect(SCR_TOP, x + 2, y + 2, w, 6, c);
+        if (b.charging)
+        {
+            // a small lightning bolt left of the battery
+            ui_line(SCR_TOP, x - 3, y, x - 6, y + 5, C_WARN);
+            ui_line(SCR_TOP, x - 6, y + 5, x - 2, y + 5, C_WARN);
+            ui_line(SCR_TOP, x - 2, y + 5, x - 5, y + 10, C_WARN);
+        }
+    }
+    if (clock[0])
+        ui_text(SCR_TOP, &font_small, SCR_W - 5 - (int)strlen(clock) * 6, 25, C_TEXT, clock);
+}
+
 void top_header(void)
 {
     ui_clear(SCR_TOP, C_BG);
     ui_gradient_v(SCR_TOP, 0, 0, SCR_W, 52, C_HEADER, ui_mix(C_HEADER, C_BG, 128));
-    ui_image_draw(SCR_TOP, &img_logo, (SCR_W - img_logo.w) / 2, 4);
-    ui_hline(SCR_TOP, 0, 52, SCR_W, C_PINK_D);
-    ui_hline(SCR_TOP, 0, 53, SCR_W, C_PINK);
+    // the logo moves left to make room for the clock and the battery
+    ui_image_draw(SCR_TOP, &img_logo, A.identified ? 4 : (SCR_W - img_logo.w) / 2, 4);
+    ui_hline(SCR_TOP, 0, 52, SCR_W, C_ACC_D);
+    ui_hline(SCR_TOP, 0, 53, SCR_W, C_ACC);
+    if (A.identified)
+        status_bar();
 }
 
 void top_identity(int y)
@@ -33,10 +77,10 @@ void bot_title(const char *title, const char *right)
 {
     ui_rect(SCR_BOT, 0, 0, SCR_W, 17, C_HEADER);
     ui_image_draw(SCR_BOT, &img_badge, 3, 0);
-    ui_text(SCR_BOT, &font_bold, 23, 2, C_PINK_L, title);
+    ui_text(SCR_BOT, &font_bold, 23, 2, C_ACC_L, title);
     if (right && right[0])
         ui_text_right(SCR_BOT, &font_small, SCR_W - 4, 4, C_DIM, right);
-    ui_hline(SCR_BOT, 0, 17, SCR_W, C_PINK);
+    ui_hline(SCR_BOT, 0, 17, SCR_W, C_ACC);
 }
 
 void bot_footer(const char *hint)
@@ -48,8 +92,8 @@ void bot_footer(const char *hint)
 
 void bot_button(int x, int y, int w, int h, const char *label, bool hot)
 {
-    ui_round_rect(SCR_BOT, x, y, w, h, hot ? C_PINK : C_PANEL2);
-    ui_frame(SCR_BOT, x + 1, y + 1, w - 2, h - 2, hot ? C_PINK_L : C_LINE);
+    ui_round_rect(SCR_BOT, x, y, w, h, hot ? C_ACC : C_PANEL2);
+    ui_frame(SCR_BOT, x + 1, y + 1, w - 2, h - 2, hot ? C_ACC_L : C_LINE);
     ui_text_center(SCR_BOT, &font_small, x + w / 2, y + (h - 10) / 2, hot ? C_BLACK : C_TEXT, label);
 }
 
@@ -96,17 +140,17 @@ static void work_draw(void)
         ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 72 + i * 11, C_DIM, lines[i]);
     if (W.pct >= 0)
     {
-        ui_bar(SCR_BOT, 28, 112, 200, 12, W.pct, C_PINK, C_PANEL2);
+        ui_bar(SCR_BOT, 28, 112, 200, 12, W.pct, C_ACC, C_PANEL2);
         char p[8];
         snprintf(p, sizeof(p), "%d%%", W.pct);
-        ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 128, C_PINK_L, p);
+        ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 128, C_ACC_L, p);
     }
     else
     {
         // indeterminate: moving block
         ui_rect(SCR_BOT, 28, 112, 200, 12, C_PANEL2);
         int x = (W.spin * 6) % 170;
-        ui_rect(SCR_BOT, 29 + x, 113, 30, 10, C_PINK);
+        ui_rect(SCR_BOT, 29 + x, 113, 30, 10, C_ACC);
     }
     uint32_t secs = (uint32_t)((dm_time_us() - W.start_us) / 1000000);
     char t[24];
@@ -116,10 +160,10 @@ static void work_draw(void)
     int beat = (W.spin / 4) % 8;
     ui_rect(SCR_TOP, 100, 150, 56, 20, C_BG);
     for (int i = 0; i < 3; i++)
-        ui_circle(SCR_TOP, 112 + i * 16, 160, i == beat % 3 ? 5 : 3, i == beat % 3 ? C_PINK : C_PINK_D, true);
+        ui_circle(SCR_TOP, 112 + i * 16, 160, i == beat % 3 ? 5 : 3, i == beat % 3 ? C_ACC : C_ACC_D, true);
 }
 
-static void work_start(const char *title, const char *what, bool locked)
+static void work_start(const char *title, const char *what, bool locked, const char *heading, const char *sub)
 {
     memset(&W, 0, sizeof(W));
     dm_strlcpy(W.title, title, sizeof(W.title));
@@ -137,8 +181,8 @@ static void work_start(const char *title, const char *what, bool locked)
     }
     else
     {
-        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 110, C_PINK_L, "Running diagnostics...");
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 126, C_DIM, "Please keep the console powered on.");
+        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 110, C_ACC_L, heading);
+        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 126, C_DIM, sub);
     }
     ui_clear(SCR_BOT, C_BG);
     bot_title(title, "");
@@ -151,12 +195,17 @@ static void work_start(const char *title, const char *what, bool locked)
 
 void work_begin(const char *title, const char *what)
 {
-    work_start(title, what, false);
+    work_start(title, what, false, "Running diagnostics...", "Please keep the console powered on.");
+}
+
+void work_begin_net(const char *title, const char *what)
+{
+    work_start(title, what, false, "Using the network...", "Keep the console near your access point.");
 }
 
 void work_begin_repair(const char *title, const char *what)
 {
-    work_start(title, what, true);
+    work_start(title, what, true, "", "");
 }
 
 bool work_tick(int pct, const char *what)
@@ -186,6 +235,126 @@ bool work_progress_cb(void *ctx, int pct, const char *what)
 void work_end(void)
 {
     wait_release();
+}
+
+// ---------------------------------------------------------------------------
+// QR codes
+
+bool qr_screen(const char *title, const char *payload, const char *explain, const char *below)
+{
+    static dm_qr q;
+    size_t n = strlen(payload);
+    if (!n || !dm_qr_encode((const uint8_t *)payload, n, DM_QR_ECC_L, DM_QR_MAX_VERSION, &q))
+        return false;
+    ui_clear(SCR_TOP, C_WHITE);
+    int scale = SCR_H / (q.size + 6);
+    if (scale < 1)
+        scale = 1;
+    int px = q.size * scale;
+    int x0 = (SCR_W - px) / 2, y0 = (SCR_H - px) / 2;
+    for (int y = 0; y < q.size; y++)
+        for (int x = 0; x < q.size; x++)
+            if (dm_qr_dark(&q, x, y))
+                ui_rect(SCR_TOP, x0 + x * scale, y0 + y * scale, scale, scale, C_BLACK);
+
+    ui_clear(SCR_BOT, C_BG);
+    bot_title(title, "");
+    char lines[13][64];
+    int nl = ui_wrap(explain, 40, lines, 12);
+    for (int i = 0; i < nl; i++)
+        ui_text(SCR_BOT, &font_small, 8, 26 + i * 11, C_TEXT, lines[i]);
+    if (below && below[0])
+    {
+        int bl = ui_wrap(below, 40, lines, 13 - nl > 3 ? 3 : 13 - nl);
+        for (int i = 0; i < bl; i++)
+            ui_text(SCR_BOT, &font_small, 8, 26 + (nl + 1 + i) * 11, C_DIM, lines[i]);
+    }
+    bot_footer("B: Back");
+    plat_snapshot("qr");
+    wait_release();
+    for (;;)
+    {
+        plat_frame();
+        const plat_input *in = plat_in();
+        if ((in->down & (K_A | K_B | K_TOUCH)) || plat_quit_requested())
+            break;
+    }
+    wait_release();
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// warnings
+
+static void warn_text(int scr, int x, int y, int cols, int max_lines, uint16_t col, const char *text)
+{
+    char lines[12][64];
+    int n = ui_wrap(text, cols, lines, max_lines < 12 ? max_lines : 12);
+    for (int i = 0; i < n; i++)
+        ui_text(scr, &font_small, x, y + i * 11, col, lines[i]);
+}
+
+bool app_warning(bool strong, const char *title, const char *risk, const char *own_risk)
+{
+    top_header();
+    ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 61, strong ? C_FAIL : C_WARN, G_WARN " WARNING " G_WARN);
+    warn_text(SCR_TOP, 12, 78, 38, 10, C_TEXT, risk);
+
+    ui_clear(SCR_BOT, C_BG);
+    bot_title(title, "");
+    char t[320];
+    if (strong)
+    {
+        ui_text(SCR_BOT, &font_bold, 8, 24, C_FAIL, "DS Medic is NOT responsible");
+        snprintf(t, sizeof(t),
+                 "for any damage to your console, its NAND, its firmware or your data. %s\n\nRead the warning on "
+                 "the top screen. To accept it, hold L and R and press A.",
+                 own_risk);
+        warn_text(SCR_BOT, 8, 42, 40, 8, C_TEXT, t);
+        bot_button(14, 146, 108, 28, "L+R+A: Accept", false);
+        bot_button(134, 146, 108, 28, "B: Cancel", true);
+        bot_footer("Hold L+R and press A to accept  B: cancel");
+        plat_snapshot("warning strong");
+    }
+    else
+    {
+        ui_text(SCR_BOT, &font_bold, 8, 24, C_WARN, "Use at your own risk");
+        warn_text(SCR_BOT, 8, 42, 40, 8, C_TEXT,
+                  "DS Medic is not responsible for lost data. Read the warning on the top screen.\n\nA: accept and "
+                  "continue, B: cancel.");
+        bot_button(14, 146, 108, 28, "A: Accept", true);
+        bot_button(134, 146, 108, 28, "B: Cancel", false);
+        bot_footer("A: accept  B: cancel");
+        plat_snapshot("warning");
+    }
+    wait_release();
+    bool hinted = false;
+    for (;;)
+    {
+        plat_frame();
+        const plat_input *in = plat_in();
+        bool lr = (in->held & (K_L | K_R)) == (K_L | K_R);
+        if ((in->down & K_B) || hit(134, 146, 108, 28) || plat_quit_requested())
+        {
+            wait_release();
+            return false;
+        }
+        if ((in->down & K_A) || hit(14, 146, 108, 28))
+        {
+            if (!strong || ((in->down & K_A) && lr))
+            {
+                wait_release();
+                return true;
+            }
+            if (!hinted)
+            {
+                ui_rect(SCR_BOT, 8, 128, SCR_W - 16, 12, C_BG);
+                ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 129, C_WARN, "Hold L and R, then press A");
+                hinted = true;
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -220,6 +389,8 @@ void msg_box(const char *title, const char *text)
     {
         plat_frame();
         const plat_input *in = plat_in();
+        if (in->down)
+            app_entropy(in, sizeof(*in));
         if ((in->down & (K_A | K_B)) || hit(88, 150, 80, 24))
             break;
     }
@@ -243,6 +414,8 @@ bool ask_yes_no(const char *title, const char *text, const char *yes, const char
     {
         plat_frame();
         const plat_input *in = plat_in();
+        if (in->down)
+            app_entropy(in, sizeof(*in));
         if ((in->down & K_A) || hit(14, 146, 108, 28))
         {
             wait_release();
@@ -274,6 +447,8 @@ int ask_choice3(const char *title, const char *text, const char *a, const char *
     {
         plat_frame();
         const plat_input *in = plat_in();
+        if (in->down)
+            app_entropy(in, sizeof(*in));
         if ((in->down & K_A) || hit(14, 116, 228, 20))
         {
             wait_release();
@@ -329,6 +504,14 @@ bool app_on_dsi_sd(void)
     return strstr(plat_root_name(), "DSi SD") != NULL;
 }
 
+bool app_cannot(dm_fc_need need, char *why, size_t len)
+{
+    why[0] = 0;
+    if (need == DM_NEED_WRITE && (app_on_dsi_sd() || !plat_root()[0]))
+        return false; // the DSi's own SD card, or no card at all (said elsewhere)
+    return dm_flashcart_cannot(&A.fc, need, A.con.dsi_family && !A.con.is_3ds, A.hw.dsi_mode, why, len);
+}
+
 const char *sec_short_status(const dm_section *s, char *buf, size_t len)
 {
     if (!s->ran)
@@ -352,7 +535,7 @@ void top_describe(const char *label, const char *desc, int sec)
     top_header();
     top_identity(58);
     ui_round_rect(SCR_TOP, 6, 88, SCR_W - 12, 98, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 14, 93, C_PINK_L, label);
+    ui_text(SCR_TOP, &font_bold, 14, 93, C_ACC_L, label);
     char lines[6][64];
     int n = ui_wrap(desc ? desc : "", 39, lines, 6);
     for (int i = 0; i < n; i++)
@@ -374,7 +557,12 @@ void top_describe(const char *label, const char *desc, int sec)
     }
 }
 
-static void menu_draw(const char *title, const menu_item *items, int n, int sel, int first)
+#define FOOT_X 4
+#define FOOT_Y 174
+#define FOOT_W (SCR_W - 8)
+#define FOOT_H 17
+
+static void menu_draw(const char *title, const menu_item *items, int n, int sel, int first, const menu_footer *ft)
 {
     ui_clear(SCR_BOT, C_BG);
     char right[16];
@@ -389,7 +577,7 @@ static void menu_draw(const char *title, const menu_item *items, int n, int sel,
         if (on)
         {
             ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, MENU_ROW_H - 1, C_SEL);
-            ui_text(SCR_BOT, &font_small, 6, y + 2, C_PINK, G_CURSOR);
+            ui_text(SCR_BOT, &font_small, 6, y + 2, C_ACC, G_CURSOR);
         }
         uint16_t col = it->disabled ? C_DIMMER : (on ? C_WHITE : C_TEXT);
         ui_text(SCR_BOT, &font_small, 16, y + 2, col, it->label);
@@ -414,12 +602,21 @@ static void menu_draw(const char *title, const menu_item *items, int n, int sel,
         int h = DM_MAX(track * MENU_ROWS / n, 8);
         int y = MENU_Y0 + (track - h) * first / (n - MENU_ROWS);
         ui_rect(SCR_BOT, SCR_W - 5, MENU_Y0, 3, track, C_PANEL2);
-        ui_rect(SCR_BOT, SCR_W - 5, y, 3, h, C_PINK_D);
+        ui_rect(SCR_BOT, SCR_W - 5, y, 3, h, C_ACC_D);
     }
-    bot_footer("A/tap: open  B: back  " G_UP G_DOWN ": move");
+    if (ft)
+        bot_button(FOOT_X, FOOT_Y, FOOT_W, FOOT_H, ft->label, false);
+    else
+        bot_footer("A/tap: open  B: back  " G_UP G_DOWN ": move");
 }
 
 int menu_pick(const char *title, const menu_item *items, int n, int *sel, void (*draw_top)(int idx))
+{
+    return menu_pick_ex(title, items, n, sel, draw_top, NULL);
+}
+
+int menu_pick_ex(const char *title, const menu_item *items, int n, int *sel, void (*draw_top)(int idx),
+                 const menu_footer *ft)
 {
     int cur = DM_CLAMP(*sel, 0, n - 1);
     int first = 0;
@@ -433,7 +630,7 @@ int menu_pick(const char *title, const menu_item *items, int n, int *sel, void (
             first = cur - MENU_ROWS + 1;
         if (redraw)
         {
-            menu_draw(title, items, n, cur, first);
+            menu_draw(title, items, n, cur, first, ft);
             if (draw_top)
                 draw_top(cur);
             else
@@ -444,6 +641,14 @@ int menu_pick(const char *title, const menu_item *items, int n, int *sel, void (
         }
         plat_frame();
         const plat_input *in = plat_in();
+        if (in->down)
+            app_entropy(in, sizeof(*in));
+        if (ft && ((in->down & ft->key) || hit(FOOT_X, FOOT_Y, FOOT_W, FOOT_H)))
+        {
+            *sel = cur;
+            wait_release();
+            return MENU_FOOTER;
+        }
         int old = cur;
         int choose = -1;
         if (in->repeat & K_DOWN)

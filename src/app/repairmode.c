@@ -18,6 +18,7 @@
 //      fails.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "plain.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,12 +41,16 @@ typedef enum
     FX_FW_USERCOPY,
     FX_CLOCK,
     FX_PIXELS,
+    FX_CARD_JUNK, // macOS junk files: moved to DSMedic/Junk
+    FX_CARD_FILES, // missing or damaged menu/loader files: new copies from the DS Medic server
     FX_REPAIR_END, // the kinds above are repairs
     // other entries
     FX_TIP,
     FX_DONE, // repaired in this session
     FX_TOOL_PIXELS,
     FX_TOOL_BACKUP,
+    FX_TOOL_ONLINE,
+    FX_TOOL_INSTALL,
     FX_TOOL_RECHECK,
     FX_TOOL_LOG,
 } fx_kind;
@@ -58,7 +63,8 @@ typedef struct
     int order;    // list group
     char title[48];
     char problem[288];
-    char plan[320]; // repair: what DS Medic will do; tip: the advice
+    char plan[DM_FIX_TEXT + 7]; // repair: what DS Medic will do; tip: the advice
+    char head[DM_FIX_TITLE];    // tip: the advice's title from the fixes list
     const char *path, *twin;
 } fx_item;
 
@@ -119,42 +125,6 @@ static fx_item *fx_add(fx_kind k, dm_status st, int sec, const char *title)
         it->order = 5;
     return it;
 }
-
-static const char *const k_advice[SEC_COUNT] = {
-    [SEC_NAND] = "DS Medic cannot repair this safely. If the console still starts, keep a NAND backup. Restoring a "
-                 "NAND backup made before the problem (with a NAND restore tool such as SafeNANDManager) fixes NAND "
-                 "damage. Ask for help with your DS Medic report first.",
-    [SEC_FIRMWARE] = "Open System Settings and save your settings again: this rewrites the settings copies. Damage to "
-                     "the firmware header or the Wi-Fi calibration cannot be fixed by DS Medic; ask for help with your "
-                     "DS Medic report.",
-    [SEC_STORAGE] = "Copy everything on the card to a PC, then check it there (Windows: chkdsk X: /f, macOS: Disk "
-                    "Utility First Aid, Linux: fsck.fat). If the problems come back, replace the card.",
-    [SEC_SPEED] = "Slow or unreliable cards cause long loading times and crashes. Use a good quality card, formatted "
-                  "FAT32 with 32 KB clusters.",
-    [SEC_POWER] = "Charge the console fully with a working charger. A battery that runs down fast or does not charge "
-                  "needs replacing (DSi and DS Lite batteries are easy to swap).",
-    [SEC_CLOCK] = "Set the date and time in System Settings. A clock that stops or runs at the wrong speed has a "
-                  "hardware fault and needs a repair shop.",
-    [SEC_MEMORY] = "Run the Memory Test again. Errors that come back are a hardware fault: the console needs a "
-                   "repair.",
-    [SEC_TOUCH] = "Recalibrate the touch screen in System Settings and clean the edges of the screen. If the "
-                  "problem stays, the touch screen (digitizer) needs replacing.",
-    [SEC_INPUT] = "Clean around worn or bouncing buttons with isopropyl alcohol. If that does not help, the button "
-                  "contacts need replacing.",
-    [SEC_DISPLAY] = "Lines, flicker or colour faults usually come from the screen cable or the LCD itself and need a "
-                    "hardware repair.",
-    [SEC_AUDIO] = "Check the volume and that nothing is plugged into the headphone socket. Silent or crackling "
-                  "speakers need a hardware repair.",
-    [SEC_CAMERA] = "Camera faults are hardware problems (the camera module or its cable) and need a repair shop.",
-    [SEC_WIFI] = "Move closer to the router and scan again. DS-mode software only joins open or WEP networks; WPA2 "
-                 "needs DSi mode.",
-    [SEC_NETWORK] = "Check the connection settings in System Settings, then the router. Some routers block older "
-                    "devices or need WEP/WPA2 settings the DS can use.",
-    [SEC_SETUP] = "Fix the setup as the check describes. Reinstalling the latest release of the loader fixes most "
-                  "missing or outdated files.",
-    [SEC_SLOTS] = "Clean the cartridge contacts (and the slot) with isopropyl alcohol and insert the cartridge "
-                  "again.",
-};
 
 static const char *short_name(const char *path)
 {
@@ -341,6 +311,71 @@ static void build_card(void)
     }
 }
 
+static void build_junk(void)
+{
+    const dm_junkscan *j = &A.junk;
+    cover(SEC_STORAGE, "macOS junk files");
+    fx_item *it = fx_add(FX_CARD_JUNK, ST_WARN, SEC_STORAGE,
+                         app_on_dsi_sd() ? "SD card: macOS junk files" : "Card: macOS junk files");
+    if (j->dirs)
+        snprintf(it->problem, sizeof(it->problem),
+                 "A Mac left %lu hidden file(s) and %lu folder(s) on the card (._ files, .DS_Store, Trash and "
+                 "Spotlight folders). Some menus list them as games that do not start.",
+                 (unsigned long)j->files, (unsigned long)j->dirs);
+    else
+        snprintf(it->problem, sizeof(it->problem),
+                 "A Mac left %lu hidden file(s) on the card: ._ files and .DS_Store files. Some menus list them as "
+                 "games that do not start, and each takes up a whole cluster.",
+                 (unsigned long)j->files);
+    dm_strlcpy(it->plan,
+               "Move them into the folder DSMedic/Junk on the card, with a list (list.txt) of where each one was. "
+               "Nothing is deleted: delete the folder from a PC once you are sure, or move a file back.",
+               sizeof(it->plan));
+}
+
+// Missing or damaged menu and loader files (the Setup Check). With a DS Medic
+// server set up they become one repair: new copies from its tools list.
+#define FILE_LINES 8
+static char g_file_lines[FILE_LINES][96];
+static int g_nfile;
+
+static bool file_problem(const char *text)
+{
+    return strstr(text, " missing (") || strstr(text, " is damaged") || strstr(text, " is truncated") ||
+           strstr(text, " looks truncated") || strstr(text, "nds-bootstrap not found") ||
+           strstr(text, "folder missing");
+}
+
+static void build_files(void)
+{
+    const dm_section *s = &A.sec[SEC_SETUP];
+    g_nfile = 0;
+    bool fail = false;
+    for (int i = 0; i < s->nlines && g_nfile < FILE_LINES; i++)
+    {
+        const dm_line *l = &s->lines[i];
+        if (l->kind != LN_TEXT || (l->status != ST_WARN && l->status != ST_FAIL) || !file_problem(l->text))
+            continue;
+        dm_strlcpy(g_file_lines[g_nfile++], l->text, sizeof(g_file_lines[0]));
+        fail |= l->status == ST_FAIL;
+    }
+    if (!g_nfile || !app_server_base()[0])
+        return; // without a server they stay tips
+    for (int i = 0; i < g_nfile; i++)
+        cover(SEC_SETUP, g_file_lines[i]);
+    fx_item *it = fx_add(FX_CARD_FILES, fail ? ST_FAIL : ST_WARN, SEC_SETUP,
+                         app_on_dsi_sd() ? "SD card: missing or damaged files" : "Card: missing or damaged files");
+    size_t w = (size_t)snprintf(it->problem, sizeof(it->problem), "The Setup Check found %d file problem%s:", g_nfile,
+                                g_nfile == 1 ? "" : "s");
+    for (int i = 0; i < g_nfile && w < sizeof(it->problem); i++)
+        w += (size_t)snprintf(it->problem + w, sizeof(it->problem) - w, "%s %s", i ? ";" : "", g_file_lines[i]);
+    dm_strlcpy(it->plan,
+               "Get new copies from your DS Medic server: its tools list says which file fixes which problem. Each "
+               "download is checked (size and SHA-1) before it goes on the card, an old copy is kept as .bak, and "
+               "the new file is read back.",
+               sizeof(it->plan));
+}
+
 static void build_firmware(void)
 {
     const dm_fw_info *fi = &A.fwi;
@@ -439,8 +474,15 @@ static void build_tips(void)
             size_t w = (size_t)snprintf(it->problem, sizeof(it->problem), "%s: %s.", sec->title, l->text);
             for (int j = i + 1; j < sec->nlines && sec->lines[j].kind == LN_NOTE && w < sizeof(it->problem); j++)
                 w += (size_t)snprintf(it->problem + w, sizeof(it->problem) - w, " %s", sec->lines[j].text);
-            dm_strlcpy(it->plan, k_advice[s] ? k_advice[s] : "Ask for help with your DS Medic report.",
-                       sizeof(it->plan));
+            // the advice comes from the fixes list (built in, or downloaded with "Check online for fixes")
+            const dm_fix *f = fixes_for(s, (dm_status)l->status, l->text);
+            if (f)
+            {
+                dm_strlcpy(it->head, f->title, sizeof(it->head));
+                dm_strlcpy(it->plan, f->text, sizeof(it->plan));
+            }
+            else
+                dm_strlcpy(it->plan, "Ask for help with your DS Medic report.", sizeof(it->plan));
         }
     }
 }
@@ -464,6 +506,18 @@ static void build_tools(bool pixel_problem)
                    "check it. Keep it on a PC: it can bring back a console whose NAND gets damaged.",
                    sizeof(it->plan));
     }
+    it = fx_add(FX_TOOL_ONLINE, ST_NONE, -1, "Check online for fixes");
+    char d[160];
+    fixes_describe(d, sizeof(d));
+    snprintf(it->plan, sizeof(it->plan),
+             "Downloads the newest fixes list from the DS Medic server with your Wi-Fi settings, so the tips here "
+             "show the latest advice. Only the app version is sent.\n%s",
+             d);
+    it = fx_add(FX_TOOL_INSTALL, ST_NONE, -1, "Install tools");
+    dm_strlcpy(it->plan,
+               "Downloads homebrew tools and replacement files from your DS Medic server: nds-bootstrap, TWiLight "
+               "Menu++ files, the Unlaunch installer and more. Each file is checked before it goes on the card.",
+               sizeof(it->plan));
     it = fx_add(FX_TOOL_RECHECK, ST_NONE, -1, "Run the checks again");
     dm_strlcpy(it->plan, "Runs the Quick Health Check again (nothing is changed) and updates this list.",
                sizeof(it->plan));
@@ -485,6 +539,10 @@ static void fx_build(void)
         build_nand();
     if (A.stor_done && A.stor && A.stor->rc == DM_FAT_OK && A.sec[SEC_STORAGE].ran)
         build_card();
+    if (A.junk.ran && junk_count() > 0 && A.sec[SEC_STORAGE].ran)
+        build_junk();
+    if (A.sec[SEC_SETUP].ran)
+        build_files();
     if (A.fw_read_ok && A.fwi.valid && A.sec[SEC_FIRMWARE].ran)
         build_firmware();
     if (A.rtc_done && A.sec[SEC_CLOCK].ran && A.rtc_a.ok)
@@ -597,7 +655,7 @@ static void fx_glyph(const fx_item *it, const char **g, uint16_t *c)
     else if (it->kind > FX_DONE)
     {
         *g = G_RIGHT;
-        *c = C_PINK_L;
+        *c = C_ACC_L;
     }
     else if (it->st == ST_FAIL)
     {
@@ -620,7 +678,7 @@ static const char *fx_tag(const fx_item *it, uint16_t *c)
 {
     if (it->kind < FX_REPAIR_END)
     {
-        *c = C_PINK;
+        *c = C_ACC;
         return "FIX";
     }
     if (it->kind == FX_TIP)
@@ -658,20 +716,20 @@ static void fx_top(const fx_item *it)
         snprintf(b, sizeof(b), "Nothing left to repair");
     else
         snprintf(b, sizeof(b), "No problems found by the checks that ran");
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 58, nfix ? C_PINK_L : C_DIM, b);
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 58, nfix ? C_ACC_L : C_DIM, b);
     ui_round_rect(SCR_TOP, 6, 72, SCR_W - 12, 116, C_PANEL);
     const char *g;
     uint16_t gc;
     fx_glyph(it, &g, &gc);
     ui_text(SCR_TOP, &font_small, 12, 78, gc, g);
-    ui_textn(SCR_TOP, &font_bold, 22, 76, C_PINK_L, it->title, 36);
+    ui_textn(SCR_TOP, &font_bold, 22, 76, C_ACC_L, it->title, 36);
     const char *text = it->kind >= FX_DONE ? it->plan : it->problem; // done: what the repair did
     draw_preview(SCR_TOP, 12, 93, 38, 7, C_TEXT, text);
     const char *hint = it->kind < FX_REPAIR_END ? "A: see the repair"
                        : it->kind == FX_TIP     ? "A: what you can do"
                        : it->kind == FX_DONE    ? "A: details"
                                                 : "A: open";
-    ui_text_right(SCR_TOP, &font_small, SCR_W - 12, 175, C_PINK_L, hint);
+    ui_text_right(SCR_TOP, &font_small, SCR_W - 12, 175, C_ACC_L, hint);
 }
 
 #define RL_ROWS 10
@@ -711,7 +769,7 @@ static void fx_list_draw(int sel, int first)
         int h = DM_MAX(track * RL_ROWS / g_nfx, 8);
         int y = RL_Y0 + (track - h) * first / (g_nfx - RL_ROWS);
         ui_rect(SCR_BOT, SCR_W - 5, RL_Y0, 3, track, C_PANEL2);
-        ui_rect(SCR_BOT, SCR_W - 5, y, 3, h, C_PINK_D);
+        ui_rect(SCR_BOT, SCR_W - 5, y, 3, h, C_ACC_D);
     }
     bot_footer("A/tap: open  B: back  " G_UP G_DOWN ": move");
 }
@@ -795,6 +853,10 @@ static const char *safety_note(fx_kind k)
         return "A firmware backup is saved first. A failed write is undone.";
     if (k == FX_CLOCK)
         return "The old clock settings are put back if the new ones fail.";
+    if (k == FX_CARD_JUNK)
+        return "Nothing is deleted: they go to DSMedic/Junk with a list.";
+    if (k == FX_CARD_FILES)
+        return "Each file is checked first. Old copies are kept as .bak.";
     if (k == FX_PIXELS || k == FX_TOOL_PIXELS)
         return "Flashing colours: read the photosensitivity warning first.";
     if (k == FX_TIP)
@@ -811,17 +873,36 @@ static int detail_lines(const fx_item *it, char sl[2][64], int *ns)
     return (ys - 4 - (it->kind <= FX_DONE ? 90 : 80)) / 11;
 }
 
-// Shows what is wrong and what DS Medic would do. true = go ahead.
-static bool fx_detail(const fx_item *it)
+// "Search online": a web search for the problem, opened on a phone from a QR
+// code (the DS has no modern web browser). Only the model and the problem's
+// title go into it; nothing is sent from the DS.
+static void search_online(const fx_item *it)
 {
-    bool action = it->kind < FX_REPAIR_END || it->kind == FX_TOOL_PIXELS || it->kind == FX_TOOL_BACKUP;
+    char q[160], url[240];
+    snprintf(q, sizeof(q), "%s %s", A.con.name, it->title);
+    if (!dm_search_url(q, url, sizeof(url)))
+    {
+        msg_box("Search online", "This problem could not be turned into a search.");
+        return;
+    }
+    char explain[300];
+    snprintf(explain, sizeof(explain),
+             "Point your phone's camera at the top screen to search the web for this problem:\n\n  %s\n\nThe "
+             "search runs on your phone. Nothing is sent from the DS, and no serial numbers or addresses are in it.",
+             q);
+    if (!qr_screen("Search online", url, explain, "Search: DuckDuckGo"))
+        msg_box("Search online", "The search could not be turned into a QR code.");
+}
+
+static void draw_detail(const fx_item *it, bool action, bool search)
+{
     top_header();
     ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
     const char *g;
     uint16_t gc;
     fx_glyph(it, &g, &gc);
     ui_text(SCR_TOP, &font_small, 12, 63, gc, g);
-    ui_textn(SCR_TOP, &font_bold, 22, 61, C_PINK_L, it->title, 36);
+    ui_textn(SCR_TOP, &font_bold, 22, 61, C_ACC_L, it->title, 36);
     // the safety note sits at the bottom of the panel, the problem fills the rest
     char sl[2][64];
     int ns, nl = detail_lines(it, sl, &ns);
@@ -843,20 +924,35 @@ static bool fx_detail(const fx_item *it)
 
     ui_clear(SCR_BOT, C_BG);
     bot_title(it->kind == FX_TIP ? "Advice" : (it->kind == FX_DONE ? "Done" : "Repair"), "");
-    const char *head = it->kind == FX_TIP    ? "What you can do:"
+    const char *head = it->kind == FX_TIP    ? (it->head[0] ? it->head : "What you can do:")
                        : it->kind == FX_DONE ? "Result:"
                        : it->kind > FX_DONE  ? "About this tool:"
                                              : "What DS Medic will do:";
-    ui_text(SCR_BOT, &font_bold, 8, 22, C_PINK_L, head);
+    ui_text(SCR_BOT, &font_bold, 8, 22, C_ACC_L, head);
     draw_wrapped(SCR_BOT, 8, 38, 40, 9, C_TEXT, it->kind > FX_DONE ? "" : it->plan);
     if (it->kind > FX_DONE)
         draw_wrapped(SCR_BOT, 8, 38, 40, 9, C_DIM, "Press A to start, B to go back.");
-    if (action)
+    const char *go = it->kind < FX_REPAIR_END && it->kind != FX_PIXELS ? "A: Repair"
+                     : it->kind == FX_TOOL_ONLINE                     ? "A: Check"
+                                                                      : "A: Start";
+    if (action && search)
     {
-        bot_button(14, 146, 108, 28, it->kind < FX_REPAIR_END && it->kind != FX_PIXELS ? "A: Repair" : "A: Start",
-                   true);
+        bot_button(6, 146, 78, 28, go, true);
+        bot_button(89, 146, 78, 28, "Y: Search", false);
+        bot_button(172, 146, 78, 28, "B: Back", false);
+        bot_footer("A: go ahead  Y: search online  B: back");
+    }
+    else if (action)
+    {
+        bot_button(14, 146, 108, 28, go, true);
         bot_button(134, 146, 108, 28, "B: Back", false);
         bot_footer("A: go ahead  B: back");
+    }
+    else if (search)
+    {
+        bot_button(14, 146, 108, 28, "Y: Search online", false);
+        bot_button(134, 146, 108, 28, "B: Back", true);
+        bot_footer("Y: search online  A/B: back");
     }
     else
     {
@@ -864,18 +960,38 @@ static bool fx_detail(const fx_item *it)
         bot_footer("A/B: back");
     }
     plat_snapshot("repair detail");
+}
+
+// Shows what is wrong and what DS Medic would do. true = go ahead.
+static bool fx_detail(const fx_item *it)
+{
+    bool action = it->kind < FX_REPAIR_END || it->kind == FX_TOOL_PIXELS || it->kind == FX_TOOL_BACKUP ||
+                  it->kind == FX_TOOL_ONLINE || it->kind == FX_TOOL_INSTALL;
+    // problems (repairs and tips) can be searched for on the web
+    bool search = it->kind < FX_DONE;
+    draw_detail(it, action, search);
     wait_release();
     for (;;)
     {
         plat_frame();
         const plat_input *in = plat_in();
-        if (action && ((in->down & K_A) || hit(14, 146, 108, 28)))
+        bool go = action && ((in->down & K_A) || (search ? hit(6, 146, 78, 28) : hit(14, 146, 108, 28)));
+        if (go)
         {
             wait_release();
             return true;
         }
-        if ((in->down & K_B) || (!action && (in->down & K_A)) || (action && hit(134, 146, 108, 28)) ||
-            (!action && hit(88, 146, 80, 28)))
+        if (search && ((in->down & K_Y) || (action ? hit(89, 146, 78, 28) : hit(14, 146, 108, 28))))
+        {
+            wait_release();
+            search_online(it);
+            draw_detail(it, action, search);
+            continue;
+        }
+        bool back = (in->down & K_B) || (!action && (in->down & K_A)) || plat_quit_requested() ||
+                    (action ? hit(search ? 172 : 134, 146, search ? 78 : 108, 28)
+                            : (search ? hit(134, 146, 108, 28) : hit(88, 146, 80, 28)));
+        if (back)
         {
             wait_release();
             return false;
@@ -886,62 +1002,7 @@ static bool fx_detail(const fx_item *it)
 // The warning before a repair. strong: "NOT responsible", needs L+R+A.
 static bool warning_screen(bool strong, const char *risk)
 {
-    top_header();
-    ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 61, strong ? C_FAIL : C_WARN, G_WARN " WARNING " G_WARN);
-    draw_wrapped(SCR_TOP, 12, 78, 38, 10, C_TEXT, risk);
-
-    ui_clear(SCR_BOT, C_BG);
-    bot_title("Before you repair", "");
-    if (strong)
-    {
-        ui_text(SCR_BOT, &font_bold, 8, 24, C_FAIL, "DS Medic is NOT responsible");
-        draw_wrapped(SCR_BOT, 8, 42, 40, 8, C_TEXT,
-                     "for any damage to your console, its NAND, its firmware or your data. You use Repair Mode at "
-                     "your own risk.\n\nRead the warning on the top screen. To accept it, hold L and R and press A.");
-        bot_button(14, 146, 108, 28, "L+R+A: Accept", false);
-        bot_button(134, 146, 108, 28, "B: Cancel", true);
-        bot_footer("Hold L+R and press A to accept  B: cancel");
-        plat_snapshot("warning strong");
-    }
-    else
-    {
-        ui_text(SCR_BOT, &font_bold, 8, 24, C_WARN, "Use at your own risk");
-        draw_wrapped(SCR_BOT, 8, 42, 40, 8, C_TEXT,
-                     "DS Medic is not responsible for lost data. Read the warning on the top screen.\n\nA: accept and "
-                     "continue, B: cancel.");
-        bot_button(14, 146, 108, 28, "A: Accept", true);
-        bot_button(134, 146, 108, 28, "B: Cancel", false);
-        bot_footer("A: accept  B: cancel");
-        plat_snapshot("warning");
-    }
-    wait_release();
-    bool hinted = false;
-    for (;;)
-    {
-        plat_frame();
-        const plat_input *in = plat_in();
-        bool lr = (in->held & (K_L | K_R)) == (K_L | K_R);
-        if ((in->down & K_B) || hit(134, 146, 108, 28))
-        {
-            wait_release();
-            return false;
-        }
-        if ((in->down & K_A) || hit(14, 146, 108, 28))
-        {
-            if (!strong || ((in->down & K_A) && lr))
-            {
-                wait_release();
-                return true;
-            }
-            if (!hinted)
-            {
-                ui_rect(SCR_BOT, 8, 128, SCR_W - 16, 12, C_BG);
-                ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 129, C_WARN, "Hold L and R, then press A");
-                hinted = true;
-            }
-        }
-    }
+    return app_warning(strong, "Before you repair", risk, "You use Repair Mode at your own risk.");
 }
 
 static void result_top(dm_status st, const char *headline)
@@ -962,7 +1023,7 @@ static void confirm_top(const fx_item *it)
     top_header();
     top_identity(58);
     ui_round_rect(SCR_TOP, 16, 96, SCR_W - 32, 60, C_PANEL);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 106, C_PINK_L, it->title);
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 106, C_ACC_L, it->title);
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 126, C_TEXT, "Nothing has been changed yet.");
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 138, C_DIM, "Confirm on the bottom screen");
 }
@@ -987,7 +1048,7 @@ static bool power_ok(void)
 
 static void refused(const fx_item *it, const char *why)
 {
-    char t[360];
+    char t[400];
     snprintf(t, sizeof(t), "%s\n\nNothing was changed.", why && why[0] ? why : "The repair could not start.");
     repair_log(ST_INFO, "%s: not repaired (%s)", it->title, why && why[0] ? why : "could not start");
     show_result(ST_INFO, "Not repaired", t);
@@ -1037,6 +1098,8 @@ static bool fx_target_get(const fx_item *it, fx_target *t, char *why, size_t wl)
     else
     {
         if (!A.stor)
+            return false;
+        if (app_cannot(DM_NEED_WRITE, why, wl))
             return false;
         t->rw = plat_bd_card_rw();
         t->ro = plat_bd_card();
@@ -1187,7 +1250,7 @@ static void retry_undo(const fx_item *it, const fx_target *t)
 
 static void fx_run_fat(fx_item *it)
 {
-    char why[200] = "";
+    char why[320] = "";
     fx_target t;
     if (!fx_target_get(it, &t, why, sizeof(why)))
     {
@@ -1684,7 +1747,7 @@ static bool clock_editor(int v[5], const char *note)
         {
             top_header();
             ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-            ui_text(SCR_TOP, &font_bold, 12, 61, C_PINK_L, "Set the clock");
+            ui_text(SCR_TOP, &font_bold, 12, 61, C_ACC_L, "Set the clock");
             dm_rtc_sample now;
             char b[64];
             dm_datetime dn;
@@ -1704,7 +1767,7 @@ static bool clock_editor(int v[5], const char *note)
             for (int i = 0; i < 5; i++)
             {
                 bool on = i == f;
-                ui_round_rect(SCR_BOT, fx[i], 58, fw[i], 26, on ? C_PINK : C_PANEL2);
+                ui_round_rect(SCR_BOT, fx[i], 58, fw[i], 26, on ? C_ACC : C_PANEL2);
                 char n[8];
                 snprintf(n, sizeof(n), i == 0 ? "%04d" : "%02d", v[i]);
                 ui_text_center(SCR_BOT, &font_bold, fx[i] + fw[i] / 2, 64, on ? C_BLACK : C_TEXT, n);
@@ -1917,6 +1980,85 @@ static const char k_card_risk[] =
     "puts everything back if a repair fails.\n\nStill, if the card holds anything important, copy it to a PC "
     "first.";
 
+static void fx_run_junk(fx_item *it)
+{
+    char why[320];
+    if (app_cannot(DM_NEED_WRITE, why, sizeof(why)))
+    {
+        refused(it, why);
+        return;
+    }
+    int n = junk_count();
+    if (n <= 0)
+    {
+        refused(it, "The list of files is gone: run the storage check again first.");
+        return;
+    }
+    char t[200];
+    snprintf(t, sizeof(t), "Move %d macOS junk file(s) and folder(s) to DSMedic/Junk on the card?", n);
+    if (!ask_yes_no("Move junk files", t, "Move them", "Cancel"))
+        return;
+    work_begin("Moving junk files", "Moving the files to DSMedic/Junk...");
+    int failed = 0;
+    char where[DM_PATH_MAX];
+    int moved = junk_move(&failed, where, sizeof(where));
+    work_end();
+    if (moved < 0)
+    {
+        repair_log(ST_FAIL, "%s: the DSMedic/Junk folder could not be made", it->title);
+        show_result(ST_FAIL, "Not repaired", "The folder DSMedic/Junk could not be made on the card. Nothing was moved.");
+        return;
+    }
+    repair_log(failed ? ST_WARN : ST_PASS, "%s: %d moved to DSMedic/Junk, %d could not be moved", it->title, moved,
+               failed);
+    char res[DM_FIX_TEXT];
+    if (failed)
+        snprintf(res, sizeof(res),
+                 "%d item(s) moved to DSMedic/Junk; %d could not be moved (read-only or in use). list.txt there says "
+                 "where each one was.",
+                 moved, failed);
+    else
+        snprintf(res, sizeof(res), "%d item(s) moved to DSMedic/Junk. list.txt there says where each one was.", moved);
+    if (moved > 0)
+        hist_add(it, res);
+    run_storage(A.stor && A.stor->chk_ran); // look again
+    show_result(failed ? ST_WARN : ST_PASS, failed ? "Partly repaired" : "Repaired", res);
+}
+
+static void fx_run_files(fx_item *it)
+{
+    char why[320];
+    if (app_cannot(DM_NEED_WRITE, why, sizeof(why)))
+    {
+        refused(it, why);
+        return;
+    }
+    char q[200];
+    snprintf(q, sizeof(q),
+             "Connect with your Wi-Fi settings and get new copies of the files for %d problem%s from your DS Medic "
+             "server?",
+             g_nfile, g_nfile == 1 ? "" : "s");
+    if (!ask_yes_no("Get new files", q, "Get them", "Cancel"))
+        return;
+    const char *lines[FILE_LINES];
+    for (int i = 0; i < g_nfile; i++)
+        lines[i] = g_file_lines[i];
+    int failed = 0;
+    char res[DM_FIX_TEXT];
+    int done = tools_fix_files(lines, g_nfile, &failed, res, sizeof(res));
+    if (done < 0)
+    {
+        repair_log(ST_WARN, "%s: no new files (%.120s)", it->title, res);
+        show_result(ST_INFO, "Not repaired", res);
+        return;
+    }
+    repair_log(failed ? ST_WARN : ST_PASS, "%s: %d file(s) now right, %d not", it->title, done, failed);
+    if (done > 0)
+        hist_add(it, res);
+    run_setup(); // look again
+    show_result(failed ? ST_WARN : ST_PASS, failed ? (done ? "Partly repaired" : "Not repaired") : "Repaired", res);
+}
+
 static void fx_open(fx_item *it)
 {
     if (it->kind == FX_TOOL_RECHECK)
@@ -1952,11 +2094,20 @@ static void fx_open(fx_item *it)
     case FX_TOOL_BACKUP:
         tool_backup();
         break;
+    case FX_TOOL_ONLINE:
+        fixes_online();
+        break;
+    case FX_TOOL_INSTALL:
+        tools_menu();
+        break;
     case FX_NAND_FATSYNC:
     case FX_NAND_PHOTO_FATSYNC:
     case FX_NAND_TWIN:
-        if (nand_preflight())
+        if (nand_preflight() && bootguard_begin())
+        {
             fx_run_fat(it);
+            bootguard_end();
+        }
         break;
     case FX_CARD_FATSYNC:
     case FX_CARD_DIRTY:
@@ -1972,6 +2123,12 @@ static void fx_open(fx_item *it)
         break;
     case FX_CLOCK:
         fx_run_clock(it);
+        break;
+    case FX_CARD_JUNK:
+        fx_run_junk(it);
+        break;
+    case FX_CARD_FILES:
+        fx_run_files(it);
         break;
     default:
         break;
@@ -2030,7 +2187,7 @@ void repair_offer(void)
     top_header();
     top_identity(58);
     ui_round_rect(SCR_TOP, 16, 96, SCR_W - 32, 60, C_PANEL);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 106, C_PINK_L, "Checks finished");
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 106, C_ACC_L, "Checks finished");
     snprintf(t, sizeof(t), "%d problem%s Repair Mode can fix", fixes, fixes == 1 ? "" : "s");
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 126, C_TEXT, t);
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 138, C_DIM, "Nothing has been changed");

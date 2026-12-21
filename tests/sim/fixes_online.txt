@@ -1,0 +1,10 @@
+; Test list served by the simulated DS Medic server (scenario twl_fixes_online).
+[fixes]
+updated = 2027-01-15
+
+[fix]
+section = storage
+contains = FAT32 volume
+title = Online tip: small FAT32 volume
+text = This advice came from the online fixes list.
+text = \nA FAT32 volume this small is fine on a test card.

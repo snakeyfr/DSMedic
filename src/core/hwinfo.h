@@ -27,6 +27,7 @@ enum
     DM_CMD_RTC_WRITE = 7,   // data[0] status 1, data[1] status 2, data[2..8] BCD date/time;
                             // arg bit 0: reset the chip first (clears the power-loss flags)
     DM_CMD_NAND_FOOTER = 8, // DSi: 64-byte no$gba footer for a NAND backup file
+    DM_CMD_RTC_TIME = 9,    // RTC date/time only: one quick read, for timing the clock's seconds
 };
 
 #define DM_A7_REQ_DATA 12

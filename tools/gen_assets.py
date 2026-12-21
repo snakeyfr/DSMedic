@@ -3,13 +3,19 @@
 #
 # Produces, from fonts installed on the build machine:
 #   src/app/gen/assets.c   bitmap fonts (X11 misc-fixed, public domain),
-#                          the pink DS Medic logo and small icons (BGR555)
+#                          the DS Medic logo and small icons (BGR555)
 #   assets/icon.png        32x32 16-colour ROM banner icon
 #   assets/logo_preview.png  preview of the logo for the README
+#
+# The artwork is drawn pink (BASE_HUE), the colour the palette in
+# src/app/ui.c starts from; the app recolours both for the chosen theme at
+# run time (ui_theme). Since 1.2.0 the ROM icon and the README preview show
+# the default blue (ICON_HUE), turned the same way.
 #
 # Usage: python3 tools/gen_assets.py <repo root>
 # SPDX-License-Identifier: MIT
 
+import colorsys
 import gzip
 import os
 import sys
@@ -28,6 +34,15 @@ PINK = (0xFF, 0x4F, 0xA3)
 PINK_LIGHT = (0xFF, 0xB3, 0xD9)
 PINK_DARK = (0xB8, 0x1E, 0x6E)
 WHITE = (0xFF, 0xF4, 0xFA)
+BASE_HUE = 331  # UI_BASE_HUE in src/app/ui.h
+ICON_HUE = 212  # the blue of the "Blue" theme in src/app/theme.c
+
+
+def hue_shift(rgb, dh):
+    """Turns a colour's hue by dh degrees, keeping saturation and value."""
+    h, s, v = colorsys.rgb_to_hsv(*(c / 255.0 for c in rgb[:3]))
+    r, g, b = colorsys.hsv_to_rgb((h + dh / 360.0) % 1.0, s, v)
+    return (round(r * 255), round(g * 255), round(b * 255))
 
 
 def bgr555(rgb, opaque=True):
@@ -261,7 +276,7 @@ def make_icon(path):
     newpal = list(key)
     keep = [c for c in colors if c != key]
     for c in keep:
-        newpal += list(c)
+        newpal += list(hue_shift(c, ICON_HUE - BASE_HUE))
     while len(newpal) < 16 * 3:
         newpal += [0, 0, 0]
     out.putpalette(newpal + [0] * (768 - len(newpal)))
@@ -304,6 +319,9 @@ def main():
     # previews
     prev = Image.new("RGB", (logo.size[0] + 16, logo.size[1] + 16), HEADER)
     prev.paste(logo, (8, 8), logo)
+    for y in range(prev.size[1]):
+        for x in range(prev.size[0]):
+            prev.putpixel((x, y), hue_shift(prev.getpixel((x, y)), ICON_HUE - BASE_HUE))
     prev = prev.resize((prev.size[0] * 3, prev.size[1] * 3), Image.NEAREST)
     prev.save(os.path.join(ROOT, "assets", "logo_preview.png"))
     make_icon(os.path.join(ROOT, "assets", "icon.png"))

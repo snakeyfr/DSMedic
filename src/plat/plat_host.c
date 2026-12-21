@@ -72,6 +72,10 @@ static struct
     bool wifi_fail, no_wfc, net_local, net_portal, dhcp_fail;
     bool cam_dead;
     bool mic_dead;
+    bool spk_dead_l, spk_dead_r; // --speaker-dead left|right|both: no sound reaches the mic
+    long rtc_ppm;                // --rtc-drift PPM: the clock runs this much fast (+) or slow (-)
+    int wifi_board;              // --wifi-board N: DSi firmware byte 1FDh (1 DWM-W015, 2 DWM-W024), -1 default
+    int batt_sag;                // --battery-sag N: N bars fewer while the backlight is at full
     bool fw_bad_crc;
     int battery_raw;
     // Repair Mode testing
@@ -90,6 +94,18 @@ static struct
     bool fw_bad_copy;   // second user-settings copy corrupt
     bool fw_write_fail;
     long card_free_mb;  // -1 = the real free space of --root
+    // diagnostics server
+    bool server_fail;   // no answer from the server
+    int server_status;  // HTTP status of its answers (200)
+    char fixes[512];    // file served as .../fixes.txt ("" = 404)
+    bool fixes_cut;     // the fixes.txt download stops halfway
+    char tools[512];    // data folder: <dir>/tools.txt and <dir>/tools/<file>, as diag_server.py
+    char tools_cut[64]; // this file's download stops halfway
+    char tools_bad[64]; // one byte of this file arrives changed
+    long net_kbps;      // simulated download speed (KB/s of virtual time), 0 = 200
+    char dldi_name[48]; // --dldi NAME IO FEATURES: another flashcart's driver
+    char dldi_io[5];
+    long dldi_features; // -1: the edition's default
 } O;
 
 static bool prof_dsi_mode(void)
@@ -238,6 +254,94 @@ static uint32_t screens_hash(void)
     return h;
 }
 
+// The text on each screen (simulator): what ui_text drew since the screen was
+// last cleared, saved as NNN_name.txt next to each screenshot.
+#define TEXTLOG_MAX 160
+typedef struct
+{
+    int16_t x, y;
+    char s[96];
+} textlog_ent;
+static textlog_ent g_textlog[2][TEXTLOG_MAX];
+static int g_ntextlog[2];
+
+void plat_screen_cleared(int scr)
+{
+    g_ntextlog[scr & 1] = 0;
+}
+
+// A filled box (not a thin line) hides the text that starts inside it.
+void plat_area_filled(int scr, int x, int y, int w, int h)
+{
+    if (w < 4 || h < 4)
+        return;
+    scr &= 1;
+    int k = 0;
+    for (int i = 0; i < g_ntextlog[scr]; i++)
+    {
+        const textlog_ent *e = &g_textlog[scr][i];
+        if (e->x >= x && e->x < x + w && e->y >= y && e->y < y + h)
+            continue;
+        g_textlog[scr][k++] = *e;
+    }
+    g_ntextlog[scr] = k;
+}
+
+void plat_text_drawn(int scr, int x, int y, const char *s, int maxchars)
+{
+    scr &= 1;
+    textlog_ent *e = NULL;
+    for (int i = 0; i < g_ntextlog[scr]; i++)
+        if (g_textlog[scr][i].x == x && g_textlog[scr][i].y == y)
+            e = &g_textlog[scr][i]; // drawn again at the same place
+    if (!e)
+    {
+        if (g_ntextlog[scr] == TEXTLOG_MAX)
+            return;
+        e = &g_textlog[scr][g_ntextlog[scr]++];
+    }
+    e->x = (int16_t)x;
+    e->y = (int16_t)y;
+    size_t n = strlen(s);
+    if (maxchars >= 0 && n > (size_t)maxchars)
+        n = (size_t)maxchars;
+    if (n > sizeof(e->s) - 1)
+        n = sizeof(e->s) - 1;
+    for (size_t i = 0; i < n; i++)
+        e->s[i] = s[i] == '\n' ? ' ' : s[i];
+    e->s[n] = 0;
+}
+
+static int textlog_cmp(const void *a, const void *b)
+{
+    const textlog_ent *p = a, *q = b;
+    return p->y != q->y ? p->y - q->y : p->x - q->x;
+}
+
+static void save_text(const char *png_path)
+{
+    char path[1100];
+    dm_strlcpy(path, png_path, sizeof(path));
+    char *dot = strrchr(path, '.');
+    if (!dot)
+        return;
+    strcpy(dot, ".txt");
+    FILE *f = fopen(path, "w");
+    if (!f)
+        return;
+    for (int scr = 0; scr < 2; scr++)
+    {
+        textlog_ent sorted[TEXTLOG_MAX];
+        int n = g_ntextlog[scr];
+        memcpy(sorted, g_textlog[scr], sizeof(textlog_ent) * (size_t)n);
+        qsort(sorted, (size_t)n, sizeof(sorted[0]), textlog_cmp);
+        fprintf(f, "[%s]\n", scr == SCR_TOP ? "top" : "bottom");
+        for (int i = 0; i < n; i++)
+            fprintf(f, "%3d,%3d %s\n", sorted[i].x, sorted[i].y, sorted[i].s);
+    }
+    fclose(f);
+}
+
 static void save_shot(const char *name)
 {
     int w = SCR_W, h = SCR_H * 2 + GAP;
@@ -268,6 +372,7 @@ static void save_shot(const char *name)
         if (*q == ' ' || *q == '/' || *q == '&' || *q == '(' || *q == ')')
             *q = '_';
     write_png(path, w, h, rgb);
+    save_text(path);
     free(rgb);
     g_last_shot_hash = screens_hash();
     char log[1100];
@@ -429,6 +534,7 @@ void plat_text_issue(const char *kind, int scr, int x, int y, const char *s)
 
 static bool g_lid_closed;
 static int g_mic_level = 60;
+static bool g_charger; // script: "charger on|off"
 static uint32_t g_bounce_key;
 static plat_input g_in;
 static uint32_t g_frames;
@@ -572,6 +678,8 @@ static void next_action(void)
             g_lid_closed = strcmp(l->a[0], "close") == 0;
         else if (strcmp(l->cmd, "mic") == 0)
             g_mic_level = n1;
+        else if (strcmp(l->cmd, "charger") == 0)
+            g_charger = strcmp(l->a[0], "on") == 0;
         else if (strcmp(l->cmd, "bounce") == 0)
             g_bounce_key = parse_keys(l->a[0]);
         else if (strcmp(l->cmd, "shot") == 0)
@@ -692,7 +800,8 @@ static void usage(void)
     die("usage: dsmedic_sim --profile dsi|dsi-dsmode|dslite|ds|3ds --out DIR --root DIR [--script F] [--sd IMG] "
         "[--nand IMG] [--snap-all] [--max-frames N] [--touch-noise N] [--touch-offset DX DY] "
         "[--touch-dead X0 Y0 X1 Y1] [--rtc-stopped] [--wifi-fail] [--no-wfc] [--net-local] [--net-portal] [--dhcp-fail] "
-        "[--cam-dead] [--mic-dead] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
+        "[--server-fail] [--server-status N] [--fixes FILE] [--fixes-cut] [--dldi NAME IO FEATURES] "
+        "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--battery-sag N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
         "[--corrupt-write N[:K]] [--cut-power N] [--fail-restore] [--rtc-reset] [--rtc-invalid] [--rtc-write-fail] "
         "[--fw-bad-copy] [--fw-write-fail] [--card-free-mb N] [--fault NAME]");
 }
@@ -716,6 +825,7 @@ void plat_init(int argc, char **argv)
     O.max_frames = 400000;
     O.battery_raw = -1;
     O.card_free_mb = -1;
+    O.wifi_board = -1;
     for (int i = 1; i < argc; i++)
     {
         const char *a = argv[i];
@@ -780,6 +890,18 @@ void plat_init(int argc, char **argv)
             O.cam_dead = true;
         else if (strcmp(a, "--mic-dead") == 0)
             O.mic_dead = true;
+        else if (strcmp(a, "--speaker-dead") == 0)
+        {
+            const char *w = NEXT();
+            O.spk_dead_l = !strcmp(w, "left") || !strcmp(w, "both");
+            O.spk_dead_r = !strcmp(w, "right") || !strcmp(w, "both");
+        }
+        else if (strcmp(a, "--battery-sag") == 0)
+            O.batt_sag = atoi(NEXT());
+        else if (strcmp(a, "--rtc-drift") == 0)
+            O.rtc_ppm = strtol(NEXT(), NULL, 10);
+        else if (strcmp(a, "--wifi-board") == 0)
+            O.wifi_board = (int)strtol(NEXT(), NULL, 0);
         else if (strcmp(a, "--fw-bad-crc") == 0)
             O.fw_bad_crc = true;
         else if (strcmp(a, "--battery") == 0)
@@ -810,6 +932,28 @@ void plat_init(int argc, char **argv)
             O.fw_bad_copy = true;
         else if (strcmp(a, "--fw-write-fail") == 0)
             O.fw_write_fail = true;
+        else if (strcmp(a, "--server-fail") == 0)
+            O.server_fail = true;
+        else if (strcmp(a, "--server-status") == 0 && i + 1 < argc)
+            O.server_status = atoi(argv[++i]);
+        else if (strcmp(a, "--fixes") == 0 && i + 1 < argc)
+            dm_strlcpy(O.fixes, argv[++i], sizeof(O.fixes));
+        else if (strcmp(a, "--fixes-cut") == 0)
+            O.fixes_cut = true;
+        else if (strcmp(a, "--tools") == 0)
+            dm_strlcpy(O.tools, NEXT(), sizeof(O.tools));
+        else if (strcmp(a, "--tools-cut") == 0)
+            dm_strlcpy(O.tools_cut, NEXT(), sizeof(O.tools_cut));
+        else if (strcmp(a, "--tools-bad") == 0)
+            dm_strlcpy(O.tools_bad, NEXT(), sizeof(O.tools_bad));
+        else if (strcmp(a, "--dldi") == 0)
+        {
+            dm_strlcpy(O.dldi_name, NEXT(), sizeof(O.dldi_name));
+            const char *io = NEXT();
+            memset(O.dldi_io, 0, sizeof(O.dldi_io));
+            memcpy(O.dldi_io, io, strlen(io) < 4 ? strlen(io) : 4);
+            O.dldi_features = strtol(NEXT(), NULL, 0);
+        }
         else if (strcmp(a, "--card-free-mb") == 0)
             O.card_free_mb = atol(NEXT());
         else
@@ -957,7 +1101,7 @@ static void make_firmware(void)
     uint32_t uoff = g_fw_size - 0x200;
     dm_wr16le(g_fw + 0x20, (uint16_t)(uoff / 8));
     dm_wr16le(g_fw + 0x2C, 0x138);
-    g_fw[0x2F] = O.prof == P_3DS ? 0x41 : (dsi_fam ? 15 : 5);
+    g_fw[0x2F] = O.prof == P_3DS ? 0x41 : (dsi_fam ? (O.wifi_board == 2 ? 24 : 15) : 5);
     static const uint8_t mac[6] = { 0x00, 0x09, 0xBF, 0x12, 0x34, 0x56 };
     memcpy(g_fw + 0x36, mac, 6);
     dm_wr16le(g_fw + 0x3C, 0x3FFE);
@@ -971,7 +1115,7 @@ static void make_firmware(void)
         g_fw[i] = 0xFF;
     if (dsi_fam)
     {
-        g_fw[0x1FD] = O.prof == P_3DS ? 3 : 1;
+        g_fw[0x1FD] = O.wifi_board >= 0 ? (uint8_t)O.wifi_board : (O.prof == P_3DS ? 3 : 1);
         g_fw[0x1FE] = 0x20;
     }
     put_user(g_fw + uoff, 20);
@@ -985,7 +1129,7 @@ static void make_firmware(void)
     const char *ssid = prof_dsi_mode() ? "HomeNet" : "OldRouter";
     memcpy(ap + 0x40, ssid, strlen(ssid));
     ap[0xE7] = prof_dsi_mode() ? 0x00 : 0x01;
-    ap[0xE8] = 7;
+    ap[0xE8] = (uint8_t)strlen(ssid); // SSID length
     ap[0xC0] = 192, ap[0xC1] = 168, ap[0xC2] = 1, ap[0xC3] = 50;
     dm_wr16le(ap + 0xEA, 1400);
     dm_wr16le(ap + 0xFE, dm_crc16(0, ap, 0xFE));
@@ -1101,7 +1245,10 @@ static void rtc_fill(dm_arm7_info *o)
 {
     rtc_init();
     // base + virtual seconds (frozen if --rtc-stopped)
-    uint64_t secs = O.rtc_stopped ? 0 : (g_us - g_rtc.base_us) / 1000000;
+    uint64_t el = g_us - g_rtc.base_us;
+    if (O.rtc_ppm)
+        el = (uint64_t)((double)el * (1.0 + (double)O.rtc_ppm / 1e6));
+    uint64_t secs = O.rtc_stopped ? 0 : el / 1000000;
     int64_t t = g_rtc.base_unix + (int64_t)secs;
     int64_t days = t / 86400, rem = t % 86400;
     // civil from days (H. Hinnant)
@@ -1244,9 +1391,20 @@ bool plat_firmware_write(uint32_t off, const void *buf, uint32_t len)
 
 uint8_t plat_battery_raw(void)
 {
-    if (O.battery_raw >= 0)
-        return (uint8_t)O.battery_raw;
-    return prof_dsi_mode() ? 0x0F : 0x0F;
+    uint8_t raw = O.battery_raw >= 0 ? (uint8_t)O.battery_raw : 0x0F;
+    if (g_charger)
+        raw |= 0x80;
+    if (O.batt_sag > 0 && g_backlight >= 5 && !(raw & 0x80))
+    {
+        // a worn battery: its voltage drops under load (full backlight)
+        if (!prof_dsi_mode())
+            return (uint8_t)((raw & 0xF0) | 0x03); // DS mode: LOW
+        static const uint8_t k_codes[5] = { 0x01, 0x03, 0x07, 0x0B, 0x0F };
+        int lv = raw & 0x0F, bars = lv >= 0xF ? 4 : lv >= 0xB ? 3 : lv >= 7 ? 2 : lv >= 3 ? 1 : 0;
+        bars = DM_MAX(0, bars - O.batt_sag);
+        return (uint8_t)((raw & 0xF0) | k_codes[bars]);
+    }
+    return raw;
 }
 
 bool plat_backlight(int level)
@@ -1408,6 +1566,14 @@ const char *plat_root(void)
     return g_root;
 }
 
+// The simulated card is the root of both "sd:/" and "fat:/".
+bool plat_self_path(char *out, size_t len)
+{
+    const char *a = prof_dsi_mode() ? "sd:/_nds/DSMedic.nds" : "fat:/DSMedic.nds", *c = strstr(a, ":/");
+    int n = c ? snprintf(out, len, "%s", c + 1) : 0;
+    return n > 1 && (size_t)n < len;
+}
+
 static bool twl_sd(void)
 {
 #ifdef DM_EDITION_PICO
@@ -1423,11 +1589,12 @@ const char *plat_root_name(void)
         return "none";
     if (twl_sd())
         return "DSi SD card";
-#ifdef DM_EDITION_PICO
-    return "Flashcart (DSpico)";
-#else
-    return "Flashcart (R4i-SDHC)";
-#endif
+    // like the DS: the name of the card's driver
+    static char name[64];
+    dm_dldi_info d;
+    plat_dldi(&d);
+    snprintf(name, sizeof(name), "Flashcart (%.40s)", d.name);
+    return name;
 }
 
 const dm_blockdev *plat_bd_card(void)
@@ -1573,6 +1740,12 @@ void plat_dldi(dm_dldi_info *d)
     memcpy(d->io_type, "R4IS", 4);
 #endif
     d->features = 0x23;
+    if (O.dldi_name[0])
+    {
+        dm_strlcpy(d->name, O.dldi_name, sizeof(d->name));
+        memcpy(d->io_type, O.dldi_io, 4);
+        d->features = (uint32_t)O.dldi_features;
+    }
     d->driver_size_log2 = 0x0E;
     d->alloc_size_log2 = 0x0F;
     d->version = 1;
@@ -1718,14 +1891,14 @@ void plat_vram_unmap(int i)
 // ---------------------------------------------------------------------------
 // audio
 
-static int g_tone_freq;
+static int g_tone_freq, g_tone_pan;
 static bool g_mic_on;
 
 void plat_tone(int freq, int vol, int pan)
 {
     (void)vol;
-    (void)pan;
     g_tone_freq = freq;
+    g_tone_pan = pan;
 }
 
 bool plat_mic_start(void)
@@ -1743,6 +1916,14 @@ bool plat_mic_level(int *peak, int *rms)
         return false;
     last = g_frames;
     int lvl = O.mic_dead ? 3 : g_mic_level;
+    if (g_tone_freq > 0 && !O.mic_dead)
+    {
+        // a playing tone reaches the mic from each speaker it plays on (pan 0 left, 127 right)
+        if (g_tone_pan <= 96 && !O.spk_dead_l)
+            lvl += 900;
+        if (g_tone_pan >= 32 && !O.spk_dead_r)
+            lvl += 900;
+    }
     *rms = lvl + (int)(g_frames % 7);
     *peak = DM_MIN(lvl * 4 + 40, 32767);
     return true;
@@ -1987,4 +2168,187 @@ int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t bu
     *ms_first = 41;
     *ms_total = strstr(path, "MB.zip") ? 4000 : 55;
     return total;
+}
+
+// Diagnostics server: every request is saved as net_N.txt (head and body)
+// in the output folder, so the scenario runner can check what was sent.
+static int g_nreq; // requests so far: each is saved as net_<n>.txt
+
+int32_t plat_net_stream(const char *host, uint16_t port, const char *head, plat_sink_fn sink, void *ctx,
+                        uint32_t idle_ms)
+{
+    (void)port;
+    (void)idle_ms;
+    bool local = strncmp(host, "192.168.", 8) == 0 || strncmp(host, "10.", 3) == 0;
+    if (O.net_local && !local)
+        return -1;
+    char path[1100];
+    snprintf(path, sizeof(path), "%s/net_%d.txt", O.out, ++g_nreq);
+    FILE *f = fopen(path, "wb");
+    if (f)
+    {
+        fprintf(f, "%s", head);
+        fclose(f);
+    }
+    if (O.server_fail)
+        return -1;
+    // GET <path> HTTP/1.0: <prefix>tools.txt, <prefix>update.txt, or a file
+    // in <prefix>tools/ or <prefix>update/
+    char req[300] = "";
+    if (strncmp(head, "GET ", 4) == 0)
+    {
+        const char *e = strstr(head + 4, " HTTP/");
+        size_t n = e ? (size_t)(e - (head + 4)) : 0;
+        if (n < sizeof(req))
+        {
+            memcpy(req, head + 4, n);
+            req[n] = 0;
+        }
+    }
+    const char *name = NULL, *rel = NULL; // the file's name, and its path in the data folder
+    size_t rl = strlen(req);
+    static const char *const k_lists[] = { "/tools.txt", "/update.txt" };
+    static const char *const k_dirs[] = { "/tools/", "/update/" };
+    for (size_t i = 0; i < 2 && !rel; i++)
+    {
+        size_t ll = strlen(k_lists[i]);
+        if (rl >= ll && strcmp(req + rl - ll, k_lists[i]) == 0)
+            rel = k_lists[i] + 1;
+    }
+    for (size_t i = 0; i < 2 && !rel; i++)
+    {
+        const char *t = strstr(req, k_dirs[i]);
+        if (t)
+        {
+            rel = t + 1;
+            name = t + strlen(k_dirs[i]);
+        }
+    }
+    uint8_t *body = NULL;
+    long blen = 0;
+    if (O.tools[0] && rel && (!name || (*name && !strstr(name, ".."))))
+    {
+        // laid out like tools/diag_server.py's data folder
+        snprintf(path, sizeof(path), "%s/%s", O.tools, rel);
+        FILE *ff = fopen(path, "rb");
+        if (ff)
+        {
+            fseek(ff, 0, SEEK_END);
+            blen = ftell(ff);
+            fseek(ff, 0, SEEK_SET);
+            body = malloc(blen > 0 ? (size_t)blen : 1);
+            if (!body || fread(body, 1, (size_t)blen, ff) != (size_t)blen)
+                blen = -1;
+            fclose(ff);
+        }
+        else
+            blen = -1;
+    }
+    else
+        blen = -1;
+    long send = blen;
+    if (blen > 0 && name && O.tools_cut[0] && strcmp(name, O.tools_cut) == 0)
+        send = blen / 2;
+    if (blen > 0 && name && O.tools_bad[0] && strcmp(name, O.tools_bad) == 0)
+        body[blen / 3] ^= 0x5A;
+    char hdr[256];
+    if (blen >= 0)
+        snprintf(hdr, sizeof(hdr),
+                 "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %ld\r\n"
+                 "Connection: close\r\n\r\n",
+                 blen);
+    else
+        snprintf(hdr, sizeof(hdr), "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    size_t hl = strlen(hdr), total = hl + (size_t)(send > 0 ? send : 0);
+    uint8_t *all = malloc(total);
+    if (!all)
+    {
+        free(body);
+        return -1;
+    }
+    memcpy(all, hdr, hl);
+    if (send > 0)
+        memcpy(all + hl, body, (size_t)send);
+    free(body);
+    // a few bytes first (the head arrives split), then 1460-byte packets at
+    // the simulated speed; a quiet moment halfway lets the screen update
+    long kbps = O.net_kbps > 0 ? O.net_kbps : 200;
+    size_t pos = 0;
+    int32_t got = 0;
+    bool poked = false;
+    while (pos < total)
+    {
+        size_t n = pos == 0 ? 7 : 1460;
+        if (n > total - pos)
+            n = total - pos;
+        g_us += (uint64_t)n * 1000000u / ((uint64_t)kbps * 1024u);
+        got += (int32_t)n;
+        if (!sink(ctx, all + pos, (uint32_t)n))
+            break;
+        pos += n;
+        if (!poked && pos > total / 2)
+        {
+            poked = true;
+            if (!sink(ctx, NULL, 0))
+                break;
+        }
+    }
+    free(all);
+    return got;
+}
+
+int32_t plat_net_request(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
+                         char *buf, uint32_t buflen, uint32_t timeout_ms)
+{
+    (void)timeout_ms;
+    bool local = strncmp(host, "192.168.", 8) == 0 || strncmp(host, "10.", 3) == 0;
+    if (O.net_local && !local)
+        return -1;
+    char path[600];
+    snprintf(path, sizeof(path), "%s/net_%d.txt", O.out, ++g_nreq);
+    FILE *f = fopen(path, "wb");
+    if (f)
+    {
+        fprintf(f, "%s", head);
+        if (body && body_len)
+            fwrite(body, 1, body_len, f);
+        fclose(f);
+    }
+    if (O.server_fail)
+        return -1;
+    static char resp[72 * 1024];
+    if (strncmp(head, "GET ", 4) == 0 && strstr(head, "fixes.txt"))
+    {
+        static char text[64 * 1024];
+        text[0] = 0;
+        FILE *ff = O.fixes[0] ? fopen(O.fixes, "rb") : NULL;
+        if (ff)
+        {
+            size_t n = fread(text, 1, sizeof(text) - 1, ff);
+            text[n] = 0;
+            fclose(ff);
+            // --fixes-cut: the connection drops halfway through the list
+            unsigned len = (unsigned)strlen(text);
+            if (O.fixes_cut)
+                text[len / 2] = 0;
+            snprintf(resp, sizeof(resp), "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %u\r\n\r\n%s",
+                     len, text);
+        }
+        else
+            snprintf(resp, sizeof(resp), "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+    }
+    else
+    {
+        int st = O.server_status ? O.server_status : 200;
+        if (st >= 200 && st < 300)
+            snprintf(resp, sizeof(resp),
+                     "HTTP/1.1 %d OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+                     "{\"ok\":true,\"id\":\"SIM-%04d\"}",
+                     st, g_nreq);
+        else
+            snprintf(resp, sizeof(resp), "HTTP/1.1 %d Error\r\nContent-Length: 0\r\n\r\n", st);
+    }
+    (void)port;
+    dm_strlcpy(buf, resp, buflen);
+    return (int32_t)strlen(resp); // what arrived, which can be more than fits in buf
 }

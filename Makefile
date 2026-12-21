@@ -2,15 +2,20 @@
 #
 #   make            build both editions (needs BlocksDS)
 #   make twl        TWiLight Menu++ edition  -> build/DSMedic_TWL.nds
-#   make pico       DSpico edition           -> build/DSMedic_Pico.nds
+#   make pico       Flashcart edition        -> build/DSMedic_Flashcart.nds
 #   make test       host unit tests (gcc + AddressSanitizer)
 #   make sim        UI simulator scenarios (host, screenshots in build/sim)
 #   make check      test + sim + both ROMs
 #   make dist       release zip
 #
+#   make SERVER=http://example.com/dsmedic/   builds the diagnostics server
+#                   address into the ROMs (http:// only: the DS has no modern
+#                   TLS). Without it, reports wait on the card until a
+#                   server= line is added to DSMedic/settings.ini.
+#
 # SPDX-License-Identifier: MIT
 
-VERSION      := 1.1.0
+VERSION      := 1.2.0
 
 # ---- toolchain -------------------------------------------------------------
 WONDERFUL_TOOLCHAIN ?= /opt/wonderful
@@ -27,6 +32,12 @@ HOSTCXX  ?= g++
 PYTHON   ?= python3
 
 SDK_VERSION := $(shell cat $(BLOCKSDS)/version.txt 2>/dev/null || echo unknown)
+
+# ---- diagnostics server --------------------------------------------------------
+SERVER   ?=
+ifneq ($(strip $(SERVER)),)
+SERVER_DEF := '-DDM_SERVER_URL="$(strip $(SERVER))"'
+endif
 
 # ---- flags -----------------------------------------------------------------
 WARN     := -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -Werror
@@ -49,12 +60,12 @@ ARM9_SRC := $(CORE_SRC) $(APP_SRC) $(PLAT_SRC)
 
 ICON     := assets/icon.png
 BANNER_TWL  := DS Medic;System Diagnostic;TWiLight Menu++ Edition
-BANNER_PICO := DS Medic;System Diagnostic;DSpico Edition
+BANNER_PICO := DS Medic;System Diagnostic;Flashcart Edition
 
 ROM_TWL  := build/DSMedic_TWL.nds
-ROM_PICO := build/DSMedic_Pico.nds
+ROM_PICO := build/DSMedic_Flashcart.nds
 
-.PHONY: all twl pico test sim emu check check-all dist clean assets testimg
+.PHONY: all twl pico test sim emu check check-all dist clean assets testimg fixes
 
 all: twl pico
 
@@ -77,13 +88,23 @@ $(1)_OBJ := $$(patsubst %.c,build/$(1)/obj/%.o,$$(ARM9_SRC))
 
 build/$(1)/obj/%.o: %.c
 	@mkdir -p $$(dir $$@)
-	$$(CC) $$(COMMON) $$(ARM9ARCH) -DARM9 $(2) $$(INC) -MMD -MP -c $$< -o $$@
+	$$(CC) $$(COMMON) $$(ARM9ARCH) -DARM9 $(2) $$(SERVER_DEF) $$(INC) -MMD -MP -c $$< -o $$@
+
+build/$(1)/obj/src/app/diag_ui.o: build/server.txt
 
 build/$(1)/arm9.elf: $$($(1)_OBJ)
 	$$(CC) $$(ARM9ARCH) -Wl,--gc-sections -Wl,-Map,build/$(1)/arm9.map $$^ $$(LIBDIRS) $$(LIBS9) -o $$@
 
 -include $$($(1)_OBJ:.o=.d)
 endef
+
+# diag_ui.o is rebuilt when SERVER changes
+build/server.txt: FORCE
+	@mkdir -p build
+	@echo '$(strip $(SERVER))' | cmp -s - $@ || echo '$(strip $(SERVER))' > $@
+
+.PHONY: FORCE
+FORCE:
 
 $(eval $(call EDITION,twl,-DDM_EDITION_TWL))
 $(eval $(call EDITION,pico,-DDM_EDITION_PICO))
@@ -101,6 +122,10 @@ $(ROM_PICO): build/pico/arm9.elf build/arm7/arm7.elf $(ICON)
 # ---- generated assets (fonts, logo, icon) ---------------------------------------------
 assets:
 	$(PYTHON) tools/gen_assets.py .
+
+# ---- built-in fixes list (tools/fixes.txt -> src/core/fixes_builtin.c) ---------------
+fixes:
+	$(PYTHON) tools/gen_fixes.py
 
 # ---- host tests -----------------------------------------------------------------------
 HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-format-truncation -Wno-unused-parameter \

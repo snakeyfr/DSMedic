@@ -195,6 +195,38 @@ static void test_fw_counter_wrap(void)
     free(fw);
 }
 
+// The colour theme's quick look: header offset, then the copy in use.
+static void test_fw_quick_color(void)
+{
+    fwspec sp = { 0x20, 0x40000, stamp_v6, "MAC\0", 5, 0xFF };
+    uint8_t *fw = make_fw(&sp);
+    CHECK_EQ(dm_fw_user_offset(fw), 0x3FE00);
+    CHECK_EQ(dm_fw_quick_color(fw + 0x3FE00), 3); // both copies pink
+    // copy B is newer and blue
+    fw[0x3FF00 + 0x02] = 11;
+    dm_wr16le(fw + 0x3FF72, dm_crc16(0xFFFF, fw + 0x3FF00, 0x70));
+    CHECK_EQ(dm_fw_quick_color(fw + 0x3FE00), 11);
+    // copy B corrupt: copy A wins
+    fw[0x3FF00 + 0x10] ^= 0x55;
+    CHECK_EQ(dm_fw_quick_color(fw + 0x3FE00), 3);
+    // both corrupt: no colour
+    fw[0x3FE00 + 0x10] ^= 0x55;
+    CHECK_EQ(dm_fw_quick_color(fw + 0x3FE00), -1);
+    // a valid copy with an impossible colour
+    put_user(fw + 0x3FE00, 20, "A", 1);
+    fw[0x3FE00 + 0x02] = 16;
+    dm_wr16le(fw + 0x3FE72, dm_crc16(0xFFFF, fw + 0x3FE00, 0x70));
+    CHECK_EQ(dm_fw_quick_color(fw + 0x3FE00), -1);
+    // header offsets out of range
+    dm_wr16le(fw + 0x20, 0x0100); // 0x800: inside the code area
+    CHECK_EQ(dm_fw_user_offset(fw), 0);
+    dm_wr16le(fw + 0x20, 0xFFFF); // past a 512 KB chip
+    CHECK_EQ(dm_fw_user_offset(fw), 0);
+    dm_wr16le(fw + 0x20, 0x3FC0); // DSi: 0x1FE00
+    CHECK_EQ(dm_fw_user_offset(fw), 0x1FE00);
+    free(fw);
+}
+
 static void test_fw_dsi_and_emulator(void)
 {
     fwspec sp = { 0x57, 0x20000, stamp_dsi, "\0\0\0\0", 24, 2 };
@@ -471,7 +503,7 @@ static void test_sd_cid_decode(void)
 }
 
 const tt_case firmware_tests[] = {
-    TT_CASE(test_fw_dslite),        TT_CASE(test_fw_counter_wrap), TT_CASE(test_fw_dsi_and_emulator),
+    TT_CASE(test_fw_dslite),        TT_CASE(test_fw_counter_wrap), TT_CASE(test_fw_quick_color), TT_CASE(test_fw_dsi_and_emulator),
     TT_CASE(test_calibration_quality), TT_CASE(test_console_identify), TT_CASE(test_cid_decode),
     TT_CASE(test_sd_cid_decode),     { NULL, NULL },
 };

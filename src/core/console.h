@@ -28,7 +28,7 @@ typedef struct
     bool dsi_mode;         // running with DSi extensions enabled
     bool dsi_family;       // hardware is DSi/3DS even if in DS mode
     bool is_3ds;
-    bool cpu20;            // late original-DS revision (DS Lite style backlight)
+    bool cpu20;            // late original DS with the DS Lite power chip (brightness levels)
     bool retail;           // SCFG_OP says retail unit (DSi)
     bool dev_unit;
     int ram_mb;
@@ -68,6 +68,8 @@ typedef struct
 // bits 127..120). dm_cid_from_raw converts the DSi controller order.
 bool dm_cid_decode(const uint8_t be[16], dm_mmc_cid *out);
 void dm_cid_from_raw(const uint8_t raw[16], uint8_t be[16]);
+// The DSi eMMC's CID from the ARM7 data, whichever byte order it came in.
+bool dm_emmc_cid(const dm_hwinfo *hw, dm_mmc_cid *out);
 const char *dm_mmc_vendor(uint8_t mid);
 
 // SD card CID (different field layout from MMC).

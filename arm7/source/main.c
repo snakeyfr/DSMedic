@@ -118,6 +118,23 @@ static void read_rtc(dm_arm7_info *o)
     o->rtc_ok = !(all_ff || (all_00 && o->rtc_stat1 == 0 && o->rtc_stat2 == 0));
 }
 
+// The date and time alone: one short transfer, so the clock's seconds can be
+// timed closely (More Tests: Clock Accuracy).
+static void read_rtc_time(dm_arm7_info *o)
+{
+    uint8_t cmd = READ_TIME_AND_DATE;
+    rtcTransaction(&cmd, 1, o->rtc_dt, 7);
+    bool all_ff = true, all_00 = true;
+    for (int i = 0; i < 7; i++)
+    {
+        if (o->rtc_dt[i] != 0xFF)
+            all_ff = false;
+        if (o->rtc_dt[i] != 0x00)
+            all_00 = false;
+    }
+    o->rtc_ok = !all_ff && !all_00;
+}
+
 static void read_bptwl(dm_arm7_info *o)
 {
     if (!isDSiMode())
@@ -312,6 +329,9 @@ static void handle_request(void)
         case DM_CMD_RTC:
             read_rtc(o);
             break;
+        case DM_CMD_RTC_TIME:
+            read_rtc_time(o);
+            break;
         case DM_CMD_BPTWL:
             read_bptwl(o);
             break;
@@ -387,7 +407,9 @@ int main(void)
         if ((keys_pressed & key_mask) == key_mask)
             exit_loop = true;
 
-        cothread_yield_irq(IRQ_VBLANK);
+        // a request wakes the loop at once: answering only after the next
+        // VBlank made every request take up to a frame
+        cothread_yield_irq(IRQ_VBLANK | IRQ_RECV_FIFO);
     }
     return 0;
 }

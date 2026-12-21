@@ -124,6 +124,112 @@ static bool is_hex8(const char *s)
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// NARC archives and the Version Data title
+
+bool dm_narc_find(const uint8_t *d, uint32_t size, const char *name, uint32_t *off, uint32_t *len)
+{
+    if (size < 0x10 || memcmp(d, "NARC", 4) != 0)
+        return false;
+    uint32_t hs = dm_rd16le(d + 0x0C);
+    if (hs < 0x10 || hs + 12 > size)
+        return false;
+    // BTAF: file allocation table
+    const uint8_t *fat = d + hs;
+    if (memcmp(fat, "BTAF", 4) != 0)
+        return false;
+    uint32_t fat_size = dm_rd32le(fat + 4);
+    uint32_t nfiles = dm_rd16le(fat + 8);
+    if (fat_size < 12 + nfiles * 8 || hs + fat_size + 8 > size)
+        return false;
+    // BTNF: file name table
+    const uint8_t *fnt = fat + fat_size;
+    if (memcmp(fnt, "BTNF", 4) != 0)
+        return false;
+    uint32_t fnt_size = dm_rd32le(fnt + 4);
+    if (fnt_size < 16 || (uint32_t)(fnt - d) + fnt_size + 8 > size)
+        return false;
+    const uint8_t *img = fnt + fnt_size;
+    if (memcmp(img, "GMIF", 4) != 0)
+        return false;
+    uint32_t data0 = (uint32_t)(img - d) + 8;
+    const uint8_t *tab = fnt + 8;
+    uint32_t tab_size = fnt_size - 8;
+    uint32_t sub = dm_rd32le(tab);
+    uint32_t id = dm_rd16le(tab + 4);
+    size_t nl = strlen(name);
+    // root folder entries: length byte, name (folders add a 2-byte id)
+    for (uint32_t p = sub; p < tab_size;)
+    {
+        uint8_t t = tab[p++];
+        if (t == 0)
+            break;
+        uint32_t l = t & 0x7F;
+        if (p + l > tab_size)
+            return false;
+        if (t & 0x80)
+        {
+            p += l + 2; // a sub-folder: not searched
+            continue;
+        }
+        if (l == nl && memcmp(tab + p, name, nl) == 0)
+        {
+            if (id >= nfiles)
+                return false;
+            uint32_t a = dm_rd32le(fat + 12 + id * 8), b = dm_rd32le(fat + 16 + id * 8);
+            if (b < a || data0 + b > size)
+                return false;
+            *off = data0 + a;
+            *len = b - a;
+            return true;
+        }
+        p += l;
+        id++;
+    }
+    return false;
+}
+
+bool dm_verdata_parse(const uint8_t *app, uint32_t size, char *out, size_t outlen, int *major, int *minor)
+{
+    if (outlen)
+        out[0] = '\0';
+    // 80h bytes of RSA signature, then the NARC (also accepted without it)
+    static const uint32_t starts[2] = { 0x80, 0 };
+    for (int i = 0; i < 2; i++)
+    {
+        uint32_t s0 = starts[i], off, len;
+        if (size <= s0 || !dm_narc_find(app + s0, size - s0, "version.bin", &off, &len) || len < 6)
+            continue;
+        const uint8_t *v = app + s0 + off;
+        char str[16];
+        dm_utf16_to_ascii(str, sizeof(str), v + 4, DM_MIN((len - 4) / 2, 14u));
+        size_t n = strlen(str);
+        if (n < 3 || str[0] < '0' || str[0] > '9' || !dm_is_printable_ascii((const uint8_t *)str, n))
+            continue;
+        if (major)
+            *major = dm_rd16le(v);
+        if (minor)
+            *minor = dm_rd16le(v + 2);
+        dm_strlcpy(out, str, outlen);
+        return true;
+    }
+    return false;
+}
+
+// Version Data title (0003000F-484E4Cxx): reads its content's version.bin.
+static bool is_verdata(uint32_t high, uint32_t low)
+{
+    return high == 0x0003000F && (low >> 8) == 0x484E4C;
+}
+
+static bool read_verdata(dm_fat *v, const dm_fat_dirent *app, uint8_t *buf, uint32_t bufsz, char *out, size_t outlen)
+{
+    uint32_t want = DM_MIN(app->size, bufsz);
+    if (want < 0x90 || dm_fat_read(v, app, 0, buf, want) != (int32_t)want)
+        return false;
+    return dm_verdata_parse(buf, want, out, outlen, NULL, NULL);
+}
+
 static void check_title(dm_nand *n, dm_title *t, const char *dir, const dm_nand_opts *o, uint8_t *buf, uint32_t bufsz)
 {
     char path[96];
@@ -154,6 +260,14 @@ static void check_title(dm_nand *n, dm_title *t, const char *dir, const dm_nand_
     t->content_present = true;
     t->file_size = c.size;
     t->size_ok = (uint64_t)c.size == t->content_size;
+    // System Menu version: prefer the Version Data of the console's own region
+    if (is_verdata(t->tid_high, t->tid_low) &&
+        (!n->sysver[0] || (n->hwinfo_ok && (t->tid_low & 0xFF) == (n->launcher_tid & 0xFF))))
+    {
+        char ver[16];
+        if (read_verdata(&n->main, &c, buf, bufsz, ver, sizeof(ver)))
+            dm_strlcpy(n->sysver, ver, sizeof(n->sysver));
+    }
     bool want_hash = o && o->verify_hashes && (t->is_system || o->include_dsiware);
     if (!want_hash || !t->size_ok)
         return;
@@ -561,6 +675,8 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
             if (n->hwinfo_ok)
                 sec_pass(h, "HWINFO_S: region %s, launcher %08lX", dm_region_name(n->region),
                          (unsigned long)n->launcher_tid);
+            if (n->sysver[0])
+                sec_kv(h, ST_NONE, "System version", "%s", n->sysver);
 
             // Titles
             sec_head(h, "Installed titles");
@@ -668,6 +784,7 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
             sec_kv(info, ST_NONE, "Serial", "%s", ser);
             sec_kv(info, ST_NONE, "Launcher TID", "00030017-%08lX", (unsigned long)n->launcher_tid);
         }
+        sec_kv(info, ST_NONE, "System version", "%s", n->sysver[0] ? n->sysver : "unknown");
         for (int i = 0; i < 4; i++)
         {
             const dm_mbr_part *p = &n->mbr.p[i];
@@ -712,4 +829,77 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
                      a, t->name);
         }
     }
+}
+
+bool dm_nand_identity(const dm_blockdev *bd, dm_nand_ident *id)
+{
+    memset(id, 0, sizeof(*id));
+    if (!bd)
+        return false;
+    dm_fat *v = (dm_fat *)malloc(sizeof(dm_fat));
+    uint8_t *buf = (uint8_t *)malloc(0x2000);
+    dm_fat_dir *dir = (dm_fat_dir *)malloc(sizeof(dm_fat_dir));
+    bool ok = false;
+    if (!v || !buf || !dir)
+        goto out;
+    uint8_t s[512];
+    dm_mbr mbr;
+    uint32_t p0 = DM_DSI_P0_LBA, p0n = DM_DSI_P0_SIZE;
+    if (dm_bd_read(bd, 0, 1, s) && dm_mbr_parse(s, &mbr) && mbr.p[0].type && mbr.p[0].sectors)
+    {
+        p0 = mbr.p[0].lba;
+        p0n = mbr.p[0].sectors;
+    }
+    if (dm_fat_mount(v, bd, p0, p0n) != DM_FAT_OK)
+        goto out;
+    uint8_t hw[0xA4];
+    uint32_t sz = 0;
+    if (read_small(v, "/sys/HWINFO_S.dat", hw, sizeof(hw), &sz) && sz >= sizeof(hw))
+    {
+        id->hwinfo_ok = true;
+        id->region = hw[0x90];
+        memcpy(id->serial, hw + 0x91, 12);
+        id->serial[12] = '\0';
+        for (int i = 0; i < 12; i++)
+            if (id->serial[i] && (id->serial[i] < 0x20 || id->serial[i] > 0x7E))
+                id->serial[i] = '?';
+        id->launcher_tid = dm_rd32le(hw + 0xA0);
+    }
+    ok = true;
+    dm_fat_dirent cat, e;
+    if (!dm_fat_lookup(v, "/title/0003000f", &cat) || !(cat.attr & DM_ATTR_DIR))
+        goto out;
+    dm_fat_opendir(v, cat.cluster, dir);
+    while (dm_fat_readdir(dir, &e) == 1)
+    {
+        if (!(e.attr & DM_ATTR_DIR) || !is_hex8(e.name))
+            continue;
+        uint32_t low = (uint32_t)strtoul(e.name, NULL, 16);
+        if (!is_verdata(0x0003000F, low))
+            continue;
+        if (id->sysver[0] && !(id->hwinfo_ok && (low & 0xFF) == (id->launcher_tid & 0xFF)))
+            continue;
+        char path[64];
+        snprintf(path, sizeof(path), "/title/0003000f/%08lx/content/title.tmd", (unsigned long)low);
+        uint32_t tsz = 0;
+        if (!read_small(v, path, buf, 0x2000, &tsz))
+            continue;
+        uint64_t tid, csize;
+        uint16_t ver, ncont;
+        uint32_t cid;
+        uint8_t sha[20];
+        if (!dm_tmd_parse(buf, DM_MIN(tsz, 0x2000u), &tid, &ver, &ncont, &cid, &csize, sha))
+            continue;
+        snprintf(path, sizeof(path), "/title/0003000f/%08lx/content/%08lx.app", (unsigned long)low,
+                 (unsigned long)cid);
+        dm_fat_dirent app;
+        char sv[16];
+        if (dm_fat_lookup(v, path, &app) && read_verdata(v, &app, buf, 0x2000, sv, sizeof(sv)))
+            dm_strlcpy(id->sysver, sv, sizeof(id->sysver));
+    }
+out:
+    free(dir);
+    free(buf);
+    free(v);
+    return ok;
 }

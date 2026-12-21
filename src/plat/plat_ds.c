@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -133,7 +134,7 @@ void plat_init(int argc, char **argv)
         if (drv && drv[0])
             snprintf(g_root, sizeof(g_root), "%s/", drv); // "sd:/" or "fat:/"
 #ifdef DM_EDITION_PICO
-        // The DSpico edition always prefers the flashcart card.
+        // The Flashcart edition always prefers the flashcart card.
         if (access("fat:/", F_OK) == 0)
             dm_strlcpy(g_root, "fat:/", sizeof(g_root));
 #else
@@ -509,6 +510,15 @@ const dm_blockdev *plat_bd_card(void)
 const char *plat_root(void)
 {
     return g_root;
+}
+
+bool plat_self_path(char *out, size_t len)
+{
+    size_t rl = strlen(g_root);
+    if (!g_argv0[0] || rl < 2 || strncasecmp(g_argv0, g_root, rl) != 0)
+        return false;
+    int n = snprintf(out, len, "/%s", g_argv0 + rl);
+    return n > 1 && (size_t)n < len;
 }
 
 const char *plat_root_name(void)
@@ -1235,37 +1245,48 @@ int plat_net_tcp(const uint8_t ip[4], uint16_t port, uint32_t timeout_ms, uint32
     return 1;
 }
 
-int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t buflen, uint32_t timeout_ms,
-                      uint32_t *ms_first, uint32_t *ms_total)
+static bool parse_ipv4(const char *s, uint8_t ip[4])
 {
-    uint8_t ip[4];
-    uint32_t dns_ms, conn_ms;
-    if (!plat_net_dns(host, ip, &dns_ms))
-        return -1;
-    uint64_t t0 = dm_time_us();
-    bool refused;
-    int fd = tcp_connect(ip, 80, timeout_ms, &conn_ms, &refused);
-    if (fd < 0)
-        return -1;
-    char req[256];
-    int len = snprintf(req, sizeof(req),
-                       "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: DSMedic/" DM_VERSION_STR
-                       " (Nintendo DS)\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-                       path, host);
-    int sent = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        if (*s < '0' || *s > '9')
+            return false;
+        unsigned v = 0;
+        int digits = 0;
+        while (*s >= '0' && *s <= '9' && digits < 4)
+        {
+            v = v * 10 + (unsigned)(*s++ - '0');
+            digits++;
+        }
+        if (v > 255 || (i < 3 && *s++ != '.'))
+            return false;
+        ip[i] = (uint8_t)v;
+    }
+    return *s == 0;
+}
+
+static bool send_all(int fd, const void *data, uint32_t len, uint64_t t0, uint32_t timeout_ms)
+{
+    const char *p = data;
+    uint32_t sent = 0;
     while (sent < len)
     {
-        int n = send(fd, req + sent, (size_t)(len - sent), 0);
+        uint32_t part = len - sent > 1024 ? 1024 : len - sent;
+        int n = send(fd, p + sent, part, 0);
         if (n > 0)
-            sent += n;
+            sent += (uint32_t)n;
         else if (dm_time_us() - t0 > (uint64_t)timeout_ms * 1000)
-        {
-            closesocket(fd);
-            return -1;
-        }
+            return false;
         else
             cothread_yield();
     }
+    return true;
+}
+
+// Reads until the server closes the connection or the time runs out.
+static int32_t recv_all(int fd, char *buf, uint32_t buflen, uint64_t t0, uint32_t timeout_ms, uint32_t *ms_first,
+                        uint32_t *ms_total)
+{
     uint32_t got = 0, stored = 0;
     bool first = false;
     static char chunk[1024];
@@ -1277,7 +1298,8 @@ int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t bu
             if (!first)
             {
                 first = true;
-                *ms_first = (uint32_t)((dm_time_us() - t0) / 1000);
+                if (ms_first)
+                    *ms_first = (uint32_t)((dm_time_us() - t0) / 1000);
             }
             if (stored + 1 < buflen)
             {
@@ -1298,11 +1320,111 @@ int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t bu
         if (n <= 0)
             cothread_yield();
     }
-    buf[stored] = 0;
-    *ms_total = (uint32_t)((dm_time_us() - t0) / 1000);
+    if (buflen)
+        buf[stored] = 0;
+    if (ms_total)
+        *ms_total = (uint32_t)((dm_time_us() - t0) / 1000);
+    return first ? (int32_t)got : -1;
+}
+
+int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t buflen, uint32_t timeout_ms,
+                      uint32_t *ms_first, uint32_t *ms_total)
+{
+    uint8_t ip[4];
+    uint32_t dns_ms, conn_ms;
+    if (!plat_net_dns(host, ip, &dns_ms))
+        return -1;
+    uint64_t t0 = dm_time_us();
+    bool refused;
+    int fd = tcp_connect(ip, 80, timeout_ms, &conn_ms, &refused);
+    if (fd < 0)
+        return -1;
+    char req[256];
+    int len = snprintf(req, sizeof(req),
+                       "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: DSMedic/" DM_VERSION_STR
+                       " (Nintendo DS)\r\nAccept: */*\r\nConnection: close\r\n\r\n",
+                       path, host);
+    if (len < 0 || len >= (int)sizeof(req) || !send_all(fd, req, (uint32_t)len, t0, timeout_ms))
+    {
+        closesocket(fd);
+        return -1;
+    }
+    int32_t got = recv_all(fd, buf, buflen, t0, timeout_ms, ms_first, ms_total);
     shutdown(fd, SHUT_RDWR);
     closesocket(fd);
-    return first ? (int32_t)got : -1;
+    return got;
+}
+
+int32_t plat_net_request(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
+                         char *buf, uint32_t buflen, uint32_t timeout_ms)
+{
+    uint8_t ip[4];
+    uint32_t dns_ms, conn_ms;
+    if (!parse_ipv4(host, ip) && !plat_net_dns(host, ip, &dns_ms))
+        return -1;
+    uint64_t t0 = dm_time_us();
+    bool refused;
+    int fd = tcp_connect(ip, port, timeout_ms, &conn_ms, &refused);
+    if (fd < 0)
+        return -1;
+    int32_t got = -1;
+    if (send_all(fd, head, (uint32_t)strlen(head), t0, timeout_ms) &&
+        (!body || !body_len || send_all(fd, body, body_len, t0, timeout_ms)))
+        got = recv_all(fd, buf, buflen, t0, timeout_ms, NULL, NULL);
+    shutdown(fd, SHUT_RDWR);
+    closesocket(fd);
+    return got;
+}
+
+int32_t plat_net_stream(const char *host, uint16_t port, const char *head, plat_sink_fn sink, void *ctx,
+                        uint32_t idle_ms)
+{
+    uint8_t ip[4];
+    uint32_t dns_ms, conn_ms;
+    if (!parse_ipv4(host, ip) && !plat_net_dns(host, ip, &dns_ms))
+        return -1;
+    uint64_t t0 = dm_time_us();
+    bool refused;
+    int fd = tcp_connect(ip, port, idle_ms, &conn_ms, &refused);
+    if (fd < 0)
+        return -1;
+    int32_t got = -1;
+    if (send_all(fd, head, (uint32_t)strlen(head), t0, idle_ms))
+    {
+        static char chunk[2048];
+        uint64_t last = dm_time_us(), poke = last;
+        uint32_t total = 0;
+        bool any = false;
+        for (;;)
+        {
+            int n = recv(fd, chunk, sizeof(chunk), 0);
+            uint64_t now = dm_time_us();
+            if (n > 0)
+            {
+                any = true;
+                total += (uint32_t)n;
+                last = now;
+                if (!sink(ctx, chunk, (uint32_t)n))
+                    break;
+                continue;
+            }
+            if (n == 0 || (errno != EWOULDBLOCK && errno != EAGAIN))
+                break; // closed, or an error
+            if (now - last > (uint64_t)idle_ms * 1000)
+                break;
+            if (now - poke > 100000)
+            {
+                poke = now;
+                if (!sink(ctx, NULL, 0))
+                    break;
+            }
+            cothread_yield();
+        }
+        got = any ? (int32_t)total : -1;
+    }
+    shutdown(fd, SHUT_RDWR);
+    closesocket(fd);
+    return got;
 }
 
 // ---------------------------------------------------------------------------

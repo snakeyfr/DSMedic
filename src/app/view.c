@@ -164,8 +164,8 @@ static void draw_rows(int scroll)
         {
             case LN_HEAD:
                 ui_rect(SCR_TOP, 0, y, SCR_W - 5, VROW_H - 1, C_PANEL);
-                ui_rect(SCR_TOP, 0, y, 3, VROW_H - 1, C_PINK);
-                ui_text(SCR_TOP, &font_small, 7, y, C_PINK_L, r->text);
+                ui_rect(SCR_TOP, 0, y, 3, VROW_H - 1, C_ACC);
+                ui_text(SCR_TOP, &font_small, 7, y, C_ACC_L, r->text);
                 break;
             case LN_NOTE:
                 ui_text(SCR_TOP, &font_small, x, y, C_DIM, r->text);
@@ -173,10 +173,10 @@ static void draw_rows(int scroll)
             case LN_BAR:
             {
                 int w = 150;
-                ui_bar(SCR_TOP, x, y + 1, w, 8, r->bar, C_PINK, C_PANEL2);
+                ui_bar(SCR_TOP, x, y + 1, w, 8, r->bar, C_ACC, C_PANEL2);
                 char p[8];
                 snprintf(p, sizeof(p), "%d%%", r->bar);
-                ui_text(SCR_TOP, &font_small, x + w + 4, y, C_PINK_L, p);
+                ui_text(SCR_TOP, &font_small, x + w + 4, y, C_ACC_L, p);
                 break;
             }
             case LN_KV:
@@ -207,14 +207,14 @@ static void draw_rows(int scroll)
             h = 8;
         int y = VTOP + (track - h) * scroll / (g_nrows - VROWS);
         ui_rect(SCR_TOP, SCR_W - 3, VTOP, 2, track, C_PANEL2);
-        ui_rect(SCR_TOP, SCR_W - 3, y, 2, h, C_PINK);
+        ui_rect(SCR_TOP, SCR_W - 3, y, 2, h, C_ACC);
     }
 }
 
 static void draw_top_title(const dm_section *s, int idx, int n)
 {
     ui_rect(SCR_TOP, 0, 0, SCR_W, 18, C_HEADER);
-    ui_text(SCR_TOP, &font_bold, 5, 3, C_PINK_L, s->title);
+    ui_text(SCR_TOP, &font_bold, 5, 3, C_ACC_L, s->title);
     char right[24];
     if (s->ran && s->scored && s->score >= 0)
     {
@@ -228,8 +228,10 @@ static void draw_top_title(const dm_section *s, int idx, int n)
         snprintf(right, sizeof(right), "%d/%d", idx + 1, n);
         ui_text_right(SCR_TOP, &font_small, SCR_W - 5, 4, C_DIM, right);
     }
-    ui_hline(SCR_TOP, 0, 18, SCR_W, C_PINK);
+    ui_hline(SCR_TOP, 0, 18, SCR_W, C_ACC);
 }
+
+static const view_opts *g_opts; // extra action of the open view (NULL: none)
 
 static void draw_bottom(dm_section *const *secs, int n, int idx, bool can_rerun)
 {
@@ -261,9 +263,11 @@ static void draw_bottom(dm_section *const *secs, int n, int idx, bool can_rerun)
         snprintf(line, sizeof(line), "%d failed", s->n_fail);
         x = ui_text(SCR_BOT, &font_small, x, 82, C_FAIL, G_CROSS " ");
         ui_text(SCR_BOT, &font_small, x, 82, C_TEXT, line);
-        if (s->summary[0])
-            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 96, C_PINK_L, s->summary);
-        if (s->run_ms)
+        if (g_opts && g_opts->y_label)
+            bot_button(40, 96, 176, 20, g_opts->y_label(), false);
+        else if (s->summary[0])
+            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 96, C_ACC_L, s->summary);
+        if (s->run_ms && !(g_opts && g_opts->y_label))
         {
             snprintf(line, sizeof(line), "took %lu.%lu s", (unsigned long)(s->run_ms / 1000),
                      (unsigned long)((s->run_ms % 1000) / 100));
@@ -283,10 +287,24 @@ static void draw_bottom(dm_section *const *secs, int n, int idx, bool can_rerun)
     bot_button(66, 138, 56, 34, G_DOWN " Down", false);
     bot_button(126, 138, 60, 34, can_rerun ? (s->ran ? "Run again" : "Run") : "-", can_rerun && !s->ran);
     bot_button(190, 138, 60, 34, "Back", false);
-    if (can_rerun)
+    if (g_opts && g_opts->y_label)
+    {
+        char f[64];
+        snprintf(f, sizeof(f), "%sX: run  Y: %s  B: back", n > 1 ? "L/R: page  " : "", g_opts->y_short());
+        bot_footer(f);
+    }
+    else if (can_rerun)
         bot_footer(n > 1 ? "Up/Dn: scroll  L/R: page  X: run  B: back" : "Up/Down: scroll  X: run again  B: back");
     else
         bot_footer(n > 1 ? "Up/Dn: scroll  L/R: page  B: back" : "Up/Down: scroll  B: back");
+}
+
+void view_sections_opts(dm_section *const *secs, int n, int start, void (*rerun)(int idx), const view_opts *o)
+{
+    const view_opts *saved = g_opts;
+    g_opts = o;
+    view_sections(secs, n, start, rerun);
+    g_opts = saved;
 }
 
 void view_sections(dm_section *const *secs, int n, int start, void (*rerun)(int idx))
@@ -359,6 +377,22 @@ void view_sections(dm_section *const *secs, int n, int start, void (*rerun)(int 
             rerun(idx);
             relayout = true;
             wait_release();
+            continue;
+        }
+        if (g_opts && g_opts->on_y && ((in->down & K_Y) || hit(40, 96, 176, 20)))
+        {
+            wait_release();
+            if (g_opts->on_y(idx))
+            {
+                int keep = scroll;
+                layout(secs[idx]);
+                draw_top_title(secs[idx], idx, n);
+                maxs = g_nrows > VROWS ? g_nrows - VROWS : 0;
+                scroll = DM_CLAMP(keep, 0, maxs);
+                draw_rows(scroll);
+                draw_bottom(secs, n, idx, rerun != NULL);
+                plat_snapshot(secs[idx]->id);
+            }
             continue;
         }
         if ((in->down & K_B) || hit(190, 138, 60, 34) || plat_quit_requested())

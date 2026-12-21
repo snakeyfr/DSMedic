@@ -211,8 +211,6 @@ void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
             if (fs_exists(fs, "/_pico/settings.json", NULL, &dir))
                 sec_kv(s, ST_NONE, "Settings", "settings.json present");
         }
-        if (o->dldi_name && o->dldi_name[0])
-            sec_kv(s, ST_NONE, "Card driver", "%s", o->dldi_name);
         return;
     }
 

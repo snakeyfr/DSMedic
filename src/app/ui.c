@@ -16,6 +16,115 @@
 static uint16_t g_fb[2][SCR_W * SCR_H] __attribute__((aligned(32)));
 static bool g_dirty[2];
 
+// ---------------------------------------------------------------------------
+// theme
+
+static const uint16_t k_base_pal[P_COUNT] = {
+    [P_BG] = RGB15C(0x16, 0x0C, 0x13),     [P_PANEL] = RGB15C(0x26, 0x16, 0x21),
+    [P_PANEL2] = RGB15C(0x33, 0x1D, 0x2C), [P_HEADER] = RGB15C(0x2A, 0x14, 0x24),
+    [P_LINE] = RGB15C(0x55, 0x2E, 0x47),   [P_TEXT] = RGB15C(0xF4, 0xE8, 0xF0),
+    [P_DIM] = RGB15C(0xA8, 0x8C, 0x9E),    [P_DIMMER] = RGB15C(0x70, 0x58, 0x68),
+    [P_ACC] = RGB15C(0xFF, 0x4F, 0xA3),    [P_ACC_L] = RGB15C(0xFF, 0xB3, 0xD9),
+    [P_ACC_D] = RGB15C(0xB8, 0x1E, 0x6E),  [P_SEL] = RGB15C(0x5A, 0x1F, 0x45),
+};
+uint16_t ui_pal[P_COUNT] = {
+    [P_BG] = RGB15C(0x16, 0x0C, 0x13),     [P_PANEL] = RGB15C(0x26, 0x16, 0x21),
+    [P_PANEL2] = RGB15C(0x33, 0x1D, 0x2C), [P_HEADER] = RGB15C(0x2A, 0x14, 0x24),
+    [P_LINE] = RGB15C(0x55, 0x2E, 0x47),   [P_TEXT] = RGB15C(0xF4, 0xE8, 0xF0),
+    [P_DIM] = RGB15C(0xA8, 0x8C, 0x9E),    [P_DIMMER] = RGB15C(0x70, 0x58, 0x68),
+    [P_ACC] = RGB15C(0xFF, 0x4F, 0xA3),    [P_ACC_L] = RGB15C(0xFF, 0xB3, 0xD9),
+    [P_ACC_D] = RGB15C(0xB8, 0x1E, 0x6E),  [P_SEL] = RGB15C(0x5A, 0x1F, 0x45),
+};
+
+// The images drawn in the theme colour, recoloured copies (NULL = as built).
+static const ui_image *const k_themed_imgs[] = { &img_logo, &img_badge, &img_badge_big };
+static uint16_t *g_themed_px[3];
+static bool g_themed;
+
+// Hue in 1/256ths of a 60 degree sector (0..1535), integer HSV.
+static uint16_t recolor(uint16_t c, int dh, int sat_pct)
+{
+    int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
+    r = (r << 3) | (r >> 2);
+    g = (g << 3) | (g >> 2);
+    b = (b << 3) | (b >> 2);
+    int mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    int mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    int d = mx - mn;
+    if (d == 0 || mx == 0)
+        return c; // grey: no hue to turn
+    int h;
+    if (mx == r)
+        h = (g - b) * 256 / d;
+    else if (mx == g)
+        h = 512 + (b - r) * 256 / d;
+    else
+        h = 1024 + (r - g) * 256 / d;
+    h = ((h + dh) % 1536 + 1536) % 1536;
+    int sv = d * 255 / mx * sat_pct / 100;
+    if (sv > 255)
+        sv = 255;
+    int v = mx, region = h / 256, rem = h % 256;
+    int p = v * (255 - sv) / 255;
+    int q = v * (255 - sv * rem / 256) / 255;
+    int t = v * (255 - sv * (255 - rem) / 256) / 255;
+    switch (region)
+    {
+    case 0: r = v, g = t, b = p; break;
+    case 1: r = q, g = v, b = p; break;
+    case 2: r = p, g = v, b = t; break;
+    case 3: r = p, g = q, b = v; break;
+    case 4: r = t, g = p, b = v; break;
+    default: r = v, g = p, b = q; break;
+    }
+    return (uint16_t)((c & 0x8000) | (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10));
+}
+
+static int hue_delta(int hue_deg)
+{
+    int deg = ((hue_deg - UI_BASE_HUE) % 360 + 360) % 360;
+    return deg * 1536 / 360;
+}
+
+uint16_t ui_hue_color(uint16_t c, int hue_deg, int sat_pct)
+{
+    return recolor(c, hue_delta(hue_deg), sat_pct);
+}
+
+void ui_theme(int hue_deg, int sat_pct)
+{
+    int dh = hue_delta(hue_deg);
+    bool same = dh == 0 && sat_pct == 100;
+    for (int i = 0; i < P_COUNT; i++)
+        ui_pal[i] = same ? k_base_pal[i] : recolor(k_base_pal[i], dh, sat_pct);
+    g_themed = !same;
+    if (same)
+        return;
+    for (int k = 0; k < 3; k++)
+    {
+        const ui_image *im = k_themed_imgs[k];
+        size_t n = (size_t)im->w * im->h;
+        if (!g_themed_px[k])
+            g_themed_px[k] = malloc(n * sizeof(uint16_t));
+        if (!g_themed_px[k])
+        {
+            g_themed = false; // out of memory: the images keep their colour
+            return;
+        }
+        for (size_t i = 0; i < n; i++)
+            g_themed_px[k][i] = (im->px[i] & 0x8000) ? recolor(im->px[i], dh, sat_pct) : 0;
+    }
+}
+
+static const uint16_t *image_px(const ui_image *im)
+{
+    if (g_themed)
+        for (int k = 0; k < 3; k++)
+            if (im == k_themed_imgs[k] && g_themed_px[k])
+                return g_themed_px[k];
+    return im->px;
+}
+
 uint16_t *ui_fb(int scr)
 {
     return g_fb[scr & 1];
@@ -59,12 +168,18 @@ void ui_clear(int scr, uint16_t c)
     for (int i = 0; i < SCR_W * SCR_H / 2; i++)
         p[i] = v;
     ui_mark(scr);
+#ifdef DM_SIM
+    plat_screen_cleared(scr & 1);
+#endif
 }
 
 void ui_rect(int scr, int x, int y, int w, int h, uint16_t c)
 {
     if (!clip(&x, &y, &w, &h))
         return;
+#ifdef DM_SIM
+    plat_area_filled(scr & 1, x, y, w, h);
+#endif
     uint16_t *fb = g_fb[scr & 1];
     for (int j = 0; j < h; j++)
     {
@@ -201,7 +316,7 @@ void ui_image_draw(int scr, const ui_image *im, int x, int y)
         int yy = y + j;
         if ((unsigned)yy >= SCR_H)
             continue;
-        const uint16_t *src = im->px + j * im->w;
+        const uint16_t *src = image_px(im) + j * im->w;
         for (int i = 0; i < im->w; i++)
         {
             int xx = x + i;
@@ -280,6 +395,7 @@ int ui_textn(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s,
 #ifdef DM_SIM
     if (clipped)
         plat_text_issue("clipped", scr, x0, y0, s0);
+    plat_text_drawn(scr & 1, x0, y0, s0, maxchars);
 #endif
     ui_mark(scr);
     return x;

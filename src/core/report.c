@@ -41,7 +41,7 @@ void sec_free(dm_section *s)
 static void sec_push(dm_section *s, dm_status st, dm_linekind kind, int keylen, int bar, const char *fmt,
                      va_list ap)
 {
-    char buf[256];
+    char buf[400];
     vsnprintf(buf, sizeof(buf), fmt, ap);
 
     if (s->nlines == s->cap)

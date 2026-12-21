@@ -39,9 +39,10 @@ static void test_nand_clean(void)
     CHECK_STR(n->serial, "TW1234567890");
     CHECK_EQ(n->launcher_tid, 0x484E4145);
     CHECK_EQ(n->region_letter, 'E');
-    CHECK_EQ(n->ntitles, 5);
+    CHECK_EQ(n->ntitles, 6);
     CHECK_EQ(n->n_dsiware, 1);
-    CHECK_EQ(n->n_system, 4);
+    CHECK_EQ(n->n_system, 5);
+    CHECK_STR(n->sysver, "1.4.5U");
     CHECK(n->launcher_found);
     CHECK(!n->unl.installed);
     for (int i = 0; i < n->ntitles; i++)
@@ -70,7 +71,9 @@ static void test_nand_clean(void)
     CHECK_EQ(h.score, 100);
     CHECK_EQ(tt_find(&h, "Partition table matches"), ST_PASS);
     CHECK_EQ(tt_find(&h, "All 6 essential files present"), ST_PASS);
-    CHECK_EQ(tt_find(&h, "4 system titles OK (SHA-1 verified)"), ST_PASS);
+    CHECK_EQ(tt_find(&h, "5 system titles OK (SHA-1 verified)"), ST_PASS);
+    CHECK(tt_find(&h, "System version: 1.4.5U") >= 0);
+    CHECK(tt_find(&info, "System version: 1.4.5U") >= 0);
     CHECK_EQ(tt_find(&h, "Unlaunch is not installed"), ST_INFO);
     CHECK(tt_find(&info, "TW**********") >= 0);  // serial masked
     CHECK(tt_find(&info, "TW1234567890") < 0);

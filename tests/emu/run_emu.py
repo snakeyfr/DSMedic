@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """DS Medic emulator integration tests.
 
-Boots the real ROMs (DSMedic_Pico.nds and DSMedic_TWL.nds) in melonDS through
+Boots the real ROMs (DSMedic_Flashcart.nds and DSMedic_TWL.nds) in melonDS through
 tests/emu/emu_harness: DS mode on an emulated DS Lite (FreeBIOS, generated
 firmware, direct boot) with a DLDI SD card that is synced with a folder. The
 same scripted user as the simulator scenarios (tests/sim/run_scenarios.py)
@@ -25,6 +25,7 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.parse
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,6 +56,7 @@ class EmuRun:
         self.result = dict(l.split("=", 1) for l in (read("result.txt") or "").splitlines() if "=" in l)
         self.report = read("sd", "DSMedic", "DSMedic_Report.txt")
         self.repair_log = read("sd", "DSMedic", "repair_log.txt")
+        self.settings = read("sd", "DSMedic", "settings.ini")
         self.fsck = read("fsck.txt")
         self.files = read("files.txt")
 
@@ -179,13 +181,16 @@ class EmuChecker:
 SCENARIOS = []
 
 
-def scenario(name, rom, card=None, jit=True, sd_image=None, desc="", args=(), sd_prep=None):
+def scenario(name, rom, card=None, jit=True, sd_image=None, desc="", args=(), sd_prep=None,
+             settings=sim.SETTINGS_OFF):
     """card: function filling the SD folder (fresh 64 MB FAT16 image synced
     with it); sd_image: a card image from build/testimg, copied for the run;
-    sd_prep(path): damages that copy first; args: more harness options."""
+    sd_prep(path): damages that copy first; args: more harness options;
+    settings: DSMedic/settings.ini on the card before the run, as in the
+    simulator scenarios (None: no file, a first start)."""
     def deco(fn):
         SCENARIOS.append(dict(name=name, rom=rom, card=card, jit=jit, sd_image=sd_image, script_fn=fn,
-                              desc=desc, args=list(args), sd_prep=sd_prep))
+                              desc=desc, args=list(args), sd_prep=sd_prep, settings=settings))
         fn.check = None
         return fn
     return deco
@@ -216,20 +221,20 @@ def common_basic(c, edition, storage=("PASS", "WARN"), storage_min=85):
     c.privacy()
 
 
-@scenario("pico_dslite_basic", "DSMedic_Pico.nds", sim.card_pico,
-          desc="DSpico edition on a DS Lite: Basic Health Check, report, every System Info page, exit")
+@scenario("pico_dslite_basic", "DSMedic_Flashcart.nds", sim.card_pico,
+          desc="Flashcart edition on a DS Lite: Basic Health Check, report, every System Info page, exit")
 def _(s):
     s.boot().quick_check().save_report()
     s.press("B").sysinfo().exit()
 
 
 def _check(c):
-    common_basic(c, "DSpico Edition")
+    common_basic(c, "Flashcart Edition")
     c.reached(*sim.INFO_PAGES, "ask Exit")
     c.section("Setup Check", "PASS", min_score=100)
     c.text(r"\[PASS\] Pico Launcher \(_picoboot\.nds\) OK")
-    c.text(r"Card \.+ in use by the DSpico \(running from it\)")
-    c.text(r"^Run from  : fat:/DSMedic_Pico\.nds$")
+    c.text(r"Card \.+ in use by your .+ \(running from\s+it\)")  # long card names wrap
+    c.text(r"^Run from  : fat:/DSMedic_Flashcart\.nds$")
     for page in sim.INFO_PAGES:
         c.ok(any(re.match(r"\d+_sysinfo_" + page[2:] + r"\.png$", f) for f in c.r.screens),
              f"screenshot sysinfo_{page[2:]}")
@@ -238,7 +243,7 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_basic_interp", "DSMedic_Pico.nds", sim.card_pico, jit=False,
+@scenario("pico_dslite_basic_interp", "DSMedic_Flashcart.nds", sim.card_pico, jit=False,
           desc="the same on melonDS's interpreter (no JIT): slower, closer timing")
 def _(s):
     s.boot().quick_check().save_report()
@@ -246,7 +251,7 @@ def _(s):
 
 
 def _check(c):
-    common_basic(c, "DSpico Edition")
+    common_basic(c, "Flashcart Edition")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -305,7 +310,7 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_interactive", "DSMedic_Pico.nds", sim.card_pico,
+@scenario("pico_dslite_interactive", "DSMedic_Flashcart.nds", sim.card_pico,
           desc="digitizer suite, buttons and hinge, display, speakers and mic, Wi-Fi scan, full report")
 def _(s):
     s.boot()
@@ -343,7 +348,7 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_network", "DSMedic_Pico.nds", sim.card_pico,
+@scenario("pico_dslite_network", "DSMedic_Flashcart.nds", sim.card_pico,
           desc="Network test: melonDS's access point lets the DS join but hands out no address")
 def _(s):
     s.boot()
@@ -364,6 +369,100 @@ def _check(c):
     c.text(r"Signal 0%", present=False)  # not measured is not 0%
     c.durations_sane()
     c.privacy()
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@scenario("pico_dslite_first_start", "DSMedic_Flashcart.nds", sim.card_pico, settings=None,
+          desc="1.2.0 on a DS Lite, first start: the diagnostics question (opt out), results in plain words, "
+               "the clock accuracy test against the clock chip, Install Tools with no server, the changelog, "
+               "Show IDs and hiding them again; settings.ini written through the card's FAT driver")
+def _(s):
+    s.until("msg Basic Health Check").press("A")
+    s.consent("B").until("DS Medic").shot("main_menu")
+    s.quick_check().press("Y").until("results simple").shot("simple").press("B")
+    s.menu("more").until("More Tests").press("A").until("ask3 Clock Accuracy").press("A")
+    s.until("extra", 20000).shot("clock_result").press("B")
+    s.until("More Tests").press("B")
+    s.menu("tools").until("msg Install Tools").shot("tools_no_server").press("A")
+    s.menu("changelog").until("changelog").shot("changelog").press("B")
+    s.menu("sysinfo").until("i_console").press("Y").until("ask Show IDs?").shot("ask_show").press("A")
+    s.until("i_console").shot("ids_shown").press("Y").until("i_console").shot("ids_hidden").press("B")
+    s.menu("report").until("ask Generate Full Report").press("B")
+    s.until("msg Report saved", 400000).press("A")
+    s.until("results simple").shot("report_results").press("B")
+    s.exit()
+
+
+def _check(c):
+    c.exit_ok("powered off")
+    c.no_emulator_errors()
+    c.reached("splash", "msg Basic Health Check", "ask Diagnostics", "DS Medic", "results", "results simple",
+              "ask3 Clock Accuracy", "extra", "msg Install Tools", "changelog", "ask Show IDs?", "msg Report saved",
+              "results simple", "ask Exit")
+    c.ok(not any(n.startswith("msg What's new") for n in c.r.snaps), "no \"What's new\" at a first start")
+    st = c.r.settings or ""
+    c.ok("diagnostics=off" in st, "settings.ini: diagnostics=off (opted out)")
+    c.ok("last_version=" + sim.VERSION in st, f"settings.ini: last_version={sim.VERSION}")
+    c.ok("simple_view=on" in st, "settings.ini: simple_view=on (Y on the results)")
+    c.file("DSMedic/settings.tmp", present=False)
+    c.file("DSMedic/outbox", present=False)  # opted out: nothing waits to be sent
+    c.report_saved()
+    c.section("More Tests", "PASS", "INFO")
+    c.number(r"Clock rate \.+ ([+-]?\d+) ppm", -60, 60)  # the clock chip and the CPU agree
+    c.durations_sane()
+    c.privacy()  # the IDs were hidden again before the report
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+EMU_FEEDBACK = "Hi from melonDS! 2 ideas: (a) more tests, (b) a faster scan?"
+EMU_FEEDBACK_SENT = EMU_FEEDBACK.replace(FW_NICK, "(hidden)")  # the console's nickname is hidden
+
+
+@scenario("pico_dslite_feedback", "DSMedic_Flashcart.nds", sim.card_pico,
+          desc="Send Feedback on the real ROM with no server: an idea typed with the stylus on the on-screen "
+               "keyboard (Shift, symbols; the console's nickname in it is hidden), the QR code for a GitHub "
+               "issue, then a copy saved through the card's FAT driver")
+def _(s):
+    s.boot().menu("feedback").until("Send Feedback").press("DOWN").press("A")
+    s.until("How is DS Medic?")
+    for _ in range(5):  # to "Skip the rating"
+        s.press("DOWN")
+    s.press("A").until("keyboard").shot("keyboard")
+    sim.kb_type(s, EMU_FEEDBACK).shot("typed")
+    sim.kb_tap(s, sim.KB_DONE)
+    s.until("ask3 Send Feedback").shot("review").press("A")
+    s.until("qr").shot("issue_qr").press("B")
+    s.until("ask Send Feedback").press("B")
+    s.until("ask3 Send Feedback").press("Y")
+    s.until("msg Feedback saved").shot("saved").press("A")
+    s.until("DS Medic")
+    s.exit()
+
+
+def _check(c):
+    c.exit_ok("powered off")
+    c.no_emulator_errors()
+    c.reached("keyboard", "ask3 Send Feedback", "qr", "ask Send Feedback", "msg Feedback saved", "ask Exit")
+    p = os.path.join(c.r.sd, "DSMedic", "feedback", "feedback_0001.txt")
+    f = open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else None
+    c.ok(f is not None, "DSMedic/feedback/feedback_0001.txt written")
+    if f:
+        c.ok(EMU_FEEDBACK_SENT in f, "every tap on the keyboard arrived: the message as typed, nickname hidden")
+        c.ok(EMU_FEEDBACK not in f, "the console's nickname is not in the copy's message")
+        for want in ("Kind: Idea", "Rating: not given", "Console: Nintendo DS Lite, DS mode", "Flashcart: ",
+                     "Test results: not included"):
+            c.ok(want in f, f"the copy holds {want!r}")
+    text = sim.decode_qr(c, "issue_qr")
+    if text is not None:
+        c.ok(text.startswith("https://github.com/snakeyfr/DSMedic/issues/new?title=Feedback%3A+Idea+"),
+             f"the QR code on the real ROM opens a new issue ({text[:80]!r})")
+        body = (urllib.parse.parse_qs(urllib.parse.urlsplit(text).query).get("body") or [""])[0]
+        c.ok(body.startswith(EMU_FEEDBACK_SENT + "\n\n---\n"), f"the issue body starts with the message ({body[:70]!r})")
+        c.ok(EMU_FEEDBACK not in body, "the console's nickname is not in the QR code's message")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -430,9 +529,9 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_repair_fat16", "DSMedic_Pico.nds", sd_image="fat16.img",
+@scenario("pico_dslite_repair_fat16", "DSMedic_Flashcart.nds", sd_image="fat16.img",
           sd_prep=lambda img: sim.card_faults(dict(sd=img), CARD_FAULTS["fat16"][0]),
-          desc="DSpico edition: the same on a FAT16 card with files (FAT copies differ, dirty flag, lost "
+          desc="Flashcart edition: the same on a FAT16 card with files (FAT copies differ, dirty flag, lost "
                "clusters); no file may change")
 def _(s):
     card_repairs(s, CARD_FAULTS["fat16"][2])
@@ -445,7 +544,7 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_repair_fw_clock", "DSMedic_Pico.nds", sim.card_pico, args=["--fw-bad-copy", "--rtc-reset"],
+@scenario("pico_dslite_repair_fw_clock", "DSMedic_Flashcart.nds", sim.card_pico, args=["--fw-bad-copy", "--rtc-reset"],
           desc="Repair Mode on the real firmware flash and clock chip (emulated): damaged settings copy rebuilt "
                "(after the L+R+A warning and a firmware backup), reset clock set, Stuck Pixel Fixer run")
 def _(s):
@@ -506,10 +605,14 @@ def run_one(sc, harness, romdir, outroot):
     if sc["sd_image"]:
         image = os.path.join(out, "card.img")
         subprocess.run(["cp", "--sparse=always", os.path.join(sim.IMG, sc["sd_image"]), image], check=True)
+        if sc["settings"] is not None:  # before the damage: mtools must not meet a damaged file system
+            image_put(image, "DSMedic/settings.ini", sc["settings"].encode(), out)
         if sc["sd_prep"]:
             sc["sd_prep"](image)
     else:
         sc["card"](sd)
+        if sc["settings"] is not None:
+            sim.put(sd, "DSMedic/settings.ini", sc["settings"].encode())
     s = sim.Script(basic=True)
     sc["script_fn"](s)
     script = os.path.join(out, "script.txt")
@@ -571,15 +674,36 @@ def check_files(image, lba, manifest, out):
         fo.write(f"ok {ok} bad {len(bad)}\n" + "".join(b + "\n" for b in bad))
 
 
-def inspect_image(image, sd, out, manifest=None):
-    """Copies the report and the repair log out of a card image (mtools),
-    checks the file system with fsck.fat (read-only) and, with a manifest,
-    that every file is unchanged."""
+def partition_of(image):
+    """First sector and length of the card image's file system."""
     with open(image, "rb") as f:
         mbr = f.read(512)
     lba, count = struct.unpack_from("<II", mbr, 0x1BE + 8)
     if mbr[510:512] != b"\x55\xaa" or mbr[0x1BE + 4] == 0:
         lba, count = 0, os.path.getsize(image) // 512  # no partition table
+    return lba, count
+
+
+def image_put(image, rel, data, out):
+    """Writes a file onto a card image (mtools), making its folders."""
+    img = f"{image}@@{partition_of(image)[0] * 512}"
+    parts = rel.split("/")
+    for i in range(1, len(parts)):
+        subprocess.run(["mmd", "-i", img, "::/" + "/".join(parts[:i])],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fails when it is there already
+    tmp = os.path.join(out, "put.tmp")
+    with open(tmp, "wb") as f:
+        f.write(data)
+    subprocess.run(["mcopy", "-o", "-i", img, tmp, "::/" + rel], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    os.remove(tmp)
+
+
+def inspect_image(image, sd, out, manifest=None):
+    """Copies the report and the repair log out of a card image (mtools),
+    checks the file system with fsck.fat (read-only) and, with a manifest,
+    that every file is unchanged."""
+    lba, count = partition_of(image)
     os.makedirs(os.path.join(sd, "DSMedic"), exist_ok=True)
     for name in ("DSMedic_Report.txt", "repair_log.txt"):
         subprocess.run(["mcopy", "-n", "-i", f"{image}@@{lba * 512}", "::/DSMedic/" + name,

@@ -28,6 +28,7 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.parse
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -122,12 +123,19 @@ def card_empty(root):
     pass
 
 
+def card_r4(root):
+    """An original R4 card: the R4 kernel's boot file and system folder, and a game folder."""
+    put(root, "_DS_MENU.DAT", bytes(range(256)) * 64)
+    put(root, "_system_/_sys_data/r4_icon.bmp", b"BM" + bytes(62))
+    put(root, "Games/Homebrew.nds", nds_image("HOMEBREW", "HBRW"))
+
+
 # ---------------------------------------------------------------------------
 # scripted user
 
-FULL_MENU = ["quick", "repair", "nand", "storage", "speed", "firmware", "power", "clock", "memory", "touch", "buttons",
-             "display", "audio", "cameras", "wifi", "network", "setup", "slots", "sysinfo", "report", "settings",
-             "about", "exit"]
+FULL_MENU = ["quick", "repair", "tools", "battery", "nand", "storage", "speed", "firmware", "power", "clock", "memory", "touch", "buttons",
+             "display", "audio", "cameras", "wifi", "network", "setup", "slots", "more", "sysinfo", "report", "diag",
+             "feedback", "settings", "about", "changelog", "updates", "exit"]
 BASIC_MENU = [m for m in FULL_MENU if m not in ("nand", "cameras")]
 TARGETS = [(x, y) for y in (24, 96, 167) for x in (24, 128, 231)]
 INFO_PAGES = ["i_console", "i_cpu", "i_fw", "i_wifi", "i_power", "i_clock", "i_storage", "i_nand", "i_slots",
@@ -135,9 +143,10 @@ INFO_PAGES = ["i_console", "i_cpu", "i_fw", "i_wifi", "i_power", "i_clock", "i_s
 
 
 class Script:
-    def __init__(self, basic):
+    def __init__(self, basic, dsi_dsmode=False):
         self.lines = []
-        self.menu_names = BASIC_MENU if basic else FULL_MENU
+        # a DSi in DS mode lists NAND Health and Cameras too, dimmed: A says why they can't run
+        self.menu_names = BASIC_MENU if basic and not dsi_dsmode else FULL_MENU
         self.basic = basic
 
     def add(self, *lines):
@@ -300,6 +309,22 @@ class Script:
         self.menu("exit").until("ask Exit").press("A")
         return self
 
+    # -- diagnostics ----------------------------------------------------------
+    def consent(self, key="A", shot="consent"):
+        """The question at the first start: A = OK, B = Opt out."""
+        return self.until("ask Diagnostics").shot(shot).press(key)
+
+    def upload_prompt(self, key, shot=None):
+        """"Upload info?" after a test: A = Upload, Y = Don't ask again, B = Not now."""
+        self.until("ask3 Upload info?")
+        if shot:
+            self.shot(shot)
+        return self.press(key)
+
+    def diag_button(self):
+        """The button below the main menu (SELECT)."""
+        return self.until("DS Medic").press("SELECT")
+
     def text(self):
         return "\n".join(self.lines) + "\n"
 
@@ -413,6 +438,32 @@ class Checker:
         found = any(re.search(r"^\d+_" + re.escape(name) + r"\.png$", s) for s in self.r.screens)
         return self.ok(found, f"screenshot {name}")
 
+    def shot_text(self, name, pattern, present=True, run=None):
+        """The text on the screens when shot `name` was taken (NNN_name.txt, lines joined).
+        run: the run to look in (default the last; c.r.first for the first start)."""
+        r = run or self.r
+        shots = [s for s in r.screens if re.search(r"^\d+_" + re.escape(name) + r"\.png$", s)]
+        body = ""
+        for fn in shots:
+            p = os.path.join(r.dir, fn[:-4] + ".txt")
+            if os.path.exists(p):
+                body += " ".join(re.sub(r"^\s*-?\d+,\s*-?\d+ ", "", line)
+                                 for line in open(p, encoding="utf-8", errors="replace")
+                                 if not line.startswith("[")) + "\n"
+        found = re.search(pattern, re.sub(r"\s+", " ", body), re.I) is not None
+        return self.ok(bool(shots) and found == present,
+                       f"shot {name} {'shows' if present else 'lacks'} /{pattern}/" + ("" if shots else " (no shot)"))
+
+    def accent(self, name, hue, tol=20, run=None):
+        """The main colour of the top screen in shot `name` has about this hue (degrees)."""
+        r = run or self.r
+        shots = [fn for fn in r.screens if re.search(r"^\d+_" + re.escape(name) + r"\.png$", fn)]
+        got = accent_hue(os.path.join(r.dir, shots[0])) if shots else None
+        near = got is not None and min(abs(got - hue), 360 - abs(got - hue)) <= tol
+        return self.ok(near, f"shot {name} is coloured hue {hue}" +
+                       (" (no shot)" if not shots else f" (measured {got:.0f})" if got is not None else
+                        " (no colour found)"))
+
     def no_clipped_text(self):
         p = os.path.join(self.r.dir, "clipped.txt")
         lines = open(p).read().splitlines() if os.path.exists(p) else []
@@ -458,17 +509,65 @@ class Checker:
 SCENARIOS = []
 
 
+# DSMedic/settings.ini of most scenarios: diagnostics already answered (off),
+# so the question at the first start and "Upload info?" stay out of the way.
+VERSION = re.search(r'DM_VERSION_STR "([^"]+)"', open(os.path.join(ROOT, "src", "core", "dm_common.h")).read()).group(1)
+# a card that has seen this version (no diagnostics question, no "What's new")
+SETTINGS_OFF = f"diagnostics=off\r\nask_after_tests=on\r\nlast_version={VERSION}\r\n"
+SERVER = "http://diag.example/dsmedic/"
+
+
 def scenario(name, edition, profile, card, sd="fat32_small.img", nand="dsinand.img", args=(), basic=False,
-             seed=None, desc="", writable=False, prep=None, args2=None):
+             seed=None, desc="", writable=False, prep=None, args2=None, settings=SETTINGS_OFF):
     """writable: the scenario works on copies of the disk images (repairs write to them).
     prep(ctx): makes faults in those copies or adds files to the card before the run.
-    args2: options of a second run on the same card and images (set "script2" on the scenario)."""
+    args2: options of a second run on the same card and images (set "script2" on the scenario).
+    settings: contents of DSMedic/settings.ini before the run (None: no file, a first start)."""
     def deco(fn):
         SCENARIOS.append(dict(name=name, edition=edition, profile=profile, card=card, sd=sd, nand=nand,
                               args=list(args), basic=basic, script_fn=fn, seed=seed, desc=desc,
-                              writable=writable, prep=prep, args2=None if args2 is None else list(args2)))
+                              writable=writable, prep=prep, args2=None if args2 is None else list(args2),
+                              settings=settings))
         return fn
     return deco
+
+
+def png_rows(path):
+    """Width, height and RGB rows of a simulator screenshot (8-bit RGB, filter 0)."""
+    data = open(path, "rb").read()
+    pos, w, h, idat = 8, 0, 0, b""
+    while pos + 8 <= len(data):
+        n, typ = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        if typ == b"IHDR":
+            w, h = struct.unpack(">II", body[:8])
+        elif typ == b"IDAT":
+            idat += body
+        pos += 12 + n
+    raw = zlib.decompress(idat)
+    stride = 1 + 3 * w
+    rows = [raw[y * stride:(y + 1) * stride] for y in range(h)]
+    assert all(r[0] == 0 for r in rows), "the simulator writes unfiltered rows"
+    return w, h, [r[1:] for r in rows]
+
+
+def accent_hue(path, y0=0, y1=192):
+    """The mean hue (degrees) of the strongly coloured pixels in rows y0..y1-1 (the top screen by
+    default), or None when there are too few."""
+    import colorsys
+    import math
+    w, h, rows = png_rows(path)
+    sx = sy = 0.0
+    n = 0
+    for y in range(y0, min(y1, h)):
+        row = rows[y]
+        for x in range(w):
+            hh, ss, vv = colorsys.rgb_to_hsv(row[3 * x] / 255, row[3 * x + 1] / 255, row[3 * x + 2] / 255)
+            if ss > 0.45 and vv > 0.45:
+                sx += math.cos(hh * 2 * math.pi)
+                sy += math.sin(hh * 2 * math.pi)
+                n += 1
+    return math.degrees(math.atan2(sy, sx)) % 360 if n >= 50 else None
 
 
 PRIVATE = [r"00:09:BF:12:34:56", r"DS Medic test unit", r"HomeNet", r"12345678", r"192\.168\.1\.50"]
@@ -515,6 +614,10 @@ def _check(c):
     c.text(r"TWiLight", "report")
     check_privacy(c, masked=True)
     c.text(r"00:09:BF:xx:xx:xx", "report")
+    # the DSi system version from the Version Data title, on two System Info pages
+    c.sec_text("Console", r"System version \.+ 1\.4\.5U$")
+    c.sec_text("Console", r"Serial \.+ TW\*{10} \(masked\)")
+    c.sec_text("Software", r"DSi System Menu \.+ 1\.4\.5U$")
     for n in ["quick_results", "report_saved", "sysinfo_console", "sysinfo_regs", "sysinfo_soft", "about"]:
         c.screen(n)
 
@@ -872,7 +975,8 @@ def _check(c):
     c.exit_ok()
     c.head("basic", 1)
     c.head("dsi_mode", 0)
-    c.ok(c.r.head.get("model") == "DSi/3DS", "model is the DSi/3DS family (%s)" % c.r.head.get("model"))
+    # DS mode has no serial number, but the firmware's Wi-Fi module byte (01, DWM-W015) only came in a DSi
+    c.ok(c.r.head.get("model") == "DSi", "model is a DSi (%s)" % c.r.head.get("model"))
     c.not_ran("nand")
     c.status("firmware", "PASS")
     c.status("clock", "PASS")
@@ -991,11 +1095,97 @@ def _(s):
 def _check(c):
     c.exit_ok()
     c.head("basic", 1)
-    # DS mode cannot tell a DSi from a 3DS for sure: DS Medic says "DSi/3DS family (DS mode)"
-    c.ok(c.r.head.get("model") == "DSi/3DS", "model is the DSi/3DS family (%s)" % c.r.head.get("model"))
+    # DS mode has no serial number, but the firmware's Wi-Fi module byte (01, DWM-W015) only came in a DSi
+    c.ok(c.r.head.get("model") == "DSi", "model is a DSi (%s)" % c.r.head.get("model"))
     c.status("setup", "PASS")
     c.not_ran("nand")
     c.text(r"DSpico")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# Other flashcarts: the Flashcart edition finds the card by its DLDI driver
+# and says what can't be done with it ("Use a supported card: ...")
+
+R4_DLDI = ["--dldi", "R4(DS) - Revolution for DS (v3)", "R4TF", "0x23"]
+
+
+# FC1 -----------------------------------------------------------------------
+@scenario("pico_dsi_dsmode_r4", "pico", "dsi-dsmode", card_r4, basic=True, args=R4_DLDI,
+          desc="An original R4 on a DSi (DS mode only): NAND Health and Cameras are listed dimmed and explain "
+               "which cards can; Setup Check names the card and finds the R4 kernel's files")
+def _(s):
+    s.boot()
+    s.menu("nand").until("msg NAND Health").shot("nand_not_possible").press("A")
+    s.menu("cameras").until("msg Cameras").press("A")
+    s.simple("setup", "setup", "setup_r4")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("nand_not_possible", r"Not possible on your Original R4 / M3 Simply")
+    c.shot_text("nand_not_possible", r"Use a supported card: a DSpico")
+    c.not_ran("nand")
+    c.not_ran("camera")
+    c.sec_text("Setup Check", r"Card \.+ Original R4 / M3 Simply")
+    c.sec_text("Setup Check", r"Driver \.+ R4\(DS\) - Revolution for DS \(v3\) \('R4TF'\)")
+    c.sec_text("Setup Check", r"Menu files \.+ _DS_MENU\.DAT, _system_/")
+    c.sec_text("Setup Check", r"Reports, repairs \.+ yes")
+    c.sec_text("Setup Check", r"NAND and cameras: not possible on this start")
+    c.sec_text("Setup Check", r"Pico Launcher", present=False)  # no DSpico checks on an R4
+    c.status("setup", "PASS", "INFO")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# FC2 -----------------------------------------------------------------------
+@scenario("pico_dslite_supercard", "pico", "dslite", card_r4, basic=True,
+          args=["--dldi", "SuperCard (SD Card)", "SCSD", "0x13"],
+          desc="A SuperCard in the GBA slot of a DS Lite: the GBA slot can't be tested while DS Medic runs from it")
+def _(s):
+    s.boot()
+    s.simple("slots", "slots", "slots_supercard")
+    s.simple("setup", "setup")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.sec_text("Slot-1 / Slot-2", r"GBA slot test: not possible with this card")
+    c.sec_text("Slot-1 / Slot-2", r"Use a supported card: a flashcart\s+for the DS game card slot")
+    c.sec_text("Slot-1 / Slot-2", r"Title \.+ DSMEDIC TEST", present=False)
+    c.sec_text("Setup Check", r"Card \.+ SuperCard \(slot-2\)")
+    c.sec_text("Setup Check", r"NAND, cameras \.+ not on a DS / DS Lite")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# FC3 -----------------------------------------------------------------------
+@scenario("pico_dslite_readonly", "pico", "dslite", card_r4, basic=True,
+          args=["--dldi", "NEO Flash MK5 (NAND Flash)", "MK5N", "0x21"],
+          desc="A card whose driver can only read: the report and the speed test say so instead of failing")
+def _(s):
+    s.boot()
+    s.menu("report").until("msg Report not saved").shot("report_not_saved").press("A")
+    s.until("DS Medic")
+    s.simple("speed", "speed")
+    s.simple("setup", "setup")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("report_not_saved", r"Neoflash MK5 \(NEO Flash MK5 \(NAND Flash\)\) can only read")
+    c.shot_text("report_not_saved", r"Use a supported card")
+    c.file("DSMedic/DSMedic_Report.txt", present=False)
+    c.sec_text("Storage Speed", r"Not possible on this card")
+    c.sec_text("Setup Check", r"Reports and repairs: not possible on this card")
+    c.sec_text("Setup Check", r"built-in flash")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -1083,6 +1273,15 @@ def nand_backup_prep(ctx):
     fake_nand_backup(ctx["nand"], os.path.join(ctx["card"], "nand_dsi_backup.bin"))
 
 
+TWLM_SETTINGS = b"[SRLOADER]\nTHEME = 0\n"  # as card_twl writes it
+
+
+def check_twlm_settings_kept(c):
+    p = os.path.join(c.r.card, "_nds", "TWiLightMenu", "settings.ini")
+    c.ok(open(p, "rb").read() == TWLM_SETTINGS, "TWiLight Menu++'s settings.ini is byte for byte as before")
+    c.file("DSMedic/twlm_settings.bak", present=False)
+
+
 def check_twlcfg_fixed(c):
     fi = FatImage(c.r.imgs["nand"], NAND_MAIN)
     a, b = fi.read_file("/shared1/TWLCFG0.dat"), fi.read_file("/shared1/TWLCFG1.dat")
@@ -1104,6 +1303,7 @@ def _(s):
     repair_open(s)
     s.until("warning strong").press("L+R+A")
     s.until("msg NAND backup found").shot("backup_found").press("A")
+    s.until("ask Boot protection").shot("boot_protection").press("A")
     s.until("ask Start the repair?").shot("confirm").press("A")
     s.until("msg Repaired", 200000).shot("repaired").press("A")
     s.until("repair list").shot("repair_list_after").press("UP").until("repair list").press("A")
@@ -1123,9 +1323,88 @@ def _check(c):
     c.card_text("DSMedic/repair_log.txt", r"TWLCFG1\.dat blank: repaired and verified", count=1)
     c.file("DSMedic/undo.jnl")
     check_twlcfg_fixed(c)
-    for n in ["repair_list", "repair_detail", "warning_nand", "warning_hint", "backup_found", "confirm", "repaired",
+    # boot protection: TWiLight Menu++ autorun during the repair, then its settings exactly as before
+    c.card_text("DSMedic/repair_log.txt", r"Boot protection: TWiLight Menu\+\+ autorun on for sd:/_nds/DSMedic\.nds",
+                count=1)
+    c.card_text("DSMedic/repair_log.txt", r"Boot protection: TWiLight Menu\+\+'s settings put back", count=1)
+    check_twlm_settings_kept(c)
+    c.shot_text("boot_protection", r"Hold B at power-on to skip it")
+    for n in ["repair_list", "repair_detail", "warning_nand", "warning_hint", "backup_found", "boot_protection",
+              "confirm", "repaired",
               "repair_list_after", "repair_log"]:
         c.screen(n)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R1b -----------------------------------------------------------------------
+@scenario("twl_repair_nand_powercut", "twl", "dsi", card_twl, nand="dsinand_unl.img", writable=True,
+          prep=nand_backup_prep, args=["--cut-power", "1"], args2=[],
+          desc="Boot protection: the power fails during a NAND repair while TWiLight Menu++'s autorun is on. The "
+               "next start undoes the repair, then puts TWiLight's settings back byte for byte")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    s.until("warning strong").press("L+R+A")
+    s.until("msg NAND backup found").press("A")
+    s.until("ask Boot protection").press("A")
+    s.until("ask Start the repair?").press("A")
+    return s.wait(2000)  # the power cut ends the run
+
+
+def _second(s):
+    s.until("ask Interrupted repair").shot("interrupted").press("A")
+    s.until("msg Repair undone").press("A")
+    s.until("msg Boot protection").shot("settings_back").press("A")
+    s.until("DS Medic")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.ok(c.r.first is not None and c.r.first.code == 3, "first run ends with the power cut (exit 3, got %s)" %
+         (c.r.first.code if c.r.first else None))
+    c.exit_ok()
+    c.image_unchanged("nand")
+    c.card_text("DSMedic/repair_log.txt", r"Interrupted repair undone", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"settings put back at start-up", count=1)
+    c.shot_text("settings_back", r"back as they were")
+    check_twlm_settings_kept(c)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R1c -----------------------------------------------------------------------
+@scenario("pico_dsi_repair_nand", "pico", "dsi", card_pico, nand="dsinand_unl.img", writable=True,
+          prep=nand_backup_prep,
+          desc="Flashcart edition in DSi mode: no TWiLight autorun from a flashcart, so boot protection is a "
+               "recommendation (Unlaunch is installed: hold A+B), then the NAND repair")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    s.until("warning strong").press("L+R+A")
+    s.until("msg NAND backup found").press("A")
+    s.until("msg Boot protection").shot("boot_advice").press("A")
+    s.until("ask Start the repair?").press("A")
+    s.until("msg Repaired", 200000).press("A")
+    s.until("repair list").press("B")
+    s.until("results").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("boot_advice", r"Unlaunch is installed")
+    c.shot_text("boot_advice", r"hold A and B while switching on")
+    c.card_text("DSMedic/repair_log.txt", r"repaired and verified", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"Boot protection", count=0)
+    check_twlcfg_fixed(c)
 
 
 SCENARIOS[-1]["check"] = _check
@@ -1142,6 +1421,7 @@ def _(s):
     s.until("warning strong").press("L+R+A")
     s.until("ask NAND backup needed").shot("backup_needed").press("A")
     s.until("msg NAND backup saved", 390000).shot("backup_saved").press("A")
+    s.until("ask Boot protection").press("B")  # Not now
     s.until("ask Start the repair?").press("A")
     s.until("msg Repaired", 200000).press("A")
     s.until("repair list").press("B")
@@ -1519,6 +1799,1695 @@ SCENARIOS[-1]["check"] = _check
 
 
 # ---------------------------------------------------------------------------
+# diagnostics: the question at the first start, "Upload info?", the button
+# below the main menu, the server's answers and the reports waiting on the card
+
+
+def uploads(run_dir):
+    """Requests the simulated diagnostics server received: [(head, body)], in order."""
+    out = []
+    names = [n for n in os.listdir(run_dir) if re.match(r"net_\d+\.txt$", n)] if os.path.isdir(run_dir) else []
+    for name in sorted(names, key=lambda n: int(re.findall(r"\d+", n)[0])):
+        raw = open(os.path.join(run_dir, name), "rb").read()
+        head, _, body = raw.partition(b"\r\n\r\n")
+        out.append((head.decode(errors="replace"), body))
+    return out
+
+
+def settings_of(c):
+    p = os.path.join(c.r.card, "DSMedic", "settings.ini")
+    return open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else ""
+
+
+DIAG_PRIVATE = PRIVATE + [r"192\.168\.1\.1\b", r"OldRouter", r"(?<!DS )Medic", r"Neighbour5G", r"CoffeeShop"]
+
+
+def check_payload(c, body, what, serial=None, mode="DSi", sysver=None, trigger=None):
+    """The report is JSON with the expected device facts and nothing private in it."""
+    try:
+        j = json.loads(body)
+    except Exception as e:  # not JSON
+        return c.ok(False, f"{what}: valid JSON ({e})")
+    c.ok(j.get("schema") == "dsmedic-diag/1", f"{what}: schema dsmedic-diag/1")
+    dev = j.get("device") or {}
+    c.ok(dev.get("serial") == serial, f"{what}: device.serial = {serial} (got {dev.get('serial')})")
+    c.ok(dev.get("mode") == mode, f"{what}: device.mode = {mode} (got {dev.get('mode')})")
+    if sysver is not None:
+        c.ok(dev.get("system_version") == sysver,
+             f"{what}: device.system_version = {sysver} (got {dev.get('system_version')})")
+    c.ok(re.fullmatch(r"[0-9A-F]{4}(-[0-9A-F]{4}){3}", dev.get("id") or "") is not None,
+         f"{what}: anonymous device ID ({dev.get('id')})")
+    if trigger:
+        got = (j.get("upload") or {}).get("trigger")
+        c.ok(got == trigger, f"{what}: upload.trigger = {trigger} (got {got})")
+    # nothing private: the console's own serial number is the one identifier sent
+    rest = dict(j, device={k: v for k, v in dev.items() if k != "serial"})
+    text = json.dumps(rest, ensure_ascii=False)
+    for p in DIAG_PRIVATE:
+        m = re.search(p, text)
+        c.ok(m is None, f"{what}: holds no /{p}/" + (f" (found '{text[max(0, m.start() - 30):m.end() + 30]}')"
+                                                     if m else ""))
+    return j
+
+
+def check_post(c, head, body, host="diag.example", path="/dsmedic/upload"):
+    c.ok(head.startswith(f"POST {path} HTTP/1.0"), f"request is POST {path} (got {head.splitlines()[0]})")
+    c.ok(f"\r\nHost: {host}\r\n" in head + "\r\n", f"Host: {host}")
+    c.ok("Content-Type: application/json" in head, "Content-Type: application/json")
+    m = re.search(r"Content-Length: (\d+)", head)
+    c.ok(m and int(m.group(1)) == len(body), f"Content-Length matches the body ({len(body)} bytes)")
+    c.ok("User-Agent: DSMedic/" in head, "User-Agent names DS Medic")
+
+
+def decode_qr(c, name):
+    """Reads the QR code in a screenshot with zxing-cpp when it is installed."""
+    try:
+        import zxingcpp
+        from PIL import Image
+    except ImportError:
+        return None
+    shots = [n for n in c.r.screens if re.search(r"^\d+_" + re.escape(name) + r"\.png$", n)]
+    if not shots:
+        return ""
+    img = Image.open(os.path.join(c.r.dir, shots[0])).convert("L")
+    res = zxingcpp.read_barcodes(img)
+    return res[0].text if res else ""
+
+
+# D1 ------------------------------------------------------------------------
+@scenario("twl_diag_first_start", "twl", "dsi", card_twl, settings=None,
+          desc="First start: the diagnostics question (OK), \"Upload info?\" after a test with no server set "
+               "(the report waits on the card), the button below the menu, View data and the QR code")
+def _(s):
+    s.consent("A").until("DS Medic").shot("main_menu_button")
+    s.simple("firmware", "firmware").upload_prompt("A", "upload_prompt")
+    s.until("msg Report saved").shot("report_saved_no_server").press("A")
+    s.diag_button().until("ask Send Diagnostics").shot("send_confirm").press("Y")
+    s.until("data").shot("view_data").press("DOWN", 40).shot("view_data_2").press("B")
+    s.until("ask Send Diagnostics").press("X").until("qr").shot("qr_code").press("B")
+    s.until("ask Send Diagnostics").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    st = settings_of(c)
+    c.ok("diagnostics=on" in st, "settings.ini: diagnostics=on")
+    c.ok(re.search(r"device_secret=[0-9a-f]{32}", st), "settings.ini: a random device secret")
+    c.file("DSMedic/outbox/report_00001.json")
+    c.card_text("DSMedic/diag_log.txt", r"report_00001\.json saved, not sent \(no server set\)")
+    body = open(os.path.join(c.r.card, "DSMedic", "outbox", "report_00001.json"), "rb").read() \
+        if os.path.exists(os.path.join(c.r.card, "DSMedic", "outbox", "report_00001.json")) else b"{}"
+    j = check_payload(c, body, "queued report", serial="TW1234567890", sysver="1.4.5U",
+                      trigger="after-test:firmware")
+    if isinstance(j, dict):
+        ids = [r.get("id") for r in j.get("results", [])]
+        c.ok(ids == ["firmware"], f"queued report holds the firmware results only (got {ids})")
+    c.ok(not uploads(c.r.dir), "nothing was sent (no server set)")
+    for n in ["consent", "main_menu_button", "upload_prompt", "report_saved_no_server", "send_confirm", "view_data",
+              "qr_code"]:
+        c.screen(n)
+    text = decode_qr(c, "qr_code")
+    if text is not None:
+        c.ok(text.startswith("DS Medic ") and "Serial TW1234567890" in text and "1.4.5U" in text,
+             f"the QR code reads back as the summary ({text[:60]!r})")
+        c.ok(not re.search(r"HomeNet|00:09:BF|192\.168", text), "the QR summary holds nothing private")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# D2 ------------------------------------------------------------------------
+@scenario("twl_diag_upload", "twl", "dsi", card_twl,
+          settings=f"diagnostics=on\r\nask_after_tests=on\r\nserver={SERVER}\r\n",
+          desc="Diagnostics on with a server: Quick Check, \"Upload info?\" -> Upload, then Send Device "
+               "Diagnostics Info from the menu; checks the requests and the privacy of the data")
+def _(s):
+    s.boot().quick_check()
+    s.press("B").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
+    s.menu("diag").until("ask Send Diagnostics").press("A")
+    s.until("msg Diagnostics sent", 20000).press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    req = uploads(c.r.dir)
+    c.ok(len(req) == 2, f"two reports sent (got {len(req)})")
+    devids = set()
+    for i, (head, body) in enumerate(req[:2]):
+        check_post(c, head, body)
+        j = check_payload(c, body, f"report {i + 1}", serial="TW1234567890", sysver="1.4.5U",
+                          trigger="after-test:quick" if i == 0 else "menu")
+        if isinstance(j, dict):
+            devids.add((j.get("device") or {}).get("id"))
+            ids = {r.get("id") for r in j.get("results", [])}
+            c.ok({"nand", "firmware", "storage", "power", "clock", "memory"} <= ids,
+                 f"report {i + 1} holds the Quick Check results ({sorted(ids)})")
+            c.ok(isinstance((j.get("overall") or {}).get("score"), int), f"report {i + 1} has the health score")
+    c.ok(len(devids) == 1, "the same device ID in both reports")
+    st = settings_of(c)
+    c.ok("uploads=2" in st, "settings.ini counts 2 uploads")
+    c.ok(not os.listdir(os.path.join(c.r.card, "DSMedic", "outbox")) if os.path.isdir(
+        os.path.join(c.r.card, "DSMedic", "outbox")) else True, "no report left waiting")
+    c.file("DSMedic/diagnostics_last.json")
+    c.card_text("DSMedic/diag_log.txt", r"upload ID SIM-0001")
+    c.screen("sent")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# D3 ------------------------------------------------------------------------
+@scenario("twl_diag_server_down", "twl", "dsi", card_twl,
+          settings=f"diagnostics=on\r\nask_after_tests=on\r\nserver={SERVER}\r\n", args=["--server-fail"],
+          args2=[], desc="The server does not answer: the report waits on the card; at the next start it is "
+                         "sent together with the new one")
+def _(s):
+    s.boot().simple("clock", "clock").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("not_sent").press("A")
+    return s.exit()
+
+
+def _second(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).shot("sent_both").press("A")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    first = uploads(c.r.first.dir) if c.r.first else []
+    c.ok(len(first) == 1, f"first start: one attempt (got {len(first)})")
+    c.ok(c.r.first and "not sent: The diagnostics server did not answer" in open(
+        os.path.join(c.r.card, "DSMedic", "diag_log.txt")).read(), "the log says the server did not answer")
+    req = uploads(c.r.dir)
+    c.ok(len(req) == 2, f"second start: the waiting report and the new one sent (got {len(req)})")
+    trig = [(json.loads(b).get("upload") or {}).get("trigger") for _, b in req if b.startswith(b"{")]
+    c.ok(trig == ["after-test:clock", "after-test:firmware"], f"oldest first (got {trig})")
+    c.ok(not os.listdir(os.path.join(c.r.card, "DSMedic", "outbox")), "no report left waiting")
+    c.screen("sent_both")
+    c.ok(any("not_sent" in n for n in c.r.first.screens) if c.r.first else False, "screenshot not_sent")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# D4 ------------------------------------------------------------------------
+@scenario("pico_dslite_diag_optout", "pico", "dslite", card_pico, basic=True,
+          settings="server=http://192.168.1.20:8080/dsm/\r\n",
+          desc="DS Lite, first start: Opt out. No \"Upload info?\" after tests; the button still sends one "
+               "report when asked (send once), nothing is queued")
+def _(s):
+    s.until("msg Basic Health Check").press("A")
+    s.consent("B", "consent_dslite").until("DS Medic")
+    s.simple("firmware", "firmware")
+    s.diag_button().until("ask3 Send Diagnostics").shot("optout_send").press("A")
+    s.until("ask Send Diagnostics").press("A")
+    s.until("msg Diagnostics sent", 20000).shot("sent_once").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    st = settings_of(c)
+    c.ok("diagnostics=off" in st, "settings.ini: diagnostics=off")
+    req = uploads(c.r.dir)
+    c.ok(len(req) == 1, f"one report sent (got {len(req)})")
+    if req:
+        check_post(c, req[0][0], req[0][1], host="192.168.1.20:8080", path="/dsm/upload")
+        j = check_payload(c, req[0][1], "report", serial=None, mode="DS", trigger="menu")
+        if isinstance(j, dict):
+            c.ok((j.get("device") or {}).get("basic") is True, "device.basic = true")
+    c.ok(not os.path.isdir(os.path.join(c.r.card, "DSMedic", "outbox")) or
+         not os.listdir(os.path.join(c.r.card, "DSMedic", "outbox")), "nothing queued")
+    c.file("DSMedic/diagnostics_report.json")
+    for n in ["consent_dslite", "optout_send", "sent_once"]:
+        c.screen(n)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# D5 ------------------------------------------------------------------------
+@scenario("twl_diag_settings", "twl", "dsi", card_twl,
+          settings="diagnostics=on\r\nask_after_tests=on\r\n",
+          desc="\"Don't ask again\", then Settings: Diagnostics details and turning diagnostics off (the waiting "
+               "report is deleted)")
+def _(s):
+    s.boot().simple("clock", "clock").upload_prompt("B")          # Not now
+    s.simple("firmware", "firmware").upload_prompt("Y", "dont_ask")  # Don't ask again
+    s.until("msg Upload info?").press("A")
+    s.simple("clock", "clock")                                     # no question now
+    s.menu("diag").until("ask Send Diagnostics").press("A")      # no server: queued
+    s.until("msg Report saved").press("A")
+    s.menu("settings").until("Settings")
+    for _ in range(5):
+        s.press("DOWN")
+    s.press("A").until("msg Diagnostics details").shot("diag_details").press("A")
+    s.until("Settings").press("UP").press("UP").press("A")        # Diagnostics: ON -> OFF
+    s.until("msg Diagnostics").shot("diag_off").press("A")
+    s.until("Settings").shot("settings_diag_off").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    st = settings_of(c)
+    c.ok("diagnostics=off" in st, "settings.ini: diagnostics=off")
+    c.ok("ask_after_tests=off" in st, "settings.ini: ask_after_tests=off")
+    c.ok("reports=1" in st, "one report was made")
+    out = os.path.join(c.r.card, "DSMedic", "outbox")
+    c.ok(not os.path.isdir(out) or not os.listdir(out), "the waiting report was deleted")
+    c.ok(not uploads(c.r.dir), "nothing was sent")
+    for n in ["dont_ask", "diag_details", "diag_off", "settings_diag_off"]:
+        c.screen(n)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# What's new after an update, and the changelog
+
+# W1 ------------------------------------------------------------------------
+@scenario("twl_whats_new", "twl", "dsi", card_twl,
+          settings="diagnostics=off\r\nask_after_tests=on\r\nlast_version=1.1.0\r\n",
+          desc="Updated from 1.1.0: \"What's new\" once at the start, then the changelog from the menu")
+def _(s):
+    s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
+    s.until("DS Medic").menu("changelog")
+    s.until("changelog").shot("changelog")
+    for _ in range(8):  # to the last page (paging stops there)
+        s.press("RIGHT")
+    s.shot("changelog_2").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("whats_new", r"Diagnostics you control")
+    c.shot_text("whats_new", r"What's New / Changelog in the menu")
+    c.shot_text("changelog", r"Version " + re.escape(VERSION) + r", this one")
+    c.shot_text("changelog", r"Upload info\?")
+    c.shot_text("changelog_2", r"Version 1\.0\.0 \(December 2026\)")
+    st = settings_of(c)
+    c.ok("last_version=" + VERSION in st, f"settings.ini: last_version={VERSION}")
+    c.ok("diagnostics=off" in st, "settings.ini keeps diagnostics=off")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# W2 ------------------------------------------------------------------------
+@scenario("pico_dslite_update_from_110", "pico", "dslite", card_pico, basic=True, settings=None,
+          prep=lambda ctx: put(ctx["card"], "DSMedic/DSMedic_Report.txt", b"DS Medic 1.1.0 report\r\n"),
+          desc="Updated from 1.1.0, which had no settings file: the diagnostics question, then \"What's new\"; "
+               "the next start shows neither")
+def _(s):
+    s.until("msg Basic Health Check").press("A")
+    s.until("ask Diagnostics").press("B")
+    s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
+    s.until("DS Medic").shot("main_menu")
+    return s.exit()
+
+
+def _second(s):
+    s.boot()
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+SCENARIOS[-1]["args2"] = []
+
+
+def _check(c):
+    c.exit_ok()
+    c.ok(c.r.first is not None and any("whats_new" in n for n in c.r.first.screens), "first start: What's new")
+    c.ok(not any("whats_new" in n for n in c.r.screens), "second start: no What's new")
+    st = settings_of(c)
+    c.ok("diagnostics=off" in st and "last_version=" + VERSION in st, "settings.ini: opted out, version noted")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# Colour themes: the console's favourite colour by default (blue in the
+# simulator's firmware), or a fixed theme chosen in Settings
+
+# T1 ------------------------------------------------------------------------
+@scenario("twl_themes", "twl", "dsi", card_twl, args=("--snap-all",),
+          desc="Colours: the console's favourite colour (blue) from the first frame, then Settings > Colours to "
+               "pink and on to green; the next start is green from the first frame")
+def _(s):
+    s.boot()
+    s.menu("settings").until("Settings")
+    for _ in range(6):
+        s.press("DOWN")
+    s.shot("colours_console").press("A").until("Settings").shot("colours_pink")
+    for _ in range(4):
+        s.press("A").until("Settings")
+    s.shot("colours_green").press("B")
+    return s.exit()
+
+
+def _second(s):
+    s.boot()
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+SCENARIOS[-1]["args2"] = ["--snap-all"]
+
+
+def _check(c):
+    c.exit_ok()
+    first = c.r.first
+    # --snap-all keeps every new screen: "splash" is the first frame, before the console is identified
+    c.shot_text("splash", r"Identifying your console", run=first)
+    c.accent("splash", 218, run=first)
+    c.accent("main_menu", 218, run=first)
+    c.shot_text("colours_console", r"Colours: Console colour \(Blue\)", run=first)
+    c.accent("colours_pink", 331, run=first)
+    c.shot_text("colours_pink", r"Colours: Pink \(classic\)", run=first)
+    c.accent("colours_green", 135, run=first)
+    c.shot_text("colours_green", r"Colours: Green", run=first)
+    c.ok("theme=green" in settings_of(c), "settings.ini: theme=green")
+    c.shot_text("splash", r"Identifying your console")
+    c.accent("splash", 135)
+    c.accent("main_menu", 135)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# Online fixes: Repair Mode's tips come from a fixes list (built in, or
+# downloaded from the DS Medic server with "Check online for fixes")
+
+FIXES_ONLINE = os.path.join(HERE, "fixes_online.txt")
+SETTINGS_SERVER = SETTINGS_OFF + f"server={SERVER}\r\n"
+
+
+def repair_from_menu(s):
+    """Main menu -> Repair Mode with no results yet: run the Quick Check, read the intro."""
+    s.menu("repair").until("ask Repair Mode").press("A")
+    s.until("msg Repair Mode", 200000).press("A")
+    return s.until("repair list")
+
+
+def online_check(s, detail_shot, result, result_shot):
+    """From the first item of the Repair Mode list: "Check online for fixes" (fourth from the end, before
+    Install tools, Run the checks again and Repair log)."""
+    s.press("UP").press("UP").press("UP").press("UP").press("A").until("repair detail").shot(detail_shot).press("A")
+    s.until(f"msg {result}", 20000).shot(result_shot).press("A")
+    s.until("repair list")
+    return s.press("DOWN").press("DOWN").press("DOWN").press("DOWN")  # back to the first item
+
+
+def check_fixes_get(c, req, what):
+    head, body = req
+    c.ok(head.startswith("GET /dsmedic/fixes.txt HTTP/1.0\r\n"), f"{what}: GET <server>fixes.txt over HTTP/1.0")
+    c.ok("\r\nHost: diag.example\r\n" in head + "\r\n", f"{what}: Host header")
+    c.ok(re.search(r"\r\nUser-Agent: DSMedic/\d+\.\d+\.\d+ \(Nintendo DS\)", head) is not None,
+         f"{what}: User-Agent is the app version only")
+    c.ok(not body, f"{what}: nothing sent in the body")
+    # the request line (/dsmedic/...) and "DSMedic/1.x" are not the nickname "Medic"
+    rest = re.sub(r"\r\nUser-Agent: [^\r]*", "", head.split("\r\n", 1)[-1])
+    leaks = [p for p in DIAG_PRIVATE + [r"TW\d{10}", r"Cookie", r"device"] if re.search(p, rest, re.I)]
+    c.ok(not leaks, f"{what}: nothing private in the request ({leaks})")
+
+
+# F1 ------------------------------------------------------------------------
+@scenario("twl_fixes_online", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, args=["--fixes", FIXES_ONLINE],
+          args2=[], desc="Check online for fixes: the downloaded list replaces the built-in tip, is kept in "
+                         "DSMedic/fixes.txt and is still used at the next start when the server has no list")
+def _(s):
+    s.boot()
+    repair_from_menu(s).press("A").until("repair detail").shot("tip_builtin").press("B")
+    s.until("repair list")
+    online_check(s, "online_detail", "Fixes list updated", "online_updated")
+    s.until("repair list").shot("list_after").press("A").until("repair detail").shot("tip_online").press("B")
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+def _second(s):
+    s.boot()
+    repair_from_menu(s).press("A").until("repair detail").shot("tip_cached").press("B")
+    s.until("repair list")
+    online_check(s, "online_detail_cached", "Not updated", "online_404")
+    s.until("repair list").press("A").until("repair detail").shot("tip_still_cached").press("B")
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    first = c.r.first
+    c.ok(first is not None, "first start ran")
+    if not first:
+        return
+    # before: the built-in tip for this warning
+    c.shot_text("tip_builtin", r"FAT32 volume with only \d+ clusters", run=first)
+    c.shot_text("tip_builtin", r"Check the card on a PC", run=first)
+    c.shot_text("online_detail", r"Downloads the newest fixes list from the DS Medic server", run=first)
+    c.shot_text("online_detail", r"In use: the built-in list \(\d+ tips, updated 20\d\d-\d\d-\d\d\)", run=first)
+    c.shot_text("online_detail", r"A: Check", run=first)
+    c.shot_text("online_updated", r"Downloaded 1 tip \(list updated 2027-01-15\)", run=first)
+    c.shot_text("online_updated", r"A copy is kept in DSMedic/fixes.txt", run=first)
+    # after: the online tip, also at the next start (from the copy on the card)
+    for shot, run in (("tip_online", first), ("tip_cached", None), ("tip_still_cached", None)):
+        c.shot_text(shot, r"Online tip: small FAT32 volume", run=run)
+        c.shot_text(shot, r"This advice came from the online fixes list\.", run=run)
+        c.shot_text(shot, r"Check the card on a PC", present=False, run=run)
+    c.shot_text("online_detail_cached", r"the downloaded list \(1 tip, updated 2027-01-15\) and the built-in list")
+    c.shot_text("online_404", r"The server has no fixes list \(fixes.txt\) yet")
+    c.shot_text("online_404", r"The tips use the list they had")
+    saved = os.path.join(c.r.card, "DSMedic", "fixes.txt")
+    c.ok(os.path.exists(saved) and open(saved, "rb").read() == open(FIXES_ONLINE, "rb").read(),
+         "DSMedic/fixes.txt is the downloaded list, byte for byte")
+    c.file("DSMedic/fixes.tmp", present=False)
+    r1, r2 = uploads(first.dir), uploads(c.r.dir)
+    c.ok(len(r1) == 1 and len(r2) == 1, f"one request per start (got {len(r1)} and {len(r2)})")
+    for i, req in enumerate(r1[:1] + r2[:1]):
+        check_fixes_get(c, req, f"start {i + 1}")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F2 ------------------------------------------------------------------------
+@scenario("pico_fixes_no_server", "pico", "dslite", card_pico, basic=True,
+          desc="Check online for fixes with no server set up: a message explains it, nothing is sent, the "
+               "built-in tips stay")
+def _(s):
+    s.boot()
+    repair_from_menu(s)
+    s.press("UP").press("UP").press("UP").press("UP").press("A").until("repair detail").shot("online_detail")
+    s.press("A").until("msg Online fixes").shot("no_server").press("A")
+    s.until("repair list").press("B")
+    s.menu("tools").until("msg Install Tools").shot("tools_no_server").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("no_server", r"No DS Medic server is set up")
+    c.shot_text("no_server", r"server=http://\.\.\. to DSMedic/settings.ini")
+    c.shot_text("tools_no_server", r"No DS Medic server is set up in this copy of DS Medic")
+    c.shot_text("tools_no_server", r"tools/diag_server.py")
+    c.ok(not uploads(c.r.dir), "nothing was sent")
+    c.file("DSMedic/fixes.txt", present=False)
+    c.file("DSMedic/install_log.txt", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F3 ------------------------------------------------------------------------
+@scenario("twl_fixes_cut", "twl", "dsi", card_twl, settings=SETTINGS_SERVER,
+          args=["--fixes", os.path.join(ROOT, "tools", "fixes.txt"), "--fixes-cut"],
+          args2=["--fixes", os.path.join(HERE, "not_fixes.html")],
+          desc="The fixes list download stops halfway, then the server sends something that is not a fixes "
+               "list: nothing is replaced either time")
+def _(s):
+    s.boot()
+    repair_from_menu(s)
+    online_check(s, "online_detail", "Not updated", "cut_off")
+    s.until("repair list").press("A").until("repair detail").shot("tip_builtin").press("B")
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+def _second(s):
+    s.boot()
+    repair_from_menu(s)
+    online_check(s, "online_detail", "Not updated", "not_a_list")
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("cut_off", r"The download was cut off", run=c.r.first)
+    c.shot_text("tip_builtin", r"Check the card on a PC", run=c.r.first)
+    c.shot_text("not_a_list", r"The server's answer is not a fixes list")
+    c.file("DSMedic/fixes.txt", present=False)
+    c.file("DSMedic/fixes.tmp", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# Battery Health Test
+
+
+def battery_test(s, charger="plug", shots=True):
+    """The guided test from the main menu. charger: "plug" (plugged in when asked), "dead" (the user says it is
+    plugged in, the console never sees it), "skip"."""
+    s.menu("battery").until("ask Battery Health Test")
+    if shots:
+        s.shot("bh_intro")
+    s.press("A").until("1/4")
+    if shots:
+        s.shot("bh_rest")
+    s.until("2/4", 5000)
+    if shots:
+        s.wait(120).shot("bh_load")
+    s.until("3/4", 10000).until("ask Charger test", 5000)
+    if charger == "skip":
+        s.press("B")
+    else:
+        s.press("A").until("Waiting for the charger")
+        if charger == "plug":
+            s.wait(90).add("charger on")
+        else:
+            s.until("ask Charger test", 3000).press("A")
+    s.until("msg Battery health", 3000).shot("bh_verdict").press("A")
+    return s.until("power").shot("bh_power").press("B")
+
+
+# BH1 -----------------------------------------------------------------------
+@scenario("twl_battery_health", "twl", "dsi", card_twl, seed={"DSMedic/battery_log.csv": "healthy"},
+          desc="Battery Health Test on a DSi with a healthy battery: steady under load, the charger is seen, and "
+               "the verdict uses the runtime test on the card too")
+def _(s):
+    s.boot()
+    battery_test(s)
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.status("power", "PASS", "INFO")
+    c.sec_text("Battery & Power", r"Holds its voltage under load")
+    c.sec_text("Battery & Power", r"Under load \.+ 4/4 bars \(60 s")
+    c.sec_text("Battery & Power", r"The console sees the charger")
+    c.sec_text("Battery & Power", r"Battery health: Good \(load and runtime tests\)")
+    c.shot_text("bh_load", r"Step 2: under load")
+    c.shot_text("bh_verdict", r"Battery health.*Good.*charge held steady.*sees the charger")
+    c.shot_text("bh_verdict", r"Capacity about \d+% of new")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# BH2 -----------------------------------------------------------------------
+@scenario("pico_dslite_battery_worn", "pico", "dslite", card_pico, basic=True, args=["--battery-sag", "1"],
+          desc="Battery Health Test on a DS Lite whose battery shows LOW under load and HIGH again at rest, and "
+               "whose charge port does not see the charger")
+def _(s):
+    s.boot()
+    battery_test(s, charger="dead")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.status("power", "FAIL")
+    c.sec_text("Battery & Power", r"At rest \.+ HIGH")
+    c.sec_text("Battery & Power", r"Under load \.+ LOW")
+    c.sec_text("Battery & Power", r"Shows LOW under load, HIGH again at rest")
+    c.sec_text("Battery & Power", r"The console did not see the charger")
+    c.sec_text("Battery & Power", r"Battery health: Worn \(load test only\)")
+    c.shot_text("bh_verdict", r"Worn.*came back at rest.*did NOT see the charger")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# BH3 -----------------------------------------------------------------------
+@scenario("twl_battery_low_charging", "twl", "dsi", card_twl, args=["--battery", "0x83"],
+          desc="Battery Health Test with an almost empty battery on the charger that stays in: no verdict on the "
+               "battery, the charger counts as seen")
+def _(s):
+    s.boot().menu("battery").until("ask Battery Health Test").press("A")
+    s.until("ask Battery Health Test").shot("bh_unplug").press("B")  # keep the charger in
+    s.until("1/4").until("3/4", 10000)
+    s.until("msg Battery health", 3000).shot("bh_verdict").press("A")
+    s.until("power").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("bh_unplug", r"Unplug the charger first")
+    c.sec_text("Battery & Power", r"The charger was in, so the load test could not judge the battery")
+    c.sec_text("Battery & Power", r"The console sees the charger")
+    c.sec_text("Battery & Power", r"Battery health: not known yet")
+    c.shot_text("bh_verdict", r"Unknown.*charger stayed in")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# More Tests and the macOS junk files repair
+
+APPLEDOUBLE = b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        " + bytes(4070)
+DS_STORE = b"\x00\x00\x00\x01Bud1" + bytes(6136)
+
+
+def card_twl_junk(root):
+    """A TWiLight Menu++ card a Mac has written to: ._ files, .DS_Store files and the Trash and Spotlight
+    folders, plus two look-alikes that must stay."""
+    card_twl(root)
+    put(root, "._BOOT.NDS", APPLEDOUBLE)
+    put(root, "roms/nds/._Homebrew.nds", APPLEDOUBLE)
+    put(root, ".DS_Store", DS_STORE)
+    put(root, "roms/.DS_Store", DS_STORE)
+    put(root, ".Trashes/501/old.nds", b"x" * 100)
+    put(root, ".fseventsd/fseventsd-uuid", b"abc")
+    put(root, "roms/nds/._notes.txt", b"a file whose name starts with ._ but is not a resource fork")
+    put(root, "roms/.Trashes/keep.txt", b"not at the root of the card")
+
+
+def more_open(s, index):
+    """More Tests menu -> item (the cursor is kept between visits)."""
+    s.until("More Tests")
+    for _ in range(index):
+        s.press("DOWN")
+    return s.press("A")
+
+
+# MT1 -----------------------------------------------------------------------
+@scenario("twl_more_tests", "twl", "dsi", card_twl, args=["--rtc-drift", "400", "--speaker-dead", "right"],
+          desc="More Tests on a DSi whose clock runs 400 ppm fast and whose right speaker is dead: clock accuracy "
+               "(1 minute), the speaker and microphone auto test, the stability test (1 minute) and the hinge "
+               "cable test (a screen flickered)")
+def _(s):
+    s.boot().menu("more").until("More Tests").shot("more_menu")
+    s.press("A").until("ask3 Clock Accuracy").shot("clock_ask").press("A")
+    s.until("work").wait(300).shot("clock_running")
+    s.until("extra", 20000).shot("clock_result").press("B")
+    more_open(s, 1).until("ask Speaker & Mic Auto Test").press("A")
+    s.until("Left speaker").wait(30).shot("loop_left")
+    s.until("extra", 2000).shot("loop_result").press("B")
+    more_open(s, 1).until("ask3 Stability Test").press("A")
+    s.until("Stability Test").wait(400).shot("stability_running")
+    s.until("extra", 20000).shot("stability_result").press("B")
+    more_open(s, 1).until("ask Hinge Cable Test").press("A")
+    s.until("Hinge Cable Test").wait(30).shot("hinge_bars").press("A")
+    s.until("ask3 Hinge Cable Test").press("Y")
+    s.until("extra").shot("more_results").press("B")
+    more_open(s, 1).until("extra").shot("results_item").press("B")
+    s.until("More Tests").press("B")
+    s.until("DS Medic").shot("main_after")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.status("extra", "FAIL")
+    c.sec_text("More Tests", r"Clock rate \.+ \+(39[6-9]|40[0-4]) ppm")
+    c.sec_text("More Tests", r"Clock gains about 35 s a day")
+    c.sec_text("More Tests", r"Timed for \.+ 60 s")
+    c.sec_text("More Tests", r"Only the left speaker reached the microphone")
+    c.sec_text("More Tests", r"Right speaker \.+ level \d+ \(not heard\)")
+    c.sec_text("More Tests", r"No errors under full load")
+    c.sec_text("More Tests", r"Ran for \.+ 1 min 00 s")
+    c.sec_text("More Tests", r"A screen flickered while the lid moved")
+    c.sec_text("More Tests", r"Temperature", present=False)  # DSi mode: no reading
+    c.shot_text("clock_running", r"Timing the clock: \d+ s left")
+    c.shot_text("stability_running", r"rounds over 2048 KB")
+    c.shot_text("results_item", r"Clock accuracy.*Clock rate \+(39[6-9]|40[0-4]) ppm Per day.*Speakers to microphone")
+    c.shot_text("main_after", r"More Tests")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# MT2 -----------------------------------------------------------------------
+@scenario("pico_dslite_more_tests", "pico", "dslite", card_pico, basic=True, args=["--rtc-drift", "-900"],
+          desc="More Tests on a DS Lite (DS mode): a clock 900 ppm slow fails, both speakers work, the stability "
+               "test shows the temperature; Repair Mode then has tips for the clock and the hinge")
+def _(s):
+    s.boot().menu("more")
+    s.until("More Tests").press("A").until("ask3 Clock Accuracy").press("A")
+    s.until("extra", 20000).press("B")
+    more_open(s, 1).until("ask Speaker & Mic Auto Test").press("A")
+    s.until("extra", 2000).press("B")
+    more_open(s, 1).until("ask3 Stability Test").press("A")
+    s.until("Stability Test").wait(200).press("B")  # stopped early: too short to tell
+    s.until("extra", 2000).shot("stability_stopped").press("B")
+    more_open(s, 1).until("ask Hinge Cable Test").press("A")
+    s.until("Hinge Cable Test").press("A").until("ask3 Hinge Cable Test").press("A")
+    s.until("extra").shot("more_results").press("B")
+    s.until("More Tests").press("B")
+    s.menu("repair").until("msg Repair Mode").press("A")
+    s.until("repair list").shot("repair_list").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.status("extra", "FAIL")
+    c.sec_text("More Tests", r"Clock rate \.+ -(89[6-9]|90[0-4]) ppm")
+    c.sec_text("More Tests", r"Clock loses 78 s a day: far off")
+    c.sec_text("More Tests", r"Per month \.+ loses about 3[89] min")
+    c.sec_text("More Tests", r"Both speakers and the microphone work")
+    c.sec_text("More Tests", r"too short to tell")
+    c.sec_text("More Tests", r"Both screens stayed steady while the lid moved")
+    c.shot_text("repair_list", r"Clock loses 78 s a day")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# MT3 -----------------------------------------------------------------------
+@scenario("twl_junk_repair", "twl", "dsi", card_twl_junk,
+          desc="The storage check finds the macOS junk files a Mac left (and not the look-alikes); Repair Mode "
+               "moves them to DSMedic/Junk with a list, and the check then finds none")
+def _(s):
+    s.boot().menu("storage").until("storage", 200000)
+    for _ in range(12):
+        s.press("DOWN")
+    s.shot("storage_junk").press("B")
+    s.menu("repair")
+    s.until("msg Repair Mode", 200000).shot("junk_intro").press("A")
+    s.until("repair list").shot("junk_list")
+    s.press("A").until("repair detail").shot("junk_detail").press("A")
+    s.until("ask Move junk files").shot("junk_ask").press("A")
+    s.until("msg Repaired", 200000).shot("junk_done").press("A")
+    s.until("repair list").shot("junk_list_after").press("B")
+    s.simple("storage", "storage", "storage_clean")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("storage_junk", r"macOS junk files: 4 file\(s\), 2 folder\(s\)")
+    c.shot_text("junk_list", r"SD card: macOS junk files")
+    c.shot_text("junk_detail", r"4 hidden file\(s\) and 2 folder\(s\)")
+    c.shot_text("junk_done", r"6 item\(s\) moved to DSMedic/Junk")
+    c.shot_text("junk_list_after", r"SD card: macOS junk files DONE")
+    c.sec_text("Storage / SD Card", r"No macOS junk files")
+    for rel in ("._BOOT.NDS", "roms/nds/._Homebrew.nds", ".DS_Store", "roms/.DS_Store", ".Trashes", ".fseventsd"):
+        c.file(rel, present=False)
+    for rel in ("roms/nds/._notes.txt", "roms/.Trashes/keep.txt", "roms/nds/Homebrew.nds", "BOOT.NDS"):
+        c.file(rel)
+    c.card_text("DSMedic/Junk/list.txt", r"^/roms/nds/\._Homebrew\.nds -> \d{4}_\._Homebrew\.nds$")
+    c.card_text("DSMedic/Junk/list.txt", r"^/\.Trashes -> \d{4}_\.Trashes$")
+    c.card_text("DSMedic/Junk/list.txt", r" -> ", count=6)
+    c.card_text("DSMedic/repair_log.txt", r"macOS junk files: 6 moved to DSMedic/Junk, 0 could not be moved")
+    c.card_text("DSMedic/repair_log.txt", r"Homebrew", present=False)  # counts only, no file names
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# BD1 -----------------------------------------------------------------------
+def patch_bytes(path, old, new):
+    """Replaces every copy of `old` in a disk image with `new` (same length)."""
+    assert len(old) == len(new)
+    hits = 0
+    with open(path, "r+b") as f:
+        pos, tail = 0, b""
+        while True:
+            chunk = f.read(1 << 20)
+            if not chunk:
+                break
+            buf = tail + chunk
+            base = pos - len(tail)
+            i = buf.find(old)
+            while i >= 0:
+                here = f.tell()
+                f.seek(base + i)
+                f.write(new)
+                f.seek(here)
+                hits += 1
+                i = buf.find(old, i + len(old))
+            tail = buf[-(len(old) - 1):] if len(old) > 1 else b""
+            pos += len(chunk)
+    assert hits, "%r not found in %s" % (old, path)
+
+
+def nand_serial_xl(ctx):
+    """The NAND copy's serial number becomes a DSi XL one (they start with W)."""
+    patch_bytes(ctx["nand"], b"TW1234567890", b"WW1234567890")
+
+
+@scenario("twl_board_dsi_xl", "twl", "dsi", card_twl, writable=True, prep=nand_serial_xl,
+          args=["--wifi-board", "2"],
+          desc="A DSi XL (serial W..., Wi-Fi module DWM-W024): DS Medic calls it a Nintendo DSi XL and System Info "
+               "names its motherboard, C/UTL-CPU-01, with the clues behind it")
+def _(s):
+    s.boot().shot("xl_main")
+    s.menu("sysinfo").until("i_console").shot("xl_console")
+    for _ in range(8):
+        s.press("DOWN")
+    s.shot("xl_console_clues")
+    return s.press("B").exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.head("model", "DSi XL")
+    c.shot_text("xl_main", r"Nintendo DSi XL")
+    c.sec_text("Console", r"Model \.+ Nintendo DSi XL")
+    c.sec_text("Console", r"Model number \.+ UTL-001")
+    c.sec_text("Console", r"Motherboard \.+ C/UTL-CPU-01")
+    c.sec_text("Console", r"Revision \.+ the DSi XL board")
+    c.sec_text("Console", r"Wi-Fi module \.+ DWM-W024 \(AR6013\)")
+    c.sec_text("Console", r"How sure \.+ Likely")
+    c.sec_text("Console", r"Clue: Serial starts with W: a DSi XL")
+    c.sec_text("Console", r"Clue: Wi-Fi module byte 02")
+    c.sec_text("Console", r"Serial \.+ WW\*+ \(masked\)")
+    c.text(r"WW1234567890", present=False)  # privacy mode: the serial is masked
+    c.shot_text("xl_console", r"C/UTL-CPU-01")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# Install Tools: tools and replacement files from the DS Medic server's tools
+# list, each checked (size and SHA-1) before it goes on the card
+
+TOOLS_TEST = os.path.join(HERE, "tools_test.in")
+TOOLS_ARGS = ["--tools", "{out}/server"]
+
+
+def tool_files():
+    """The files of the test server, by their name under <data>/tools/."""
+    return {
+        "godmode9i/GodMode9i.nds": nds_image("GODMODE9I", "GM9I", 0x00, 0x18000),
+        "nds-bootstrap/nds-bootstrap-release.nds": nds_image("NDSBOOTSTRAP", "NDSB", 0x02, 0x24000),
+        "twlmenu/main.srldr": nds_image("TWLMENUPP", "SRLA", 0x02, 0x30000),
+        "unlaunch/UNLAUNCH.DSI": bytes((i * 13 + 5) & 0xFF for i in range(0x9000)),
+        "pico/picoLoader7.bin": bytes((i * 3 + 1) & 0xFF for i in range(0x2400)),
+        "broken.nds": nds_image("BROKEN", "BRKN", 0x00, 0x10000),
+        "cutoff.nds": nds_image("CUTOFF", "CUTF", 0x00, 0x10000),
+    }
+
+
+def tools_server(ctx):
+    """The test server's data folder, set up like a real one: the files in tools/, then
+    tools/make_tools_list.py writes tools.txt."""
+    data = os.path.join(ctx["out"], "server")
+    for rel, blob in tool_files().items():
+        put(os.path.join(data, "tools"), rel, blob)
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_tools_list.py"), "--data", data,
+                        "--template", TOOLS_TEST, "--date", "2026-12-20"], stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE)
+    with open(os.path.join(ctx["out"], "make_tools_list.txt"), "wb") as f:
+        f.write(p.stdout + p.stderr)
+
+
+def server_file(c, rel):
+    return tool_files()[rel]
+
+
+def card_bytes(c, rel):
+    p = os.path.join(c.r.card, rel)
+    return open(p, "rb").read() if os.path.exists(p) else None
+
+
+def check_tool_gets(c, want):
+    """The requests: GET <server>tools.txt and GET <server>tools/<file>, in order, with nothing private."""
+    reqs = uploads(c.r.dir)
+    lines = [h.split("\r\n", 1)[0] for h, _ in reqs]
+    c.ok(lines == [f"GET /dsmedic/{w} HTTP/1.0" for w in want], f"requests {lines} == {want}")
+    for i, (head, body) in enumerate(reqs):
+        c.ok("\r\nHost: diag.example" in head and re.search(r"\r\nUser-Agent: DSMedic/\d+\.\d+\.\d+ "
+                                                           r"\(Nintendo DS\)", head) is not None and not body,
+             f"request {i + 1}: Host, the app version only, no body")
+        rest = re.sub(r"\r\nUser-Agent: [^\r]*", "", head.split("\r\n", 1)[-1])
+        leaks = [p for p in DIAG_PRIVATE + [r"TW\d{10}", r"Cookie", r"device"] if re.search(p, rest, re.I)]
+        c.ok(not leaks, f"request {i + 1}: nothing private ({leaks})")
+
+
+def install_log(c):
+    p = os.path.join(c.r.card, "DSMedic", "install_log.txt")
+    return open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else ""
+
+
+# IT1 -----------------------------------------------------------------------
+@scenario("twl_tools_install", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, prep=tools_server,
+          args=TOOLS_ARGS + ["--tools-bad", "broken.nds", "--tools-cut", "cutoff.nds"],
+          desc="Install Tools: the list from the DS Medic server; a new tool; the same tool again (no download); "
+               "a newer nds-bootstrap over the card's (kept as .bak); the Unlaunch installer; a DSpico file "
+               "refused on the DSi's SD card; a damaged and a cut-off download change nothing")
+def _(s):
+    s.boot()
+    s.menu("tools").until("ask Install Tools").shot("tools_intro").press("A")
+    s.until("Install Tools", 20000).shot("tools_list")
+    s.press("A").until("ask Install?").shot("ask_install").press("A")                 # 0 GodMode9i
+    s.until("msg Installed", 20000).shot("installed").press("A")
+    s.until("Install Tools").shot("tools_list_after")
+    s.press("A").until("msg Already installed").shot("already").press("A")            # 0 again
+    s.until("Install Tools").press("DOWN").press("A")                                  # 1 nds-bootstrap
+    s.until("ask Install?").shot("ask_replace").press("A")
+    s.until("msg Installed", 20000).shot("installed_bak").press("A")
+    s.until("Install Tools").press("DOWN").press("DOWN").press("A")                    # 3 Unlaunch
+    s.until("ask Install?").shot("ask_unlaunch").press("A")
+    s.until("warning strong").shot("nand_warning").press("A").wait(5).shot("nand_warning_hint")  # A alone: no
+    s.press("B").until("Install Tools").press("A")                                     # cancelled: nothing sent
+    s.until("ask Install?").press("A")
+    s.until("warning strong").press("L+R+A")
+    s.until("ask3 NAND backup first").shot("backup_first").press("Y")                 # Skip
+    s.until("msg Installed", 20000).shot("installed_unlaunch").press("A")
+    s.until("Install Tools").press("DOWN").shot("list_pico").press("A")               # 4 Pico Loader
+    s.until("ask Not for this card").shot("pico_not_here").press("B")
+    s.until("Install Tools").press("DOWN").press("A").until("ask Install?").press("A")  # 5 damaged
+    s.until("msg Not installed", 20000).shot("bad_sha1").press("A")
+    s.until("Install Tools").press("DOWN").press("A").until("ask Install?").press("A")  # 6 cut off
+    s.until("msg Not installed", 20000).shot("cut_off").press("A")
+    s.until("Install Tools").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    mtl = os.path.join(c.r.dir, "make_tools_list.txt")
+    log = open(mtl).read() if os.path.exists(mtl) else ""
+    c.ok("7 tool(s)" in log and "left out not-there: no file missing.nds" in log,
+         "make_tools_list.py lists 7 tools and leaves out the one the server does not have")
+    c.shot_text("tools_intro", r"downloads the list of tools your DS Medic server offers")
+    c.shot_text("tools_list", r"GodMode9i")
+    c.shot_text("tools_list", r"/GodMode9i\.nds: not on the card")
+    c.shot_text("ask_install", r"GodMode9i 3\.6\.0")
+    c.shot_text("ask_install", r"It goes to /GodMode9i\.nds")
+    c.shot_text("installed", r"GodMode9i is installed at /GodMode9i\.nds and checked")
+    c.shot_text("tools_list_after", r"/GodMode9i\.nds: on the card")
+    c.shot_text("already", r"already on the card at /GodMode9i\.nds, exactly as your server has it")
+    c.ok(card_bytes(c, "GodMode9i.nds") == server_file(c, "godmode9i/GodMode9i.nds"), "GodMode9i.nds is the server's file")
+    # a newer copy over the old one
+    c.shot_text("ask_replace", r"the copy there now is kept as \.bak")
+    c.shot_text("installed_bak", r"The old copy is kept as nds-bootstrap-release\.nds\.bak")
+    c.ok(card_bytes(c, "_nds/nds-bootstrap-release.nds") == server_file(c, "nds-bootstrap/nds-bootstrap-release.nds"),
+         "nds-bootstrap-release.nds is the server's file")
+    c.ok(card_bytes(c, "_nds/nds-bootstrap-release.nds.bak") == nds_image("NDSBOOTSTRAP", "NDSB", 0x02),
+         "the card's old nds-bootstrap is kept as .bak")
+    # an installer, with the note on how to run it
+    c.shot_text("ask_unlaunch", r"It is an installer: you run it yourself afterwards")
+    c.shot_text("ask_unlaunch", r"It changes the NAND when it runs")
+    c.shot_text("nand_warning", r"Unlaunch installer changes the DSi's NAND \(its internal memory\)")
+    c.shot_text("nand_warning", r"the console may never start again \(a brick\)")
+    c.shot_text("nand_warning", r"Never run it on a 3DS")
+    c.shot_text("nand_warning", r"DS Medic is NOT responsible")
+    c.shot_text("nand_warning", r"You install and run Unlaunch installer at your own risk")
+    c.shot_text("nand_warning_hint", r"Hold L and R, then press A")
+    c.shot_text("backup_first", r"Unlaunch installer changes the DSi's NAND when you run it")
+    c.shot_text("installed_unlaunch", r"Make a NAND backup first")
+    c.ok(card_bytes(c, "UNLAUNCH.DSI") == server_file(c, "unlaunch/UNLAUNCH.DSI"), "UNLAUNCH.DSI is the server's file")
+    # a file for a DSpico, not for the DSi's SD card
+    c.shot_text("list_pico", r"for another card")
+    c.shot_text("pico_not_here", r"Use a supported card: a DSpico, with DS Medic's Flashcart Edition")
+    c.shot_text("pico_not_here", r"Save it here")
+    c.file("_pico/picoLoader7.bin", present=False)
+    # downloads that do not match the list change nothing
+    c.shot_text("bad_sha1", r"does not match the list \(its SHA-1 differs\)")
+    c.shot_text("bad_sha1", r"Nothing on the card was changed")
+    c.shot_text("cut_off", r"The download was cut off")
+    for f in ("broken.nds", "broken.nds.dmtmp", "cutoff.nds", "cutoff.nds.dmtmp", "GodMode9i.nds.dmtmp"):
+        c.file(f, present=False)
+    log = install_log(c)
+    for pat in (r"godmode9i 3\.6\.0 -> /GodMode9i\.nds: installed", r"godmode9i 3\.6\.0 -> /GodMode9i\.nds: already there",
+                r"nds-bootstrap-release 1\.0\.0 -> /_nds/nds-bootstrap-release\.nds: installed",
+                r"unlaunch 2\.0 -> /UNLAUNCH\.DSI: installed", r"broken - -> /broken\.nds: The download does not match",
+                r"cutoff - -> /cutoff\.nds: The download was cut off"):
+        c.ok(re.search(pat, log) is not None, f"install_log.txt: {pat}")
+    check_tool_gets(c, ["tools.txt", "tools/godmode9i/GodMode9i.nds", "tools/nds-bootstrap/nds-bootstrap-release.nds",
+                        "tools/unlaunch/UNLAUNCH.DSI", "tools/broken.nds", "tools/cutoff.nds"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# IT2 -----------------------------------------------------------------------
+@scenario("pico_dsi_dsmode_tools", "pico", "dsi-dsmode", card_pico, basic=True, settings=SETTINGS_SERVER,
+          prep=tools_server, args=TOOLS_ARGS,
+          desc="Install Tools from a DSpico on a DSi: the Unlaunch installer can't reach the DSi's SD card from "
+               "here, so it is saved on the card to copy over; Pico Loader replaces the card's copy")
+def _(s):
+    s.boot()
+    s.menu("tools").until("ask Install Tools").press("A")
+    s.until("Install Tools", 20000).press("DOWN").press("DOWN").press("DOWN").shot("list_unlaunch").press("A")
+    s.until("ask Not for this card").shot("unlaunch_not_here").press("A")              # Save it here
+    s.until("ask Install?").shot("ask_save_here").press("A")
+    s.until("warning strong").shot("nand_warning").press("L+R+A")   # also when it only goes on this card
+    s.until("msg Installed", 20000).shot("saved_here").press("A")
+    s.until("Install Tools").press("DOWN").shot("list_pico").press("A")               # Pico Loader
+    s.until("ask Install?").press("A")
+    s.until("msg Installed", 20000).shot("installed_pico").press("A")
+    s.until("Install Tools").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("list_unlaunch", r"An installer that changes the NAND: you run it afterwards\.")
+    c.shot_text("list_unlaunch", r"/UNLAUNCH\.DSI: for another card")
+    c.shot_text("unlaunch_not_here", r"can't reach while running from DSpico")
+    c.shot_text("unlaunch_not_here", r"Use a supported card: the DSi's SD card, with DS Medic's TWiLight Menu\+\+")
+    c.shot_text("ask_save_here", r"It goes to /DSMedic/Downloads/UNLAUNCH\.DSI")
+    c.shot_text("nand_warning", r"DS Medic is NOT responsible")
+    c.shot_text("saved_here", r"installed at /DSMedic/Downloads/UNLAUNCH\.DSI and checked")
+    c.ok(card_bytes(c, "DSMedic/Downloads/UNLAUNCH.DSI") == server_file(c, "unlaunch/UNLAUNCH.DSI"),
+         "UNLAUNCH.DSI saved in DSMedic/Downloads")
+    c.file("UNLAUNCH.DSI", present=False)
+    c.shot_text("list_pico", r"on the card \(other version\)")
+    c.ok(card_bytes(c, "_pico/picoLoader7.bin") == server_file(c, "pico/picoLoader7.bin"),
+         "picoLoader7.bin is the server's file")
+    c.ok(card_bytes(c, "_pico/picoLoader7.bin.bak") == bytes(range(256)) * 32, "the old picoLoader7.bin is kept as .bak")
+    check_tool_gets(c, ["tools.txt", "tools/unlaunch/UNLAUNCH.DSI", "tools/pico/picoLoader7.bin"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# IT3 -----------------------------------------------------------------------
+@scenario("pico_dslite_tools", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_SERVER,
+          prep=tools_server, args=TOOLS_ARGS,
+          desc="Install Tools on a DS Lite: the Unlaunch installer is for a DSi only, GodMode9i installs")
+def _(s):
+    s.boot()
+    s.menu("tools").until("ask Install Tools").press("A")
+    s.until("Install Tools", 20000).press("DOWN").press("DOWN").press("DOWN").shot("list_unlaunch").press("A")
+    s.until("msg Can't install here").shot("unlaunch_ds_lite").press("A")
+    s.until("Install Tools").press("UP").press("UP").press("UP").press("A")            # GodMode9i
+    s.until("ask Install?").press("A")
+    s.until("msg Installed", 20000).shot("installed").press("A")
+    s.until("Install Tools").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("list_unlaunch", r"not for this console")
+    c.shot_text("unlaunch_ds_lite", r"Unlaunch installer is for the DSi and DSi XL only\. This console is a "
+                                    r"Nintendo DS Lite")
+    c.file("UNLAUNCH.DSI", present=False)
+    c.file("DSMedic/Downloads/UNLAUNCH.DSI", present=False)
+    c.ok(card_bytes(c, "GodMode9i.nds") == server_file(c, "godmode9i/GodMode9i.nds"), "GodMode9i.nds is the server's file")
+    check_tool_gets(c, ["tools.txt", "tools/godmode9i/GodMode9i.nds"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# IT4 -----------------------------------------------------------------------
+@scenario("twl_repair_files", "twl", "dsi", card_twl_damaged, settings=SETTINGS_SERVER, prep=tools_server,
+          args=TOOLS_ARGS,
+          desc="Repair Mode with a DS Medic server: TWiLight Menu++'s damaged main menu and the missing "
+               "nds-bootstrap become one repair that downloads new copies; the Setup Check then passes")
+def _(s):
+    s.boot()
+    repair_from_menu(s).shot("repair_list")
+    s.press("A").until("repair detail").shot("files_detail").press("A")
+    s.until("ask Get new files").shot("ask_files").press("A")
+    s.until("msg Repaired", 40000).shot("files_repaired").press("A")
+    s.until("repair list").shot("repair_list_after").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("repair_list", r"SD card: missing or damaged files")
+    c.shot_text("files_detail", r"The Setup Check found 2 file problems")
+    c.shot_text("files_detail", r"TWiLight main menu is damaged \(bad header\)")
+    c.shot_text("files_detail", r"Each download is checked \(size and SHA-1\)")
+    c.shot_text("files_repaired", r"TWiLight Menu\+\+ main menu: new copy installed")
+    c.shot_text("files_repaired", r"nds-bootstrap \(release\): new copy installed")
+    c.ok(card_bytes(c, "_nds/TWiLightMenu/main.srldr") == server_file(c, "twlmenu/main.srldr"),
+         "main.srldr is the server's file")
+    c.ok(card_bytes(c, "_nds/TWiLightMenu/main.srldr.bak") == b"\x00" * 0x100 + bytes(range(256)) * 4,
+         "the damaged main.srldr is kept as .bak")
+    c.ok(card_bytes(c, "_nds/nds-bootstrap-release.nds") == server_file(c, "nds-bootstrap/nds-bootstrap-release.nds"),
+         "nds-bootstrap-release.nds is the server's file")
+    c.file("GodMode9i.nds", present=False)  # only files for the problems found
+    c.file("UNLAUNCH.DSI", present=False)
+    c.sec_text("Setup Check", r"TWiLight main menu OK")
+    c.sec_text("Setup Check", r"nds-bootstrap release OK")
+    c.sec_text("Setup Check", r"nds-bootstrap not found", present=False)
+    c.sec_text("Setup Check", r"is damaged", present=False)
+    c.status("setup", "WARN", min_score=95)  # only: no NAND backup in the SD root
+    c.sec_text("Setup Check", r"No NAND backup found in the SD root")
+    log = install_log(c)
+    c.ok("twlmenu-main - -> /_nds/TWiLightMenu/main.srldr: installed" in log and
+         "nds-bootstrap-release 1.0.0 -> /_nds/nds-bootstrap-release.nds: installed" in log,
+         "install_log.txt has both files")
+    rl = open(os.path.join(c.r.card, "DSMedic", "repair_log.txt"), errors="replace").read() if os.path.exists(
+        os.path.join(c.r.card, "DSMedic", "repair_log.txt")) else ""
+    c.ok("missing or damaged files: 2 file(s) now right, 0 not" in rl, "repair_log.txt: 2 files now right")
+    check_tool_gets(c, ["tools.txt", "tools/nds-bootstrap/nds-bootstrap-release.nds", "tools/twlmenu/main.srldr"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# Simple view, the "show IDs" switch in System Info, and Search online
+
+# SV1 -----------------------------------------------------------------------
+@scenario("twl_simple_view", "twl", "dsi", card_twl, args2=[],
+          desc="The results in plain words: Y switches the Quick Check results to the simple view, which is "
+               "kept on the card, so the next start shows it first; A opens the details")
+def _(s):
+    s.boot().quick_check()
+    s.press("Y").until("results simple").shot("simple")
+    s.press("DOWN").press("DOWN").press("DOWN").press("DOWN").press("A")   # 4: Memory card
+    s.until("storage").shot("simple_details").press("B")
+    s.until("results simple").press("B")
+    return s.exit()
+
+
+def _second(s):
+    s.boot().menu("quick").until("results simple", 200000).shot("simple_again")
+    s.press("Y").until("results").shot("detailed_again").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    first = c.r.first
+    c.ok(first is not None, "first start ran")
+    if not first:
+        return
+    c.shot_text("quick_results", r"Y:plain", run=first)
+    for shot, run in (("simple", first), ("simple_again", None)):
+        c.shot_text(shot, r"Your DSi works\. 1 thing could be better\.", run=run)
+        c.shot_text(shot, r"In plain words", run=run)
+        c.shot_text(shot, r"System settings", run=run)
+        c.shot_text(shot, r"Memory card", run=run)
+        c.shot_text(shot, r"Check this", run=run)
+        c.shot_text(shot, r"Good", run=run)
+        c.shot_text(shot, r"Health score \d+ of 100", run=run)
+    c.shot_text("simple", r"Y:list START:save", run=first)
+    c.shot_text("simple_details", r"Storage / SD Card", run=first)
+    c.shot_text("detailed_again", r"Quick Health Check")
+    c.ok("simple_view=off" in settings_of(c), "settings.ini: simple_view=off after switching back")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# SV2 -----------------------------------------------------------------------
+@scenario("twl_sysinfo_show_ids", "twl", "dsi", card_twl,
+          desc="System Info: Y shows the serial number and MAC address after a question, Y hides them again; "
+               "a report saved while they are shown has them, the console ID is never shown")
+def _(s):
+    s.boot().menu("sysinfo").until("i_console").shot("masked")
+    s.press("Y").until("ask Show IDs?").shot("ask_show").press("A")
+    s.until("i_console").press("RIGHT").press("RIGHT").shot("shown")  # the serial is near the end of the page
+    s.press("R").press("R").press("R").until("i_wifi").shot("wifi_shown")
+    s.press("Y").until("i_wifi").shot("wifi_hidden").press("B")
+    s.full_report()
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("masked", r"Y: Show serials & MAC")
+    c.shot_text("ask_show", r"The DSi's console ID is never shown")
+    c.shot_text("ask_show", r"hidden again when DS Medic starts next time")
+    c.shot_text("shown", r"TW1234567890")
+    c.shot_text("shown", r"Y: Hide serials & MAC")
+    c.shot_text("wifi_shown", r"00:09:BF:12:34:56")
+    c.shot_text("wifi_hidden", r"00:09:BF:12:34:56", present=False)
+    c.shot_text("wifi_hidden", r"Y: Show serials & MAC")
+    check_privacy(c, masked=True)  # hidden again before the report was saved
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# SV3 -----------------------------------------------------------------------
+@scenario("twl_search_online", "twl", "dsi", card_twl,
+          desc="Repair Mode: Search online shows a QR code of a web search for the problem (the model and the "
+               "problem only), for the phone to open")
+def _(s):
+    s.boot()
+    repair_from_menu(s).press("A").until("repair detail").shot("tip").press("Y")
+    s.until("qr").shot("search_qr").press("B")
+    s.until("repair detail").press("B")
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("tip", r"Y: Search online")
+    c.shot_text("search_qr", r"search the web for this problem")
+    c.shot_text("search_qr", r"Nothing is sent from the DS")
+    text = decode_qr(c, "search_qr")
+    if text is not None:
+        c.ok(text.startswith("https://duckduckgo.com/?q=Nintendo+DSi+"), f"the QR code is a web search ({text!r})")
+        c.ok(not re.search(r"TW\d{10}|00%3A09|HomeNet|192\.168", text), "nothing private in the search")
+    c.ok(not uploads(c.r.dir), "nothing was sent from the DS")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Check for Updates: update.txt on the DS Medic server (tools/make_update.py)
+
+NEW_VERSION = "9.9.0"
+OLD_SELF = nds_image("DSMEDICOLD", "DSMO", 0x02, 0x1C000)  # the copy of DS Medic the card has
+SELF_DSI = "_nds/DSMedic.nds"  # where the simulator says DS Medic was started from (argv[0])
+SELF_DS = "DSMedic.nds"
+
+
+def update_files():
+    return {"twl": nds_image("DSMEDICNEW", "DSMN", 0x02, 0x20000),
+            "flashcart": nds_image("DSMEDICNEWF", "DSMF", 0x00, 0x22000)}
+
+
+def update_server(self_rel, editions=("twl", "flashcart"), version=NEW_VERSION):
+    """prep: the server's update/ folder and update.txt, made by tools/make_update.py from the release's
+    files, and the card's own (older) copy of DS Medic at self_rel."""
+    def prep(ctx):
+        data = os.path.join(ctx["out"], "server")
+        rel = os.path.join(ctx["out"], "release")
+        files = []
+        for ed in editions:
+            name = "DSMedic_TWL.nds" if ed == "twl" else "DSMedic_Flashcart.nds"
+            put(rel, name, update_files()[ed])
+            files.append(os.path.join(rel, name))
+        p = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "make_update.py"), "--data", data,
+                            "--nds", *files, "--version", version, "--date", "2027-01-15",
+                            "--notes", "Faster checks on big cards", "--notes", "Support for more flashcarts"],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        with open(os.path.join(ctx["out"], "make_update.txt"), "wb") as f:
+            f.write(p.stdout + p.stderr)
+        put(ctx["card"], self_rel, OLD_SELF)
+    return prep
+
+
+def check_update_list(c, version=NEW_VERSION, n=2):
+    p = os.path.join(c.r.dir, "make_update.txt")
+    text = open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else ""
+    c.ok(f"update.txt: DS Medic {version}, {n} file(s)" in text, f"make_update.py wrote the list ({text[-80:]!r})")
+
+
+def check_update(s):
+    """Main menu -> Check for Updates -> Check now."""
+    return s.menu("updates").until("ask Check for Updates").press("A")
+
+
+# U1 ------------------------------------------------------------------------
+@scenario("twl_update_no_server", "twl", "dsi", card_twl,
+          desc="Check for Updates with no DS Medic server: a QR code opens the releases page on the phone; "
+               "nothing is sent")
+def _(s):
+    s.boot().menu("updates").until("ask Check for Updates").shot("no_server").press("A")
+    s.until("qr").shot("releases_qr").press("B")
+    s.until("DS Medic")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("no_server", r"cannot ask for updates itself")
+    c.shot_text("no_server", r"server=http://\.\.\. to DSMedic/settings\.ini")
+    c.shot_text("releases_qr", r"releases page")
+    c.shot_text("releases_qr", r"This is " + re.escape(VERSION))
+    text = decode_qr(c, "releases_qr")
+    if text is not None:
+        c.ok(text == "https://github.com/snakeyfr/DSMedic/releases", f"the QR code opens the releases page ({text!r})")
+    c.ok(not uploads(c.r.dir), "nothing was sent")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# U2 ------------------------------------------------------------------------
+@scenario("twl_update_install", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, prep=update_server(SELF_DSI),
+          args=TOOLS_ARGS,
+          desc="Check for Updates: the server offers 9.9.0; what changed is shown, the TWiLight file is checked "
+               "and put over the running copy (kept as .bak); checking again downloads nothing")
+def _(s):
+    s.boot()
+    check_update(s).until("ask3 Update available", 20000).shot("update_available").press("A")
+    s.until("msg Updated", 20000).shot("updated").press("A")
+    check_update(s).until("ask3 Update available", 20000).press("A")
+    s.until("msg Already downloaded", 20000).shot("already").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    check_update_list(c)
+    c.shot_text("update_available", r"What's new in 9\.9\.0")
+    c.shot_text("update_available", r"Faster checks on big cards")
+    c.shot_text("update_available", r"DS Medic 9\.9\.0 is out \(2027-01-15\)")
+    c.shot_text("update_available", r"/_nds/DSMedic\.nds")
+    c.shot_text("updated", r"is installed at /_nds/DSMedic\.nds and checked")
+    c.shot_text("updated", r"Exit and start DS Medic again")
+    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is now the new TWiLight file")
+    c.ok(card_bytes(c, SELF_DSI + ".bak") == OLD_SELF, "the old copy is kept as DSMedic.nds.bak")
+    c.file(SELF_DSI + ".dmtmp", present=False)
+    log = install_log(c)
+    c.ok(re.search(r"dsmedic 9\.9\.0 -> /_nds/DSMedic\.nds: installed", log), "install_log.txt: installed")
+    c.ok(re.search(r"dsmedic 9\.9\.0 -> /_nds/DSMedic\.nds: already there", log), "install_log.txt: already there")
+    check_tool_gets(c, ["update.txt", "update/DSMedic_TWL.nds", "update.txt"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# U3 ------------------------------------------------------------------------
+@scenario("twl_update_bad", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, prep=update_server(SELF_DSI),
+          args=TOOLS_ARGS + ["--tools-bad", "DSMedic_TWL.nds"],
+          desc="Check for Updates: the download arrives damaged; its SHA-1 differs, so the running copy stays")
+def _(s):
+    s.boot()
+    check_update(s).until("ask3 Update available", 20000).press("A")
+    s.until("msg Not updated", 20000).shot("not_updated").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("not_updated", r"SHA-1 differs")
+    c.shot_text("not_updated", r"this version of DS Medic stays")
+    c.ok(card_bytes(c, SELF_DSI) == OLD_SELF, "the card's DS Medic is unchanged")
+    c.file(SELF_DSI + ".bak", present=False)
+    c.file(SELF_DSI + ".dmtmp", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# U4 ------------------------------------------------------------------------
+@scenario("pico_dslite_update_save", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_SERVER,
+          prep=update_server(SELF_DS), args=TOOLS_ARGS,
+          desc="Check for Updates on a flashcart: the Flashcart file is saved in DSMedic/Downloads (Y), the "
+               "running copy is left alone")
+def _(s):
+    s.boot()
+    check_update(s).until("ask3 Update available", 20000).shot("update_available").press("Y")
+    s.until("msg Saved", 20000).shot("saved").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("update_available", r"/DSMedic\.nds")
+    c.ok(card_bytes(c, "DSMedic/Downloads/DSMedic_Flashcart.nds") == update_files()["flashcart"],
+         "DSMedic/Downloads/DSMedic_Flashcart.nds is the new Flashcart file")
+    c.ok(card_bytes(c, SELF_DS) == OLD_SELF, "the running copy is unchanged")
+    c.shot_text("saved", r"Copy it over your DS Medic file")
+    check_tool_gets(c, ["update.txt", "update/DSMedic_Flashcart.nds"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# U5 ------------------------------------------------------------------------
+@scenario("twl_update_latest", "twl", "dsi", card_twl, settings=SETTINGS_SERVER,
+          prep=update_server(SELF_DSI, version=VERSION), args=TOOLS_ARGS,
+          desc="Check for Updates when the server has this version: up to date, nothing downloaded")
+def _(s):
+    s.boot()
+    check_update(s).until("msg Up to date", 20000).shot("up_to_date").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    check_update_list(c, VERSION)
+    c.shot_text("up_to_date", r"You have the newest version: DS Medic " + re.escape(VERSION))
+    c.ok(card_bytes(c, SELF_DSI) == OLD_SELF, "nothing changed")
+    check_tool_gets(c, ["update.txt"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# U6 ------------------------------------------------------------------------
+@scenario("pico_dslite_update_no_file", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_SERVER,
+          prep=update_server(SELF_DS, editions=("twl",)), args=TOOLS_ARGS,
+          desc="Check for Updates on a flashcart when the server only has the TWiLight file: says so")
+def _(s):
+    s.boot()
+    check_update(s).until("msg No file for this edition", 20000).shot("no_file").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    check_update_list(c, n=1)
+    c.shot_text("no_file", r"no Flashcart Edition file for it")
+    c.ok(card_bytes(c, SELF_DS) == OLD_SELF, "nothing changed")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# Send Feedback: the on-screen keyboard, the review, the server, the QR code
+# for a GitHub issue and the copy on the card
+
+# src/app/keyboard.c: ten 25 px cells from x=3, rows 31 px apart from y=21 (row 3 of the letters starts with
+# Shift; row 4 is #+=/ABC (2 cells), Space (4), ?, Del, Done (2))
+KB_LAYERS = [["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,."],
+             ["1234567890", "!@#$%&*()-", "_=+/\\:;\"'|", "<>[]{}~^,."]]
+KB_SHIFT, KB_LAYER, KB_SPACE, KB_QUESTION, KB_DEL, KB_DONE = (3, 0, 1), (4, 0, 2), (4, 2, 4), (4, 6, 1), \
+    (4, 7, 1), (4, 8, 2)
+
+
+def kb_xy(row, cell, cells=1):
+    return 3 + cell * 25 + (cells * 25 - 1) // 2, 21 + row * 31 + 14
+
+
+def kb_tap(s, key):
+    return s.tap(*kb_xy(*key))
+
+
+def kb_type(s, text):
+    """Types text by tapping keys: Shift before a capital, #+= / ABC to change layers."""
+    layer = 0
+    for ch in text:
+        if ch == " ":
+            kb_tap(s, KB_SPACE)
+            continue
+        if ch == "?":
+            kb_tap(s, KB_QUESTION)
+            continue
+        c = ch.lower() if ch.isalpha() else ch
+        where = None
+        for lay in (layer, 1 - layer):
+            for r, row in enumerate(KB_LAYERS[lay]):
+                if c in row:
+                    where = (lay, r, row.index(c) + (1 if lay == 0 and r == 3 else 0))
+                    break
+            if where:
+                break
+        assert where, f"no key for {ch!r}"
+        if where[0] != layer:
+            kb_tap(s, KB_LAYER)
+            layer = where[0]
+        if ch.isupper():
+            kb_tap(s, KB_SHIFT)
+        s.tap(*kb_xy(where[1], where[2]))
+    if layer:
+        kb_tap(s, KB_LAYER)
+    return s
+
+
+def feedback_posts(c):
+    return [(h, b) for h, b in uploads(c.r.dir) if h.startswith("POST ") and " /dsmedic/feedback " in h]
+
+
+def no_private(c, text, what):
+    text = text.replace("github.com/snakeyfr/DSMedic", "github.com/(project)")  # the project's page is public
+    for p in DIAG_PRIVATE:
+        m = re.search(p, text)
+        c.ok(m is None, f"{what}: holds no /{p}/" + (f" (found '{text[max(0, m.start() - 30):m.end() + 30]}')"
+                                                     if m else ""))
+
+
+def feedback_file(c, name="feedback_0001.txt"):
+    p = os.path.join(c.r.card, "DSMedic", "feedback", name)
+    return open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else None
+
+
+FB_TEXT = "Touch test stops at 10s? Can't finish it (DSi XL) - 100% repeatable!"
+
+
+# F1 ------------------------------------------------------------------------
+@scenario("twl_feedback_send", "twl", "dsi", card_twl, settings=SETTINGS_SERVER,
+          desc="Send Feedback: a problem rated 4 of 5, typed on the keyboard (stylus, D-pad, Shift, symbols, "
+               "delete), with the test results; the review shows it and it is sent to the server as JSON with "
+               "nothing private in it")
+def _(s):
+    s.boot().simple("firmware", "firmware")  # diagnostics are off: no "Upload info?"
+    s.menu("feedback").until("Send Feedback").shot("kinds").press("A")
+    s.until("How is DS Medic?").shot("rating").press("DOWN").press("A")
+    s.until("keyboard").shot("keyboard_empty")
+    # the D-pad and A type a key, B deletes it
+    s.press("RIGHT").press("A").press("B")
+    kb_type(s, FB_TEXT).shot("keyboard_typed")
+    kb_tap(s, KB_DONE)
+    s.until("ask Add test results?").shot("add_results").press("A")
+    s.until("ask3 Send Feedback").shot("review").press("A")
+    s.until("msg Thank you", 20000).shot("thanks").press("A")
+    s.until("DS Medic")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("kinds", r"Report a problem")
+    c.shot_text("rating", r"Skip the rating")
+    c.shot_text("keyboard_empty", r"What went wrong\?")
+    c.shot_text("keyboard_empty", r"0/280")
+    c.shot_text("keyboard_typed", re.escape(FB_TEXT[:30]))
+    c.shot_text("keyboard_typed", f"{len(FB_TEXT)}/280")
+    c.shot_text("add_results", r"Add how the \d+ tests? you ran ended")
+    c.shot_text("review", r"Problem")
+    c.shot_text("review", re.escape("Can't finish it"))
+    c.shot_text("review", r"A: send it to the DS Medic server")
+    c.shot_text("review", r"Also sent: DS Medic " + re.escape(VERSION))
+    c.shot_text("review", r"are hidden", present=False)
+    c.shot_text("thanks", r"Feedback ID: SIM-\d+")
+    posts = feedback_posts(c)
+    c.ok(len(posts) == 1, f"one feedback POST (got {len(posts)})")
+    c.ok(not [h for h, _ in uploads(c.r.dir) if " /dsmedic/upload " in h], "no diagnostics report was sent")
+    if not posts:
+        return
+    head, body = posts[0]
+    check_post(c, head, body, path="/dsmedic/feedback")
+    try:
+        j = json.loads(body)
+    except Exception as e:
+        c.ok(False, f"feedback is JSON ({e})")
+        return
+    fb, dev, app = j.get("feedback") or {}, j.get("device") or {}, j.get("app") or {}
+    c.ok(j.get("schema") == "dsmedic-feedback/1", "schema dsmedic-feedback/1")
+    c.ok(app.get("version") == VERSION and app.get("edition") == "TWiLight", f"app: {app}")
+    c.ok(fb.get("kind") == "problem" and fb.get("rating") == 4, f"kind problem, rating 4 ({fb})")
+    c.ok(fb.get("text") == FB_TEXT, f"the text as typed ({fb.get('text')!r})")
+    c.ok(dev.get("mode") == "DSi" and dev.get("model") and dev.get("system_version"), f"device: {dev}")
+    c.ok(set(dev) == {"model", "system_version", "mode", "flashcart"}, f"no other device facts ({sorted(dev)})")
+    res = j.get("results") or []
+    c.ok(any(r.get("id") == "firmware" for r in res), "the results hold the firmware check")
+    c.ok(all(set(r) == {"id", "status", "score"} and r.get("status") in ("PASS", "INFO", "WARN", "FAIL", "SKIP")
+             for r in res), "each result is id, status and score only")
+    no_private(c, json.dumps(j), "feedback")
+    c.ok("serial" not in body.decode(errors="replace"), "no serial number")
+    c.ok(feedback_file(c) is None, "nothing saved on the card (it was sent)")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F2 ------------------------------------------------------------------------
+FB_IDEA = "Please add a test for the OldRouter wifi speed"  # the DS-mode Wi-Fi connection saved in the firmware
+
+
+@scenario("pico_dslite_feedback_no_server", "pico", "dslite", card_pico, basic=True,
+          desc="Send Feedback with no server on a DS Lite: an idea without a rating; the Wi-Fi name typed in it "
+               "is hidden; a QR code opens a new GitHub issue, then it is saved on the card")
+def _(s):
+    s.boot().menu("feedback").until("Send Feedback").press("DOWN").press("A")
+    s.until("How is DS Medic?")
+    for _ in range(5):
+        s.press("DOWN")
+    s.press("A")
+    s.until("keyboard")
+    kb_type(s, FB_IDEA)
+    s.press("START")
+    s.until("ask3 Send Feedback").shot("review").press("A")
+    s.until("qr").shot("issue_qr").press("B")
+    s.until("ask Send Feedback").shot("after_qr").press("B")
+    s.until("ask3 Send Feedback").press("Y")
+    s.until("msg Feedback saved").shot("saved").press("A")
+    s.until("DS Medic")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("review", r"no server to send it to")
+    c.shot_text("review", r"Names, networks and serial numbers in it are hidden")
+    c.shot_text("review", r"Please add a test for the \(hidden\) wifi speed")
+    c.shot_text("review", r"OldRouter", present=False)
+    c.shot_text("review", r"Add test results", present=False)
+    c.shot_text("issue_qr", r"new issue on DS Medic's GitHub page")
+    c.shot_text("after_qr", r"Did your phone open the new issue\?")
+    c.shot_text("saved", r"DSMedic/feedback/feedback_0001\.txt")
+    c.shot_text("saved", r"open github\.com/snakeyfr/DSMedic/issues/new on")
+    c.ok(not uploads(c.r.dir), "nothing was sent")
+    text = decode_qr(c, "issue_qr")
+    if text is not None:
+        start = "https://github.com/snakeyfr/DSMedic/issues/new?title=Feedback%3A+Idea+%28DS+Medic+" + VERSION
+        c.ok(text.startswith(start), f"the QR code opens a new issue ({text[:90]!r})")
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(text).query)
+        body = (q.get("body") or [""])[0]
+        c.ok(body.startswith("Please add a test for the (hidden) wifi speed\n\n---\n"), f"issue body ({body!r})")
+        c.ok("Nintendo DS Lite, DS mode" in body and "Rating" not in body and "Tests:" not in body,
+             "the body names the console, no rating and no tests")
+        no_private(c, urllib.parse.unquote_plus(text), "QR code")
+    f = feedback_file(c)
+    c.ok(f is not None, "DSMedic/feedback/feedback_0001.txt")
+    if f:
+        c.ok(f.startswith("DS Medic feedback\n"), "the copy starts with its title")
+        for want in ("Kind: Idea", "Rating: not given", "Please add a test for the (hidden) wifi speed",
+                     "Console: Nintendo DS Lite, DS mode", "Test results: not included",
+                     "github.com/snakeyfr/DSMedic/issues/new"):
+            c.ok(want in f, f"the copy holds {want!r}")
+        no_private(c, f, "the copy")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F3 ------------------------------------------------------------------------
+@scenario("twl_feedback_server_down", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, args=["--server-fail"],
+          desc="Send Feedback when the server does not answer: a copy is saved on the card and the review comes "
+               "back; Edit, then SELECT leaves the keyboard with the text kept")
+def _(s):
+    s.boot().menu("feedback").until("Send Feedback").press("DOWN").press("DOWN").press("A")
+    s.until("How is DS Medic?").press("A")
+    s.until("keyboard")
+    kb_type(s, "The NAND page is hard to read")
+    kb_tap(s, KB_DONE)
+    s.until("ask3 Send Feedback").press("A")
+    s.until("msg Not sent", 20000).shot("not_sent").press("A")
+    s.until("ask3 Send Feedback").shot("review_again").press("B")
+    s.until("keyboard").shot("kept").press("SELECT")
+    s.until("How is DS Medic?").press("B")
+    s.until("Send Feedback").press("B")
+    s.until("DS Medic")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("not_sent", r"The DS Medic server did not answer")
+    c.shot_text("not_sent", r"DSMedic/feedback/feedback_0001\.txt")
+    c.shot_text("kept", r"The NAND page is hard to read")
+    posts = feedback_posts(c)
+    c.ok(len(posts) == 1, f"it tried once (got {len(posts)})")
+    f = feedback_file(c)
+    c.ok(f is not None and "Kind: Confusing" in f and "Rating: 5 of 5" in f and "The NAND page is hard to read" in f,
+         "the copy on the card")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
 # disk images for the repair scenarios: copies of the test images with faults
 
 
@@ -1803,6 +3772,8 @@ def run_one(sc, bindir, outroot):
     os.makedirs(card)
     sc["card"](card)
     seed_card(card, sc["seed"])
+    if sc.get("settings") is not None:
+        put(card, "DSMedic/settings.ini", sc["settings"].encode())
     imgs = {}
     sd = os.path.join(IMG, sc["sd"]) if sc["sd"] else None
     nand = os.path.join(IMG, sc["nand"]) if sc["nand"] and sc["profile"] in ("dsi", "3ds") else None
@@ -1827,7 +3798,7 @@ def run_one(sc, bindir, outroot):
 
     def sim(run_out, script_fn, args):
         os.makedirs(run_out, exist_ok=True)
-        script = script_fn(Script(sc["basic"]))
+        script = script_fn(Script(sc["basic"], sc["profile"] == "dsi-dsmode"))
         with open(os.path.join(run_out, "script.txt"), "w") as f:
             f.write(script.text())
         cmd = [exe, "--profile", sc["profile"], "--out", run_out, "--root", card, "--script",
@@ -1838,7 +3809,7 @@ def run_one(sc, bindir, outroot):
             cmd += ["--nand", nand]
         if sc.get("writable"):
             cmd += ["--writable"]
-        cmd += args
+        cmd += [a.replace("{out}", out) for a in args]  # {out}: this scenario's folder (e.g. its test server)
         try:
             p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=1800)
             code, err = p.returncode, p.stderr.decode(errors="replace")

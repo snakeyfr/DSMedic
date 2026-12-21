@@ -32,7 +32,7 @@ static const dm_user_settings *user_cal(void)
 static void touch_top(const char *title, const char *text)
 {
     top_header();
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 60, C_PINK_L, title);
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 60, C_ACC_L, title);
     char lines[8][64];
     int n = ui_wrap(text, 40, lines, 8);
     for (int i = 0; i < n; i++)
@@ -95,7 +95,7 @@ static bool touch_accuracy(void)
             ui_circle(SCR_BOT, tg.tx[k], tg.ty[k], 3, C_PASS, true);
             ui_pixel(SCR_BOT, (int)(tg.mx[k] / 16), (int)(tg.my[k] / 16), C_WHITE);
         }
-        crosshair(tg.tx[i], tg.ty[i], C_PINK);
+        crosshair(tg.tx[i], tg.ty[i], C_ACC);
         char b[48];
         snprintf(b, sizeof(b), "Target %d of %d", i + 1, tg.n);
         top_status(b, C_DIM);
@@ -114,7 +114,7 @@ static bool touch_accuracy(void)
                 else if (n < 30)
                 {
                     g_pts[n++] = tp_now();
-                    ui_pixel(SCR_BOT, in->px, in->py, C_PINK_L);
+                    ui_pixel(SCR_BOT, in->px, in->py, C_ACC_L);
                 }
                 if (n >= 30)
                     break;
@@ -157,7 +157,7 @@ static bool touch_accuracy(void)
         int mx = (int)(tg.mx[k] / 16), my = (int)(tg.my[k] / 16);
         ui_circle(SCR_BOT, tg.tx[k], tg.ty[k], 9, C_LINE, false);
         ui_line(SCR_BOT, tg.tx[k], tg.ty[k], mx, my, C_WARN);
-        ui_circle(SCR_BOT, mx, my, 2, C_PINK, true);
+        ui_circle(SCR_BOT, mx, my, 2, C_ACC, true);
     }
     char b[64];
     snprintf(b, sizeof(b), "Average error %d.%d px, worst %d.%d px", A.touch.acc.mean_err10 / 10,
@@ -184,7 +184,7 @@ static bool touch_jitter(void)
               "Press the stylus on the dot and keep it perfectly still for 3 seconds. A healthy digitizer "
               "reports a steady position.\n\nB: stop");
     faint_grid();
-    crosshair(128, 96, C_PINK);
+    crosshair(128, 96, C_ACC);
     top_status("Waiting for the stylus...", C_DIM);
     plat_snapshot("touch_jitter");
     wait_release();
@@ -210,7 +210,7 @@ static bool touch_jitter(void)
         {
             if (n < MAXPTS)
                 g_pts[n++] = tp_now();
-            ui_pixel(SCR_BOT, in->px, in->py, C_PINK_L);
+            ui_pixel(SCR_BOT, in->px, in->py, C_ACC_L);
         }
         else
             drop++;
@@ -244,7 +244,7 @@ static bool touch_jitter(void)
     {
         int x = 128 + (g_pts[i].x - mx) * 8, y = 96 + (g_pts[i].y - my) * 8;
         if (x > 64 && x < 192 && y > 32 && y < 160)
-            ui_circle(SCR_BOT, x, y, 1, C_PINK, true);
+            ui_circle(SCR_BOT, x, y, 1, C_ACC, true);
     }
     ui_text_center(SCR_BOT, &font_small, 128, 164, C_DIM, "Spread of the readings, magnified 8x");
     char b[64];
@@ -276,15 +276,15 @@ static bool touch_line(bool horizontal)
         faint_grid();
         if (horizontal)
         {
-            ui_hline(SCR_BOT, 16, 95, 224, C_PINK_D);
-            ui_hline(SCR_BOT, 16, 96, 224, C_PINK);
-            ui_hline(SCR_BOT, 16, 97, 224, C_PINK_D);
+            ui_hline(SCR_BOT, 16, 95, 224, C_ACC_D);
+            ui_hline(SCR_BOT, 16, 96, 224, C_ACC);
+            ui_hline(SCR_BOT, 16, 97, 224, C_ACC_D);
         }
         else
         {
-            ui_vline(SCR_BOT, 127, 12, 168, C_PINK_D);
-            ui_vline(SCR_BOT, 128, 12, 168, C_PINK);
-            ui_vline(SCR_BOT, 129, 12, 168, C_PINK_D);
+            ui_vline(SCR_BOT, 127, 12, 168, C_ACC_D);
+            ui_vline(SCR_BOT, 128, 12, 168, C_ACC);
+            ui_vline(SCR_BOT, 129, 12, 168, C_ACC_D);
         }
         top_status("Waiting for the stylus...", C_DIM);
         plat_snapshot(horizontal ? "touch_hline" : "touch_vline");
@@ -351,7 +351,7 @@ static bool touch_line(bool horizontal)
 
 static void paint_cell(int cx, int cy)
 {
-    ui_rect(SCR_BOT, cx * CELL + 1, cy * CELL + 1, CELL - 1, CELL - 1, C_PINK_D);
+    ui_rect(SCR_BOT, cx * CELL + 1, cy * CELL + 1, CELL - 1, CELL - 1, C_ACC_D);
 }
 
 static bool touch_paint(void)
@@ -467,9 +467,9 @@ static bool touch_pressure(void)
             frames++;
             ui_rect(SCR_BOT, 8, 128, 240, 40, C_BG);
             ui_textf(SCR_BOT, &font_small, 10, 130, C_DIM, "Z1 %4u", in->z1);
-            ui_bar(SCR_BOT, 60, 131, 180, 8, in->z1 * 100 / 4095, C_PINK, C_PANEL2);
+            ui_bar(SCR_BOT, 60, 131, 180, 8, in->z1 * 100 / 4095, C_ACC, C_PANEL2);
             ui_textf(SCR_BOT, &font_small, 10, 146, C_DIM, "Z2 %4u", in->z2);
-            ui_bar(SCR_BOT, 60, 147, 180, 8, in->z2 * 100 / 4095, C_PINK_L, C_PANEL2);
+            ui_bar(SCR_BOT, 60, 147, 180, 8, in->z2 * 100 / 4095, C_ACC_L, C_PANEL2);
         }
         if (frames >= 240)
             break;
@@ -511,13 +511,13 @@ static void touch_live(void)
         for (int i = 1; i < cnt; i++)
         {
             int a = (tn - cnt + i - 1) % 48, b = (tn - cnt + i) % 48;
-            ui_line(SCR_BOT, trail_x[a], trail_y[a], trail_x[b], trail_y[b], ui_mix(C_PINK_D, C_PINK_L, i * 256 / cnt));
+            ui_line(SCR_BOT, trail_x[a], trail_y[a], trail_x[b], trail_y[b], ui_mix(C_ACC_D, C_ACC_L, i * 256 / cnt));
         }
         if (in->touching)
         {
             ui_hline(SCR_BOT, 0, in->py, SCR_W, C_LINE);
             ui_vline(SCR_BOT, in->px, 0, SCR_H, C_LINE);
-            crosshair(in->px, in->py, C_PINK);
+            crosshair(in->px, in->py, C_ACC);
         }
         ui_rect(SCR_TOP, 0, 136, SCR_W, 56, C_BG);
         if (in->touching)

@@ -50,19 +50,44 @@ extern const ui_image img_logo, img_badge, img_badge_big;
 
 #define RGB15C(r, g, b) ((uint16_t)(((r) >> 3) | (((g) >> 3) << 5) | (((b) >> 3) << 10) | 0x8000))
 
-// Theme (keep in sync with tools/gen_assets.py)
-#define C_BG RGB15C(0x16, 0x0C, 0x13)
-#define C_PANEL RGB15C(0x26, 0x16, 0x21)
-#define C_PANEL2 RGB15C(0x33, 0x1D, 0x2C)
-#define C_HEADER RGB15C(0x2A, 0x14, 0x24)
-#define C_LINE RGB15C(0x55, 0x2E, 0x47)
-#define C_TEXT RGB15C(0xF4, 0xE8, 0xF0)
-#define C_DIM RGB15C(0xA8, 0x8C, 0x9E)
-#define C_DIMMER RGB15C(0x70, 0x58, 0x68)
-#define C_PINK RGB15C(0xFF, 0x4F, 0xA3)
-#define C_PINK_L RGB15C(0xFF, 0xB3, 0xD9)
-#define C_PINK_D RGB15C(0xB8, 0x1E, 0x6E)
-#define C_SEL RGB15C(0x5A, 0x1F, 0x45)
+// Theme colours: a palette that ui_theme() can change (the built-in look is
+// pink, as in tools/gen_assets.py). Status colours below never change.
+enum
+{
+    P_BG,
+    P_PANEL,
+    P_PANEL2,
+    P_HEADER,
+    P_LINE,
+    P_TEXT,
+    P_DIM,
+    P_DIMMER,
+    P_ACC,   // accent: titles, buttons, the logo colour
+    P_ACC_L, // light accent
+    P_ACC_D, // dark accent
+    P_SEL,   // selected row
+    P_COUNT
+};
+extern uint16_t ui_pal[P_COUNT];
+#define C_BG (ui_pal[P_BG])
+#define C_PANEL (ui_pal[P_PANEL])
+#define C_PANEL2 (ui_pal[P_PANEL2])
+#define C_HEADER (ui_pal[P_HEADER])
+#define C_LINE (ui_pal[P_LINE])
+#define C_TEXT (ui_pal[P_TEXT])
+#define C_DIM (ui_pal[P_DIM])
+#define C_DIMMER (ui_pal[P_DIMMER])
+#define C_ACC (ui_pal[P_ACC])
+#define C_ACC_L (ui_pal[P_ACC_L])
+#define C_ACC_D (ui_pal[P_ACC_D])
+#define C_SEL (ui_pal[P_SEL])
+// Recolours the palette and the logo images: hue in degrees (the built-in
+// pink is 331), saturation in percent (100 = as built). Returns the hue used.
+void ui_theme(int hue_deg, int sat_pct);
+// A colour with its hue turned to hue_deg (for previews).
+uint16_t ui_hue_color(uint16_t c, int hue_deg, int sat_pct);
+#define UI_BASE_HUE 331
+
 #define C_PASS RGB15C(0x4C, 0xE0, 0x7A)
 #define C_WARN RGB15C(0xFF, 0xC2, 0x3D)
 #define C_FAIL RGB15C(0xFF, 0x4D, 0x4D)

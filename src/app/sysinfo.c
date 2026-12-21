@@ -13,6 +13,14 @@ static const char *const k_info_titles[INFO_COUNT] = {
     "Software",
 };
 
+void info_name(int page)
+{
+    dm_section *s = &A.info[page];
+    dm_strlcpy(s->id, k_info_ids[page], sizeof(s->id));
+    dm_strlcpy(s->title, k_info_titles[page], sizeof(s->title));
+    sec_unscored(s);
+}
+
 static void sec_copy_lines(dm_section *dst, const dm_section *src)
 {
     for (int i = 0; i < src->nlines; i++)
@@ -43,6 +51,10 @@ static const char *onoff(bool b)
 
 static void page_console(dm_section *s)
 {
+    app_board_update();
+    sec_head(s, "Model and motherboard");
+    dm_board_describe(&A.board, s);
+    sec_head(s, "Hardware");
     dm_console_describe(&A.hw, &A.con, s, A.privacy);
     sec_head(s, "Model details");
     sec_kv(s, ST_NONE, "Family", "%s", A.con.dsi_family ? "DSi / 3DS" : "DS / DS Lite");
@@ -54,20 +66,24 @@ static void page_console(dm_section *s)
     if (A.fw_read_ok)
         sec_kv(s, ST_NONE, "FW console byte", "%02X (%s)", A.fwi.console_type,
                dm_fw_console_type_name(A.fwi.console_type));
-    if (A.nand_done && A.nand->hwinfo_ok)
+    if (A.hw.dsi_mode)
     {
-        sec_kv(s, ST_NONE, "Region", "%s", dm_region_name(A.nand->region));
-        if (A.privacy)
+        // read once from the NAND (serial, region, System Menu version)
+        app_identity();
+        sec_kv(s, ST_NONE, "System version", "%s", A.ident_sysver[0] ? A.ident_sysver : "unknown");
+        if (A.ident_region >= 0)
+            sec_kv(s, ST_NONE, "Region", "%s", dm_region_name(A.ident_region));
+        if (A.ident_serial[0] && A.privacy)
         {
             char masked[16];
-            snprintf(masked, sizeof(masked), "%.2s**********", A.nand->serial);
+            snprintf(masked, sizeof(masked), "%.2s**********", A.ident_serial);
             sec_kv(s, ST_NONE, "Serial", "%s (masked)", masked);
         }
+        else if (A.ident_serial[0])
+            sec_kv(s, ST_NONE, "Serial", "%s", A.ident_serial);
         else
-            sec_kv(s, ST_NONE, "Serial", "%s", A.nand->serial);
+            sec_note(s, "The serial number could not be read from the NAND.");
     }
-    else if (A.hw.dsi_mode)
-        sec_note(s, "Run NAND Health to add the region and serial number.");
     if (A.con.emulator[0])
         sec_kv(s, ST_INFO, "Emulator", "%s", A.con.emulator);
 }
@@ -195,6 +211,7 @@ static void page_storage(dm_section *s)
     if (d.present)
     {
         sec_head(s, "DLDI driver");
+        sec_kv(s, ST_NONE, "Flashcart", "%s%s", A.fc.name, A.fc.model ? "" : " (not in DS Medic's list)");
         dm_dldi_describe(&d, s);
     }
     if (A.hw.a7.sd_cid_ok)
@@ -265,6 +282,11 @@ static void page_software(dm_section *s)
     sec_kv(s, ST_NONE, "Built", "%s %s", __DATE__, __TIME__);
     sec_kv(s, ST_NONE, "SDK", "%s", DM_SDK_VERSION);
     sec_kv(s, ST_NONE, "Wi-Fi library", "%s", plat_wifi_lib_version());
+    if (A.hw.dsi_mode)
+    {
+        app_identity();
+        sec_kv(s, ST_NONE, "DSi System Menu", "%s", A.ident_sysver[0] ? A.ident_sysver : "unknown");
+    }
     sec_kv(s, ST_NONE, "Started from", "%s", A.hw.argv0[0] ? A.hw.argv0 : "unknown (no argv)");
     uint8_t h[0x200];
     dm_nds_header nh;
@@ -340,11 +362,44 @@ static void sysinfo_refresh(int idx)
     build_sysinfo();
 }
 
+// The obvious way to see the serial numbers and MAC address: Y in System Info.
+static const char *ids_label(void)
+{
+    return A.privacy ? "Y: Show serials & MAC" : "Y: Hide serials & MAC";
+}
+
+static const char *ids_short(void)
+{
+    return A.privacy ? "show IDs" : "hide IDs";
+}
+
+static bool ids_toggle(int idx)
+{
+    (void)idx;
+    if (A.privacy)
+    {
+        bool yes = ask_yes_no("Show IDs?",
+                              "Serial numbers, MAC addresses, network names and the user name are shown as they "
+                              "are, and go into reports you save while they are shown.\n\nThe DSi's console ID "
+                              "is never shown. They are hidden again when DS Medic starts next time.",
+                              "Show", "Back");
+        if (!yes)
+            return true; // draw the page again after the question
+        A.privacy = false;
+    }
+    else
+        A.privacy = true;
+    A.info_built = false;
+    build_sysinfo();
+    return true;
+}
+
 void sysinfo_screen(void)
 {
     build_sysinfo();
     dm_section *list[INFO_COUNT];
     for (int i = 0; i < INFO_COUNT; i++)
         list[i] = &A.info[i];
-    view_sections(list, INFO_COUNT, 0, sysinfo_refresh);
+    static const view_opts k_opts = { ids_label, ids_short, ids_toggle };
+    view_sections_opts(list, INFO_COUNT, 0, sysinfo_refresh, &k_opts);
 }

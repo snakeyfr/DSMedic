@@ -51,6 +51,10 @@ uint32_t plat_frames(void);
 // Simulator only: text that does not fit on the screen or uses a glyph the
 // font lacks (reported by the UI, checked by the scenario runner).
 void plat_text_issue(const char *kind, int scr, int x, int y, const char *s);
+// Simulator only: the text on each screen, saved next to every screenshot.
+void plat_text_drawn(int scr, int x, int y, const char *s, int maxchars);
+void plat_screen_cleared(int scr);
+void plat_area_filled(int scr, int x, int y, int w, int h);
 #endif
 
 int plat_keys_burst(uint16_t *state, uint32_t *t_us, int max);
@@ -72,6 +76,9 @@ uint32_t plat_heap_free(void);
 // ---- storage ----------------------------------------------------------------
 const char *plat_root(void);    // "sd:/", "fat:/" or "" when no file system
 const char *plat_root_name(void);
+// The .nds file DS Medic was started from, as a path on plat_root()
+// ("/_nds/DSMedic.nds"). false: not known, or on another drive.
+bool plat_self_path(char *out, size_t len);
 const dm_blockdev *plat_bd_card(void); // device holding plat_root()
 const dm_blockdev *plat_bd_nand(void); // decrypted DSi NAND or NULL
 bool plat_nand_raw(uint32_t sector, void *buf512);
@@ -168,6 +175,20 @@ int plat_net_tcp(const uint8_t ip[4], uint16_t port, uint32_t timeout_ms, uint32
 // total number of bytes received, or -1.
 int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t buflen, uint32_t timeout_ms,
                       uint32_t *ms_first_byte, uint32_t *ms_total);
+// HTTP exchange with host:port (a name or a dotted IPv4 address): sends the
+// request head, then body_len bytes of body (body may be NULL), and reads the
+// answer into buf (NUL terminated, may be cut). Returns the bytes received,
+// or -1 when there was no connection or no answer.
+int32_t plat_net_request(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
+                         char *buf, uint32_t buflen, uint32_t timeout_ms);
+// Like plat_net_request, but the answer goes to sink() piece by piece as it
+// arrives (for files too big to hold in memory). While nothing arrives, sink
+// gets (NULL, 0) now and then so the screen can update. sink returns false to
+// stop. Gives up after idle_ms without data. Returns the bytes received, or
+// -1 when there was no connection or no answer.
+typedef bool (*plat_sink_fn)(void *ctx, const void *data, uint32_t len);
+int32_t plat_net_stream(const char *host, uint16_t port, const char *head, plat_sink_fn sink, void *ctx,
+                        uint32_t idle_ms);
 
 // ---- simulator hooks -------------------------------------------------------------
 // Called by the app whenever a screen is complete; the simulator can save it.

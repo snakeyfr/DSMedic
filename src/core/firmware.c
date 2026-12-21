@@ -198,6 +198,51 @@ static void parse_ap(const uint8_t *p, dm_ap_slot *ap, bool extended)
         ap->security = p[0x181];
 }
 
+// Checks the two 256-byte user settings copies at d and picks the one in
+// use: the valid copy, or with both valid the one with the newer counter.
+// Returns 0, 1 or -1 when neither is valid.
+static int us_pick(const uint8_t *d, dm_us_copy copy[2])
+{
+    for (int k = 0; k < 2; k++)
+    {
+        const uint8_t *u = d + k * 0x100;
+        dm_us_copy *c = &copy[k];
+        c->present = !all_bytes(u, 0x100, 0xFF) && !all_bytes(u, 0x100, 0x00);
+        c->counter = dm_rd16le(u + 0x70);
+        c->crc_stored = dm_rd16le(u + 0x72);
+        c->crc_calc = dm_crc16(0xFFFF, u, 0x70);
+        c->crc_ok = c->present && c->crc_calc == c->crc_stored;
+        c->ext_present = u[0x74] == 1;
+        c->ext_crc_ok = !c->ext_present || dm_crc16(0xFFFF, u + 0x74, 0x8A) == dm_rd16le(u + 0xFE);
+    }
+    if (copy[0].crc_ok && copy[1].crc_ok)
+    {
+        unsigned diff = (unsigned)(copy[1].counter - copy[0].counter) & 0x7F;
+        return (diff != 0 && diff < 0x40) ? 1 : 0;
+    }
+    if (copy[0].crc_ok)
+        return 0;
+    if (copy[1].crc_ok)
+        return 1;
+    return -1;
+}
+
+uint32_t dm_fw_user_offset(const uint8_t hdr[0x40])
+{
+    uint32_t uoff = (uint32_t)dm_rd16le(hdr + 0x20) * 8;
+    return (uoff >= 0x1000 && uoff <= 0x80000 - 0x200) ? uoff : 0;
+}
+
+int dm_fw_quick_color(const uint8_t us[0x200])
+{
+    dm_us_copy copy[2];
+    int a = us_pick(us, copy);
+    if (a < 0)
+        return -1;
+    uint8_t c = us[a * 0x100 + 0x02];
+    return c < 16 ? c : -1;
+}
+
 bool dm_fw_parse(const uint8_t *fw, uint32_t size, dm_fw_info *o)
 {
     memset(o, 0, sizeof(*o));
@@ -288,27 +333,7 @@ bool dm_fw_parse(const uint8_t *fw, uint32_t size, dm_fw_info *o)
 
     if (uoff)
     {
-        for (int k = 0; k < 2; k++)
-        {
-            const uint8_t *d = fw + uoff + k * 0x100;
-            dm_us_copy *c = &o->copy[k];
-            c->present = !all_bytes(d, 0x100, 0xFF) && !all_bytes(d, 0x100, 0x00);
-            c->counter = dm_rd16le(d + 0x70);
-            c->crc_stored = dm_rd16le(d + 0x72);
-            c->crc_calc = dm_crc16(0xFFFF, d, 0x70);
-            c->crc_ok = c->present && c->crc_calc == c->crc_stored;
-            c->ext_present = d[0x74] == 1;
-            c->ext_crc_ok = !c->ext_present || dm_crc16(0xFFFF, d + 0x74, 0x8A) == dm_rd16le(d + 0xFE);
-        }
-        if (o->copy[0].crc_ok && o->copy[1].crc_ok)
-        {
-            unsigned diff = (unsigned)(o->copy[1].counter - o->copy[0].counter) & 0x7F;
-            o->active = (diff != 0 && diff < 0x40) ? 1 : 0;
-        }
-        else if (o->copy[0].crc_ok)
-            o->active = 0;
-        else if (o->copy[1].crc_ok)
-            o->active = 1;
+        o->active = us_pick(fw + uoff, o->copy);
         parse_us(fw + uoff + (o->active >= 0 ? o->active : 0) * 0x100, &o->us);
 
         // Access point slots: 3 classic slots, plus 3 DSi extended slots.

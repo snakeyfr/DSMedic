@@ -191,7 +191,7 @@ uint32_t repair_fingerprint(uint32_t device)
 // ---------------------------------------------------------------------------
 // log
 
-static void now_string(char *out, size_t len)
+void app_now_string(char *out, size_t len)
 {
     int64_t t = plat_unix_time();
     if (t <= 0)
@@ -214,6 +214,9 @@ void repair_log(dm_status st, const char *fmt, ...)
     sec_add(&A.repairs, st, LN_TEXT, "%s", msg);
     sec_unscored(&A.repairs);
     sec_finish(&A.repairs);
+    A.result_gen++;
+    if (st == ST_FAIL)
+        app_error("Repair: %s", msg);
 
     char path[DM_PATH_MAX];
     if (!repair_path("repair_log.txt", path, sizeof(path)))
@@ -222,7 +225,7 @@ void repair_log(dm_status st, const char *fmt, ...)
     if (!f)
         return;
     char when[24];
-    now_string(when, sizeof(when));
+    app_now_string(when, sizeof(when));
     fprintf(f, "%s  %-4s  %s\r\n", when, dm_status_tag(st), msg);
     fclose(f);
 }
