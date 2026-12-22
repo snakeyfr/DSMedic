@@ -1,0 +1,311 @@
+// DS Medic - the DS Medic server: which one this copy talks to, and every
+// request to it.
+//
+// A released DS Medic has the public server's address and public key built
+// in, and only ever talks to it sealed (core/seal.h): others on the way can
+// neither read nor change what is sent, nor answer in the server's place. An
+// answer that is not sealed is never used.
+//
+// A server= line in DSMedic/settings.ini replaces it, for example with
+// tools/diag_server.py on a PC at home. A server_key= line next to it says
+// that this server takes sealed requests too; without one, requests to it go
+// out as they are.
+//
+// Neither the address nor the key is a secret: the key only locks, and only
+// the server can open what it locked.
+// SPDX-License-Identifier: MIT
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "app.h"
+#include "seal.h"
+
+#ifndef DM_SERVER_URL
+#define DM_SERVER_URL "" // make SERVER=http://.../ SERVER_KEY=<64 hex digits>
+#endif
+#ifndef DM_SERVER_KEY
+#define DM_SERVER_KEY ""
+#endif
+
+#define IDLE_MS 20000 // how long the server may stay silent
+
+// ---------------------------------------------------------------------------
+// randomness
+
+static dm_random g_pool;
+
+void app_entropy(const void *p, size_t n)
+{
+    struct
+    {
+        uint64_t t;
+        uint8_t b[56];
+    } in;
+    memset(&in, 0, sizeof(in));
+    in.t = dm_time_us();
+    if (n <= sizeof(in.b))
+    {
+        if (n)
+            memcpy(in.b, p, n);
+        dm_random_add(&g_pool, &in, sizeof(in));
+        return;
+    }
+    dm_random_add(&g_pool, &in, sizeof(in));
+    dm_random_add(&g_pool, p, n);
+}
+
+void app_random(void *out, size_t n)
+{
+    // what differs between consoles, cards and moments; the key presses and
+    // network delays before now are in the pool already
+    int64_t now = plat_unix_time();
+    uint32_t fr = plat_frames();
+    app_entropy(&now, sizeof(now));
+    app_entropy(&fr, sizeof(fr));
+    app_entropy(&A.hw.a7, sizeof(A.hw.a7));
+    app_entropy(&A.set, sizeof(A.set)); // holds the card's own secret
+    if (A.fw_read_ok)
+        app_entropy(&A.fwi, sizeof(A.fwi));
+    dm_random_get(&g_pool, out, n);
+}
+
+// ---------------------------------------------------------------------------
+// which server
+
+static const char *builtin_url(void)
+{
+    const char *sim = plat_sim_server(false);
+    return sim ? sim : DM_SERVER_URL;
+}
+
+static const char *builtin_key(void)
+{
+    const char *sim = plat_sim_server(true);
+    return sim ? sim : DM_SERVER_KEY;
+}
+
+static const char *server_base(void)
+{
+    return A.set.server[0] ? A.set.server : builtin_url();
+}
+
+// The server's public key as text, "" = requests go out unsealed. The
+// built-in key is only for the built-in server.
+static const char *server_key(void)
+{
+    return A.set.server[0] ? A.set.server_key : builtin_key();
+}
+
+bool app_server(app_server_info *s, char *why, size_t len)
+{
+    dm_url u;
+    uint8_t key[32];
+    memset(s, 0, sizeof(*s));
+    if (len)
+        why[0] = 0;
+    s->own = A.set.server[0] != 0;
+    int rc = dm_url_join(server_base(), "update.txt", &u);
+    const char *k = server_key(), *what = NULL;
+    if (rc == DM_URL_EMPTY)
+        what = "This copy of DS Medic has no server built in.";
+    else if (rc == DM_URL_HTTPS)
+        what = "The server address in DSMedic/settings.ini starts with https://, which the DS cannot use. Use an "
+               "http:// address.";
+    else if (rc != DM_URL_OK)
+        what = "The server address in DSMedic/settings.ini is not valid.";
+    else if (k[0] && !dm_key_from_hex(k, key))
+        what = "The server_key in DSMedic/settings.ini is not valid: it has 64 characters, 0-9 and a-f.";
+    if (what)
+    {
+        snprintf(why, len, "%s", what);
+        return false;
+    }
+    dm_strlcpy(s->host, u.host, sizeof(s->host));
+    s->sealed = k[0] != 0;
+    return true;
+}
+
+bool app_server_where(char *out, size_t len)
+{
+    app_server_info s;
+    char why[200];
+    if (!app_server(&s, why, sizeof(why)))
+    {
+        snprintf(out, len, "%s", why);
+        return false;
+    }
+    const char *how = s.sealed ? "encrypted " : "";
+    if (s.own)
+        snprintf(out, len, "%sto your own server (%s)", how, s.host);
+    else
+        snprintf(out, len, "%sto the DS Medic server", how);
+    return true;
+}
+
+bool app_server_url(const char *name, dm_url *u)
+{
+    return dm_url_join(server_base(), name, u) == DM_URL_OK;
+}
+
+// ---------------------------------------------------------------------------
+// requests
+
+typedef struct
+{
+    uint8_t *buf;
+    size_t n, cap;
+    bool too_big;
+    bool can_cancel, cancelled; // with B
+} answer;
+
+static dm_http_in g_in; // more than 4 KB: too much for the stack
+
+static bool keep(void *ctx, const void *data, uint32_t len)
+{
+    answer *a = ctx;
+    if (len > a->cap - a->n)
+    {
+        a->too_big = true;
+        return false;
+    }
+    memcpy(a->buf + a->n, data, len);
+    a->n += len;
+    return true;
+}
+
+static bool sink(void *ctx, const void *data, uint32_t len)
+{
+    answer *a = ctx;
+    app_entropy(NULL, 0); // when it came, to the microsecond
+    if (!work_tick(-1, NULL) && a->can_cancel)
+    {
+        a->cancelled = true;
+        return false;
+    }
+    return !len || dm_http_in_feed(&g_in, data, len, keep, a);
+}
+
+// What an answer means that the server did not seal.
+static void unsealed(int status, char *why, size_t wl)
+{
+    if (status == 421)
+        snprintf(why, wl, "The server needs a newer DS Medic: get it on the GitHub page");
+    else if (status == 429)
+        snprintf(why, wl, "The server got too many requests from your connection. Try again in a few minutes");
+    else if (status == 413)
+        snprintf(why, wl, "The server says this is too big");
+    else if (status >= 500)
+        snprintf(why, wl, "The server has a problem right now (error %d). Try again later", status);
+    else if (status >= 300 && status < 400)
+        snprintf(why, wl, "Another page answered instead of the server: this Wi-Fi may need a login first");
+    else
+        snprintf(why, wl, "The server answered with error %d", status);
+}
+
+// The server's own words for what went wrong, else what the status means.
+static void refused(const char *op, int status, const char *text, char *why, size_t wl)
+{
+    if (dm_diag_answer_error(text, why, wl))
+        return;
+    if (status == 404 && !strncmp(op, "get ", 4))
+        snprintf(why, wl, "The server has no %s yet", op + 4);
+    else
+        unsealed(status, why, wl);
+}
+
+char *app_server_call(const char *op, const void *body, size_t n, size_t max, size_t *len, int *status, char *why,
+                      size_t wl)
+{
+    *len = 0;
+    *status = 0;
+    if (wl)
+        why[0] = 0;
+    app_server_info s;
+    char bad[160];
+    if (!app_server(&s, bad, sizeof(bad)))
+    {
+        snprintf(why, wl, "%s", "There is no server to use");
+        return NULL;
+    }
+
+    // The request: sealed, or as it is to a server of the user's own.
+    bool get = !strncmp(op, "get ", 4);
+    const char *name = s.sealed ? "box" : get ? op + 4 : op;
+    const char *type = s.sealed ? "application/octet-stream" : get ? NULL : "application/json";
+    uint8_t key[32], open_key[32], seed[32], *box = NULL;
+    char head[480];
+    dm_url u;
+    // a list can be cancelled; what is being sent may have arrived already
+    answer a = { NULL, 0, max + DM_SEAL_ANSWER_HEAD + 4, false, get, false };
+    a.buf = malloc(a.cap + 1);
+    size_t blen = n;
+    if (s.sealed)
+    {
+        blen = DM_SEAL_REQUEST_HEAD + strlen(op) + 1 + n;
+        box = malloc(blen);
+        app_random(seed, sizeof(seed));
+        if (box)
+            blen = dm_key_from_hex(server_key(), key)
+                       ? dm_seal_request(key, seed, op, body, n, box, blen, open_key)
+                       : 0;
+    }
+    if (!a.buf || (s.sealed && !box))
+        snprintf(why, wl, "Not enough memory");
+    else if ((s.sealed && !blen) || !app_server_url(name, &u) ||
+             !dm_http_head(&u, type, blen, DM_USER_AGENT, head, sizeof(head)))
+        snprintf(why, wl, "The server's address or key cannot be used");
+    if (why[0])
+    {
+        free(a.buf);
+        free(box);
+        return NULL;
+    }
+
+    dm_http_in_init(&g_in);
+    int32_t got = plat_net_stream(u.host, u.port, head, s.sealed ? box : body, (uint32_t)(type ? blen : 0), sink, &a,
+                                  IDLE_MS);
+    free(box);
+    char *text = NULL;
+    size_t tl = 0;
+    a.buf[a.n] = 0;
+    if (a.cancelled)
+        snprintf(why, wl, "Cancelled");
+    else if (got < 0)
+        snprintf(why, wl, "The DS Medic server did not answer");
+    else if (a.too_big)
+        snprintf(why, wl, "The server's answer is too big for the DS");
+    else if (!dm_http_in_finish(&g_in))
+        snprintf(why, wl, "%s", g_in.error);
+    else if (!s.sealed)
+    {
+        *status = g_in.status;
+        text = (char *)a.buf;
+        tl = a.n;
+    }
+    else if (g_in.status != 200)
+        unsealed(g_in.status, why, wl);
+    else
+    {
+        int st = dm_seal_open(open_key, a.buf, a.n, &text, &tl);
+        if (st < 0)
+        {
+            text = NULL;
+            snprintf(why, wl, "The answer did not come from the DS Medic server, so it was not used");
+        }
+        else
+            *status = st;
+    }
+    if (!text)
+    {
+        free(a.buf);
+        return NULL;
+    }
+    memmove(a.buf, text, tl);
+    a.buf[tl] = 0;
+    text = (char *)a.buf;
+    if (*status < 200 || *status > 299)
+        refused(op, *status, text, why, wl);
+    *len = tl;
+    return text;
+}

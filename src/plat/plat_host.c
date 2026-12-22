@@ -27,20 +27,27 @@
 //   limit N                frame limit for the following until commands
 //   quit                   save the results and exit
 // SPDX-License-Identifier: MIT
+#define _GNU_SOURCE // memmem
 #include "plat.h"
 
+#include <arpa/inet.h>
 #include <errno.h>
+#include <netinet/in.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "app.h"
 #include "hash.h"
+#include "seal.h"
 #include "ui.h"
 
 // ---------------------------------------------------------------------------
@@ -94,9 +101,17 @@ static struct
     bool fw_bad_copy;   // second user-settings copy corrupt
     bool fw_write_fail;
     long card_free_mb;  // -1 = the real free space of --root
-    // diagnostics server
-    bool server_fail;   // no answer from the server
-    int server_status;  // HTTP status of its answers (200)
+    // the DS Medic server
+    const char *builtin_server, *builtin_key; // as if built into the app
+    bool net_real;           // requests go to a real server on this PC
+    bool server_fail;        // no answer from the server
+    int server_status;       // status of its answers to what is sent (200)
+    const char *server_says; // the error text that goes with it
+    int server_deleted;      // how many reports it says it deleted
+    int server_outer;        // status of an answer that is not from the server itself
+    bool server_forged;      // somebody else answers in its place
+    bool server_chunked;     // answers come in chunks
+    bool server_cut;         // answers stop halfway
     char fixes[512];    // file served as .../fixes.txt ("" = 404)
     bool fixes_cut;     // the fixes.txt download stops halfway
     char tools[512];    // data folder: <dir>/tools.txt and <dir>/tools/<file>, as diag_server.py
@@ -800,7 +815,9 @@ static void usage(void)
     die("usage: dsmedic_sim --profile dsi|dsi-dsmode|dslite|ds|3ds --out DIR --root DIR [--script F] [--sd IMG] "
         "[--nand IMG] [--snap-all] [--max-frames N] [--touch-noise N] [--touch-offset DX DY] "
         "[--touch-dead X0 Y0 X1 Y1] [--rtc-stopped] [--wifi-fail] [--no-wfc] [--net-local] [--net-portal] [--dhcp-fail] "
-        "[--server-fail] [--server-status N] [--fixes FILE] [--fixes-cut] [--dldi NAME IO FEATURES] "
+        "[--builtin-server URL] [--builtin-key HEX] [--net-real] [--server-fail] [--server-status N] "
+        "[--server-says TEXT] [--server-deleted N] [--server-outer N] [--server-forged] [--server-chunked] "
+        "[--server-cut] [--fixes FILE] [--fixes-cut] [--dldi NAME IO FEATURES] "
         "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--battery-sag N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
         "[--corrupt-write N[:K]] [--cut-power N] [--fail-restore] [--rtc-reset] [--rtc-invalid] [--rtc-write-fail] "
         "[--fw-bad-copy] [--fw-write-fail] [--card-free-mb N] [--fault NAME]");
@@ -934,8 +951,26 @@ void plat_init(int argc, char **argv)
             O.fw_write_fail = true;
         else if (strcmp(a, "--server-fail") == 0)
             O.server_fail = true;
-        else if (strcmp(a, "--server-status") == 0 && i + 1 < argc)
-            O.server_status = atoi(argv[++i]);
+        else if (strcmp(a, "--server-status") == 0)
+            O.server_status = atoi(NEXT());
+        else if (strcmp(a, "--server-says") == 0)
+            O.server_says = NEXT();
+        else if (strcmp(a, "--server-deleted") == 0)
+            O.server_deleted = atoi(NEXT());
+        else if (strcmp(a, "--server-outer") == 0)
+            O.server_outer = atoi(NEXT());
+        else if (strcmp(a, "--server-forged") == 0)
+            O.server_forged = true;
+        else if (strcmp(a, "--server-chunked") == 0)
+            O.server_chunked = true;
+        else if (strcmp(a, "--server-cut") == 0)
+            O.server_cut = true;
+        else if (strcmp(a, "--builtin-server") == 0)
+            O.builtin_server = NEXT();
+        else if (strcmp(a, "--builtin-key") == 0)
+            O.builtin_key = NEXT();
+        else if (strcmp(a, "--net-real") == 0)
+            O.net_real = true;
         else if (strcmp(a, "--fixes") == 0 && i + 1 < argc)
             dm_strlcpy(O.fixes, argv[++i], sizeof(O.fixes));
         else if (strcmp(a, "--fixes-cut") == 0)
@@ -2052,6 +2087,9 @@ int plat_net_connect_start(void)
     if (!g_wifi || O.no_wfc)
         return -1;
     g_conn_start = g_frames;
+    uint16_t jitter = 0;
+    if (O.net_real && getrandom(&jitter, sizeof(jitter), 0) == sizeof(jitter))
+        g_us += jitter; // no two connections take equally long
     return 0;
 }
 
@@ -2170,106 +2208,253 @@ int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t bu
     return total;
 }
 
-// Diagnostics server: every request is saved as net_N.txt (head and body)
-// in the output folder, so the scenario runner can check what was sent.
-static int g_nreq; // requests so far: each is saved as net_<n>.txt
+// ---------------------------------------------------------------------------
+// The DS Medic server. A pretend one answers, and every request is saved in
+// the output folder so that the scenario runner can check it: net_N.txt has
+// the head and what the request says (a sealed one opened: "<op>\n<body>"),
+// net_N.bin a sealed one exactly as others on the network would see it. With
+// --net-real the requests go to a real server on this PC instead.
 
-int32_t plat_net_stream(const char *host, uint16_t port, const char *head, plat_sink_fn sink, void *ctx,
-                        uint32_t idle_ms)
+static int g_nreq; // requests so far
+
+// The pretend server's secret; its public key is in tests/sim/run_scenarios.py.
+static const uint8_t *server_seed(void)
 {
-    (void)port;
-    (void)idle_ms;
+    static uint8_t seed[32];
+    memset(seed, 7, sizeof(seed));
+    return seed;
+}
+
+const char *plat_sim_server(bool key)
+{
+    return key ? O.builtin_key : O.builtin_server;
+}
+
+static void save_request(const char *ext, const char *head, const void *body, size_t n)
+{
+    char path[600];
+    snprintf(path, sizeof(path), "%s/net_%d.%s", O.out, g_nreq, ext);
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return;
+    if (head)
+        fputs(head, f);
+    if (body && n)
+        fwrite(body, 1, n, f);
+    fclose(f);
+}
+
+// One of the server's files ("fixes.txt", "tools.txt", "tools/x.nds", ...),
+// laid out like tools/diag_server.py's data folder. NULL: not there.
+static uint8_t *server_file(const char *rel, size_t *n)
+{
+    char path[1100];
+    *n = 0;
+    if (!strcmp(rel, "fixes.txt"))
+        snprintf(path, sizeof(path), "%s", O.fixes);
+    else if (O.tools[0] && !strstr(rel, ".."))
+        snprintf(path, sizeof(path), "%s/%s", O.tools, rel);
+    else
+        return NULL;
+    FILE *f = path[0] ? fopen(path, "rb") : NULL;
+    struct stat st;
+    uint8_t *b = NULL;
+    if (f && fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode) && (b = malloc((size_t)st.st_size + 1)) != NULL)
+        *n = fread(b, 1, (size_t)st.st_size, f);
+    if (f)
+        fclose(f);
+    return b;
+}
+
+// The answer to op: its status, and what it says (malloc'ed).
+static int server_answer(const char *op, uint8_t **out, size_t *n)
+{
+    if (!strncmp(op, "get ", 4))
+    {
+        *out = server_file(op + 4, n);
+        if (*out)
+            return 200;
+    }
+    char *t = malloc(200);
+    int st = !strncmp(op, "get ", 4) ? 404 : O.server_status ? O.server_status : 200;
+    if (st == 404 && !O.server_says)
+        snprintf(t, 200, "no %.80s here\n", op + 4); // as tools/diag_server.py says it
+    else if (st < 200 || st > 299)
+        snprintf(t, 200, "{\"ok\":false,\"error\":\"%s\"}", O.server_says ? O.server_says : "It is only a test.");
+    else if (!strcmp(op, "forget"))
+        snprintf(t, 200, "{\"ok\":true,\"deleted\":%d}", O.server_deleted);
+    else
+        snprintf(t, 200, "{\"ok\":true,\"id\":\"SIM-%04d\"}", g_nreq);
+    *out = (uint8_t *)t;
+    *n = strlen(t);
+    return st;
+}
+
+// "GET /dsm/tools/x.nds HTTP/1.1" -> "get tools/x.nds"; a POST -> "upload".
+static void plain_op(const char *head, char *op, size_t len)
+{
+    char path[200] = "";
+    sscanf(head, "%*s %199s", path);
+    if (strncmp(head, "GET ", 4))
+    {
+        const char *s = strrchr(path, '/');
+        snprintf(op, len, "%s", s ? s + 1 : path);
+        return;
+    }
+    static const char *const k_known[] = { "/tools/", "/update/", "/fixes.txt", "/tools.txt", "/update.txt" };
+    const char *at = NULL;
+    for (size_t i = 0; i < DM_ARRAY_LEN(k_known) && !at; i++)
+        at = strstr(path, k_known[i]);
+    snprintf(op, len, "get %s", at ? at + 1 : "nothing");
+}
+
+// The same answer in chunks, as servers send what they make on the fly.
+static uint8_t *in_chunks(const uint8_t *b, size_t n, size_t *len)
+{
+    uint8_t *out = malloc(n + n / 100 * 8 + 64);
+    size_t w = 0, size = 1;
+    for (size_t p = 0; p < n; p += size, size = size < 700 ? size * 3 : 1000)
+    {
+        if (size > n - p)
+            size = n - p;
+        w += (size_t)sprintf((char *)out + w, "%zx\r\n", size);
+        memcpy(out + w, b + p, size);
+        w += size;
+        w += (size_t)sprintf((char *)out + w, "\r\n");
+    }
+    w += (size_t)sprintf((char *)out + w, "0\r\n\r\n");
+    *len = w;
+    return out;
+}
+
+// --net-real: to a server on this PC, over a real connection.
+static int32_t net_real(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
+                        plat_sink_fn sink, void *ctx, uint32_t idle_ms)
+{
+    if (strcmp(host, "127.0.0.1"))
+        die("--net-real only talks to 127.0.0.1, not to %s", host);
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    struct timeval tv = { .tv_sec = 0, .tv_usec = 100000 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    int32_t got = -1;
+    if (connect(fd, (struct sockaddr *)&a, sizeof(a)) == 0 &&
+        send(fd, head, strlen(head), MSG_NOSIGNAL) == (ssize_t)strlen(head) &&
+        (!body_len || send(fd, body, body_len, MSG_NOSIGNAL) == (ssize_t)body_len))
+    {
+        got = 0;
+        for (uint32_t quiet = 0; quiet < idle_ms;)
+        {
+            char b[2048];
+            struct timespec t0, t1;
+            clock_gettime(CLOCK_MONOTONIC, &t0);
+            ssize_t n = recv(fd, b, sizeof(b), 0);
+            clock_gettime(CLOCK_MONOTONIC, &t1);
+            g_us += (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000 + (t1.tv_nsec - t0.tv_nsec) / 1000) + 1;
+            if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
+                break;
+            quiet = n > 0 ? 0 : quiet + 100;
+            if (n > 0)
+                got += (int32_t)n;
+            if (!sink(ctx, n > 0 ? b : NULL, n > 0 ? (uint32_t)n : 0))
+                break;
+        }
+    }
+    close(fd);
+    return got > 0 ? got : -1;
+}
+
+int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
+                        plat_sink_fn sink, void *ctx, uint32_t idle_ms)
+{
     bool local = strncmp(host, "192.168.", 8) == 0 || strncmp(host, "10.", 3) == 0;
     if (O.net_local && !local)
         return -1;
-    char path[1100];
-    snprintf(path, sizeof(path), "%s/net_%d.txt", O.out, ++g_nreq);
-    FILE *f = fopen(path, "wb");
-    if (f)
+    g_nreq++;
+    if (O.net_real)
     {
-        fprintf(f, "%s", head);
-        fclose(f);
+        save_request("bin", head, body, body_len);
+        return net_real(host, port, head, body, body_len, sink, ctx, idle_ms);
     }
+
+    // open the request
+    char op[120] = "", *text = NULL, *sealed_op = NULL;
+    uint8_t *box = NULL, answer_key[32];
+    size_t tl = 0;
+    const char *e = strstr(head, " HTTP/1.1\r\n");
+    bool sealed = e && e - head >= 4 && !strncmp(e - 4, "/box", 4);
+    if (sealed)
+    {
+        save_request("bin", NULL, body, body_len);
+        box = malloc(body_len + 1u);
+        memcpy(box, body, body_len);
+        if (!dm_seal_open_request(server_seed(), box, body_len, &sealed_op, &text, &tl, answer_key))
+            sealed_op = NULL;
+        else
+        {
+            // what others on the network must not be able to read
+            if (tl > 8 && memmem(body, body_len, text, 8))
+                die("request %d is not encrypted", g_nreq);
+            char *plain = malloc(strlen(sealed_op) + tl + 2);
+            size_t ol = (size_t)sprintf(plain, "%s\n", sealed_op);
+            memcpy(plain + ol, text, tl);
+            save_request("txt", head, plain, ol + tl);
+            free(plain);
+            snprintf(op, sizeof(op), "%s", sealed_op);
+        }
+    }
+    else
+    {
+        save_request("txt", head, body, body_len);
+        plain_op(head, op, sizeof(op));
+    }
+    free(box);
     if (O.server_fail)
         return -1;
-    // GET <path> HTTP/1.0: <prefix>tools.txt, <prefix>update.txt, or a file
-    // in <prefix>tools/ or <prefix>update/
-    char req[300] = "";
-    if (strncmp(head, "GET ", 4) == 0)
+
+    // answer it
+    uint8_t *data = NULL;
+    size_t n = 0;
+    int st = O.server_outer                  ? O.server_outer
+             : sealed && !sealed_op          ? 421
+                                             : server_answer(op, &data, &n);
+    const char *name = !strncmp(op, "get tools/", 10) ? op + 10 : !strncmp(op, "get update/", 11) ? op + 11 : "";
+    bool cut = O.server_cut || (name[0] && !strcmp(name, O.tools_cut)) || (O.fixes_cut && !strcmp(op, "get fixes.txt"));
+    if (n && name[0] && !strcmp(name, O.tools_bad))
+        data[n / 3] ^= 0x5A;
+    if (sealed && data)
     {
-        const char *e = strstr(head + 4, " HTTP/");
-        size_t n = e ? (size_t)(e - (head + 4)) : 0;
-        if (n < sizeof(req))
-        {
-            memcpy(req, head + 4, n);
-            req[n] = 0;
-        }
+        uint8_t nonce[24], *all = malloc(n + 64);
+        memset(nonce, g_nreq, sizeof(nonce));
+        if (O.server_forged)
+            answer_key[0] ^= 1; // somebody else answers, without the server's secret
+        n = dm_seal_answer(answer_key, nonce, st, data, n, all, n + 64);
+        free(data);
+        data = all;
+        st = 200;
     }
-    const char *name = NULL, *rel = NULL; // the file's name, and its path in the data folder
-    size_t rl = strlen(req);
-    static const char *const k_lists[] = { "/tools.txt", "/update.txt" };
-    static const char *const k_dirs[] = { "/tools/", "/update/" };
-    for (size_t i = 0; i < 2 && !rel; i++)
+    if (O.server_chunked && data)
     {
-        size_t ll = strlen(k_lists[i]);
-        if (rl >= ll && strcmp(req + rl - ll, k_lists[i]) == 0)
-            rel = k_lists[i] + 1;
+        uint8_t *all = in_chunks(data, n, &n);
+        free(data);
+        data = all;
     }
-    for (size_t i = 0; i < 2 && !rel; i++)
-    {
-        const char *t = strstr(req, k_dirs[i]);
-        if (t)
-        {
-            rel = t + 1;
-            name = t + strlen(k_dirs[i]);
-        }
-    }
-    uint8_t *body = NULL;
-    long blen = 0;
-    if (O.tools[0] && rel && (!name || (*name && !strstr(name, ".."))))
-    {
-        // laid out like tools/diag_server.py's data folder
-        snprintf(path, sizeof(path), "%s/%s", O.tools, rel);
-        FILE *ff = fopen(path, "rb");
-        if (ff)
-        {
-            fseek(ff, 0, SEEK_END);
-            blen = ftell(ff);
-            fseek(ff, 0, SEEK_SET);
-            body = malloc(blen > 0 ? (size_t)blen : 1);
-            if (!body || fread(body, 1, (size_t)blen, ff) != (size_t)blen)
-                blen = -1;
-            fclose(ff);
-        }
-        else
-            blen = -1;
-    }
-    else
-        blen = -1;
-    long send = blen;
-    if (blen > 0 && name && O.tools_cut[0] && strcmp(name, O.tools_cut) == 0)
-        send = blen / 2;
-    if (blen > 0 && name && O.tools_bad[0] && strcmp(name, O.tools_bad) == 0)
-        body[blen / 3] ^= 0x5A;
     char hdr[256];
-    if (blen >= 0)
-        snprintf(hdr, sizeof(hdr),
-                 "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %ld\r\n"
-                 "Connection: close\r\n\r\n",
-                 blen);
+    int hl = snprintf(hdr, sizeof(hdr), "HTTP/1.1 %d %s\r\nContent-Type: application/octet-stream\r\n", st,
+                      st == 200 ? "OK" : "Other");
+    if (O.server_chunked && data)
+        hl += snprintf(hdr + hl, sizeof(hdr) - (size_t)hl, "Transfer-Encoding: chunked\r\n");
     else
-        snprintf(hdr, sizeof(hdr), "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-    size_t hl = strlen(hdr), total = hl + (size_t)(send > 0 ? send : 0);
+        hl += snprintf(hdr + hl, sizeof(hdr) - (size_t)hl, "Content-Length: %zu\r\n", n);
+    hl += snprintf(hdr + hl, sizeof(hdr) - (size_t)hl, "Connection: close\r\n\r\n");
+    if (cut)
+        n /= 2;
+    size_t total = (size_t)hl + n;
     uint8_t *all = malloc(total);
-    if (!all)
-    {
-        free(body);
-        return -1;
-    }
-    memcpy(all, hdr, hl);
-    if (send > 0)
-        memcpy(all + hl, body, (size_t)send);
-    free(body);
+    memcpy(all, hdr, (size_t)hl);
+    if (n)
+        memcpy(all + hl, data, n);
+    free(data);
     // a few bytes first (the head arrives split), then 1460-byte packets at
     // the simulated speed; a quiet moment halfway lets the screen update
     long kbps = O.net_kbps > 0 ? O.net_kbps : 200;
@@ -2278,14 +2463,14 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, plat_
     bool poked = false;
     while (pos < total)
     {
-        size_t n = pos == 0 ? 7 : 1460;
-        if (n > total - pos)
-            n = total - pos;
-        g_us += (uint64_t)n * 1000000u / ((uint64_t)kbps * 1024u);
-        got += (int32_t)n;
-        if (!sink(ctx, all + pos, (uint32_t)n))
+        size_t k = pos == 0 ? 7 : 1460;
+        if (k > total - pos)
+            k = total - pos;
+        g_us += (uint64_t)k * 1000000u / ((uint64_t)kbps * 1024u);
+        got += (int32_t)k;
+        if (!sink(ctx, all + pos, (uint32_t)k))
             break;
-        pos += n;
+        pos += k;
         if (!poked && pos > total / 2)
         {
             poked = true;
@@ -2295,60 +2480,4 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, plat_
     }
     free(all);
     return got;
-}
-
-int32_t plat_net_request(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
-                         char *buf, uint32_t buflen, uint32_t timeout_ms)
-{
-    (void)timeout_ms;
-    bool local = strncmp(host, "192.168.", 8) == 0 || strncmp(host, "10.", 3) == 0;
-    if (O.net_local && !local)
-        return -1;
-    char path[600];
-    snprintf(path, sizeof(path), "%s/net_%d.txt", O.out, ++g_nreq);
-    FILE *f = fopen(path, "wb");
-    if (f)
-    {
-        fprintf(f, "%s", head);
-        if (body && body_len)
-            fwrite(body, 1, body_len, f);
-        fclose(f);
-    }
-    if (O.server_fail)
-        return -1;
-    static char resp[72 * 1024];
-    if (strncmp(head, "GET ", 4) == 0 && strstr(head, "fixes.txt"))
-    {
-        static char text[64 * 1024];
-        text[0] = 0;
-        FILE *ff = O.fixes[0] ? fopen(O.fixes, "rb") : NULL;
-        if (ff)
-        {
-            size_t n = fread(text, 1, sizeof(text) - 1, ff);
-            text[n] = 0;
-            fclose(ff);
-            // --fixes-cut: the connection drops halfway through the list
-            unsigned len = (unsigned)strlen(text);
-            if (O.fixes_cut)
-                text[len / 2] = 0;
-            snprintf(resp, sizeof(resp), "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %u\r\n\r\n%s",
-                     len, text);
-        }
-        else
-            snprintf(resp, sizeof(resp), "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
-    }
-    else
-    {
-        int st = O.server_status ? O.server_status : 200;
-        if (st >= 200 && st < 300)
-            snprintf(resp, sizeof(resp),
-                     "HTTP/1.1 %d OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
-                     "{\"ok\":true,\"id\":\"SIM-%04d\"}",
-                     st, g_nreq);
-        else
-            snprintf(resp, sizeof(resp), "HTTP/1.1 %d Error\r\nContent-Length: 0\r\n\r\n", st);
-    }
-    (void)port;
-    dm_strlcpy(buf, resp, buflen);
-    return (int32_t)strlen(resp); // what arrived, which can be more than fits in buf
 }

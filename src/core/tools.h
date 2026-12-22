@@ -1,12 +1,12 @@
-// DS Medic - tools and replacement files from the user's own DS Medic server.
+// DS Medic - tools and replacement files from the DS Medic server.
 //
-// The server lists what it offers in tools.txt; each file comes over plain
-// HTTP from <server>tools/<file>, is checked against the size and SHA-1 in
-// the list, and only then put in place (an old copy is kept as .bak).
-// DS Medic itself holds no download addresses and no keys: the server is
-// whatever the user sets in DSMedic/settings.ini.
+// The server lists what it offers in tools.txt, which comes sealed (seal.h).
+// Each file comes over plain HTTP from <server>tools/<file>, is checked
+// against the size and SHA-1 in the list, and only then put in place (an old
+// copy is kept as .bak).
 //
-// tools.txt (see tools/tools.in in the source tree):
+// tools.txt (tools/tools.in in the source tree is one for a server of one's
+// own; server/content/tools.json is the public server's):
 //   [tools]
 //   updated  = 2026-12-21
 //   [tool]
@@ -27,12 +27,17 @@
 //   fixes    = words from result lines it fixes, | between alternatives
 //   about    = what it is (more about lines are joined)
 //   note     = shown after installing, e.g. how to run an installer
+//   [link]     something DS Medic cannot put on the card itself: a guide, or
+//              an archive for a PC. Its page opens on a phone with a QR code.
+//   id, name, about, where, console, card, nand, fixes: as above
+//   url      = https://...
 // SPDX-License-Identifier: MIT
 #ifndef DM_TOOLS_H
 #define DM_TOOLS_H
 
 #include "dm_common.h"
 #include "hash.h"
+#include "http.h"
 
 #define DM_TOOLS_MAX 24
 #define DM_TOOL_MAX_SIZE (32u * 1024u * 1024u)
@@ -63,6 +68,7 @@ typedef struct
     char card[32]; // only on these flashcarts ("" = any)
     char about[200];
     char note[200];
+    char url[96]; // a [link]: this page instead of a file ("" for a tool)
     uint32_t size;
     uint8_t sha1[20];
     dm_tool_where where;
@@ -74,19 +80,21 @@ typedef struct
 typedef struct
 {
     int n;
-    int skipped;           // [tool] blocks with a mistake
+    int skipped;           // blocks with a mistake
     char first_error[80];  // what was wrong with the first one
     char updated[16];
     dm_tool t[DM_TOOLS_MAX];
 } dm_tools;
 
-// Returns the number of usable tools.
+// Returns the number of usable tools and links.
 int dm_tools_parse(dm_tools *out, const char *text, size_t len);
 // A path DS Medic may install to: absolute, plain characters, no "..", not in
 // DS Medic's own folder or the system folders of a hiyaCFW SD NAND.
 bool dm_tool_path_ok(const char *install);
 // A file name on the server: relative, plain characters, no "..".
 bool dm_tool_file_ok(const char *file);
+// An address for a [link]: https:// and plain characters.
+bool dm_tool_url_ok(const char *url);
 // 40 hex digits to 20 bytes.
 bool dm_sha1_from_hex(const char *v, uint8_t out[20]);
 
@@ -110,7 +118,8 @@ typedef enum
     DM_TOOL_NO_STORAGE,
 } dm_tool_verdict;
 
-// Whether the tool can be installed here; why says what to do instead.
+// Whether the tool can be installed here; why says what to do instead. For a
+// link: whether what it leads to is meant for this console and card.
 dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *why, size_t len);
 // Whether a result line is one the tool fixes (its "fixes" words or its path).
 bool dm_tool_fixes_line(const dm_tool *t, const char *line);
@@ -119,28 +128,23 @@ void dm_tool_size(char *out, size_t len, uint32_t bytes);
 
 // ---- downloads ------------------------------------------------------------------------------
 
-typedef bool (*dm_dl_write_fn)(void *ctx, const void *data, uint32_t len);
-
+// A file as it comes from the server: bigger than 4 KB, so keep it off the
+// stack.
 typedef struct
 {
-    char head[1024];
-    uint32_t head_len;
-    bool head_done;
-    int status;
-    long content_length; // -1 when not sent
-    uint32_t body;       // body bytes so far
-    uint32_t limit;      // most body bytes accepted
+    dm_http_in http; // http.status, http.body (bytes so far)
+    uint32_t limit;  // most body bytes accepted
     dm_sha1_ctx sha;
-    dm_dl_write_fn write;
+    dm_http_body_fn write;
     void *ctx;
     const char *error; // why it stopped, NULL while fine
 } dm_dl;
 
-// Reads an HTTP answer as it arrives: the head, then the body, which goes to
-// write() and into a SHA-1.
-void dm_dl_init(dm_dl *d, uint32_t limit, dm_dl_write_fn write, void *ctx);
-bool dm_dl_feed(dm_dl *d, const void *data, uint32_t len); // false = stop
-// After the connection closed: true when a whole 200 answer arrived.
+// Reads an HTTP answer as it arrives; its body goes to write() and into a
+// SHA-1.
+void dm_dl_init(dm_dl *d, uint32_t limit, dm_http_body_fn write, void *ctx);
+bool dm_dl_feed(dm_dl *d, const void *data, uint32_t len); // false = stop: complete, or an error
+// After the connection ended: true when a whole 200 answer arrived.
 bool dm_dl_finish(dm_dl *d, uint8_t sha1[20]);
 
 #endif // DM_TOOLS_H

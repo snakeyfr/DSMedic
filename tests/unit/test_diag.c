@@ -20,7 +20,9 @@ static void test_settings_file(void)
     CHECK(!s.simple);
     dm_settings_parse(&s, "; comment\r\ndiagnostics = on\r\nask_after_tests=off\ntheme=mint\r\nsimple_view=on\r\n"
                           "device_secret=00112233445566778899aabbccddeeff\r\nuploads=7\r\nreports=12\r\n"
-                          "server=http://example.com/dsm/\r\nlast_version=1.2.0\r\nbogus line\r\nunknown=1\r\n");
+                          "server=http://example.com/dsm/\r\nlast_version=1.2.0\r\nbogus line\r\nunknown=1\r\n"
+                          "told_server=yes\r\n"
+                          "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d\r\n");
     CHECK_EQ(s.diag_consent, DM_CONSENT_IN);
     CHECK(!s.ask_after_tests);
     CHECK_STR(s.theme, "mint");
@@ -30,6 +32,8 @@ static void test_settings_file(void)
     CHECK_EQ(s.uploads, 7);
     CHECK_EQ(s.reports, 12);
     CHECK_STR(s.server, "http://example.com/dsm/");
+    CHECK_STR(s.server_key, "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d");
+    CHECK(s.told_server);
     CHECK_STR(s.last_version, "1.2.0");
     CHECK(s.simple);
 
@@ -48,6 +52,13 @@ static void test_settings_file(void)
     CHECK_EQ(t.diag_consent, DM_CONSENT_OUT);
     CHECK(!t.have_secret);
     CHECK_STR(t.theme, "console");
+    CHECK(!t.told_server && !t.server_key[0]);
+    // a server key that cannot be right is kept, so that DS Medic says so
+    // instead of sending unsealed requests
+    dm_settings_parse(&t, "server_key=a\x01" "b\n");
+    CHECK_STR(t.server_key, "?");
+    dm_settings_parse(&t, "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d00000000\n");
+    CHECK_EQ(strlen(t.server_key), 71);
     // too small a buffer
     CHECK_EQ(dm_settings_format(&s, buf, 20), 0);
 }
@@ -96,63 +107,30 @@ static void test_ini_edit(void)
     CHECK(strstr(out, "[OTHER]\r\nKEY = v\r\nTHEME = 5\r\n") != NULL);
 }
 
-static void test_url(void)
+static void test_answers(void)
 {
-    dm_url u;
-    CHECK_EQ(dm_url_parse("http://example.com/dsmedic/upload", &u), DM_URL_OK);
-    CHECK_STR(u.host, "example.com");
-    CHECK_EQ(u.port, 80);
-    CHECK_STR(u.path, "/dsmedic/upload");
-    CHECK_EQ(dm_url_parse("  HTTP://10.0.0.5:8080", &u), DM_URL_OK);
-    CHECK_STR(u.host, "10.0.0.5");
-    CHECK_EQ(u.port, 8080);
-    CHECK_STR(u.path, "/");
-    CHECK_EQ(dm_url_parse("https://example.com/", &u), DM_URL_HTTPS);
-    CHECK_EQ(dm_url_parse("", &u), DM_URL_EMPTY);
-    CHECK_EQ(dm_url_parse(NULL, &u), DM_URL_EMPTY);
-    CHECK_EQ(dm_url_parse("ftp://x/", &u), DM_URL_BAD);
-    CHECK_EQ(dm_url_parse("http://:80/", &u), DM_URL_BAD);
-    CHECK_EQ(dm_url_parse("http://host:0/", &u), DM_URL_BAD);
-    CHECK_EQ(dm_url_parse("http://host:99999/", &u), DM_URL_BAD);
-    CHECK_EQ(dm_url_parse("http://host/a b", &u), DM_URL_BAD);
-    CHECK_EQ(dm_url_parse("http://ho_st/", &u), DM_URL_BAD);
-
-    CHECK_EQ(dm_url_join("http://example.com/dsmedic/", "upload", &u), DM_URL_OK);
-    CHECK_STR(u.path, "/dsmedic/upload");
-    CHECK_EQ(dm_url_join("http://example.com/dsmedic", "fixes.txt", &u), DM_URL_OK);
-    CHECK_STR(u.path, "/dsmedic/fixes.txt");
-    CHECK_EQ(dm_url_join("http://example.com", "upload", &u), DM_URL_OK);
-    CHECK_STR(u.path, "/upload");
-    CHECK_EQ(dm_url_join("http://example.com/x/?k=1", "upload", &u), DM_URL_OK);
-    CHECK_STR(u.path, "/x/upload");
-
-    char head[400];
-    CHECK_EQ(dm_url_parse("http://example.com:8080/up", &u), DM_URL_OK);
-    size_t n = dm_http_post_head(&u, 1234, "DSMedic/1.2.0", head, sizeof(head));
-    CHECK(n > 0);
-    CHECK(strncmp(head, "POST /up HTTP/1.0\r\nHost: example.com:8080\r\n", 42) == 0);
-    CHECK(strstr(head, "Content-Length: 1234\r\n") != NULL);
-    CHECK(strstr(head, "Content-Type: application/json\r\n") != NULL);
-    CHECK(n >= 4 && !strcmp(head + n - 4, "\r\n\r\n"));
-    CHECK_EQ(dm_http_post_head(&u, 1, "x", head, 30), 0);
-    CHECK(dm_http_get_head(&u, "DSMedic/1.2.0", head, sizeof(head)) > 0);
-    CHECK(strncmp(head, "GET /up HTTP/1.0\r\nHost: example.com:8080\r\n", 41) == 0);
-    CHECK(strstr(head, "Content-Length") == NULL);
-    CHECK_EQ(dm_http_get_head(&u, "x", head, 20), 0);
-
     CHECK_EQ(dm_http_status("HTTP/1.1 200 OK\r\n\r\n"), 200);
     CHECK_EQ(dm_http_status("HTTP/1.0 404 Not Found\r\n"), 404);
     CHECK_EQ(dm_http_status("<html>"), 0);
     CHECK_EQ(dm_http_status(""), 0);
-    CHECK_STR(dm_http_body("HTTP/1.1 200 OK\r\nA: b\r\n\r\nhello"), "hello");
-    CHECK_STR(dm_http_body("HTTP/1.1 200 OK\r\n"), "");
-    CHECK_EQ(dm_http_content_length("HTTP/1.0 200 OK\r\nContent-Length: 1234\r\n\r\nx"), 1234);
-    CHECK_EQ(dm_http_content_length("HTTP/1.0 200 OK\r\nServer: a\r\ncontent-LENGTH:7\r\n\r\n"), 7);
-    CHECK_EQ(dm_http_content_length("HTTP/1.0 200 OK\r\nX-Content-Length: 5\r\n\r\n"), -1);
-    CHECK_EQ(dm_http_content_length("HTTP/1.0 200 OK\r\nContent-Length: x\r\n\r\n"), -1);
-    CHECK_EQ(dm_http_content_length("HTTP/1.0 200 OK\r\n\r\nContent-Length: 5\r\n"), -1);
-    CHECK_EQ(dm_http_content_length("HTTP/1.0 200 OK\r\nContent-Length: 5"), -1);
-    CHECK_EQ(dm_http_content_length("HTTP/1.0 200 OK\r\nContent-Length: 99999999999\r\n\r\n"), -1);
+
+    char t[60];
+    CHECK(dm_diag_answer_error("{\"ok\":false,\"error\":\"The report is too large.\"}", t, sizeof(t)));
+    CHECK_STR(t, "The report is too large");
+    CHECK(dm_diag_answer_error("{ \"error\" : \"say \\\"hi\\\" \xc3\xa9\\/\"}", t, sizeof(t)));
+    CHECK_STR(t, "say \"hi\" /");
+    CHECK(dm_diag_answer_error("{\"error\":\"a very long text that does not fit\"}", t, 12));
+    CHECK_STR(t, "a very long");
+    CHECK(!dm_diag_answer_error("{\"error\":\"\"}", t, sizeof(t)));
+    CHECK(!dm_diag_answer_error("{\"error\":5}", t, sizeof(t)));
+    CHECK(!dm_diag_answer_error("{\"ok\":true}", t, sizeof(t)));
+    CHECK(!dm_diag_answer_error("", t, sizeof(t)));
+    CHECK(!dm_diag_answer_error(NULL, t, sizeof(t)));
+    CHECK_EQ(dm_diag_answer_number("{\"ok\":true,\"deleted\":12}", "deleted"), 12);
+    CHECK_EQ(dm_diag_answer_number("{\"ok\":true, \"deleted\" : 0 }", "deleted"), 0);
+    CHECK_EQ(dm_diag_answer_number("{\"ok\":true}", "deleted"), -1);
+    CHECK_EQ(dm_diag_answer_number("{\"deleted\":\"3\"}", "deleted"), -1);
+    CHECK_EQ(dm_diag_answer_number("{\"deleted\":99999999999}", "deleted"), -1);
 
     char id[40];
     CHECK(dm_diag_answer_id("HTTP/1.1 200 OK\r\n\r\n{\"ok\":true, \"id\" : \"A1B2-c3_d\"}", id, sizeof(id)));
@@ -213,17 +191,17 @@ static void test_device_id(void)
 {
     uint8_t sec[16] = { 1, 2, 3 }, mac[6] = { 0x00, 0x09, 0xBF, 0x12, 0x34, 0x56 };
     char a[20], b[20], c[20];
-    dm_diag_device_id(sec, mac, 0x57, a);
-    dm_diag_device_id(sec, mac, 0x57, b);
+    dm_diag_old_id(sec, mac, 0x57, a);
+    dm_diag_old_id(sec, mac, 0x57, b);
     CHECK_STR(a, b);
     CHECK_EQ(strlen(a), 19);
     CHECK(a[4] == '-' && a[9] == '-' && a[14] == '-');
     mac[5] ^= 1;
-    dm_diag_device_id(sec, mac, 0x57, c);
+    dm_diag_old_id(sec, mac, 0x57, c);
     CHECK(strcmp(a, c) != 0);
     mac[5] ^= 1;
     sec[0] ^= 1;
-    dm_diag_device_id(sec, mac, 0x57, c);
+    dm_diag_old_id(sec, mac, 0x57, c);
     CHECK(strcmp(a, c) != 0);
 }
 
@@ -485,7 +463,7 @@ static void test_verdata(void)
     CHECK(!dm_verdata_parse(buf, (uint32_t)n, v, sizeof(v), NULL, NULL));
 }
 
-static void test_nand_identity(void)
+__attribute__((unused)) static void test_nand_identity(void)
 {
     tt_img img;
     if (!tt_img_open(&img, tt_path("dsinand.img"), true))
@@ -546,7 +524,10 @@ static void test_twlm_autorun(void)
 }
 
 const tt_case diag_tests[] = {
-    TT_CASE(test_settings_file), TT_CASE(test_ini_edit), TT_CASE(test_twlm_autorun),  TT_CASE(test_url),     TT_CASE(test_scrub),
-    TT_CASE(test_device_id),     TT_CASE(test_payload),   TT_CASE(test_verdata), TT_CASE(test_nand_identity),
+    TT_CASE(test_settings_file), TT_CASE(test_ini_edit), TT_CASE(test_twlm_autorun), TT_CASE(test_answers),
+    TT_CASE(test_scrub),         TT_CASE(test_device_id), TT_CASE(test_payload),     TT_CASE(test_verdata),
+#ifndef ARM9 // it needs a disk image, which tests/arm does not have
+    TT_CASE(test_nand_identity),
+#endif
     { NULL, NULL },
 };

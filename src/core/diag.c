@@ -1,4 +1,4 @@
-// DS Medic - diagnostics upload: scrubber, device ID, JSON payload, HTTP.
+// DS Medic - diagnostics upload: scrubber, JSON payload, the server's answer.
 // SPDX-License-Identifier: MIT
 #include "diag.h"
 
@@ -8,87 +8,6 @@
 #include <strings.h>
 
 #include "hash.h"
-
-// ---------------------------------------------------------------------------
-// server address
-
-static bool host_char(char c)
-{
-    return isalnum((unsigned char)c) || c == '.' || c == '-';
-}
-
-int dm_url_parse(const char *url, dm_url *u)
-{
-    memset(u, 0, sizeof(*u));
-    if (!url)
-        return DM_URL_EMPTY;
-    while (*url == ' ' || *url == '\t')
-        url++;
-    if (!*url)
-        return DM_URL_EMPTY;
-    if (!strncasecmp(url, "https://", 8))
-        return DM_URL_HTTPS;
-    if (strncasecmp(url, "http://", 7) != 0)
-        return DM_URL_BAD;
-    const char *p = url + 7;
-    size_t hn = 0;
-    while (p[hn] && host_char(p[hn]))
-        hn++;
-    if (hn == 0 || hn >= sizeof(u->host))
-        return DM_URL_BAD;
-    memcpy(u->host, p, hn);
-    u->host[hn] = '\0';
-    p += hn;
-    u->port = 80;
-    if (*p == ':')
-    {
-        p++;
-        long port = 0;
-        int digits = 0;
-        while (isdigit((unsigned char)*p) && digits < 6)
-        {
-            port = port * 10 + (*p++ - '0');
-            digits++;
-        }
-        if (digits == 0 || port < 1 || port > 65535)
-            return DM_URL_BAD;
-        u->port = (uint16_t)port;
-    }
-    if (*p && *p != '/')
-        return DM_URL_BAD;
-    const char *path = *p ? p : "/";
-    size_t pn = strlen(path);
-    while (pn && (path[pn - 1] == ' ' || path[pn - 1] == '\t' || path[pn - 1] == '\r' || path[pn - 1] == '\n'))
-        pn--;
-    if (pn == 0)
-        path = "/", pn = 1;
-    if (pn >= sizeof(u->path))
-        return DM_URL_BAD;
-    for (size_t i = 0; i < pn; i++)
-        if ((unsigned char)path[i] <= 0x20 || (unsigned char)path[i] >= 0x7F)
-            return DM_URL_BAD;
-    memcpy(u->path, path, pn);
-    u->path[pn] = '\0';
-    return DM_URL_OK;
-}
-
-int dm_url_join(const char *base, const char *name, dm_url *u)
-{
-    int rc = dm_url_parse(base, u);
-    if (rc != DM_URL_OK)
-        return rc;
-    char *q = strchr(u->path, '?');
-    if (q)
-        *q = '\0'; // a query on the base address is dropped
-    size_t n = strlen(u->path);
-    bool slash = n > 0 && u->path[n - 1] == '/';
-    if (n + (slash ? 0 : 1) + strlen(name) >= sizeof(u->path))
-        return DM_URL_BAD;
-    if (!slash)
-        strcat(u->path, "/");
-    strcat(u->path, name);
-    return DM_URL_OK;
-}
 
 // ---------------------------------------------------------------------------
 // scrubber
@@ -291,7 +210,7 @@ void dm_scrub(const dm_secrets *k, const char *in, char *out, size_t outlen)
 // ---------------------------------------------------------------------------
 // device ID
 
-void dm_diag_device_id(const uint8_t secret[16], const uint8_t mac[6], uint8_t console_type, char out[20])
+void dm_diag_old_id(const uint8_t secret[16], const uint8_t mac[6], uint8_t console_type, char out[20])
 {
     static const char tag[] = "DSMedic device id v1";
     dm_sha1_ctx c;
@@ -766,92 +685,32 @@ size_t dm_diag_summary(const dm_diag_input *in, char *out, size_t cap)
 }
 
 // ---------------------------------------------------------------------------
-// HTTP
+// the server's answer
 
-size_t dm_http_post_head(const dm_url *u, size_t body_len, const char *user_agent, char *out, size_t len)
+// Where the value of a key starts ("key" : value), NULL when it is missing.
+static const char *answer_value(const char *body, const char *key)
 {
-    char host[80];
-    if (u->port != 80)
-        snprintf(host, sizeof(host), "%s:%u", u->host, (unsigned)u->port);
-    else
-        snprintf(host, sizeof(host), "%s", u->host);
-    int n = snprintf(out, len,
-                     "POST %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: %s\r\nContent-Type: application/json\r\n"
-                     "Content-Length: %lu\r\nConnection: close\r\n\r\n",
-                     u->path, host, user_agent, (unsigned long)body_len);
-    if (n < 0 || (size_t)n >= len)
-        return 0;
-    return (size_t)n;
-}
-
-size_t dm_http_get_head(const dm_url *u, const char *user_agent, char *out, size_t len)
-{
-    char host[80];
-    if (u->port == 80)
-        snprintf(host, sizeof(host), "%s", u->host);
-    else
-        snprintf(host, sizeof(host), "%s:%u", u->host, (unsigned)u->port);
-    int n = snprintf(out, len,
-                     "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: %s\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-                     u->path, host, user_agent);
-    if (n < 0 || (size_t)n >= len)
-        return 0;
-    return (size_t)n;
-}
-
-const char *dm_http_body(const char *resp)
-{
-    const char *b = resp ? strstr(resp, "\r\n\r\n") : NULL;
-    return b ? b + 4 : "";
-}
-
-long dm_http_content_length(const char *resp)
-{
-    static const char key[] = "\r\ncontent-length:";
-    const char *end = resp ? strstr(resp, "\r\n\r\n") : NULL;
-    if (!end)
-        return -1;
-    for (const char *p = resp; p < end; p++)
-    {
-        size_t i = 0;
-        while (key[i] && p[i] && (p[i] | (p[i] >= 'A' && p[i] <= 'Z' ? 0x20 : 0)) == key[i])
-            i++;
-        if (key[i])
-            continue;
-        p += i;
-        while (*p == ' ' || *p == '\t')
-            p++;
-        if (*p < '0' || *p > '9')
-            return -1;
-        long v = 0;
-        for (; *p >= '0' && *p <= '9'; p++)
-        {
-            if (v > 100000000L)
-                return -1;
-            v = v * 10 + (*p - '0');
-        }
-        return v;
-    }
-    return -1;
+    char k[24];
+    snprintf(k, sizeof(k), "\"%s\"", key);
+    const char *p = body ? strstr(body, k) : NULL;
+    if (!p)
+        return NULL;
+    p += strlen(k);
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (*p++ != ':')
+        return NULL;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    return p;
 }
 
 bool dm_diag_answer_id(const char *body, char *out, size_t len)
 {
     if (len)
         out[0] = '\0';
-    if (!body)
-        return false;
-    const char *p = strstr(body, "\"id\"");
-    if (!p)
-        return false;
-    p += 4;
-    while (*p == ' ' || *p == '\t')
-        p++;
-    if (*p++ != ':')
-        return false;
-    while (*p == ' ' || *p == '\t')
-        p++;
-    if (*p++ != '"')
+    const char *p = answer_value(body, "id");
+    if (!p || *p++ != '"')
         return false;
     size_t n = 0;
     while (p[n] && p[n] != '"')
@@ -866,4 +725,45 @@ bool dm_diag_answer_id(const char *body, char *out, size_t len)
     memcpy(out, p, n);
     out[n] = '\0';
     return true;
+}
+
+bool dm_diag_answer_error(const char *body, char *out, size_t len)
+{
+    if (len)
+        out[0] = '\0';
+    const char *p = answer_value(body, "error");
+    if (!p || *p++ != '"')
+        return false;
+    size_t n = 0;
+    for (; *p && *p != '"' && n + 1 < len; p++)
+    {
+        if (*p == '\\')
+        {
+            p++;
+            if (*p != '"' && *p != '\\' && *p != '/')
+                break; // the server sends no other escapes
+        }
+        if ((unsigned char)*p >= 0x20 && (unsigned char)*p < 0x7F)
+            out[n++] = *p;
+    }
+    while (n && (out[n - 1] == '.' || out[n - 1] == ' '))
+        n--;
+    if (len)
+        out[n] = '\0';
+    return n > 0;
+}
+
+long dm_diag_answer_number(const char *body, const char *key)
+{
+    const char *p = answer_value(body, key);
+    if (!p || !isdigit((unsigned char)*p))
+        return -1;
+    long v = 0;
+    for (; isdigit((unsigned char)*p); p++)
+    {
+        if (v > 100000000L)
+            return -1;
+        v = v * 10 + (*p - '0');
+    }
+    return v;
 }

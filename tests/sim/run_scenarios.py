@@ -20,6 +20,7 @@ mknand.py (make testimg).
 """
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 import re
@@ -382,6 +383,9 @@ class Checker:
         return cond
 
     def exit_ok(self):
+        first = self.r.first
+        if first and "--cut-power" not in self.r.sc["args"]:
+            self.ok(first.code == 0, f"first start: exit code 0 (got {first.code}: {first.head.get('why', '')})")
         return self.ok(self.r.code == 0, f"simulator exit code 0 (got {self.r.code}: {self.r.head.get('why', '')})")
 
     def head(self, key, value):
@@ -520,7 +524,9 @@ SERVER = "http://diag.example/dsmedic/"
 def scenario(name, edition, profile, card, sd="fat32_small.img", nand="dsinand.img", args=(), basic=False,
              seed=None, desc="", writable=False, prep=None, args2=None, settings=SETTINGS_OFF):
     """writable: the scenario works on copies of the disk images (repairs write to them).
-    prep(ctx): makes faults in those copies or adds files to the card before the run.
+    prep(ctx): makes faults in those copies or adds files to the card before the run. ctx holds out, card, sd and
+    nand; what prep adds to it can be named in args, like {out} (the scenario's folder), and is c.r.ctx for the
+    checks. ctx["stop"], if set, is called after them.
     args2: options of a second run on the same card and images (set "script2" on the scenario).
     settings: contents of DSMedic/settings.ini before the run (None: no file, a first start)."""
     def deco(fn):
@@ -1804,7 +1810,7 @@ SCENARIOS[-1]["check"] = _check
 
 
 def uploads(run_dir):
-    """Requests the simulated diagnostics server received: [(head, body)], in order."""
+    """Requests the simulated server received: [(head, body)], in order (a sealed one opened: "<op>\\n<body>")."""
     out = []
     names = [n for n in os.listdir(run_dir) if re.match(r"net_\d+\.txt$", n)] if os.path.isdir(run_dir) else []
     for name in sorted(names, key=lambda n: int(re.findall(r"\d+", n)[0])):
@@ -1812,6 +1818,43 @@ def uploads(run_dir):
         head, _, body = raw.partition(b"\r\n\r\n")
         out.append((head.decode(errors="replace"), body))
     return out
+
+
+def sealed(c, run=None, want=None):
+    """Requests to the built-in server: [(op, body)], in order. Checks that each was encrypted, and says
+    nothing to others on the network. want: the ops, in order. A plain GET of a file is "GET <path>"."""
+    run_dir = (run or c.r).dir
+    out = []
+    for i, (head, body) in enumerate(uploads(run_dir)):
+        line = head.split("\r\n", 1)[0]
+        if line.startswith("GET "):
+            c.ok(re.fullmatch(r"GET /(tools|update)/[\w.+/-]+ HTTP/1\.1", line) is not None,
+                 f"request {i + 1}: only files come unencrypted ({line})")
+            out.append((line[:-len(" HTTP/1.1")], b""))
+            continue
+        p = os.path.join(run_dir, f"net_{i + 1}.bin")
+        raw = open(p, "rb").read() if os.path.exists(p) else b""
+        op, _, text = body.partition(b"\n")
+        c.ok(line == "POST /box HTTP/1.1" and "Content-Type: application/octet-stream" in head and
+             f"\r\nContent-Length: {len(raw)}\r\n" in head + "\r\n", f"request {i + 1}: POST /box, {len(raw)} bytes")
+        c.ok(raw[:4] == b"DSM1" and len(raw) == 52 + len(body), f"request {i + 1}: sealed")
+        # every 6 bytes in a row of what is sent, and what identifies the console
+        shown = [body[k:k + 6] for k in range(0, len(body) - 5) if body[k:k + 6] in raw]
+        c.ok(not shown and op not in raw, f"request {i + 1}: nothing of it can be read on the network ({shown[:3]})")
+        rest = re.sub(r"\r\n(User-Agent|Host): [^\r]*", "", head)
+        leaks = [p for p in DIAG_PRIVATE + [r"TW\d{10}", r"Cookie", r"device", re.escape(op.decode())]
+                 if re.search(p, rest, re.I)]
+        c.ok(not leaks, f"request {i + 1}: the head says nothing about it ({leaks})")
+        out.append((op.decode(errors="replace"), text))
+    if want is not None:
+        got = [o for o, _ in out]
+        c.ok(got == want, f"requests {got} == {want}")
+    return out
+
+
+def outbox_of(c):
+    p = os.path.join(c.r.card, "DSMedic", "outbox")
+    return sorted(os.listdir(p)) if os.path.isdir(p) else []
 
 
 def settings_of(c):
@@ -1836,7 +1879,7 @@ def check_payload(c, body, what, serial=None, mode="DSi", sysver=None, trigger=N
         c.ok(dev.get("system_version") == sysver,
              f"{what}: device.system_version = {sysver} (got {dev.get('system_version')})")
     c.ok(re.fullmatch(r"[0-9A-F]{4}(-[0-9A-F]{4}){3}", dev.get("id") or "") is not None,
-         f"{what}: anonymous device ID ({dev.get('id')})")
+         f"{what}: random device ID ({dev.get('id')})")
     if trigger:
         got = (j.get("upload") or {}).get("trigger")
         c.ok(got == trigger, f"{what}: upload.trigger = {trigger} (got {got})")
@@ -1851,7 +1894,7 @@ def check_payload(c, body, what, serial=None, mode="DSi", sysver=None, trigger=N
 
 
 def check_post(c, head, body, host="diag.example", path="/dsmedic/upload"):
-    c.ok(head.startswith(f"POST {path} HTTP/1.0"), f"request is POST {path} (got {head.splitlines()[0]})")
+    c.ok(head.startswith(f"POST {path} HTTP/1.1\r\n"), f"request is POST {path} (got {head.splitlines()[0]})")
     c.ok(f"\r\nHost: {host}\r\n" in head + "\r\n", f"Host: {host}")
     c.ok("Content-Type: application/json" in head, "Content-Type: application/json")
     m = re.search(r"Content-Length: (\d+)", head)
@@ -1874,6 +1917,15 @@ def decode_qr(c, name):
     return res[0].text if res else ""
 
 
+def diag_settings(s, item):
+    """Main menu -> Settings -> Diagnostics -> its item (0 on or off, 1 ask after tests, 2 where your data
+    goes, 3 view data, 4 delete my data)."""
+    s.menu("settings").until("Settings").press("DOWN").press("DOWN").press("DOWN").press("A").until("Diagnostics")
+    for _ in range(item):
+        s.press("DOWN")
+    return s.press("A")
+
+
 # D1 ------------------------------------------------------------------------
 @scenario("twl_diag_first_start", "twl", "dsi", card_twl, settings=None,
           desc="First start: the diagnostics question (OK), \"Upload info?\" after a test with no server set "
@@ -1881,7 +1933,7 @@ def decode_qr(c, name):
 def _(s):
     s.consent("A").until("DS Medic").shot("main_menu_button")
     s.simple("firmware", "firmware").upload_prompt("A", "upload_prompt")
-    s.until("msg Report saved").shot("report_saved_no_server").press("A")
+    s.until("msg Not sent").shot("report_saved_no_server").press("A")
     s.diag_button().until("ask Send Diagnostics").shot("send_confirm").press("Y")
     s.until("data").shot("view_data").press("DOWN", 40).shot("view_data_2").press("B")
     s.until("ask Send Diagnostics").press("X").until("qr").shot("qr_code").press("B")
@@ -1895,7 +1947,11 @@ def _check(c):
     c.ok("diagnostics=on" in st, "settings.ini: diagnostics=on")
     c.ok(re.search(r"device_secret=[0-9a-f]{32}", st), "settings.ini: a random device secret")
     c.file("DSMedic/outbox/report_00001.json")
-    c.card_text("DSMedic/diag_log.txt", r"report_00001\.json saved, not sent \(no server set\)")
+    c.card_text("DSMedic/diag_log.txt", r"report_00001\.json not sent: This copy of DS Medic has no server built in")
+    c.shot_text("consent", r"No server to use: kept on the card")
+    c.shot_text("consent", r"Nothing is sent until you say so")
+    c.shot_text("report_saved_no_server", r"The report is saved on the card: DSMedic/outbox/report_00001\.json")
+    c.shot_text("send_confirm", r"the report will be saved on the card")
     body = open(os.path.join(c.r.card, "DSMedic", "outbox", "report_00001.json"), "rb").read() \
         if os.path.exists(os.path.join(c.r.card, "DSMedic", "outbox", "report_00001.json")) else b"{}"
     j = check_payload(c, body, "queued report", serial="TW1234567890", sysver="1.4.5U",
@@ -1926,7 +1982,7 @@ def _(s):
     s.boot().quick_check()
     s.press("B").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
-    s.menu("diag").until("ask Send Diagnostics").press("A")
+    s.menu("diag").until("ask Send Diagnostics").shot("send_confirm").press("A")
     s.until("msg Diagnostics sent", 20000).press("A")
     return s.exit()
 
@@ -1953,7 +2009,8 @@ def _check(c):
         os.path.join(c.r.card, "DSMedic", "outbox")) else True, "no report left waiting")
     c.file("DSMedic/diagnostics_last.json")
     c.card_text("DSMedic/diag_log.txt", r"upload ID SIM-0001")
-    c.screen("sent")
+    c.shot_text("sent", r"Upload ID: SIM-0001")
+    c.shot_text("send_confirm", r"go to your own server \(diag\.example\) over your saved Wi-Fi")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -1983,7 +2040,7 @@ def _check(c):
     c.exit_ok()
     first = uploads(c.r.first.dir) if c.r.first else []
     c.ok(len(first) == 1, f"first start: one attempt (got {len(first)})")
-    c.ok(c.r.first and "not sent: The diagnostics server did not answer" in open(
+    c.ok(c.r.first and "not sent: The DS Medic server did not answer" in open(
         os.path.join(c.r.card, "DSMedic", "diag_log.txt")).read(), "the log says the server did not answer")
     req = uploads(c.r.dir)
     c.ok(len(req) == 2, f"second start: the waiting report and the new one sent (got {len(req)})")
@@ -2036,22 +2093,21 @@ SCENARIOS[-1]["check"] = _check
 # D5 ------------------------------------------------------------------------
 @scenario("twl_diag_settings", "twl", "dsi", card_twl,
           settings="diagnostics=on\r\nask_after_tests=on\r\n",
-          desc="\"Don't ask again\", then Settings: Diagnostics details and turning diagnostics off (the waiting "
-               "report is deleted)")
+          desc="\"Don't ask again\", then Settings > Diagnostics: where the data goes, and turning diagnostics off "
+               "(the waiting report is deleted)")
 def _(s):
     s.boot().simple("clock", "clock").upload_prompt("B")          # Not now
     s.simple("firmware", "firmware").upload_prompt("Y", "dont_ask")  # Don't ask again
     s.until("msg Upload info?").press("A")
     s.simple("clock", "clock")                                     # no question now
     s.menu("diag").until("ask Send Diagnostics").press("A")      # no server: queued
-    s.until("msg Report saved").press("A")
-    s.menu("settings").until("Settings")
-    for _ in range(5):
-        s.press("DOWN")
-    s.press("A").until("msg Diagnostics details").shot("diag_details").press("A")
-    s.until("Settings").press("UP").press("UP").press("A")        # Diagnostics: ON -> OFF
+    s.until("msg Not sent").press("A")
+    diag_settings(s, 2).until("msg Where your data goes").shot("where").press("A")
+    s.until("Diagnostics").press("UP").press("UP").press("A")     # Diagnostics: ON -> OFF
     s.until("msg Diagnostics").shot("diag_off").press("A")
-    s.until("Settings").shot("settings_diag_off").press("B")
+    s.until("Diagnostics").shot("settings_diag_off").press("DOWN").press("A")
+    s.until("msg Ask after tests: OFF").shot("ask_needs_on").press("A")
+    s.until("Diagnostics").press("B").until("Settings").press("B")
     return s.exit()
 
 
@@ -2064,8 +2120,13 @@ def _check(c):
     out = os.path.join(c.r.card, "DSMedic", "outbox")
     c.ok(not os.path.isdir(out) or not os.listdir(out), "the waiting report was deleted")
     c.ok(not uploads(c.r.dir), "nothing was sent")
-    for n in ["dont_ask", "diag_details", "diag_off", "settings_diag_off"]:
-        c.screen(n)
+    c.shot_text("where", r"Reports stay on this card: This copy of DS Medic has no server built in")
+    c.shot_text("where", r"Device ID: [0-9A-F]{4}(-[0-9A-F]{4}){3}")
+    c.shot_text("where", r"Reports sent: 0, waiting here: 1")
+    c.shot_text("diag_off", r"1 report waiting to be sent was deleted from the card")
+    c.shot_text("settings_diag_off", r"Diagnostics: OFF")
+    c.shot_text("ask_needs_on", r"Turn Diagnostics on first")
+    c.screen("dont_ask")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -2090,7 +2151,7 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"Diagnostics you control")
+    c.shot_text("whats_new", r"DS Medic has its own server now")
     c.shot_text("whats_new", r"What's New / Changelog in the menu")
     c.shot_text("changelog", r"Version " + re.escape(VERSION) + r", this one")
     c.shot_text("changelog", r"Upload info\?")
@@ -2147,7 +2208,7 @@ SCENARIOS[-1]["check"] = _check
 def _(s):
     s.boot()
     s.menu("settings").until("Settings")
-    for _ in range(6):
+    for _ in range(4):
         s.press("DOWN")
     s.shot("colours_console").press("A").until("Settings").shot("colours_pink")
     for _ in range(4):
@@ -2212,7 +2273,7 @@ def online_check(s, detail_shot, result, result_shot):
 
 def check_fixes_get(c, req, what):
     head, body = req
-    c.ok(head.startswith("GET /dsmedic/fixes.txt HTTP/1.0\r\n"), f"{what}: GET <server>fixes.txt over HTTP/1.0")
+    c.ok(head.startswith("GET /dsmedic/fixes.txt HTTP/1.1\r\n"), f"{what}: GET <server>fixes.txt over HTTP/1.1")
     c.ok("\r\nHost: diag.example\r\n" in head + "\r\n", f"{what}: Host header")
     c.ok(re.search(r"\r\nUser-Agent: DSMedic/\d+\.\d+\.\d+ \(Nintendo DS\)", head) is not None,
          f"{what}: User-Agent is the app version only")
@@ -2270,7 +2331,7 @@ def _check(c):
         c.shot_text(shot, r"This advice came from the online fixes list\.", run=run)
         c.shot_text(shot, r"Check the card on a PC", present=False, run=run)
     c.shot_text("online_detail_cached", r"the downloaded list \(1 tip, updated 2027-01-15\) and the built-in list")
-    c.shot_text("online_404", r"The server has no fixes list \(fixes.txt\) yet")
+    c.shot_text("online_404", r"The server has no fixes\.txt yet")
     c.shot_text("online_404", r"The tips use the list they had")
     saved = os.path.join(c.r.card, "DSMedic", "fixes.txt")
     c.ok(os.path.exists(saved) and open(saved, "rb").read() == open(FIXES_ONLINE, "rb").read(),
@@ -2301,9 +2362,10 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("no_server", r"No DS Medic server is set up")
-    c.shot_text("no_server", r"server=http://\.\.\. to DSMedic/settings.ini")
-    c.shot_text("tools_no_server", r"No DS Medic server is set up in this copy of DS Medic")
+    c.shot_text("no_server", r"This copy of DS Medic has no server built in")
+    c.shot_text("no_server", r"The tips use the fixes list built into the app")
+    c.shot_text("tools_no_server", r"This copy of DS Medic has no server built in")
+    c.shot_text("tools_no_server", r"server=http://\.\.\. in DSMedic/settings.ini")
     c.shot_text("tools_no_server", r"tools/diag_server.py")
     c.ok(not uploads(c.r.dir), "nothing was sent")
     c.file("DSMedic/fixes.txt", present=False)
@@ -2341,7 +2403,7 @@ SCENARIOS[-1]["script2"] = _second
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("cut_off", r"The download was cut off", run=c.r.first)
+    c.shot_text("cut_off", r"The connection was cut off", run=c.r.first)
     c.shot_text("tip_builtin", r"Check the card on a PC", run=c.r.first)
     c.shot_text("not_a_list", r"The server's answer is not a fixes list")
     c.file("DSMedic/fixes.txt", present=False)
@@ -2745,7 +2807,7 @@ def check_tool_gets(c, want):
     """The requests: GET <server>tools.txt and GET <server>tools/<file>, in order, with nothing private."""
     reqs = uploads(c.r.dir)
     lines = [h.split("\r\n", 1)[0] for h, _ in reqs]
-    c.ok(lines == [f"GET /dsmedic/{w} HTTP/1.0" for w in want], f"requests {lines} == {want}")
+    c.ok(lines == [f"GET /dsmedic/{w} HTTP/1.1" for w in want], f"requests {lines} == {want}")
     for i, (head, body) in enumerate(reqs):
         c.ok("\r\nHost: diag.example" in head and re.search(r"\r\nUser-Agent: DSMedic/\d+\.\d+\.\d+ "
                                                            r"\(Nintendo DS\)", head) is not None and not body,
@@ -2801,14 +2863,14 @@ def _check(c):
     log = open(mtl).read() if os.path.exists(mtl) else ""
     c.ok("7 tool(s)" in log and "left out not-there: no file missing.nds" in log,
          "make_tools_list.py lists 7 tools and leaves out the one the server does not have")
-    c.shot_text("tools_intro", r"downloads the list of tools your DS Medic server offers")
+    c.shot_text("tools_intro", r"downloads the list of tools the DS Medic server offers")
     c.shot_text("tools_list", r"GodMode9i")
-    c.shot_text("tools_list", r"/GodMode9i\.nds: not on the card")
+    c.shot_text("tools_list", r"96 KB\. Not on the card yet")
     c.shot_text("ask_install", r"GodMode9i 3\.6\.0")
     c.shot_text("ask_install", r"It goes to /GodMode9i\.nds")
     c.shot_text("installed", r"GodMode9i is installed at /GodMode9i\.nds and checked")
-    c.shot_text("tools_list_after", r"/GodMode9i\.nds: on the card")
-    c.shot_text("already", r"already on the card at /GodMode9i\.nds, exactly as your server has it")
+    c.shot_text("tools_list_after", r"96 KB\. On the card\.")
+    c.shot_text("already", r"already on the card at /GodMode9i\.nds, exactly as the server has it")
     c.ok(card_bytes(c, "GodMode9i.nds") == server_file(c, "godmode9i/GodMode9i.nds"), "GodMode9i.nds is the server's file")
     # a newer copy over the old one
     c.shot_text("ask_replace", r"the copy there now is kept as \.bak")
@@ -2836,15 +2898,15 @@ def _check(c):
     c.file("_pico/picoLoader7.bin", present=False)
     # downloads that do not match the list change nothing
     c.shot_text("bad_sha1", r"does not match the list \(its SHA-1 differs\)")
-    c.shot_text("bad_sha1", r"Nothing on the card was changed")
-    c.shot_text("cut_off", r"The download was cut off")
+    c.shot_text("bad_sha1", r"so it was not used\. Nothing on the card was changed")
+    c.shot_text("cut_off", r"The connection was cut off")
     for f in ("broken.nds", "broken.nds.dmtmp", "cutoff.nds", "cutoff.nds.dmtmp", "GodMode9i.nds.dmtmp"):
         c.file(f, present=False)
     log = install_log(c)
     for pat in (r"godmode9i 3\.6\.0 -> /GodMode9i\.nds: installed", r"godmode9i 3\.6\.0 -> /GodMode9i\.nds: already there",
                 r"nds-bootstrap-release 1\.0\.0 -> /_nds/nds-bootstrap-release\.nds: installed",
                 r"unlaunch 2\.0 -> /UNLAUNCH\.DSI: installed", r"broken - -> /broken\.nds: The download does not match",
-                r"cutoff - -> /cutoff\.nds: The download was cut off"):
+                r"cutoff - -> /cutoff\.nds: The connection was cut off"):
         c.ok(re.search(pat, log) is not None, f"install_log.txt: {pat}")
     check_tool_gets(c, ["tools.txt", "tools/godmode9i/GodMode9i.nds", "tools/nds-bootstrap/nds-bootstrap-release.nds",
                         "tools/unlaunch/UNLAUNCH.DSI", "tools/broken.nds", "tools/cutoff.nds"])
@@ -2875,8 +2937,7 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("list_unlaunch", r"An installer that changes the NAND: you run it afterwards\.")
-    c.shot_text("list_unlaunch", r"/UNLAUNCH\.DSI: for another card")
+    c.shot_text("list_unlaunch", r"Changes the NAND when you run it\. 36 KB\. For another card")
     c.shot_text("unlaunch_not_here", r"can't reach while running from DSpico")
     c.shot_text("unlaunch_not_here", r"Use a supported card: the DSi's SD card, with DS Medic's TWiLight Menu\+\+")
     c.shot_text("ask_save_here", r"It goes to /DSMedic/Downloads/UNLAUNCH\.DSI")
@@ -2885,7 +2946,7 @@ def _check(c):
     c.ok(card_bytes(c, "DSMedic/Downloads/UNLAUNCH.DSI") == server_file(c, "unlaunch/UNLAUNCH.DSI"),
          "UNLAUNCH.DSI saved in DSMedic/Downloads")
     c.file("UNLAUNCH.DSI", present=False)
-    c.shot_text("list_pico", r"on the card \(other version\)")
+    c.shot_text("list_pico", r"The card has another version")
     c.ok(card_bytes(c, "_pico/picoLoader7.bin") == server_file(c, "pico/picoLoader7.bin"),
          "picoLoader7.bin is the server's file")
     c.ok(card_bytes(c, "_pico/picoLoader7.bin.bak") == bytes(range(256)) * 32, "the old picoLoader7.bin is kept as .bak")
@@ -3031,7 +3092,7 @@ SCENARIOS[-1]["check"] = _check
 def _(s):
     s.boot().menu("sysinfo").until("i_console").shot("masked")
     s.press("Y").until("ask Show IDs?").shot("ask_show").press("A")
-    s.until("i_console").press("RIGHT").press("RIGHT").shot("shown")  # the serial is near the end of the page
+    s.until("i_console").press("RIGHT").press("RIGHT").press("RIGHT").shot("shown")  # near the end of the page
     s.press("R").press("R").press("R").until("i_wifi").shot("wifi_shown")
     s.press("Y").until("i_wifi").shot("wifi_hidden").press("B")
     s.full_report()
@@ -3082,7 +3143,6 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # Check for Updates: update.txt on the DS Medic server (tools/make_update.py)
 
@@ -3142,8 +3202,8 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("no_server", r"cannot ask for updates itself")
-    c.shot_text("no_server", r"server=http://\.\.\. to DSMedic/settings\.ini")
+    c.shot_text("no_server", r"This copy of DS Medic has no server built in")
+    c.shot_text("no_server", r"Your phone can look for updates")
     c.shot_text("releases_qr", r"releases page")
     c.shot_text("releases_qr", r"This is " + re.escape(VERSION))
     text = decode_qr(c, "releases_qr")
@@ -3382,7 +3442,7 @@ def _check(c):
     c.shot_text("add_results", r"Add how the \d+ tests? you ran ended")
     c.shot_text("review", r"Problem")
     c.shot_text("review", re.escape("Can't finish it"))
-    c.shot_text("review", r"A: send it to the DS Medic server")
+    c.shot_text("review", r"A: send it to your own server \(diag\.example\)")
     c.shot_text("review", r"Also sent: DS Medic " + re.escape(VERSION))
     c.shot_text("review", r"are hidden", present=False)
     c.shot_text("thanks", r"Feedback ID: SIM-\d+")
@@ -3444,7 +3504,7 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("review", r"no server to send it to")
+    c.shot_text("review", r"This copy of DS Medic has no server built in")
     c.shot_text("review", r"Names, networks and serial numbers in it are hidden")
     c.shot_text("review", r"Please add a test for the \(hidden\) wifi speed")
     c.shot_text("review", r"OldRouter", present=False)
@@ -3508,6 +3568,528 @@ def _check(c):
     f = feedback_file(c)
     c.ok(f is not None and "Kind: Confusing" in f and "Rating: 5 of 5" in f and "The NAND page is hard to read" in f,
          "the copy on the card")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# The DS Medic server built into the app: everything goes to it encrypted, and
+# only its own answers count
+
+# the public key of the simulator's pretend server (src/plat/plat_host.c)
+SERVER_KEY = "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d"
+BUILTIN = ["--builtin-server", "http://dsmedic.example/", "--builtin-key", SERVER_KEY]
+
+
+def device_id_of(token):
+    """The device ID in the reports of the console with this token (hex): server/PROTOCOL.md."""
+    h = hashlib.sha512(b"DSMedic device v2" + bytes.fromhex(token)).hexdigest().upper()
+    return "-".join(h[i:i + 4] for i in range(0, 16, 4))
+
+
+def report_of(c, req, what, **facts):
+    op, body = req
+    c.ok(op == "upload", f"{what}: an upload ({op})")
+    j = check_payload(c, body, what, **facts)
+    return j if isinstance(j, dict) else {}
+
+
+# S1 ------------------------------------------------------------------------
+@scenario("twl_server_first_start", "twl", "dsi", card_twl, settings=None, args=BUILTIN + ["--server-deleted", "2"],
+          desc="First start with the built-in server: the question says where reports go; two reports are sent "
+               "encrypted; Settings > Diagnostics shows where the data goes, what a report holds, and deletes "
+               "this console's data on the server and on the card")
+def _(s):
+    s.consent("A").until("DS Medic")
+    s.simple("firmware", "firmware").upload_prompt("A", "upload_prompt")
+    s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
+    s.menu("diag").until("ask Send Diagnostics").shot("send_confirm").press("A")
+    s.until("msg Diagnostics sent", 20000).press("A")
+    diag_settings(s, 2).until("msg Where your data goes").shot("where").press("A")
+    s.until("Diagnostics").press("DOWN").shot("menu").press("A").until("data").shot("view_data").press("B")
+    s.until("Diagnostics").press("DOWN").press("A").until("ask Delete my data").shot("delete_ask").press("A")
+    s.until("msg Deleted", 20000).shot("deleted").press("A")
+    s.until("Diagnostics").press("B").until("Settings").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("consent", r"This app will collect basic diagnostic data to help improve our app")
+    c.shot_text("consent", r"Nothing is sent until you say so\. It then goes encrypted to the DS Medic server, which "
+                           r"deletes it after 180 days\. It is never shared or used against you")
+    c.shot_text("consent", r"You can change this any time in Settings\.")
+    c.shot_text("consent", r"Model, system version, serial number")
+    c.shot_text("consent", r"Encrypted\. Deleted after 180 days")
+    c.shot_text("send_confirm", r"go encrypted to the DS Medic server over your saved Wi-Fi")
+    c.shot_text("where", r"Reports you send go encrypted to the DS Medic server and are deleted after 180 days")
+    c.shot_text("where", r"Its address: dsmedic\.example")
+    c.shot_text("where", r"Reports sent: 2, waiting here: 0")
+    c.shot_text("menu", r"Diagnostics: ON.*Ask after tests: ON.*Where your data goes.*View data.*Delete my data")
+    c.shot_text("view_data", r"TW1234567890")
+    c.shot_text("delete_ask", r"every report this console sent to the server")
+    c.shot_text("deleted", r"Deleted: 2 reports on the server, and what was on this card")
+    req = sealed(c, want=["upload", "upload", "forget"])
+    ids = set()
+    for i, r in enumerate(req[:2]):
+        j = report_of(c, r, f"report {i + 1}", serial="TW1234567890", sysver="1.4.5U",
+                      trigger="menu" if i else "after-test:firmware")
+        ids.add((j.get("device") or {}).get("id"))
+    token = req[2][1].decode() if len(req) > 2 else ""
+    c.ok(re.fullmatch(r"[0-9a-f]{64}", token) is not None, "the request to delete holds the token only")
+    if re.fullmatch(r"[0-9a-f]{64}", token):
+        c.ok(ids == {device_id_of(token)}, f"both reports have the device ID that belongs to it ({ids})")
+        c.ok(not any(token in b.decode(errors="replace") for _, b in req[:2]), "no report holds the token")
+    st = settings_of(c)
+    c.ok("diagnostics=on" in st and "told_server=yes" in st, "settings.ini: diagnostics on, told where reports go")
+    c.ok("uploads=0" in st, "settings.ini: no reports sent any more")
+    c.ok(token[:16] not in st if token else False, "the token is not on the card")
+    c.ok(not outbox_of(c), "no report waits on the card")
+    c.file("DSMedic/diagnostics_last.json", present=False)
+    c.card_text("DSMedic/diag_log.txt", r"deleted 2 reports on the server and 0 waiting on the card")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S2 ------------------------------------------------------------------------
+SECRET = "00112233445566778899aabbccddeeff"
+SETTINGS_120 = ("diagnostics=on\r\nask_after_tests=on\r\ntheme=console\r\nsimple_view=no\r\nlast_version=1.2.0\r\n"
+                f"uploads=0\r\nreports=2\r\ndevice_secret={SECRET}\r\n")
+
+
+def old_device_id(mac, console_type):
+    """The device ID DS Medic 1.2.0 made."""
+    h = hashlib.sha1(b"DSMedic device id v1" + bytes.fromhex(SECRET) + mac + bytes([console_type])).hexdigest().upper()
+    return "-".join(h[i:i + 4] for i in range(0, 16, 4))
+
+
+OLD_ID = {"dsi": old_device_id(bytes.fromhex("0009BF123456"), 0x57),  # the simulated consoles' MAC address
+          "dslite": old_device_id(bytes.fromhex("0009BF123456"), 0x20)}
+
+
+def waiting_reports(profile, n):
+    """prep: n reports that DS Medic 1.2.0 left waiting on the card, as it had no server."""
+    def prep(ctx):
+        for i in range(1, n + 1):
+            doc = {"schema": "dsmedic-diag/1", "app": {"name": "DS Medic", "version": "1.2.0", "edition": "TWiLight"},
+                   "upload": {"trigger": f"after-test:old{i}", "sequence": i},
+                   "device": {"id": OLD_ID[profile], "serial": None, "model": "Nintendo DSi", "mode": "DSi"},
+                   "results": []}
+            put(ctx["card"], f"DSMedic/outbox/report_{i:05d}.json", json.dumps(doc).encode())
+    return prep
+
+
+@scenario("twl_server_after_update", "twl", "dsi", card_twl, settings=SETTINGS_120, args=BUILTIN, args2=BUILTIN,
+          prep=waiting_reports("dsi", 2),
+          desc="Updated from 1.2.0, which had no server, with two reports waiting: DS Medic says once where they "
+               "go now; they are sent with the next one, all under the new device ID; the next start does not ask")
+def _(s):
+    s.until("ask3 Diagnostics").shot("notice").press("A")
+    s.until("msg What's new in " + VERSION).press("A")
+    s.simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).shot("sent_all").press("A")
+    return s.exit()
+
+
+def _second(s):
+    s.boot()
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    first = c.r.first
+    c.shot_text("notice", r"DS Medic has its own server now\. Reports you choose to send go to it encrypted, and are "
+                          r"deleted after 180 days", run=first)
+    c.shot_text("notice", r"2 reports are waiting on this card\. Send them with your next one\?", run=first)
+    c.shot_text("notice", r"A: Yes, with the next one.*Y: No, delete them.*B: Turn diagnostics off", run=first)
+    c.shot_text("sent_all", r"3 reports were sent \(2 had been waiting\)", run=first)
+    req = sealed(c, run=first, want=["upload"] * 3)
+    docs = [json.loads(b) for _, b in req]
+    c.ok([(d.get("upload") or {}).get("trigger") for d in docs] == ["after-test:old1", "after-test:old2",
+                                                                    "after-test:firmware"], "the oldest first")
+    ids = {(d.get("device") or {}).get("id") for d in docs}
+    c.ok(len(ids) == 1 and OLD_ID["dsi"] not in ids, f"all with the new device ID ({ids}, 1.2.0's was {OLD_ID['dsi']})")
+    c.ok(not outbox_of(c), "no report waits on the card")
+    c.ok("told_server=yes" in settings_of(c) and "uploads=3" in settings_of(c), "settings.ini: told once, 3 sent")
+    c.ok(not uploads(c.r.dir), "the second start sent nothing")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S3 ------------------------------------------------------------------------
+@scenario("pico_server_after_update_delete", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_120,
+          args=BUILTIN, args2=BUILTIN, prep=waiting_reports("dslite", 1),
+          desc="The same on a DS Lite with one report waiting: \"No, delete it\"; diagnostics stay on")
+def _(s):
+    s.until("msg Basic Health Check").press("A")
+    s.until("ask3 Diagnostics").shot("notice").press("Y")
+    s.until("msg What's new in " + VERSION).press("A").until("DS Medic")
+    return s.exit()
+
+
+def _second(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("notice", r"1 report is waiting on this card\. Send it with your next one\?", run=c.r.first)
+    c.ok(not outbox_of(c), "the waiting report was deleted")
+    st = settings_of(c)
+    c.ok("diagnostics=on" in st and "told_server=yes" in st, "settings.ini: diagnostics on, told where reports go")
+    c.ok(not uploads(c.r.first.dir) and not uploads(c.r.dir), "nothing was sent")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S4 ------------------------------------------------------------------------
+@scenario("twl_server_after_update_optout", "twl", "dsi", card_twl, settings=SETTINGS_120, args=BUILTIN,
+          desc="The same with nothing waiting: Opt out")
+def _(s):
+    s.until("ask Diagnostics").shot("notice").press("B")
+    s.until("msg What's new in " + VERSION).press("A")
+    s.simple("firmware", "firmware")  # no "Upload info?"
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("notice", r"DS Medic has its own server now")
+    c.shot_text("notice", r"As before, nothing is sent until you say so")
+    st = settings_of(c)
+    c.ok("diagnostics=off" in st and "told_server=yes" in st, "settings.ini: opted out")
+    c.ok(not uploads(c.r.dir), "nothing was sent")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S5 ------------------------------------------------------------------------
+SETTINGS_ON = f"diagnostics=on\r\nask_after_tests=on\r\nlast_version={VERSION}\r\ntold_server=yes\r\n"
+
+
+@scenario("twl_server_refuses", "twl", "dsi", card_twl, settings=SETTINGS_ON,
+          args=BUILTIN + ["--server-status", "400", "--server-says", "The report is not complete."],
+          args2=BUILTIN + ["--server-status", "503", "--server-says",
+                           "The server has had enough for today. Try again tomorrow."],
+          desc="The server refuses a report for good: it is deleted from the card and the user is told why. "
+               "Another day it takes no more reports: that one waits on the card")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("refused").press("A")
+    return s.exit()
+
+
+def _second(s):
+    s.boot().simple("clock", "clock").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("enough").press("A")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("refused", r"The server could not use this report: The report is not complete\. It was deleted from "
+                           r"the card", run=c.r.first)
+    c.shot_text("enough", r"The server has had enough for today\. Try again tomorrow\. The report is saved on the card "
+                          r"and will be sent the next time")
+    sealed(c, run=c.r.first, want=["upload"])
+    sealed(c, want=["upload"])
+    c.ok(outbox_of(c) == ["report_00002.json"], f"only the second report waits on the card ({outbox_of(c)})")
+    c.card_text("DSMedic/diag_log.txt", r"the server refused report_00001\.json, deleted: The report is not complete")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S6 ------------------------------------------------------------------------
+@scenario("twl_server_not_ours", "twl", "dsi", card_twl, settings=SETTINGS_ON,
+          args=BUILTIN + ["--server-forged", "--fixes", FIXES_ONLINE], args2=BUILTIN + ["--server-outer", "302"],
+          desc="Somebody else answers in the server's place: the answer is not used, the report stays on the "
+               "card and the fixes list stays as it was. Then the login page of a hotspot answers")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("forged").press("A")
+    s.menu("repair").until("msg Repair Mode").press("A").until("repair list")
+    online_check(s, "online_detail", "Not updated", "forged_list")
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+def _second(s):
+    s.boot().simple("clock", "clock").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("hotspot").press("A")
+    diag_settings(s, 4).until("ask Delete my data").press("A")
+    s.until("msg Not deleted", 20000).shot("not_deleted").press("A")
+    s.until("Diagnostics").press("B").until("Settings").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("forged", r"The answer did not come from the DS Medic server, so it was not used", run=c.r.first)
+    c.shot_text("forged_list", r"The answer did not come from the DS Medic server, so it was not used", run=c.r.first)
+    c.file("DSMedic/fixes.txt", present=False)
+    c.shot_text("hotspot", r"Another page answered instead of the server: this Wi-Fi may need a login first\. The report is")
+    c.shot_text("not_deleted", r"this Wi-Fi may need a login first\. Nothing was deleted\. Please try again")
+    sealed(c, run=c.r.first, want=["upload", "get fixes.txt"])
+    sealed(c, want=["upload", "forget"])
+    c.ok(len(outbox_of(c)) == 2, f"both reports wait on the card ({outbox_of(c)})")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S7 ------------------------------------------------------------------------
+OTHER_KEY = "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"  # RFC 7748's Bob
+
+
+@scenario("twl_server_new_key", "twl", "dsi", card_twl, settings=SETTINGS_ON,
+          args=["--builtin-server", "http://dsmedic.example/", "--builtin-key", OTHER_KEY],
+          args2=BUILTIN + ["--server-cut"],
+          desc="The server has another key than this DS Medic knows: it says to get a newer one. Then an answer "
+               "stops halfway")
+def _(s):
+    s.boot().menu("diag").until("ask3 Send Diagnostics").shot("no_tests").press("Y")  # basic info only
+    s.until("ask Send Diagnostics").press("A")
+    s.until("msg Not sent", 20000).shot("other_key").press("A")
+    return s.exit()
+
+
+def _second(s):
+    s.boot().menu("diag").until("ask3 Send Diagnostics").press("Y").until("ask Send Diagnostics").press("A")
+    s.until("msg Not sent", 20000).shot("cut_off").press("A")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("other_key", r"The server needs a newer DS Medic: get it on the GitHub page", run=c.r.first)
+    c.shot_text("cut_off", r"The connection was cut off")
+    c.ok(len(outbox_of(c)) == 2, f"both reports wait on the card ({outbox_of(c)})")
+    c.ok(not uploads(c.r.first.dir), "the server could not open the first request")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S8 ------------------------------------------------------------------------
+@scenario("twl_server_own_key", "twl", "dsi", card_twl, args=["--builtin-server", "http://dsmedic.example/",
+                                                               "--builtin-key", OTHER_KEY],
+          settings=SETTINGS_ON + f"server=http://dsm.home:8080/\r\nserver_key={SERVER_KEY}\r\n",
+          desc="A server of one's own with its key in settings.ini: requests go to it, encrypted for it")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).press("A")
+    diag_settings(s, 2).until("msg Where your data goes").shot("where").press("A")
+    s.until("Diagnostics").press("B").until("Settings").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("where", r"Reports you send go encrypted to your own server \(dsm\.home\), as set in "
+                         r"DSMedic/settings\.ini")
+    c.shot_text("where", r"Encrypted, to your own server")
+    sealed(c, want=["upload"])
+    c.ok("\r\nHost: dsm.home:8080\r\n" in uploads(c.r.dir)[0][0] + "\r\n", "it went to dsm.home:8080")
+    c.ok(f"server_key={SERVER_KEY}" in settings_of(c), "settings.ini keeps the key")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S9 ------------------------------------------------------------------------
+@scenario("twl_server_bad_key", "twl", "dsi", card_twl, args=BUILTIN,
+          settings=SETTINGS_ON + f"server=http://dsm.home:8080/\r\nserver_key={SERVER_KEY[:-1]}\r\n",
+          desc="A server_key with a digit missing: DS Medic says so and sends nothing, neither unencrypted nor to "
+               "the built-in server")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("bad_key").press("A")
+    s.menu("tools").until("msg Install Tools").shot("tools_bad_key").press("A")
+    s.menu("updates").until("ask Check for Updates").shot("updates_bad_key").press("B")
+    diag_settings(s, 4).until("ask Delete my data").shot("delete_card").press("A")
+    s.until("msg Deleted").shot("deleted_card").press("A")
+    s.until("Diagnostics").press("B").until("Settings").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    for n in ("bad_key", "tools_bad_key", "updates_bad_key"):
+        c.shot_text(n, r"The server_key in DSMedic/settings\.ini is not valid: it has 64 characters")
+    c.shot_text("delete_card", r"only this card can be cleaned")
+    c.shot_text("deleted_card", r"The reports on this card are deleted")
+    c.ok(not uploads(c.r.dir), "nothing was sent")
+    c.ok(not outbox_of(c), "the waiting report was deleted")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S10 -----------------------------------------------------------------------
+LINKS = """
+[link]
+id = twilight
+name = TWiLight Menu++
+url = https://github.com/DS-Homebrew/TWiLightMenu/releases/latest
+fixes = TWiLight main menu
+about = The menu that starts games and homebrew. It comes as an archive that a PC has to unpack onto the card.
+
+[link]
+id = unlaunch-guide
+name = Unlaunch (the official guide)
+url = https://dsi.cfw.guide/installing-unlaunch.html
+console = dsi
+nand = yes
+about = Starts homebrew when the DSi turns on. Follow the guide step by step.
+
+[link]
+id = pico-launcher
+name = Pico Launcher
+url = https://github.com/LNH-team/pico-launcher/releases/latest
+card = DSpico
+fixes = Pico Launcher
+about = The DSpico's menu.
+"""
+
+
+def public_server(ctx):
+    """prep: a server with tools, links, an update and a fixes list, like the public one."""
+    tools_server(ctx)
+    with open(os.path.join(ctx["out"], "server", "tools.txt"), "a") as f:
+        f.write(LINKS)
+    update_server(SELF_DSI)(ctx)
+
+
+@scenario("twl_server_lists", "twl", "dsi", card_twl, prep=public_server,
+          args=BUILTIN + TOOLS_ARGS + ["--fixes", FIXES_ONLINE, "--server-chunked"],
+          desc="Everything read from the built-in server, in chunks: the tools list comes encrypted, a tool is "
+               "installed, TWiLight Menu++ and the Unlaunch guide (after the NAND warning) open on the phone, "
+               "then the fixes list and an update")
+def _(s):
+    s.boot()
+    s.menu("tools").until("ask Install Tools").press("A")
+    s.until("Install Tools", 20000)
+    s.press("A").until("ask Install?").press("A").until("msg Installed", 20000).press("A")
+    s.until("Install Tools")
+    for _ in range(7):
+        s.press("DOWN")
+    s.shot("link_twilight").press("A").until("qr").shot("qr_twilight").press("B")
+    s.until("Install Tools").press("DOWN").shot("link_unlaunch").press("A")
+    s.until("warning strong").shot("nand_warning").press("B")
+    s.until("Install Tools").press("A").until("warning strong").press("L+R+A")
+    s.until("ask3 NAND backup first").shot("backup_first").press("Y")
+    s.until("qr").shot("qr_unlaunch").press("B")
+    s.until("Install Tools").press("DOWN").press("A").until("qr").shot("qr_pico").press("B")
+    s.until("Install Tools").press("B")
+    repair_from_menu(s)
+    online_check(s, "online_detail", "Fixes list updated", "online_updated")
+    s.until("repair list").press("B")
+    check_update(s).until("ask3 Update available", 20000).shot("update").press("A")
+    s.until("msg Updated", 40000).shot("updated").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.ok(card_bytes(c, "GodMode9i.nds") == server_file(c, "godmode9i/GodMode9i.nds"), "GodMode9i.nds is the server's file")
+    c.shot_text("link_twilight", r"Opens on your phone with a QR code")
+    c.shot_text("qr_twilight", r"DS Medic cannot put it on the card itself")
+    c.shot_text("link_unlaunch", r"It changes the NAND\. Opens on your phone with a QR code")
+    c.shot_text("nand_warning", r"Unlaunch \(the official guide\) changes the DSi's NAND \(its internal memory\)\. If")
+    c.shot_text("nand_warning", r"the console may never start again \(a brick\)")
+    c.shot_text("nand_warning", r"Never run it on a 3DS")
+    c.shot_text("backup_first", r"Make a NAND backup first")
+    c.shot_text("qr_pico", r"goes on a flashcart's microSD card \(DSpico\), not on the DSi's SD card")
+    for shot, url in (("qr_twilight", "https://github.com/DS-Homebrew/TWiLightMenu/releases/latest"),
+                      ("qr_unlaunch", "https://dsi.cfw.guide/installing-unlaunch.html"),
+                      ("qr_pico", "https://github.com/LNH-team/pico-launcher/releases/latest")):
+        text = decode_qr(c, shot)
+        if text is not None:
+            c.ok(text == url, f"{shot} opens {url} (got {text!r})")
+    c.shot_text("online_updated", r"Downloaded 1 tip")
+    c.shot_text("update", r"DS Medic 9\.9\.0 is out")
+    c.shot_text("updated", r"Exit and start DS Medic again")
+    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the running copy is the new version")
+    sealed(c, want=["get tools.txt", "GET /tools/godmode9i/GodMode9i.nds", "get fixes.txt", "get update.txt",
+                    "GET /update/DSMedic_TWL.nds"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S11 -----------------------------------------------------------------------
+@scenario("pico_server_repair_link", "pico", "dslite", card_pico_broken, basic=True, prep=public_server,
+          args=BUILTIN + TOOLS_ARGS,
+          desc="Repair Mode on a DSpico: what is broken there comes from pages of its own, so DS Medic says where "
+               "to find them and changes nothing")
+def _(s):
+    s.boot()
+    repair_from_menu(s).press("A").until("repair detail").shot("files_detail").press("A")
+    s.until("ask Get new files").press("A")
+    s.until("msg Not repaired", 40000).shot("page").press("A")
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("files_detail", r"Get new copies from the DS Medic server")
+    c.shot_text("page", r"Pico Launcher fixes this, but DS Medic cannot put it on the card itself\. Install tools \(in "
+                        r"Repair Mode\) has its page as a QR code")
+    sealed(c, want=["get tools.txt"])
+    c.ok(card_bytes(c, "_picoboot.nds") == b"\xff" * 0x400, "nothing on the card was changed")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S12 -----------------------------------------------------------------------
+@scenario("pico_server_feedback", "pico", "dsi-dsmode", card_pico, basic=True, args=BUILTIN,
+          desc="Send Feedback to the built-in server: encrypted, with nothing that names the console in it")
+def _(s):
+    s.boot().menu("feedback").until("Send Feedback").press("A")
+    s.until("How is DS Medic?").press("A").until("keyboard")
+    kb_type(s, "Works well on my DSpico")
+    kb_tap(s, KB_DONE)
+    s.until("ask3 Send Feedback").shot("review").press("A")
+    s.until("msg Thank you", 20000).shot("thanks").press("A").until("DS Medic")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("review", r"A: send it encrypted to the DS Medic server over your saved Wi-Fi\. It is never shared or "
+                          r"used against you")
+    c.shot_text("thanks", r"Feedback ID: SIM-0001")
+    req = sealed(c, want=["feedback"])
+    if req:
+        j = json.loads(req[0][1])
+        c.ok((j.get("feedback") or {}).get("text") == "Works well on my DSpico", "the text as typed")
+        c.ok(set(j.get("device") or {}) == {"model", "system_version", "mode", "flashcart"}, "no device ID or serial")
+        no_private(c, json.dumps(j), "feedback")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -3808,8 +4390,9 @@ def run_one(sc, bindir, outroot):
             sd = sparse_copy(sd, os.path.join(out, "img", "sd.img"))
         if nand:
             nand = sparse_copy(nand, os.path.join(out, "img", "nand.img"))
+    ctx = dict(out=out, card=card, sd=sd, nand=nand)
     if sc.get("prep"):
-        sc["prep"](dict(out=out, card=card, sd=sd, nand=nand))
+        sc["prep"](ctx)
     if sc.get("writable"):
         # the damaged images as they were before the run, to check rollbacks byte for byte
         if sd:
@@ -3834,7 +4417,8 @@ def run_one(sc, bindir, outroot):
             cmd += ["--nand", nand]
         if sc.get("writable"):
             cmd += ["--writable"]
-        cmd += [a.replace("{out}", out) for a in args]  # {out}: this scenario's folder (e.g. its test server)
+        for a in args:
+            cmd.append(re.sub(r"\{(\w+)\}", lambda m: str(ctx[m.group(1)]), a))
         try:
             p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=1800)
             code, err = p.returncode, p.stderr.decode(errors="replace")
@@ -3853,6 +4437,8 @@ def run_one(sc, bindir, outroot):
         # two starts of DS Medic on the same card (for example after a power cut)
         code1, err1 = sim(os.path.join(out, "run1"), sc["script_fn"], sc["args"])
         first = Run(sc, os.path.join(out, "run1"), code1, 0, err1)
+        if sc.get("between"):
+            sc["between"](ctx)
         code, err = sim(out, sc["script2"], sc["args2"] or [])
         err = err1 + err
     else:
@@ -3861,6 +4447,7 @@ def run_one(sc, bindir, outroot):
     r = Run(sc, out, code, wall, err)
     r.first = first
     r.imgs = imgs
+    r.ctx = ctx
     c = Checker(r)
     c.no_sanitizer_errors()
     c.no_clipped_text()
@@ -3868,6 +4455,8 @@ def run_one(sc, bindir, outroot):
         sc["check"](c)
     except Exception as e:  # a broken check is a failed check
         c.ok(False, f"check raised {type(e).__name__}: {e}")
+    if ctx.get("stop"):
+        ctx["stop"]()
     if not KEEP:
         # the image copies and NAND backups are big: keep them only when asked
         shutil.rmtree(os.path.join(out, "img"), ignore_errors=True)
@@ -3879,8 +4468,8 @@ def run_one(sc, bindir, outroot):
     return r, c
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(doc=__doc__, title="DS Medic simulator scenarios"):
+    ap = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("bindir")
     ap.add_argument("outdir")
     ap.add_argument("--only", default="")
@@ -3924,7 +4513,7 @@ def main():
     total = sum(len(c.results) for _, c in results)
     failed = sum(1 for _, c in results for ok, _ in c.results if not ok)
     nbad = sum(1 for _, c in results if any(not ok for ok, _ in c.results))
-    lines = [f"DS Medic simulator scenarios: {len(results) - nbad}/{len(results)} passed, "
+    lines = [f"{title}: {len(results) - nbad}/{len(results)} passed, "
              f"{total - failed}/{total} checks OK ({time.time() - t0:.0f} s)", ""]
     summary = []
     for r, c in results:

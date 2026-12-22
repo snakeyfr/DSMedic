@@ -19,17 +19,19 @@ export const ROOT = join(HERE, '..', '..');
 export const PASSWORD = 'correct horse battery';
 export const sha1 = (b) => createHash('sha1').update(b).digest('hex');
 
-// changeTools(doc) can change the tools list for a test: then a copy of the
-// server is bundled, not the one in the repository.
-async function bundle(changeTools) {
+// changeTools(doc) can change the tools list for a test, and updates replaces
+// the updates list: then a copy of the server is bundled, not the one in the
+// repository.
+async function bundle(changeTools, updates) {
   const dir = await mkdtemp(join(tmpdir(), 'dsmedic-server-'));
   let root = ROOT;
-  if (changeTools) {
+  if (changeTools || updates !== undefined) {
     root = join(dir, 'copy');
     for (const f of ['wrangler.jsonc', 'server/src', 'server/vendor', 'server/content', 'tools/fixes.txt'])
       await cp(join(ROOT, f), join(root, f), { recursive: true });
     const list = join(root, 'server/content/tools.json');
-    await writeFile(list, JSON.stringify(changeTools(JSON.parse(await readFile(list, 'utf8')))));
+    if (changeTools) await writeFile(list, JSON.stringify(changeTools(JSON.parse(await readFile(list, 'utf8')))));
+    if (updates !== undefined) await writeFile(join(root, 'server/content/update.txt'), updates);
   }
   const wrangler = join(dirname(createRequire(import.meta.url).resolve('wrangler/package.json')), 'bin', 'wrangler.js');
   await run(process.execPath, [wrangler, 'deploy', '--dry-run', '--config', join(root, 'wrangler.jsonc'), '--outdir', join(dir, 'out')], {
@@ -39,8 +41,8 @@ async function bundle(changeTools) {
 }
 
 // github(url, request) -> Response stands in for the internet.
-export async function start({ github = () => new Response('nothing', { status: 404 }), vars = {}, port = 0, changeTools } = {}) {
-  const temp = await bundle(changeTools);
+export async function start({ github = () => new Response('nothing', { status: 404 }), vars = {}, port = 0, changeTools, updates } = {}) {
+  const temp = await bundle(changeTools, updates);
   const dir = join(temp, 'out');
   const modules = [{ type: 'ESModule', path: join(dir, 'index.js') }];
   for (const f of await readdir(dir)) if (f.endsWith('.txt')) modules.push({ type: 'Text', path: join(dir, f) });

@@ -1,8 +1,10 @@
-; DS Medic tools list (template)
+; DS Medic tools list (template) for a server of your own
 ;
-; "Install Tools" in DS Medic, and Repair Mode's "missing or damaged files"
-; repair, download from YOUR OWN DS Medic server: the app has no download
-; addresses and no keys built in. This file says what the server offers.
+; DS Medic uses its public server unless DSMedic/settings.ini on the card
+; names another one (what the public server offers is in
+; server/content/tools.json). "Install Tools" and Repair Mode's "missing or
+; damaged files" repair then download from yours, and this file says what it
+; offers.
 ;
 ; To set up a server:
 ;   1. Put the files in <data>/tools/ on the computer that runs
@@ -36,10 +38,15 @@
 ;            Default: yes for an installer with console = dsi
 ;   fixes    optional: words from Setup Check lines this file fixes, | between
 ;            alternatives. A line that names the install path always counts.
-;   about    what it is (more about lines are joined; the DS shows about 300
+;   about    what it is (more about lines are joined; the DS shows about 180
 ;            characters)
 ;   note     shown after installing, e.g. how to run an installer
 ;   size, sha1  filled in by make_tools_list.py
+;
+; Each [link] block is something DS Medic cannot put on the card itself, such
+; as a guide: its page opens on a phone with a QR code. It has id, name,
+; about, where, card, console, nand and fixes as above, and
+;   url      https://... (up to 95 characters)
 ; Lines that start with ; are comments. Keep to plain ASCII.
 
 [tools]

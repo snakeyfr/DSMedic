@@ -9,6 +9,7 @@
 #include "app.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -151,12 +152,6 @@ static bool fb_send(const dm_feedback *f, char *id, size_t idlen, char *why, siz
 {
     static char json[4096];
     id[0] = 0;
-    dm_url u;
-    if (dm_url_join(app_server_base(), "feedback", &u) != DM_URL_OK)
-    {
-        dm_strlcpy(why, "The server address cannot be used", wl);
-        return false;
-    }
     size_t n = dm_fb_json(f, json, sizeof(json));
     if (!n)
     {
@@ -168,8 +163,13 @@ static bool fb_send(const dm_feedback *f, char *id, size_t idlen, char *why, siz
     int cr = app_wifi_connect(why, wl);
     if (cr == 0)
     {
+        size_t len;
+        int st;
         work_tick(50, "Sending your feedback...");
-        ok = app_post_json(&u, json, n, id, idlen, why, wl);
+        char *answer = app_server_call("feedback", json, n, 2048, &len, &st, why, wl);
+        ok = st >= 200 && st <= 299;
+        dm_diag_answer_id(answer, id, idlen);
+        free(answer);
         work_tick(100, ok ? "Sent" : "Not sent");
     }
     else if (cr == -2)
@@ -228,25 +228,21 @@ static int fb_review(int kind, int rating, const char *clean, bool with_results)
     f.results = nres ? res : NULL;
     f.nresults = nres;
 
-    dm_url u;
-    int rc = dm_url_join(app_server_base(), "feedback", &u);
-    bool server = rc == DM_URL_OK;
-    char t[400], why[96], id[40], name[24];
+    char t[480], why[96], id[40], name[24], to[200];
+    bool server = app_server_where(to, sizeof(to));
     for (;;)
     {
         top_review(&f);
         if (server)
             snprintf(t, sizeof(t),
-                     "Read your feedback on the top screen.%s\n\nA: send it to the DS Medic server over your saved "
-                     "Wi-Fi. It is never shared or used against you.\nY: a QR code that opens it on your phone.",
-                     hidden ? " Names, networks and serial numbers in it are hidden." : "");
+                     "Read your feedback on the top screen.%s\n\nA: send it %s over your saved Wi-Fi. It is never shared "
+                     "or used against you.\nY: a QR code that opens it on your phone.",
+                     hidden ? " Names, networks and serial numbers in it are hidden." : "", to);
         else
             snprintf(t, sizeof(t),
                      "Read your feedback on the top screen.%s\n\n%s A QR code opens it on your phone as a new "
                      "GitHub issue, or save it on the card.",
-                     hidden ? " Names, networks and serial numbers in it are hidden." : "",
-                     rc == DM_URL_EMPTY ? "This copy of DS Medic has no server to send it to."
-                                        : "The server address in DSMedic/settings.ini cannot be used.");
+                     hidden ? " Names, networks and serial numbers in it are hidden." : "", to);
         int c = ask_choice3("Send Feedback", t, server ? "Send now" : "Show the QR code",
                             server ? "QR code (GitHub issue)" : "Save on the card", "Edit");
         if (c < 0)

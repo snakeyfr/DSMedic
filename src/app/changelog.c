@@ -12,6 +12,22 @@ typedef struct
     const char *const *items;
 } cl_version;
 
+static const char *const k_v130[] = {
+    "DS Medic has its own server now, so there is nothing to set up: Upload info?, Send Feedback, Install Tools, "
+    "Check online for fixes and Check for Updates just work.",
+    "What you send is encrypted on the console, so only the DS Medic server can read it. As before, nothing is "
+    "sent until you say so, and it is never shared or used against you. The server deletes it after 180 days.",
+    "Settings > Diagnostics shows where your data goes and exactly what a report holds. \"Delete my data\" deletes "
+    "every report this console sent, at once.",
+    "Install Tools also has things DS Medic cannot put on the card itself, such as TWiLight Menu++ and the "
+    "Unlaunch guide: their pages open on your phone with a QR code.",
+    "Motherboards put right: the small DSi has two, C/TWL-CPU-01 and the later C/TWL-CPU-10 (RevA), and System "
+    "Info says which one yours is and what differs. The DSi XL has only one, C/UTL-CPU-01.",
+    "A server of your own still works (server= in DSMedic/settings.ini). With its server_key=, what you send to "
+    "it is encrypted too.",
+    NULL,
+};
+
 static const char *const k_v120[] = {
     "Diagnostics you control: at the first start DS Medic asks if it may collect basic diagnostic data to help "
     "improve the app (OK or Opt out). After a test it asks \"Upload info?\" (this won't be shared).",
@@ -72,6 +88,7 @@ static const char *const k_v100[] = {
 };
 
 static const cl_version k_versions[] = {
+    { "1.3.0", "December 2026", k_v130 },
     { "1.2.0", "December 2026", k_v120 },
     { "1.1.0", "December 2026", k_v110 },
     { "1.0.0", "December 2026", k_v100 },
@@ -128,8 +145,9 @@ void whats_new_startup(void)
         return;
     char t[600];
     snprintf(t, sizeof(t),
-             G_BULLET " Diagnostics you control: send a basic report to help improve DS Medic, or opt out.\n" G_BULLET
-             " Battery Health Test, More Tests, Install Tools.\n" G_BULLET " Check for Updates and Send "
-             "Feedback.\n\nThe full list is in What's New / Changelog in the menu.");
+             G_BULLET " DS Medic has its own server now: updates, tools, fixes and feedback just work.\n" G_BULLET
+             " What you send is encrypted, and only sent when you say so.\n" G_BULLET " Settings > Diagnostics: "
+             "where your data goes, and Delete my data.\n" G_BULLET " The DSi's two motherboards told apart.\n\n"
+             "The full list is in What's New / Changelog in the menu.");
     msg_box("What's new in " DM_VERSION_STR, t);
 }

@@ -13,6 +13,7 @@
 #include "dsinand.h"
 #include "extratests.h"
 #include "firmware.h"
+#include "http.h"
 #include "iotests.h"
 #include "memtest.h"
 #include "net.h"
@@ -315,37 +316,57 @@ bool firmware_backup_save(const uint8_t *fw, uint32_t size, char *path, size_t l
 // ---- diag_ui.c: settings file, diagnostics, sharing ----------------------------------
 void app_settings_load(void);
 bool app_settings_save(void);
-// Adds unpredictable data (key press times, touch positions) to the pool the
-// device secret and session ID come from.
-void app_entropy(const void *p, size_t n);
-void app_random(void *out, size_t n);
 // Notes an error for the diagnostics report (the last 16 are kept).
 void app_error(const char *fmt, ...) DM_PRINTF(1, 2);
 // Reads the DSi serial number, region and System Menu version once.
 void app_identity(void);
 void app_board_update(void); // refines the model name from the serial and board clues
-// First start: the diagnostics question. Later starts: nothing.
+// First start: the diagnostics question. After an update from a DS Medic that
+// had no server: once, where reports go now. Else nothing.
 void diag_startup(void);
 // After a menu action that added results: "Upload info?". key names the action.
 void diag_after_test(const char *key);
 // "Send Device Diagnostics Info" (menu item and the button below the menu).
 void diag_menu(void);
-void diag_settings_toggle(void);
-void diag_details(void);
+// Settings > Diagnostics: on or off, where the data goes, "Delete my data".
+void diag_settings_menu(void);
 // Summary of the results as a QR code on the top screen.
 void diag_share_qr(void);
-// The DS Medic server ("" = none): server= in settings.ini, else the build's.
-const char *app_server_base(void);
 // Connects with the saved Wi-Fi settings, showing progress on the work screen.
 // 0 = connected, -1 = failed (err says why), -2 = cancelled with B.
 int app_wifi_connect(char *err, size_t len);
-#define DM_USER_AGENT "DSMedic/" DM_VERSION_STR " (Nintendo DS)"
-// POSTs JSON to the DS Medic server (the network must be up). id: the ID in
-// the answer, "" when none. False, with why set, when it did not arrive.
-bool app_post_json(const dm_url *u, const char *body, size_t n, char *id, size_t idlen, char *why, size_t whylen);
 // The user's own text with private parts hidden (names, network names,
 // addresses, serial numbers), as in diagnostics reports.
 void app_scrub(const char *in, char *out, size_t len);
+
+// ---- server.c: the DS Medic server and random numbers ------------------------------
+#define DM_USER_AGENT "DSMedic/" DM_VERSION_STR " (Nintendo DS)"
+typedef struct
+{
+    char host[64];
+    bool sealed; // everything sent to it is encrypted (core/seal.h)
+    bool own;    // the user's own: server= in DSMedic/settings.ini
+} app_server_info;
+// The server this copy talks to. False when there is none it can use; why
+// then says so, in a sentence.
+bool app_server(app_server_info *s, char *why, size_t len);
+// Where data goes, to follow "it goes": "encrypted to the DS Medic server".
+// False, with the same sentence as app_server(), when there is no server.
+bool app_server_where(char *out, size_t len);
+// One request to it, with the network up: op is "upload", "feedback",
+// "forget" or "get <list>.txt", body what goes with it (or NULL). Returns the
+// answer's text (up to max bytes, NUL-terminated; free it) with the server's
+// status, or NULL and status 0 when no answer of the server arrived. Unless
+// the status is 200, why says what went wrong, without a final period.
+char *app_server_call(const char *op, const void *body, size_t n, size_t max, size_t *len, int *status, char *why,
+                      size_t wl);
+// The address of a file on it ("tools/x.nds"), which DS Medic checks against
+// a list from app_server_call().
+bool app_server_url(const char *name, dm_url *u);
+// Adds something nobody can predict (key presses, delays; the time is added
+// by itself) to the pool that random numbers come from.
+void app_entropy(const void *p, size_t n);
+void app_random(void *out, size_t n);
 
 // ---- keyboard.c / feedback_ui.c: Send Feedback ------------------------------------
 // On-screen keyboard: edits buf (at most cap-1 characters, 300 at most) with

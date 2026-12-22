@@ -1,0 +1,587 @@
+#!/usr/bin/env python3
+"""DS Medic's own code against its real server, both on this PC.
+
+    cd server && npm ci && cd ..
+    python3 tests/sim/run_server.py build/host build/server_test [--only a,b] [--jobs N]
+
+The app runs in the simulator with --net-real, so its requests travel over a
+real connection. server/ answers them: the code that Cloudflare runs, in
+Cloudflare's own runtime (server/test/serve.mjs), a new one for each scenario.
+The wire between the two keeps what others on the network would see, and can
+change it on the way.
+
+Uses the helpers of run_scenarios.py, which has the scenarios with a pretend
+server. SPDX-License-Identifier: MIT
+"""
+import hashlib
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import zlib
+
+import run_scenarios as R
+from run_scenarios import SETTINGS_ON, VERSION, put, scenario
+
+R.SCENARIOS.clear()
+SCENARIOS = R.SCENARIOS
+CONTENT = os.path.join(R.ROOT, "server", "content")
+REAL = ["--net-real", "--builtin-server", "http://127.0.0.1:{port}/", "--builtin-key", "{key}"]
+
+
+class Server:
+    """server/ in Cloudflare's runtime on this PC. setup: what server/test/serve.mjs reads."""
+
+    def __init__(self, out, setup):
+        path, log = os.path.join(out, "setup.json"), os.path.join(out, "server.log")
+        with open(path, "w") as f:
+            json.dump(setup, f)
+        with open(log, "wb") as err:
+            self.p = subprocess.Popen(["node", os.path.join(R.ROOT, "server", "test", "serve.mjs"), path],
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)
+        first = self.p.stdout.readline()
+        if not first:
+            raise RuntimeError("the server did not start: " + open(log, errors="replace").read()[-600:])
+        self.key = json.loads(first)["key"]
+        self.port = int(re.search(r":(\d+)/", json.loads(first)["base"]).group(1))
+
+    def sql(self, query, *args):
+        self.p.stdin.write((json.dumps(dict(sql=query, args=args)) + "\n").encode())
+        self.p.stdin.flush()
+        rows = json.loads(self.p.stdout.readline())
+        if isinstance(rows, dict):
+            raise RuntimeError(rows["error"])
+        return rows
+
+    def reports(self):
+        """[(id, report)], the oldest first."""
+        return [(r["id"], json.loads(r["body"])) for r in self.sql("SELECT id, body FROM reports ORDER BY n")]
+
+    def copy(self, rid, device=None):
+        """Stores the first report again under another ID, and as another device's if given."""
+        rest = "at, serial, model, board, sysver, mode, flashcart, version, edition, score, fails, warns, problems, size, body"
+        self.sql(f"INSERT INTO reports (id, digest, device, {rest}) SELECT ?, ?, coalesce(?, device), {rest} "
+                 "FROM reports ORDER BY n LIMIT 1", rid, "copy " + rid, device)
+
+    def stop(self):
+        self.p.stdin.close()
+        self.p.wait(30)
+
+
+class Wire:
+    """The network between the console and the server: keeps every request and answer. change(n, request, answer)
+    returns the pair as others changed it: first with answer None, then with both (n counts from 1)."""
+
+    def __init__(self, to):
+        self.to = to
+        self.seen = []
+        self.change = lambda n, request, answer: (request, answer)
+        self.listen = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listen.getsockname()[1]
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        while True:
+            try:
+                conn, _ = self.listen.accept()
+            except OSError:
+                return  # stopped
+            with conn:
+                conn.settimeout(20)
+                self.one(conn)
+
+    def one(self, conn):
+        data = b""
+        while b"\r\n\r\n" not in data:
+            more = conn.recv(65536)
+            if not more:
+                return
+            data += more
+        m = re.search(rb"\r\nContent-Length: (\d+)\r\n", data)
+        whole = data.index(b"\r\n\r\n") + 4 + (int(m.group(1)) if m else 0)
+        while len(data) < whole:
+            data += conn.recv(65536)
+        n = len(self.seen) + 1
+        sent, _ = self.change(n, data, None)
+        answer = b""
+        with socket.create_connection(("127.0.0.1", self.to), 20) as up:
+            up.sendall(sent)
+            while True:
+                more = up.recv(65536)
+                if not more:
+                    break
+                answer += more
+        self.seen.append((data, answer))
+        conn.sendall(self.change(n, data, answer)[1])
+
+    def stop(self):
+        self.listen.close()
+
+
+def real(files=None, tools=None, updates=None, more=None):
+    """prep: starts the server and the wire to it. files: {address: bytes}, what the internet has. more: another
+    prep to call."""
+    def prep(ctx):
+        setup = dict(files={})
+        for i, (url, blob) in enumerate((files or {}).items()):
+            put(ctx["out"], f"internet/{i}", blob)
+            setup["files"][url] = os.path.join(ctx["out"], "internet", str(i))
+        if tools is not None:
+            setup["tools"] = tools
+        if updates is not None:
+            setup["updates"] = updates
+        ctx["server"] = Server(ctx["out"], setup)
+        ctx["wire"] = Wire(ctx["server"].port)
+        ctx["key"], ctx["port"] = ctx["server"].key, ctx["wire"].port
+
+        def stop():
+            ctx["wire"].stop()
+            ctx["server"].stop()
+        ctx["stop"] = stop
+        if more:
+            more(ctx)
+    return prep
+
+
+def shown(c, name, pattern, run=None):
+    """What a pattern's group is in the text of a screenshot, or None."""
+    r = run or c.r
+    for fn in r.screens:
+        if re.search(r"^\d+_" + re.escape(name) + r"\.png$", fn):
+            text = " ".join(re.sub(r"^\s*-?\d+,\s*-?\d+ ", "", line)
+                            for line in open(os.path.join(r.dir, fn[:-4] + ".txt"), errors="replace"))
+            m = re.search(pattern, re.sub(r"\s+", " ", text))
+            return m.group(1) if m else None
+    return None
+
+
+def check_wire(c, want):
+    """The requests in order ("box" or a path), and that nobody on the way could read what a sealed one says."""
+    seen = c.r.ctx["wire"].seen
+    lines = [q.split(b"\r\n", 1)[0].decode() for q, _ in seen]
+    asked = ["POST /box HTTP/1.1" if w == "box" else f"GET {w} HTTP/1.1" for w in want]
+    c.ok(lines == asked, f"requests {lines} == {asked}")
+    for i, (request, answer) in enumerate(seen):
+        if not request.startswith(b"POST /box "):
+            continue
+        body, back = request.split(b"\r\n\r\n", 1)[1], answer.split(b"\r\n\r\n", 1)[1]
+        words = [b"schema", b"dsmedic", b"TW1234567890", b"upload", b"feedback", b"forget", b"get ", b"Nintendo",
+                 b"\"ok\"", b"[tool", b"[fix", b"[update", b"HomeNet"]
+        c.ok(body[:4] == b"DSM1" and not [w for w in words if w in body or w in back],
+             f"request {i + 1} and its answer cannot be read on the way")
+        c.ok(b"cache-control: no-store" in answer.lower() or answer.split(b" ", 2)[1] != b"200",
+             f"answer {i + 1} may not be kept by anything on the way")
+
+
+def last_sent(c):
+    """The report the card keeps a copy of (View data), as the server should have it: all but the app's name."""
+    p = os.path.join(c.r.card, "DSMedic", "diagnostics_last.json")
+    doc = json.load(open(p)) if os.path.exists(p) else {"app": {}}
+    doc["app"].pop("name", None)
+    return doc
+
+
+# ---------------------------------------------------------------------------
+
+
+@scenario("server_reports", "twl", "dsi", R.card_twl, settings=None, prep=real(), args=REAL,
+          desc="First start, a full report and a test: the server stores both reports whole, exactly as the "
+               "console made them, and the console shows the ID the server gave")
+def _(s):
+    s.consent("A")
+    s.menu("report").until("ask Generate Full Report").press("B").until("msg Report saved", 400000).press("A")
+    s.until("results").press("B").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).shot("sent_full").press("A")
+    s.simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).shot("sent_test").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    got = c.r.ctx["server"].reports()
+    c.ok(len(got) == 2, f"the server has two reports ({len(got)})")
+    if len(got) != 2:
+        return
+    for (rid, doc), shot in zip(got, ("sent_full", "sent_test")):
+        c.ok(shown(c, shot, r"Upload ID: (\S+)") == rid, f"{shot}: the console shows the server's ID {rid}")
+        R.check_payload(c, json.dumps(doc), shot, serial="TW1234567890", sysver="1.4.5U")
+    full, test = got[0][1], got[1][1]
+    c.ok(test == last_sent(c), "the server stored exactly what the console sent")
+    c.ok(len(full["results"]) >= 8 and sum(len(r["lines"]) for r in full["results"]) > 40,
+         f"the full report has {len(full['results'])} tests with their lines")
+    c.ok((full["upload"]["trigger"], test["upload"]["trigger"]) == ("after-test:report", "after-test:firmware"),
+         "what each was made after")
+    c.ok(full["device"]["board"] and full["device"]["system_version"] == "1.4.5U" and full["overall"]["score"],
+         f"motherboard, system version and score ({full['device']['board']}, {full['overall']['score']})")
+    rows = c.r.ctx["server"].sql("SELECT serial, model, sysver, score FROM reports ORDER BY n LIMIT 1")
+    c.ok(rows == [dict(serial="TW1234567890", model=full["device"]["model"], sysver="1.4.5U",
+                       score=full["overall"]["score"])], f"its columns for the admin page ({rows})")
+    check_wire(c, ["box", "box"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+
+@scenario("server_reports_lite", "pico", "dslite", R.card_pico, basic=True, settings=SETTINGS_ON, prep=real(),
+          args=REAL, desc="A DS Lite with a flashcart: its report, with no serial number, is stored as sent")
+def _(s):
+    s.boot().quick_check()
+    s.press("B").upload_prompt("A").until("msg Diagnostics sent", 20000).shot("sent").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    got = c.r.ctx["server"].reports()
+    c.ok(len(got) == 1 and got[0][1] == last_sent(c), "the server stored exactly what the console sent")
+    if got:
+        d = got[0][1]["device"]
+        R.check_payload(c, json.dumps(got[0][1]), "report", serial=None, mode="DS")
+        c.ok(d["flashcart"] and "DSpico" in d["flashcart"] and d["basic"] is True, f"the flashcart ({d['flashcart']})")
+    check_wire(c, ["box"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+
+def biggest(ctx):
+    """prep: a report of about 43 KB waits on the card, close to the most that DS Medic makes."""
+    lines = [["WARN", f"Line {i}: " + "x" * 90] for i in range(9)]
+    doc = {"schema": "dsmedic-diag/1", "app": {"name": "DS Medic", "version": "1.2.0", "edition": "TWiLight"},
+           "upload": {"trigger": "menu", "session": "E4536372", "seq": 1, "uptime_s": 9,
+                      "console_time": "2026-12-20T10:00:03"},
+           "device": {"id": R.OLD_ID["dsi"], "serial": "TW1234567890", "model": "Nintendo DSi", "mode": "DSi"},
+           "overall": {"score": 50, "verdict": "POOR", "fails": 0},
+           "results": [{"id": f"t{i}", "title": f"Test {i}", "status": "WARN", "score": 50, "ms": 5, "pass": 0,
+                        "warn": len(lines), "fail": 0, "summary": "made up", "lines": lines, "cut": 0}
+                       for i in range(38)], "repairs": [], "errors": []}
+    text = json.dumps(doc, separators=(",", ":"))
+    assert 41 * 1024 < len(text) < 44 * 1024, len(text)
+    put(ctx["card"], "DSMedic/outbox/report_00001.json", text.encode())
+    put(ctx["card"], "DSMedic/outbox/report_00002.json", b'{"schema":"dsmedic-diag/1","device":{"id":"' +
+        R.OLD_ID["dsi"].encode() + b'"}}')
+
+
+@scenario("server_waiting", "twl", "dsi", R.card_twl, settings=R.SETTINGS_120, prep=real(more=biggest), args=REAL,
+          desc="After the update from 1.2.0: the biggest report DS Medic can make waits on the card and is taken; "
+               "one that is not complete is refused, deleted, and does not hold up the others")
+def _(s):
+    s.until("ask3 Diagnostics").press("A").until("msg What's new in " + VERSION).press("A")
+    s.simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    got = c.r.ctx["server"].reports()
+    c.ok(len(got) == 2, f"the server took two ({len(got)})")
+    if len(got) == 2:
+        c.ok(sum(len(r["lines"]) for r in got[0][1]["results"]) == 38 * 9, "the big one whole")
+        c.ok(len({d["device"]["id"] for _, d in got}) == 1 and got[0][1]["device"]["id"] != R.OLD_ID["dsi"],
+             "both under this console's new device ID")
+    c.card_text("DSMedic/diag_log.txt", r"the server refused report_00002\.json, deleted: The report is not complete")
+    c.ok(not R.outbox_of(c), "nothing waits on the card any more")
+    check_wire(c, ["box"] * 3)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+
+@scenario("server_delete", "twl", "dsi", R.card_twl, settings=SETTINGS_ON, prep=real(), args=REAL, args2=REAL,
+          desc="Delete my data: every report of this console is gone from the server at once, another console's "
+               "stays; asked again, there is nothing left to delete")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
+    s.simple("clock", "clock").upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
+    return s.exit()
+
+
+def _between(ctx):  # a report from another console
+    ctx["server"].copy("DM-2222-2222", "0000-0000-0000-0000")
+    ctx["before"] = ctx["server"].sql("SELECT count(*) AS n FROM reports")[0]["n"]
+
+
+SCENARIOS[-1]["between"] = _between
+
+
+def _second(s):
+    s.boot()
+    R.diag_settings(s, 4).until("ask Delete my data").press("A").until("msg Deleted", 20000).shot("gone").press("A")
+    s.until("Diagnostics").press("A").until("ask Delete my data").press("A")
+    s.until("msg Deleted", 20000).shot("again").press("A")
+    s.until("Diagnostics").press("B").until("Settings").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    c.ok(c.r.ctx["before"] == 3, "the server had two reports of this console and one of another")
+    c.shot_text("gone", r"Deleted: 2 reports on the server")
+    c.shot_text("again", r"The server has no reports from this console and card")
+    left = c.r.ctx["server"].sql("SELECT id FROM reports")
+    c.ok(left == [{"id": "DM-2222-2222"}], f"only the other console's report is left ({left})")
+    check_wire(c, ["box"] * 4)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+WORDS = "It says \"42%\" & <b>stops</b>\\ at C:/ Can't fix? {[~^|]} $5 #1"
+
+
+@scenario("server_feedback", "twl", "dsi", R.card_twl, prep=real(), args=REAL,
+          desc="Feedback typed with every kind of character arrives as it was typed, with the test results")
+def _(s):
+    s.boot().simple("firmware", "firmware")
+    s.menu("feedback").until("Send Feedback").press("A").until("How is DS Medic?").press("DOWN").press("A")
+    s.until("keyboard")
+    R.kb_type(s, WORDS)
+    R.kb_tap(s, R.KB_DONE)
+    s.until("ask Add test results?").press("A").until("ask3 Send Feedback").shot("review").press("A")
+    s.until("msg Thank you", 20000).shot("thanks").press("A").until("DS Medic")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    rows = c.r.ctx["server"].sql("SELECT id, kind, rating, text, body FROM feedback")
+    c.ok(len(rows) == 1, f"one message ({len(rows)})")
+    if rows:
+        f, doc = rows[0], json.loads(rows[0]["body"])
+        c.ok(f["text"] == WORDS, f"the words as typed ({f['text']!r})")
+        c.ok(f["kind"] == "problem" and f["rating"] == 4, f"kind and rating ({f['kind']}, {f['rating']})")
+        c.ok([r["id"] for r in doc["results"] or []] == ["firmware"], "with the firmware check's result")
+        c.ok(shown(c, "thanks", r"Feedback ID: (\S+)") == f["id"], f"the console shows its ID ({f['id']})")
+        c.ok("TW1234567890" not in rows[0]["body"] and "secret" not in rows[0]["body"], "no serial number in it")
+    check_wire(c, ["box"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+
+def packed(name, blob):
+    """A file inside an archive on GitHub: the archive, and where the file is in it."""
+    z = zlib.compressobj(9, zlib.DEFLATED, -15)
+    body = z.compress(blob) + z.flush()
+    return b"PK" + b"\x03\x04" + b"." * 96 + body + b"." * 50, dict(entry=name, at=100, packed=len(body))
+
+
+GM9I = R.nds_image("GODMODE9I", "GM9I", 0x00, 0x18000)
+BOOTSTRAP = R.nds_image("NDSBOOTSTRAP", "NDSB", 0x02, 0x24000)
+ZIP, INSIDE = packed("nds-bootstrap-release.nds", BOOTSTRAP)
+GITHUB = "https://github.com/"
+
+
+def sums(blob):
+    return dict(size=len(blob), sha1=hashlib.sha1(blob).hexdigest())
+
+
+def test_tools():
+    doc = json.load(open(os.path.join(CONTENT, "tools.json")))
+    by = {t["id"]: t for t in doc["tools"]}
+    by["godmode9i"].update(sums(GM9I))
+    by["nds-bootstrap-release"].update(sums(BOOTSTRAP), **INSIDE)
+    return doc
+
+
+def test_updates():
+    text = "[update]\nversion = 9.9.0\ndate = 2027-01-15\nnotes = Faster checks on big cards\n"
+    for ed, name in (("twl", "DSMedic_TWL.nds"), ("flashcart", "DSMedic_Flashcart.nds")):
+        s = sums(R.update_files()[ed])
+        text += f"[file]\nedition = {ed}\nfile = 9.9.0/{name}\nsize = {s['size']}\nsha1 = {s['sha1']}\n"
+    return text
+
+
+def release(tools):
+    """What GitHub has: the pinned tools' downloads and DS Medic 9.9.0."""
+    by = {t["id"]: t for t in tools["tools"]}
+    out = {f"{GITHUB}{t['repo']}/releases/download/{t['tag']}/{t['asset']}": blob
+           for t, blob in ((by["godmode9i"], GM9I), (by["nds-bootstrap-release"], ZIP))}
+    for ed, name in (("twl", "DSMedic_TWL.nds"), ("flashcart", "DSMedic_Flashcart.nds")):
+        out[f"{GITHUB}snakeyfr/DSMedic/releases/download/v9.9.0/{name}"] = R.update_files()[ed]
+    return out
+
+
+@scenario("server_downloads", "twl", "dsi", R.card_twl, args=REAL,
+          prep=real(files=release(test_tools()), tools=test_tools(), updates=test_updates(),
+                    more=lambda ctx: put(ctx["card"], R.SELF_DSI, R.OLD_SELF)),
+          desc="From the real server: a tool, one that its project packs in an archive, the fixes list and an "
+               "update, each fetched from GitHub's place and installed")
+def _(s):
+    s.boot().menu("tools").until("ask Install Tools").press("A").until("Install Tools", 20000).shot("list")
+    s.press("A").until("ask Install?").shot("bootstrap").press("A")
+    s.until("msg Installed", 40000).press("A").until("Install Tools").press("DOWN").press("DOWN").press("A")
+    s.until("ask Install?").shot("gm9i").press("A").until("msg Installed", 40000).press("A")
+    s.until("Install Tools").press("B")
+    R.repair_from_menu(s)
+    R.online_check(s, "online_detail", "Fixes list updated", "online_updated")
+    s.until("repair list").press("B")
+    R.check_update(s).until("ask3 Update available", 20000).shot("update").press("A")
+    s.until("msg Updated", 40000).press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.ok(R.card_bytes(c, "_nds/nds-bootstrap-release.nds") == BOOTSTRAP, "nds-bootstrap, out of its archive")
+    c.ok(R.card_bytes(c, "GodMode9i.nds") == GM9I, "GodMode9i")
+    c.ok(R.card_bytes(c, R.SELF_DSI) == R.update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
+    c.shot_text("update", r"DS Medic 9\.9\.0 is out")
+    here = open(os.path.join(R.ROOT, "tools", "fixes.txt"), "rb").read()
+    c.ok(R.card_bytes(c, "DSMedic/fixes.txt") == here, "the fixes list is tools/fixes.txt")
+    check_wire(c, ["box", "/tools/nds-bootstrap-release-2.17.0.nds", "/tools/GodMode9i-3.10.0.nds", "box", "box",
+                   "/update/9.9.0/DSMedic_TWL.nds"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+
+def entries():
+    doc = json.load(open(os.path.join(CONTENT, "tools.json")))
+    return doc["tools"] + doc["links"]
+
+
+@scenario("server_public_lists", "twl", "dsi", R.card_twl, prep=real(), args=REAL,
+          desc="The lists as the public server has them: every tool and page can be read on the console; GitHub "
+               "has nothing here, so a download says so and changes nothing, and there is no newer version")
+def _(s):
+    s.boot().menu("tools").until("ask Install Tools").press("A").until("Install Tools", 20000)
+    for t in entries():
+        s.shot("entry_" + t["id"].replace("-", "_")).press("DOWN")
+    s.press("DOWN").press("DOWN").press("A").until("ask Install?").press("A")
+    s.until("msg Not installed", 20000).shot("no_file").press("A").until("Install Tools").press("B")
+    R.check_update(s).until("msg No update information", 20000).shot("no_update").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    for t in entries():
+        about = re.escape(" ".join(t["about"].split()[:6]))
+        c.shot_text("entry_" + t["id"].replace("-", "_"), about)
+    c.shot_text("no_file", r"The server cannot give it out right now\. Try again later\. Nothing on the card was changed")
+    c.shot_text("no_update", r"The server has no update to offer")
+    c.file("GodMode9i.nds", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+
+@scenario("server_enough", "twl", "dsi", R.card_twl, settings=SETTINGS_ON, prep=real(), args=REAL, args2=REAL,
+          desc="The server's limits: after 20 reports from this console in a day it asks to stop, and what is "
+               "switched off on its admin page is not taken; the console keeps the reports and says why")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
+    return s.exit()
+
+
+def _between(ctx):
+    sv = ctx["server"]
+    for i in range(19):
+        sv.copy(f"DM-2222-{2222 + i}")
+    sv.sql("INSERT INTO meta VALUES ('on.tools', '0'), ('on.feedback', '0')")
+
+
+SCENARIOS[-1]["between"] = _between
+
+
+def _second(s):
+    s.boot().simple("clock", "clock").upload_prompt("A").until("msg Not sent", 20000).shot("enough").press("A")
+    s.menu("tools").until("ask Install Tools").press("A").until("msg No tools list", 20000).shot("no_tools").press("A")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("enough", r"Enough reports from this console for today\. The report is saved on the card")
+    c.shot_text("no_tools", r"The server offers no tools right now")
+    c.ok(len(R.outbox_of(c)) == 1 and len(c.r.ctx["server"].reports()) == 20, "it waits on the card, not on the server")
+    check_wire(c, ["box"] * 3)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+
+def flip(data, at):
+    return data[:at] + bytes([data[at] ^ 1]) + data[at + 1:]
+
+
+def tamper(ctx):
+    """prep: somebody on the way changes the 1st answer, the 2nd request, and gives an old answer to the 4th."""
+    def change(n, request, answer):
+        if n == 1 and answer:
+            answer = flip(answer, len(answer) - 3)
+        if n == 2:
+            request = flip(request, len(request) - 9)
+        if n == 4 and answer:
+            answer = ctx["wire"].seen[2][1]
+        return request, answer
+    ctx["wire"].change = change
+
+
+@scenario("server_tampered", "twl", "dsi", R.card_twl, settings=SETTINGS_ON, prep=real(more=tamper), args=REAL,
+          desc="Somebody on the way changes an answer, then a request, then plays back an old answer: DS Medic "
+               "believes none of it, and the report that did arrive is not counted twice when it is sent again")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("answer_changed").press("A")
+    s.simple("clock", "clock").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("request_changed").press("A")
+    s.simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("old_answer").press("A")
+    s.simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 20000).shot("sent").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("answer_changed", r"The answer did not come from the DS Medic server, so it was not used")
+    c.shot_text("request_changed", r"The server needs a newer DS Medic")
+    c.shot_text("old_answer", r"The answer did not come from the DS Medic server, so it was not used")
+    c.ok(not R.outbox_of(c), "in the end every report was sent")
+    got = c.r.ctx["server"].reports()
+    trig = sorted(d["upload"]["trigger"] for _, d in got)
+    c.ok(trig == ["after-test:clock"] + ["after-test:firmware"] * 3, f"each is stored once ({trig})")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+if __name__ == "__main__":
+    if not os.path.isdir(os.path.join(R.ROOT, "server", "node_modules")):
+        sys.exit("server/node_modules is missing: cd server && npm ci")
+    sys.exit(R.main(__doc__, "DS Medic with its real server"))

@@ -182,6 +182,29 @@ test('the lists are the ones in the repository', async () => {
   assert.ok(/^[\x20-\x7e\n]*$/.test(tools.text), 'plain ASCII');
 });
 
+// The console shows a tool in a box of 6 lines with 39 characters each, and
+// adds a line for the size and one more when it changes the NAND.
+test('what the tools list says about each tool fits on the screen of a DS', async () => {
+  const lines = (words) => {
+    let n = 1;
+    let at = 0;
+    for (const w of words.split(' ')) {
+      if (at && at + 1 + w.length > 39) (n++, (at = 0));
+      at += (at ? 1 : 0) + w.length;
+    }
+    return n;
+  };
+  const list = (await s.ask('get tools.txt')).text;
+  const blocks = list.split(/^\[(?=tool\]|link\])/m).slice(1);
+  assert.equal(blocks.length, TOOLS.tools.length + TOOLS.links.length);
+  for (const b of blocks) {
+    const get = (k) => [...b.matchAll(new RegExp(`^${k} = (.*)$`, 'gm'))].map((m) => m[1]).join(' ');
+    const nand = get('nand') === 'yes';
+    const all = b.startsWith('tool]') ? lines(get('about')) + 1 + nand : lines(get('about') + (nand ? ' It changes the NAND.' : '')) + 1;
+    assert.ok(all <= 6 && get('name').length <= 38, `${get('id')}: ${all} lines`);
+  }
+});
+
 test('an update is offered once its files are on the releases page', async () => {
   const ip = '192.0.2.130';
   const u = await s.ask('get update.txt', '', { ip });

@@ -112,8 +112,8 @@ static void build_menu(void)
              "the clock and stuck pixels. Explains and asks before every change.",
              -1);
     add_item(M_TOOLS, "Install Tools",
-             "Gets tools and replacement files (nds-bootstrap, TWiLight Menu++, the Unlaunch installer...) from "
-             "your DS Medic server. Each file is checked first.",
+             "Gets tools and replacement files (nds-bootstrap, GodMode9i...) from the DS Medic server, each checked "
+             "first, and opens the TWiLight Menu++ and Unlaunch pages on your phone.",
              -1);
     add_item(M_BATTERY, "Battery Health Test",
              "A guided battery check in about 2 minutes: the charge at rest, under load and after a rest, whether "
@@ -191,14 +191,14 @@ static void build_menu(void)
              -1);
     add_item(M_FEEDBACK, "Send Feedback",
              "Tell us about a problem, an idea or what you like. Type it on the touch screen and read it before "
-             "it goes: to your DS Medic server, or with a QR code as a GitHub issue from your phone.",
+             "it goes: to the DS Medic server, or with a QR code as a GitHub issue from your phone.",
              -1);
     add_item(M_SETTINGS, "Settings", "Privacy mode, diagnostics, colours and NAND check options.", -1);
     add_item(M_ABOUT, "About DS Medic", "Version, credits and how DS Medic keeps your console safe.", -1);
     add_item(M_CHANGELOG, "What's New / Changelog", "What changed in each version of DS Medic.", -1);
     add_item(M_UPDATES, "Check for Updates",
-             "Asks your DS Medic server for a newer version and puts it on the card after checking it. With no "
-             "server, a QR code opens the releases page on your phone.",
+             "Asks the DS Medic server for a newer version, shows what changed, and puts it on the card after "
+             "checking it. You choose; nothing changes by itself.",
              -1);
     add_item(M_EXIT, "Exit", "Return to the loader.", -1);
 }
@@ -285,16 +285,14 @@ static void settings_menu(void)
     static int sel = 0;
     for (;;)
     {
-        char l0[48], l1[48], l2[48], l3[48], l4[48], l5[64], l6[48], tl[40];
+        char l0[48], l1[48], l2[48], l3[48], l4[64], l5[48], tl[40];
         snprintf(l0, sizeof(l0), "Privacy mode: %s", A.privacy ? "ON" : "OFF");
         snprintf(l1, sizeof(l1), "Thorough checks: %s", A.thorough ? "ON" : "OFF");
         snprintf(l2, sizeof(l2), "Verify DSiWare in NAND: %s", A.hash_dsiware ? "ON" : "OFF");
-        bool diag_on = A.set.diag_consent == DM_CONSENT_IN;
-        snprintf(l3, sizeof(l3), "Diagnostics: %s", diag_on ? "ON" : "OFF");
-        snprintf(l4, sizeof(l4), "Ask after tests: %s", A.set.ask_after_tests ? "ON" : "OFF");
+        snprintf(l3, sizeof(l3), "Diagnostics (%s)", A.set.diag_consent == DM_CONSENT_IN ? "ON" : "OFF");
         theme_label(tl, sizeof(tl));
-        snprintf(l5, sizeof(l5), "Colours: %s", tl);
-        snprintf(l6, sizeof(l6), "Results: %s", A.set.simple ? "In plain words" : "Detailed list");
+        snprintf(l4, sizeof(l4), "Colours: %s", tl);
+        snprintf(l5, sizeof(l5), "Results: %s", A.set.simple ? "In plain words" : "Detailed list");
         menu_item items[] = {
             { l0,
               "ON: serial numbers, MAC address, IP address, network names and the user name are masked in reports "
@@ -309,19 +307,14 @@ static void settings_menu(void)
               "on a full NAND.",
               -1, A.basic, "Only used in DSi mode." },
             { l3,
-              "ON: DS Medic may ask to upload results after a test, to help improve the app. Nothing is sent "
-              "without your OK, and the data is never shared or used against you.",
+              "Reports that help improve DS Medic: turn them on or off, see what they hold and where they go, or "
+              "delete what this console sent.",
               -1, false, NULL },
-            { l4, "ON: after a test, DS Medic asks \"Upload info?\". OFF: send reports yourself from the main menu.",
-              -1, !diag_on, "Turn Diagnostics on first." },
-            { "Diagnostics details",
-              "Your anonymous device ID, the server, how many reports were sent and how many wait on the card.", -1,
-              false, NULL },
-            { l5,
+            { l4,
               "A: the next colour theme. Console colour follows the favourite colour chosen in the console's own "
               "settings. The choice is kept on the card.",
               -1, false, NULL },
-            { l6,
+            { l5,
               "In plain words: after the checks, one word for each part of the console (Good, Check this, "
               "Problem) and what to do. Y on the results switches too.",
               -1, false, NULL },
@@ -339,17 +332,10 @@ static void settings_menu(void)
         else if (c == 2)
             A.hash_dsiware = !A.hash_dsiware;
         else if (c == 3)
-            diag_settings_toggle();
+            diag_settings_menu();
         else if (c == 4)
-        {
-            A.set.ask_after_tests = !A.set.ask_after_tests;
-            app_settings_save();
-        }
-        else if (c == 5)
-            diag_details();
-        else if (c == 6)
             theme_next();
-        else if (c == 7)
+        else if (c == 5)
         {
             A.set.simple = !A.set.simple;
             app_settings_save();

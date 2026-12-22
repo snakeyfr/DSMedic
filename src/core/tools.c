@@ -6,9 +6,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "diag.h"
-#include "net.h"
-
 // ---------------------------------------------------------------------------
 // small helpers
 
@@ -97,6 +94,16 @@ bool dm_tool_path_ok(const char *p)
     return true;
 }
 
+bool dm_tool_url_ok(const char *url)
+{
+    if (strncmp(url, "https://", 8) || !url[8] || url[8] == '/' || strlen(url) >= sizeof(((dm_tool *)0)->url))
+        return false;
+    for (const char *c = url; *c; c++)
+        if ((unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7F || strchr("\"<>\\^`{|}", *c))
+            return false;
+    return true;
+}
+
 void dm_tool_size(char *out, size_t len, uint32_t bytes)
 {
     if (bytes >= 1024u * 1024u)
@@ -161,6 +168,7 @@ static void append(char *dst, size_t cap, const char *v)
 typedef struct
 {
     dm_tool t;
+    bool link; // a [link] block
     bool has_size, has_sha1;
     int nand; // -1: not given
     char err[80];
@@ -169,7 +177,7 @@ typedef struct
 static void draft_error(tool_draft *d, const char *what)
 {
     if (!d->err[0])
-        snprintf(d->err, sizeof(d->err), "%s: %s", d->t.id[0] ? d->t.id : "a tool", what);
+        snprintf(d->err, sizeof(d->err), "%s: %s", d->t.id[0] ? d->t.id : d->link ? "a link" : "a tool", what);
 }
 
 static void draft_key(tool_draft *d, const char *k, const char *v)
@@ -185,6 +193,14 @@ static void draft_key(tool_draft *d, const char *k, const char *v)
         dm_strlcpy(t->name, v, sizeof(t->name));
     else if (!strcmp(k, "version"))
         dm_strlcpy(t->version, v, sizeof(t->version));
+    else if (!strcmp(k, "url"))
+    {
+        if (!d->link)
+            return; // only links have one
+        if (!dm_tool_url_ok(v))
+            draft_error(d, "bad url");
+        dm_strlcpy(t->url, v, sizeof(t->url));
+    }
     else if (!strcmp(k, "file"))
     {
         if (!dm_tool_file_ok(v))
@@ -278,6 +294,11 @@ static void draft_end(dm_tools *out, tool_draft *d, bool *open)
             draft_error(d, "no id");
         else if (!d->t.name[0])
             draft_error(d, "no name");
+        else if (d->link)
+        {
+            if (!d->t.url[0])
+                draft_error(d, "no url");
+        }
         else if (!d->t.file[0])
             draft_error(d, "no file");
         else if (!d->t.install[0])
@@ -336,9 +357,11 @@ int dm_tools_parse(dm_tools *out, const char *text, size_t len)
         {
             draft_end(out, &d, &open);
             in_head = !strcmp(l, "[tools]");
-            if (!strcmp(l, "[tool]"))
+            bool link = !strcmp(l, "[link]");
+            if (link || !strcmp(l, "[tool]"))
             {
                 memset(&d, 0, sizeof(d));
+                d.link = link;
                 d.nand = -1;
                 open = true;
             }
@@ -396,7 +419,8 @@ dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *wh
         default:
             break;
     }
-    if (!env->has_storage)
+    bool link = t->url[0] != 0; // nothing for DS Medic to put on this card
+    if (!env->has_storage && !link)
     {
         snprintf(why, len, "DS Medic has no card it can write to right now.");
         return DM_TOOL_NO_STORAGE;
@@ -404,7 +428,9 @@ dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *wh
     const char *here = env->storage_name && env->storage_name[0] ? env->storage_name : "another card";
     if (t->where == DM_TW_SD && !env->on_dsi_sd)
     {
-        if (env->dsi_family && !env->is_3ds)
+        if (link)
+            snprintf(why, len, "%s goes on the DSi's own SD card, and DS Medic is running from %s.", t->name, here);
+        else if (env->dsi_family && !env->is_3ds)
             snprintf(why, len,
                      "%s goes on the DSi's own SD card, which DS Medic can't reach while running from %s.\n\nUse a "
                      "supported card: the DSi's SD card, with DS Medic's TWiLight Menu++ Edition. Or save it on this "
@@ -439,10 +465,14 @@ dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *wh
     }
     if (t->where == DM_TW_CARD && env->on_dsi_sd)
     {
-        snprintf(why, len,
-                 "%s goes on a flashcart's microSD card, not the DSi's SD card.\n\nUse a supported card: %s%s, with "
-                 "DS Medic's Flashcart Edition. Or save it on this card and copy it over with a PC.",
-                 t->name, cards[0] ? "a " : "a flashcart", cards);
+        if (link)
+            snprintf(why, len, "%s goes on a flashcart's microSD card%s%s%s, not on the DSi's SD card.", t->name,
+                     cards[0] ? " (" : "", cards, cards[0] ? ")" : "");
+        else
+            snprintf(why, len,
+                     "%s goes on a flashcart's microSD card, not the DSi's SD card.\n\nUse a supported card: %s%s, "
+                     "with DS Medic's Flashcart Edition. Or save it on this card and copy it over with a PC.",
+                     t->name, cards[0] ? "a " : "a flashcart", cards);
         return DM_TOOL_NEEDS_CARD;
     }
     if (t->card[0] && !env->on_dsi_sd)
@@ -464,10 +494,13 @@ dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *wh
         }
         if (!match)
         {
-            snprintf(why, len,
-                     "%s is for a %s only, and DS Medic is running from %s.\n\nUse a supported card: a %s. Or save "
-                     "it on this card and copy it over with a PC.",
-                     t->name, cards, here, cards);
+            if (link)
+                snprintf(why, len, "%s is for a %s only, and DS Medic is running from %s.", t->name, cards, here);
+            else
+                snprintf(why, len,
+                         "%s is for a %s only, and DS Medic is running from %s.\n\nUse a supported card: a %s. Or save "
+                         "it on this card and copy it over with a PC.",
+                         t->name, cards, here, cards);
             return DM_TOOL_NEEDS_CARD;
         }
     }
@@ -500,82 +533,63 @@ bool dm_tool_fixes_line(const dm_tool *t, const char *line)
 // ---------------------------------------------------------------------------
 // downloads
 
-void dm_dl_init(dm_dl *d, uint32_t limit, dm_dl_write_fn write, void *ctx)
+void dm_dl_init(dm_dl *d, uint32_t limit, dm_http_body_fn write, void *ctx)
 {
     memset(d, 0, sizeof(*d));
+    dm_http_in_init(&d->http);
     d->limit = limit;
     d->write = write;
     d->ctx = ctx;
-    d->content_length = -1;
     dm_sha1_init(&d->sha);
 }
 
-static bool head_done(dm_dl *d)
+// What the head of the answer says is wrong.
+static bool head_ok(dm_dl *d)
 {
-    d->head_done = true;
-    d->status = dm_http_status(d->head);
-    d->content_length = dm_http_content_length(d->head);
-    char te[40];
-    if (d->status == 404)
+    int st = d->http.status;
+    if (st == 404)
         d->error = "The server does not have it (error 404)";
-    else if (d->status != 200)
-        d->error = d->status > 0 ? "The server answered with an error" : "The server's answer was not HTTP";
-    else if (dm_http_header(d->head, "Transfer-Encoding", te, sizeof(te)) > 0 && ci_has(te, "chunked", 7))
-        d->error = "The server sent it in chunks: serve the file with a Content-Length";
-    else if (d->content_length > (long)d->limit)
+    else if (st == 429)
+        d->error = "Too many downloads from your connection for now. Try again in a few minutes";
+    else if (st == 502 || st == 503)
+        d->error = "The server cannot give it out right now. Try again later";
+    else if (st != 200)
+        d->error = "The server answered with an error";
+    else if (d->http.content_length > (long)d->limit)
         d->error = "The file is bigger than the list says";
-    return d->error == NULL;
+    return !d->error;
+}
+
+static bool dl_body(void *ctx, const void *data, uint32_t len)
+{
+    dm_dl *d = ctx;
+    if (!head_ok(d))
+        return false;
+    if (len > d->limit - d->http.body)
+    {
+        d->error = "The file is bigger than the list says";
+        return false;
+    }
+    dm_sha1_update(&d->sha, data, len);
+    return !d->write || d->write(d->ctx, data, len);
 }
 
 bool dm_dl_feed(dm_dl *d, const void *data, uint32_t len)
 {
-    const uint8_t *p = data;
     if (d->error)
         return false;
-    while (len && !d->head_done)
-    {
-        if (d->head_len + 1 >= sizeof(d->head))
-        {
-            d->error = "The server's answer has a header that is too long";
-            return false;
-        }
-        d->head[d->head_len++] = (char)*p++;
-        len--;
-        d->head[d->head_len] = 0;
-        if (d->head_len >= 4 && !memcmp(d->head + d->head_len - 4, "\r\n\r\n", 4) && !head_done(d))
-            return false;
-    }
-    if (!len)
-        return true;
-    if (len > d->limit - d->body)
-    {
-        d->error = "The file is bigger than the list says";
-        return false;
-    }
-    dm_sha1_update(&d->sha, p, len);
-    if (d->write && !d->write(d->ctx, p, len))
-    {
-        d->error = "Stopped";
-        return false;
-    }
-    d->body += len;
-    return true;
+    bool more = dm_http_in_feed(&d->http, data, len, dl_body, d);
+    if (!d->error)
+        d->error = d->http.error; // NULL when it is complete
+    return more;
 }
 
 bool dm_dl_finish(dm_dl *d, uint8_t sha1[20])
 {
     dm_sha1_final(&d->sha, sha1);
-    if (d->error)
-        return false;
-    if (!d->head_done)
-    {
-        d->error = d->head_len ? "The answer was cut off" : "The server sent nothing";
-        return false;
-    }
-    if (d->content_length >= 0 && (long)d->body != d->content_length)
-    {
-        d->error = "The download was cut off";
-        return false;
-    }
-    return true;
+    if (!d->error && d->http.head_done && !d->http.error)
+        head_ok(d);
+    if (!d->error && !dm_http_in_finish(&d->http))
+        d->error = d->http.error;
+    return !d->error;
 }

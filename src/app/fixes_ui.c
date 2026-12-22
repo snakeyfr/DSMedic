@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define FIXES_DL_MAX (64 * 1024) // the whole answer, headers included
+#define FIXES_DL_MAX (64 * 1024)
 
 static dm_fixes g_fx;
 static bool g_loaded;
@@ -129,74 +129,34 @@ static void top_fixes(void)
 
 bool fixes_online(void)
 {
-    char t[400];
-    dm_url u;
-    int rc = dm_url_join(app_server_base(), "fixes.txt", &u);
-    if (rc != DM_URL_OK)
+    char t[400], why[200];
+    app_server_info s;
+    if (!app_server(&s, why, sizeof(why)))
     {
+        snprintf(t, sizeof(t), "%s\n\nThere is nothing to check online. The tips use the fixes list built into the app.",
+                 why);
         top_fixes();
-        if (rc == DM_URL_EMPTY)
-            msg_box("Online fixes", "No DS Medic server is set up in this copy of DS Medic, so there is nothing to "
-                                    "check online. The tips use the fixes list built into the app.\n\nTo use a "
-                                    "server, add a line server=http://... to DSMedic/settings.ini on the card.");
-        else
-            msg_box("Online fixes", rc == DM_URL_HTTPS ? "The server address starts with https://, which the DS "
-                                                         "cannot use. Use an http:// address."
-                                                       : "The server address in DSMedic/settings.ini is not valid.");
+        msg_box("Online fixes", t);
         return false;
     }
 
-    char err[96] = "";
+    char *body = NULL;
+    size_t blen = 0;
+    int st = 0;
     work_begin_net("Online fixes", "Starting Wi-Fi...");
-    int cr = app_wifi_connect(err, sizeof(err));
-    char *buf = NULL;
-    int32_t got = -1;
+    int cr = app_wifi_connect(why, sizeof(why));
     if (cr == 0)
     {
-        work_tick(50, "Downloading the fixes list...");
-        char head[400];
-        buf = malloc(FIXES_DL_MAX);
-        if (buf && dm_http_get_head(&u, DM_USER_AGENT, head, sizeof(head)))
-            got = plat_net_request(u.host, u.port, head, NULL, 0, buf, FIXES_DL_MAX, 20000);
-        work_tick(100, "Done");
+        work_tick(-1, "Downloading the fixes list...");
+        body = app_server_call("get fixes.txt", NULL, 0, FIXES_DL_MAX, &blen, &st, why, sizeof(why));
     }
+    else if (cr == -2)
+        dm_strlcpy(why, "Cancelled", sizeof(why));
     plat_net_disconnect();
     work_end();
 
-    if (cr == -2)
-    {
-        free(buf);
-        top_fixes();
-        msg_box("Cancelled", "Nothing was downloaded. The tips use the list they had.");
-        return false;
-    }
-    const char *why = NULL;
-    size_t stored = buf ? strlen(buf) : 0;
-    const char *body = buf ? dm_http_body(buf) : "";
-    size_t blen = buf ? stored - (size_t)(body - buf) : 0;
-    long clen = buf ? dm_http_content_length(buf) : -1;
-    int st = buf && got > 0 ? dm_http_status(buf) : 0;
-    static char why_buf[96];
-    if (cr != 0)
-        why = err[0] ? err : "Could not connect";
-    else if (!buf)
-        why = "Not enough memory";
-    else if (got < 0)
-        why = "The DS Medic server did not answer";
-    else if (st == 404)
-        why = "The server has no fixes list (fixes.txt) yet";
-    else if (st != 200)
-    {
-        snprintf(why_buf, sizeof(why_buf), "The server answered with error %d", st);
-        why = why_buf;
-    }
-    else if ((uint32_t)got > stored || stored + 1 >= FIXES_DL_MAX)
-        why = "The fixes list is too big for the DS (over 64 KB)";
-    else if (clen >= 0 && (long)blen < clen)
-        why = "The download was cut off";
-
     int n = 0;
-    if (!why)
+    if (st == 200)
     {
         // check it is a fixes list before it replaces anything
         dm_fixes *tmp = malloc(sizeof(dm_fixes));
@@ -207,14 +167,19 @@ bool fixes_online(void)
             free(tmp);
         }
         if (!n)
-            why = "The server's answer is not a fixes list";
+            dm_strlcpy(why, "The server's answer is not a fixes list", sizeof(why));
     }
-    if (why)
+    if (!n)
     {
-        free(buf);
+        free(body);
+        top_fixes();
+        if (!strcmp(why, "Cancelled"))
+        {
+            msg_box("Cancelled", "Nothing was downloaded. The tips use the list they had.");
+            return false;
+        }
         snprintf(t, sizeof(t), "%s.\n\nThe tips use the list they had.", why);
         app_error("Online fixes: %s", why);
-        top_fixes();
         msg_box("Not updated", t);
         return false;
     }
@@ -227,7 +192,7 @@ bool fixes_online(void)
     }
     else
         load(body, blen); // for this session at least
-    free(buf);
+    free(body);
     char date[40] = "";
     if (g_online_date[0])
         snprintf(date, sizeof(date), " (list updated %s)", g_online_date);

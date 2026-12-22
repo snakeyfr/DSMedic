@@ -38,26 +38,27 @@ reports of two consoles.</li>
 <h2>What feedback holds</h2>
 <p>What you typed and the rating you gave, with the DS Medic version, console model, system version and flashcart. The
 test results go with it only if you say so. There is no serial number or device ID in it.</p>
-<h2>What is never sent</h2>
+<h2>What DS Medic never puts in them</h2>
 <p>Wi-Fi names and passwords, IP and MAC addresses, the DSi's console ID, your nickname, birthday and message, photos,
 saves and other files.</p>
 <h2>How it travels</h2>
 <p>The console encrypts reports and feedback for this server. Others on the network can see that a console talks to
-this server, but not what it says.</p>
+this server and which tools or updates it downloads, but not what it sends.</p>
 <h2>Who can see it, and for how long</h2>
 <ul>
 <li>Only the people who run DS Medic, behind a password.</li>
 <li>Reports and feedback are deleted by themselves after ${LIMITS.keepDays} days.</li>
 <li>Your IP address is not stored. To stop abuse, the server counts requests for each address in its memory for up to
-an hour. Cloudflare, the company whose computers this server runs on, handles the connection itself
-(<a href="https://www.cloudflare.com/privacypolicy/">its privacy policy</a>).</li>
+an hour.</li>
+<li>This server runs on the computers of a company called Cloudflare. They handle the connection and hold the server's
+storage (<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>).</li>
 </ul>
 <h2>Deleting it</h2>
 <p>In DS Medic, open <b>Settings</b>, then <b>Diagnostics</b>, then <b>Delete my data</b>. That deletes every report
 your console sent, at once. For feedback, or if you no longer have the console, <a href="${PROJECT}/issues">open an
 issue</a> with the ID that DS Medic showed (it looks like DM-7K3F-9QXC). Please do not post serial numbers there.</p>
 <h2>Turning it off</h2>
-<p>In DS Medic, open <b>Settings</b> and turn <b>Diagnostics</b> off. Everything else keeps working.</p>`,
+<p>In DS Medic, open <b>Settings</b>, then <b>Diagnostics</b>, and turn it off. Everything else keeps working.</p>`,
 { headers: PUBLIC });
 
 export const notFound = () => page('Not found - DS Medic', html`<h1>Nothing here</h1><p><a href="/">DS Medic's server</a></p>`, { status: 404 });

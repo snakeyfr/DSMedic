@@ -8,7 +8,8 @@ Reads a template (tools/tools.in by default: [tool] blocks without sizes or
 checksums), looks for each tool's file under <data>/tools/, and writes
 <data>/tools.txt with the size and SHA-1 of every file it finds. Tools whose
 file is missing, or whose entry DS Medic would refuse, are left out with a
-warning, so the list only offers what the server really has.
+warning, so the list only offers what the server really has. [link] blocks
+(pages that DS Medic opens on a phone with a QR code) need no file.
 tools/diag_server.py then serves <prefix>tools.txt and <prefix>tools/<file>.
 
 Holds no addresses and no keys. Standard library only.
@@ -25,9 +26,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_TOOLS = 24                    # DM_TOOLS_MAX
 MAX_SIZE = 32 * 1024 * 1024       # DM_TOOL_MAX_SIZE
 MAX_LIST = 48 * 1024 - 1          # what the DS downloads at most
-LIMITS = {"id": 23, "name": 39, "version": 15, "file": 63, "install": 95, "fixes": 95, "card": 31}
+LIMITS = {"id": 23, "name": 39, "version": 15, "file": 63, "install": 95, "fixes": 95, "card": 31, "url": 95}
 OFF_LIMITS = {"dsmedic", "sys", "title", "ticket", "shared1", "shared2", "import", "tmp", "progress"}
 PLAIN = re.compile(r"^[A-Za-z0-9._+\-/]+$")
+URL = re.compile(r"""^https://[^/"<>\\^`{|}\x00-\x20\x7f-\U0010ffff][^"<>\\^`{|}\x00-\x20\x7f-\U0010ffff]*$""")
 CHOICES = {"where": ("any", "sd", "card"), "console": ("any", "dsi", "dsi-family", "ds"),
            "kind": ("file", "installer"), "nand": ("yes", "no")}
 
@@ -81,10 +83,10 @@ def keys_of(lines):
     return out
 
 
-def check_tool(keys):
+def check_tool(keys, link=False):
     """Why DS Medic would refuse this entry, or None."""
     one = {k: v[0] for k, v in keys.items()}
-    for k in ("id", "name", "file", "install"):
+    for k in ("id", "name", "url") if link else ("id", "name", "file", "install"):
         if not one.get(k):
             return f"no {k}"
     if not re.match(r"^[A-Za-z0-9_\-]+$", one["id"]):
@@ -92,9 +94,11 @@ def check_tool(keys):
     for k, n in LIMITS.items():
         if len(one.get(k, "")) > n:
             return f"{k} is longer than {n} characters"
-    if not file_ok(one["file"]):
+    if link and not URL.match(one["url"]):
+        return "url must start with https:// and hold plain characters"
+    if not link and not file_ok(one["file"]):
         return "bad file name"
-    if not path_ok(one["install"]):
+    if not link and not path_ok(one["install"]):
         return "install path not allowed"
     for k, allowed in CHOICES.items():
         if k in one and one[k] not in allowed:
@@ -123,31 +127,33 @@ def make_list(template, tools_dir, today, source="tools.in"):
             out.extend(f"updated = {today}" if re.match(r"\s*updated\s*=", ln) else ln for ln in own)
             out.extend(tail)
             continue
-        if head != "[tool]":
+        link = head == "[link]"
+        if head != "[tool]" and not link:
             warnings.append(f"skipped an unknown block {head}")
             out.extend(tail)
             continue
         keys = keys_of(own)
         tid = (keys.get("id") or ["?"])[0]
-        why = check_tool(keys)
-        path = os.path.join(tools_dir, *keys["file"][0].split("/")) if not why else None
-        if not why and not os.path.isfile(path):
+        why = check_tool(keys, link)
+        path = os.path.join(tools_dir, *keys["file"][0].split("/")) if not why and not link else None
+        if not why and not link and not os.path.isfile(path):
             why = f"no file {keys['file'][0]} in {tools_dir}"
         size = 0
-        if not why:
+        if not why and not link:
             size = os.path.getsize(path)
             if size == 0 or size > MAX_SIZE:
                 why = f"{keys['file'][0]} is {size} bytes (1 byte to 32 MB)"
         if not why and n == MAX_TOOLS:
-            why = f"DS Medic shows {MAX_TOOLS} tools at most"
+            why = f"DS Medic shows {MAX_TOOLS} tools and links at most"
         if why:
             warnings.append(f"left out {tid}: {why}")
         else:
             n += 1
             out.append(head)
             out.extend(ln for ln in own if not re.match(r"\s*(size|sha1)\s*=", ln))
-            out.append(f"size = {size}")
-            out.append(f"sha1 = {sha1_of(path)}")
+            if not link:
+                out.append(f"size = {size}")
+                out.append(f"sha1 = {sha1_of(path)}")
         out.extend(tail)
     text = "\n".join(out).rstrip("\n") + "\n"
     text = re.sub(r"\n{3,}", "\n\n", text)

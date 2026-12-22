@@ -1355,29 +1355,8 @@ int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t bu
     return got;
 }
 
-int32_t plat_net_request(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
-                         char *buf, uint32_t buflen, uint32_t timeout_ms)
-{
-    uint8_t ip[4];
-    uint32_t dns_ms, conn_ms;
-    if (!parse_ipv4(host, ip) && !plat_net_dns(host, ip, &dns_ms))
-        return -1;
-    uint64_t t0 = dm_time_us();
-    bool refused;
-    int fd = tcp_connect(ip, port, timeout_ms, &conn_ms, &refused);
-    if (fd < 0)
-        return -1;
-    int32_t got = -1;
-    if (send_all(fd, head, (uint32_t)strlen(head), t0, timeout_ms) &&
-        (!body || !body_len || send_all(fd, body, body_len, t0, timeout_ms)))
-        got = recv_all(fd, buf, buflen, t0, timeout_ms, NULL, NULL);
-    shutdown(fd, SHUT_RDWR);
-    closesocket(fd);
-    return got;
-}
-
-int32_t plat_net_stream(const char *host, uint16_t port, const char *head, plat_sink_fn sink, void *ctx,
-                        uint32_t idle_ms)
+int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
+                        plat_sink_fn sink, void *ctx, uint32_t idle_ms)
 {
     uint8_t ip[4];
     uint32_t dns_ms, conn_ms;
@@ -1389,7 +1368,8 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, plat_
     if (fd < 0)
         return -1;
     int32_t got = -1;
-    if (send_all(fd, head, (uint32_t)strlen(head), t0, idle_ms))
+    if (send_all(fd, head, (uint32_t)strlen(head), t0, idle_ms) &&
+        (!body || !body_len || send_all(fd, body, body_len, dm_time_us(), idle_ms)))
     {
         static char chunk[2048];
         uint64_t last = dm_time_us(), poke = last;

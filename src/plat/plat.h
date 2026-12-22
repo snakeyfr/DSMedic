@@ -176,19 +176,15 @@ int plat_net_tcp(const uint8_t ip[4], uint16_t port, uint32_t timeout_ms, uint32
 int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t buflen, uint32_t timeout_ms,
                       uint32_t *ms_first_byte, uint32_t *ms_total);
 // HTTP exchange with host:port (a name or a dotted IPv4 address): sends the
-// request head, then body_len bytes of body (body may be NULL), and reads the
-// answer into buf (NUL terminated, may be cut). Returns the bytes received,
-// or -1 when there was no connection or no answer.
-int32_t plat_net_request(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
-                         char *buf, uint32_t buflen, uint32_t timeout_ms);
-// Like plat_net_request, but the answer goes to sink() piece by piece as it
-// arrives (for files too big to hold in memory). While nothing arrives, sink
+// request head, then body_len bytes of body (body may be NULL), and hands the
+// answer to sink() piece by piece as it arrives. While nothing arrives, sink
 // gets (NULL, 0) now and then so the screen can update. sink returns false to
-// stop. Gives up after idle_ms without data. Returns the bytes received, or
-// -1 when there was no connection or no answer.
+// stop, e.g. when the answer is complete. Gives up after idle_ms without
+// data. Returns the bytes received, or -1 when there was no connection or no
+// answer.
 typedef bool (*plat_sink_fn)(void *ctx, const void *data, uint32_t len);
-int32_t plat_net_stream(const char *host, uint16_t port, const char *head, plat_sink_fn sink, void *ctx,
-                        uint32_t idle_ms);
+int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
+                        plat_sink_fn sink, void *ctx, uint32_t idle_ms);
 
 // ---- simulator hooks -------------------------------------------------------------
 // Called by the app whenever a screen is complete; the simulator can save it.
@@ -197,7 +193,15 @@ void plat_snapshot(const char *name);
 // false on the console.
 #ifdef DM_SIM
 bool plat_sim_fault(const char *name);
+// The server to act as if it were built in (options --builtin-server and
+// --builtin-key): its address, or its public key. NULL = what is built in.
+const char *plat_sim_server(bool key);
 #else
+static inline const char *plat_sim_server(bool key)
+{
+    (void)key;
+    return NULL;
+}
 static inline bool plat_sim_fault(const char *name)
 {
     (void)name;

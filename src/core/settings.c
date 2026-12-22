@@ -84,6 +84,10 @@ void dm_settings_parse(dm_settings *s, const char *text)
                     s->simple = b;
                 else if (!strcmp(k, "server") && strlen(v) < sizeof(s->server) && printable_value(v))
                     dm_strlcpy(s->server, v, sizeof(s->server));
+                else if (!strcmp(k, "server_key")) // a wrong one is reported when it is used, never skipped
+                    dm_strlcpy(s->server_key, printable_value(v) ? v : "?", sizeof(s->server_key));
+                else if (!strcmp(k, "told_server") && parse_bool(v, &b))
+                    s->told_server = b;
                 else if (!strcmp(k, "theme") && strlen(v) < sizeof(s->theme) && printable_value(v))
                     dm_strlcpy(s->theme, v, sizeof(s->theme));
                 else if (!strcmp(k, "last_version") && strlen(v) < sizeof(s->last_version) && printable_value(v))
@@ -130,14 +134,17 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      "last_version=%s\r\n"
                      "uploads=%lu\r\n"
                      "reports=%lu\r\n"
+                     "told_server=%s\r\n"
+                     "%s%s%s"
                      "%s%s%s"
                      "%s%s%s",
                      s->diag_consent == DM_CONSENT_IN ? "on" : s->diag_consent == DM_CONSENT_OUT ? "off" : "unset",
                      s->ask_after_tests ? "on" : "off", s->simple ? "on" : "off", s->theme, s->last_version,
                      (unsigned long)s->uploads,
-                     (unsigned long)s->reports,
+                     (unsigned long)s->reports, s->told_server ? "yes" : "no",
                      s->have_secret ? "device_secret=" : "", sec, s->have_secret ? "\r\n" : "",
-                     s->server[0] ? "server=" : "", s->server, s->server[0] ? "\r\n" : "");
+                     s->server[0] ? "server=" : "", s->server, s->server[0] ? "\r\n" : "",
+                     s->server_key[0] ? "server_key=" : "", s->server_key, s->server_key[0] ? "\r\n" : "");
     if (n < 0 || (size_t)n >= len)
         return 0;
     return (size_t)n;

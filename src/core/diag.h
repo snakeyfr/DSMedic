@@ -1,5 +1,5 @@
-// DS Medic - diagnostics upload: privacy scrubber, device ID, JSON payload
-// and the HTTP request.
+// DS Medic - diagnostics upload: privacy scrubber, JSON payload and what the
+// server answers.
 //
 // The payload holds test results (the status lines of the health checks),
 // scores, errors and basic facts about the console: model, system version
@@ -17,27 +17,6 @@
 #include "report.h"
 
 #define DM_DIAG_SCHEMA "dsmedic-diag/1"
-
-// ---- server address ----------------------------------------------------------------
-
-typedef struct
-{
-    char host[64];
-    uint16_t port;
-    char path[96]; // always starts with '/'
-} dm_url;
-
-enum
-{
-    DM_URL_OK = 0,
-    DM_URL_EMPTY = -1, // no address set
-    DM_URL_BAD = -2,   // not an http:// address
-    DM_URL_HTTPS = -3, // https:// (the DS cannot do modern TLS)
-};
-int dm_url_parse(const char *url, dm_url *u);
-// Base address + endpoint name ("upload", "fixes.txt"): the base's path
-// gets the name added (a '/' is put between them when missing).
-int dm_url_join(const char *base, const char *name, dm_url *u);
 
 // ---- privacy scrubber ----------------------------------------------------------------
 
@@ -60,10 +39,10 @@ void dm_scrub(const dm_secrets *k, const char *in, char *out, size_t outlen);
 
 // ---- device ID ------------------------------------------------------------------------
 
-// "XXXX-XXXX-XXXX-XXXX": a one-way hash of a random secret kept on the card
-// and the console's MAC address. The same console and card always give the
-// same ID, and the ID cannot be turned back into the MAC address.
-void dm_diag_device_id(const uint8_t secret[16], const uint8_t mac[6], uint8_t console_type, char out[20]);
+// The device ID up to DS Medic 1.2.0. dm_device_id() (seal.h) replaced it, so
+// that "Delete my data" can prove whose reports it asks for; this one is only
+// needed to find it in reports that still wait on a card.
+void dm_diag_old_id(const uint8_t secret[16], const uint8_t mac[6], uint8_t console_type, char out[20]);
 
 // ---- JSON writer ------------------------------------------------------------------------
 
@@ -144,19 +123,15 @@ int dm_diag_count_lines(const dm_diag_input *in, int *problems);
 // "DS Medic 1.2.0|DSi|92|nand:P100|storage:W90 ...". Same privacy rules.
 size_t dm_diag_summary(const dm_diag_input *in, char *out, size_t cap);
 
-// ---- HTTP ---------------------------------------------------------------------------------------
+// ---- the server's answer -------------------------------------------------------------------------
 
-// The request head for a POST of body_len bytes of JSON. Returns the length
-// (0 if it does not fit).
-size_t dm_http_post_head(const dm_url *u, size_t body_len, const char *user_agent, char *out, size_t len);
-// The request head for a GET (no body).
-size_t dm_http_get_head(const dm_url *u, const char *user_agent, char *out, size_t len);
-// The body of an HTTP answer (after the blank line), "" when there is none.
-const char *dm_http_body(const char *resp);
-// The Content-Length header of a response, -1 when there is none.
-long dm_http_content_length(const char *resp);
 // Upload ID in a JSON answer such as {"ok":true,"id":"A1B2"}: letters,
 // digits, '-' and '_' only, at most 32 characters. False when there is none.
 bool dm_diag_answer_id(const char *body, char *out, size_t len);
+// What went wrong, in the server's words: {"ok":false,"error":"..."}. Plain
+// characters only, and without a period at the end. False when there is none.
+bool dm_diag_answer_error(const char *body, char *out, size_t len);
+// A number such as {"ok":true,"deleted":3}, -1 when it is not there.
+long dm_diag_answer_number(const char *body, const char *key);
 
 #endif // DM_DIAG_H

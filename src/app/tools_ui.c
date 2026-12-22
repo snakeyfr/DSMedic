@@ -1,10 +1,11 @@
-// DS Medic - Install Tools: homebrew tools and replacement files from the
-// user's own DS Medic server (tools.txt), and Check for Updates (update.txt).
-// Every file is checked against the list (size and SHA-1) before it goes on
-// the card, an older copy is kept as .bak, and the result is read back. Each
-// install is written to DSMedic/install_log.txt. DS Medic never writes the
-// NAND here: an installer such as Unlaunch's does that itself, when the user
-// runs it.
+// DS Medic - Install Tools: homebrew tools and replacement files from the DS
+// Medic server (tools.txt), and Check for Updates (update.txt). Every file is
+// checked against the list (size and SHA-1) before it goes on the card, an
+// older copy is kept as .bak, and the result is read back. Each install is
+// written to DSMedic/install_log.txt. What DS Medic cannot put on the card
+// itself, such as a guide, opens on a phone with a QR code. DS Medic never
+// writes the NAND here: an installer such as Unlaunch's does that itself,
+// when the user runs it.
 // SPDX-License-Identifier: MIT
 #include <stdio.h>
 #include <stdlib.h>
@@ -127,9 +128,11 @@ typedef struct
 {
     dm_dl dl;
     bool cancelled;
-    uint32_t expect; // bytes the body should have, 0 = unknown
+    uint32_t expect; // bytes the file has
     const char *what;
 } stream_ctx;
+
+static stream_ctx g_dl; // more than 4 KB: too much for the stack
 
 static bool stream_sink(void *ctx, const void *data, uint32_t len)
 {
@@ -137,16 +140,10 @@ static bool stream_sink(void *ctx, const void *data, uint32_t len)
     if (len && !dm_dl_feed(&c->dl, data, len))
         return false;
     char t[80];
-    int pct = -1;
-    if (c->expect)
-    {
-        pct = (int)((uint64_t)c->dl.body * 100u / c->expect);
-        snprintf(t, sizeof(t), "%s: %lu of %lu KB", c->what, (unsigned long)(c->dl.body / 1024u),
-                 (unsigned long)((c->expect + 1023u) / 1024u));
-    }
-    else
-        snprintf(t, sizeof(t), "%s...", c->what);
-    if (!work_tick(pct, t))
+    uint32_t got = c->dl.http.body;
+    snprintf(t, sizeof(t), "%s: %lu of %lu KB", c->what, (unsigned long)(got / 1024u),
+             (unsigned long)((c->expect + 1023u) / 1024u));
+    if (!work_tick((int)((uint64_t)got * 100u / c->expect), t))
     {
         c->cancelled = true;
         return false;
@@ -160,33 +157,16 @@ static bool http_get(const char *name, stream_ctx *c, char *why, size_t wl)
 {
     dm_url u;
     char head[400];
-    if (dm_url_join(app_server_base(), name, &u) != DM_URL_OK || !dm_http_get_head(&u, DM_USER_AGENT, head, sizeof(head)))
+    if (!app_server_url(name, &u) || !dm_http_head(&u, NULL, 0, DM_USER_AGENT, head, sizeof(head)))
     {
         snprintf(why, wl, "The server address is not valid");
         return false;
     }
-    if (plat_net_stream(u.host, u.port, head, stream_sink, c, IDLE_MS) < 0 && !c->cancelled)
+    if (plat_net_stream(u.host, u.port, head, NULL, 0, stream_sink, c, IDLE_MS) < 0 && !c->cancelled)
     {
         snprintf(why, wl, "The DS Medic server did not answer");
         return false;
     }
-    return true;
-}
-
-typedef struct
-{
-    char *buf;
-    uint32_t len, cap;
-} mem_ctx;
-
-static bool mem_write(void *ctx, const void *d, uint32_t n)
-{
-    mem_ctx *m = ctx;
-    if (n >= m->cap - m->len)
-        return false;
-    memcpy(m->buf + m->len, d, n);
-    m->len += n;
-    m->buf[m->len] = 0;
     return true;
 }
 
@@ -195,77 +175,32 @@ static bool file_write(void *ctx, const void *d, uint32_t n)
     return fwrite(d, 1, n, (FILE *)ctx) == n;
 }
 
-#define TOOLS_NEED "Install Tools downloads from your own server, which lists its files in tools.txt."
-
-// Why the server cannot be used, or false when it can. need: what the
-// feature wants from the server.
-static bool no_server(const char *need, char *why, size_t wl)
+// Whether there is a server to ask; if not, why says so and what to do.
+static bool have_server(char *why, size_t wl)
 {
-    dm_url u;
-    int rc = dm_url_join(app_server_base(), "tools.txt", &u);
-    if (rc == DM_URL_OK)
-        return false;
-    if (rc == DM_URL_EMPTY)
-        snprintf(why, wl,
-                 "No DS Medic server is set up in this copy of DS Medic. %s\n\nAdd a line server=http://... to "
-                 "DSMedic/settings.ini on the card. tools/diag_server.py in DS Medic's source can be that server.",
-                 need);
-    else if (rc == DM_URL_HTTPS)
-        snprintf(why, wl, "The server address starts with https://, which the DS cannot use. Use an http:// address.");
-    else
-        snprintf(why, wl, "The server address in DSMedic/settings.ini is not valid.");
-    return true;
-}
-
-// Downloads a small text file into m (Wi-Fi already connected). false: why
-// says why; missing: the server does not have it (404); too_big: over m->cap.
-static bool fetch_text(const char *name, const char *what, mem_ctx *m, bool *missing, bool *too_big, char *why,
-                       size_t wl)
-{
-    *missing = *too_big = false;
-    m->len = 0;
-    m->buf[0] = 0;
-    stream_ctx c;
-    memset(&c, 0, sizeof(c));
-    c.what = what;
-    dm_dl_init(&c.dl, m->cap - 1, mem_write, m);
-    bool ok = http_get(name, &c, why, wl);
-    uint8_t sha[20];
-    if (ok && c.cancelled)
-    {
-        snprintf(why, wl, "Cancelled");
-        return false;
-    }
-    if (ok && !dm_dl_finish(&c.dl, sha))
-    {
-        *missing = c.dl.status == 404;
-        *too_big = c.dl.body >= m->cap - 1;
-        snprintf(why, wl, "%s", c.dl.error ? c.dl.error : "The download failed");
-        return false;
-    }
-    return ok;
+    app_server_info s;
+    if (app_server(&s, why, wl))
+        return true;
+    size_t n = strlen(why);
+    if (!A.set.server[0])
+        snprintf(why + n, wl - n, "\n\nA server of your own can be set with a line server=http://... in "
+                                  "DSMedic/settings.ini on the card: tools/diag_server.py in DS Medic's source is one.");
+    return false;
 }
 
 // Downloads and reads tools.txt (Wi-Fi already connected).
 static bool fetch_list(char *why, size_t wl)
 {
-    mem_ctx m = { malloc(LIST_MAX), 0, LIST_MAX };
-    if (!m.buf)
-    {
-        snprintf(why, wl, "Not enough memory");
-        return false;
-    }
-    bool missing, too_big;
-    bool ok = fetch_text("tools.txt", "Downloading the tools list", &m, &missing, &too_big, why, wl);
-    if (!ok && missing)
-        snprintf(why, wl, "The server has no tools list (tools.txt) yet");
-    else if (!ok && too_big)
-        snprintf(why, wl, "The tools list is too big for the DS (over 48 KB)");
+    size_t len;
+    int st;
+    work_tick(-1, "Downloading the tools list...");
+    char *text = app_server_call("get tools.txt", NULL, 0, LIST_MAX, &len, &st, why, wl);
+    bool ok = st == 200;
     if (ok)
     {
         if (!g_list)
             g_list = malloc(sizeof(dm_tools));
-        if (!g_list || dm_tools_parse(g_list, m.buf, m.len) <= 0)
+        if (!g_list || dm_tools_parse(g_list, text, len) <= 0)
         {
             if (g_list && g_list->first_error[0])
                 snprintf(why, wl, "The server's tools list has no tool DS Medic can use (%s)", g_list->first_error);
@@ -276,7 +211,7 @@ static bool fetch_list(char *why, size_t wl)
             ok = false;
         }
     }
-    free(m.buf);
+    free(text);
     return ok;
 }
 
@@ -329,7 +264,7 @@ static inst_rc install_one(const dm_tool *t, const char *dir, const char *path, 
     uint32_t sz = 0;
     if (exists && same_on_card(t, path))
     {
-        snprintf(msg, ml, "%s is already on the card, exactly as your server has it. Nothing was changed.", t->name);
+        snprintf(msg, ml, "%s is already on the card, exactly as the server has it. Nothing was changed.", t->name);
         return INST_SAME;
     }
     uint64_t free_b;
@@ -349,18 +284,18 @@ static inst_rc install_one(const dm_tool *t, const char *dir, const char *path, 
     }
     static char fbuf[16384];
     setvbuf(f, fbuf, _IOFBF, sizeof(fbuf));
-    stream_ctx c;
-    memset(&c, 0, sizeof(c));
-    c.what = t->name;
-    c.expect = t->size;
-    dm_dl_init(&c.dl, t->size, file_write, f);
+    stream_ctx *c = &g_dl;
+    memset(c, 0, sizeof(*c));
+    c->what = t->name;
+    c->expect = t->size ? t->size : 1;
+    dm_dl_init(&c->dl, t->size, file_write, f);
     char name[96];
     snprintf(name, sizeof(name), "%s/%s", dir, t->file);
     char why[96] = "";
-    bool reached = http_get(name, &c, why, sizeof(why));
+    bool reached = http_get(name, c, why, sizeof(why));
     bool wrote = fclose(f) == 0;
-    bool ok = reached && dm_dl_finish(&c.dl, sha);
-    if (c.cancelled)
+    bool ok = reached && dm_dl_finish(&c->dl, sha);
+    if (c->cancelled)
     {
         remove(tmp);
         snprintf(msg, ml, "Cancelled. Nothing was changed.");
@@ -371,19 +306,19 @@ static inst_rc install_one(const dm_tool *t, const char *dir, const char *path, 
         remove(tmp);
         if (!reached)
             snprintf(msg, ml, "%s", why);
-        else if (c.dl.status == 404)
-            snprintf(msg, ml, "Your server lists %s, but does not have the file %s", t->name, name);
-        else if (!wrote || (c.dl.error && !strcmp(c.dl.error, "Stopped")))
+        else if (c->dl.http.status == 404)
+            snprintf(msg, ml, "The server lists %s, but does not have the file %s", t->name, name);
+        else if (!wrote || (c->dl.error && !strcmp(c->dl.error, "Stopped")))
             snprintf(msg, ml, "The file could not be written to the card");
         else
-            snprintf(msg, ml, "%s", c.dl.error ? c.dl.error : "The download failed");
+            snprintf(msg, ml, "%s", c->dl.error ? c->dl.error : "The download failed");
         return INST_FAIL;
     }
-    if (c.dl.body != t->size)
+    if (c->dl.http.body != t->size)
     {
         remove(tmp);
         snprintf(msg, ml, "The download has %lu bytes, but the list says %lu: it was cut off or is another version",
-                 (unsigned long)c.dl.body, (unsigned long)t->size);
+                 (unsigned long)c->dl.http.body, (unsigned long)t->size);
         return INST_FAIL;
     }
     if (memcmp(sha, t->sha1, 20))
@@ -450,7 +385,7 @@ static void top_tools(void)
     top_header();
     ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 66, C_ACC_L, "Install Tools");
     char lines[6][64];
-    int n = ui_wrap("Tools and replacement files from your DS Medic server. Each file is checked (size and SHA-1) "
+    int n = ui_wrap("Tools and replacement files from the DS Medic server. Each file is checked (size and SHA-1) "
                     "before it goes on the card, and an older copy is kept as .bak.",
                     38, lines, 6);
     for (int i = 0; i < n; i++)
@@ -464,14 +399,15 @@ static bool nand_warning(const dm_tool *t)
 {
     if (!t->writes_nand)
         return true;
+    bool page = t->url[0] != 0;
     char risk[420];
     snprintf(risk, sizeof(risk),
-             "%s changes the DSi's NAND (its internal memory) when you run it. If that goes wrong, or the power "
-             "goes off while it runs, the console may never start again (a brick). Only a NAND backup made "
-             "before can bring it back.%s",
-             t->name, A.con.is_3ds ? "" : " Never run it on a 3DS.");
+             "%s changes the DSi's NAND (its internal memory)%s. If that goes wrong, or the power goes off while it "
+             "runs, the console may never start again (a brick). Only a NAND backup made before can bring it back.%s",
+             t->name, page ? "" : " when you run it", A.con.is_3ds ? "" : " Never run it on a 3DS.");
     char own[120];
-    snprintf(own, sizeof(own), "You install and run %s at your own risk.", t->name);
+    snprintf(own, sizeof(own), page ? "You follow and run %s at your own risk." : "You install and run %s at your own risk.",
+             t->name);
     bool ok = app_warning(true, "Before you install", risk, own);
     top_tools();
     return ok;
@@ -487,10 +423,9 @@ static bool backup_first(const dm_tool *t)
         return true;
     char q[360];
     snprintf(q, sizeof(q),
-             "%s changes the DSi's NAND when you run it. Make a NAND backup first: with it, the console can be "
-             "brought back if anything goes wrong.\n\nDS Medic can make one now (about 241 MB of free space, a "
-             "few minutes).",
-             t->name);
+             "%s changes the DSi's NAND%s. Make a NAND backup first: with it, the console can be brought back if "
+             "anything goes wrong.\n\nDS Medic can make one now (about 241 MB of free space, a few minutes).",
+             t->name, t->url[0] ? "" : " when you run it");
     int c = ask_choice3("NAND backup first", q, "Make backup", "Skip", "Cancel");
     if (c < 0)
         return false;
@@ -499,8 +434,40 @@ static bool backup_first(const dm_tool *t)
     return true;
 }
 
+// A guide, or an archive for a PC: its page opens on the phone.
+static void link_open(const dm_tool *t)
+{
+    dm_tool_env env;
+    tool_env(&env);
+    char why[420], explain[700];
+    dm_tool_verdict v = dm_tool_check(t, &env, why, sizeof(why));
+    if (v == DM_TOOL_NOT_ON_3DS || v == DM_TOOL_WRONG_CONSOLE)
+    {
+        msg_box("Not for this console", why);
+        return;
+    }
+    if (!nand_warning(t) || !backup_first(t))
+        return;
+    snprintf(explain, sizeof(explain),
+             "Point your phone's camera at the top screen to open the page.\n\n%s%s%s\n\nDS Medic cannot put it on the "
+             "card itself.",
+             t->about, v != DM_TOOL_OK ? "\n" : "", v != DM_TOOL_OK ? why : "");
+    if (!qr_screen(t->name, t->url, explain, t->url + strlen("https://")))
+    {
+        char m[200];
+        snprintf(m, sizeof(m), "Its page is:\n%s", t->url);
+        msg_box(t->name, m);
+    }
+    top_tools();
+}
+
 static void tool_open(const dm_tool *t)
 {
+    if (t->url[0])
+    {
+        link_open(t);
+        return;
+    }
     dm_tool_env env;
     tool_env(&env);
     char why[420];
@@ -537,7 +504,7 @@ static void tool_open(const dm_tool *t)
         if (same)
         {
             install_log(t, path, "already there");
-            snprintf(q, sizeof(q), "%s%s%s is already on the card at %s, exactly as your server has it (same size and "
+            snprintf(q, sizeof(q), "%s%s%s is already on the card at %s, exactly as the server has it (same size and "
                                    "SHA-1). Nothing to do.",
                      t->name, t->version[0] ? " " : "", t->version, path);
             msg_box("Already installed", q);
@@ -583,7 +550,7 @@ static void tool_open(const dm_tool *t)
         break;
     default:
         app_error("Install %s: %s", t->id, msg);
-        snprintf(out, sizeof(out), "%s\n\nNothing on the card was changed.", msg);
+        snprintf(out, sizeof(out), "%s.\n\nNothing on the card was changed.", msg);
         msg_box("Not installed", out);
         break;
     }
@@ -615,7 +582,7 @@ static bool get_list(void)
 void tools_menu(void)
 {
     char why[480];
-    if (no_server(TOOLS_NEED, why, sizeof(why)))
+    if (!have_server(why, sizeof(why)))
     {
         top_tools();
         msg_box("Install Tools", why);
@@ -625,7 +592,7 @@ void tools_menu(void)
     {
         top_tools();
         if (!ask_yes_no("Install Tools",
-                        "DS Medic downloads the list of tools your DS Medic server offers, with your Wi-Fi settings. "
+                        "DS Medic downloads the list of tools the DS Medic server offers, with your Wi-Fi settings. "
                         "Only the app version is sent.\n\nEvery file is checked against the list before it goes on "
                         "the card, and an older copy is kept as .bak.",
                         "Get the list", "Back"))
@@ -646,22 +613,32 @@ void tools_menu(void)
             char sz[16], cant[300];
             dm_tool_size(sz, sizeof(sz), t->size);
             dm_tool_verdict v = dm_tool_check(t, &env, cant, sizeof(cant));
+            if (t->url[0])
+            {
+                bool wrong = v == DM_TOOL_WRONG_CONSOLE || v == DM_TOOL_NOT_ON_3DS;
+                dm_strlcpy(labels[i], t->name, sizeof(labels[i]));
+                snprintf(descs[i], sizeof(descs[i]), "%s%s\n%s", t->about, t->writes_nand ? " It changes the NAND." : "",
+                         wrong ? "Not for this console." : "Opens on your phone with a QR code.");
+                items[i] = (menu_item){ labels[i], descs[i], -1, false, NULL };
+                continue;
+            }
             on_card oc = card_state(t->install, t->size);
-            const char *state = v == DM_TOOL_WRONG_CONSOLE || v == DM_TOOL_NOT_ON_3DS ? "not for this console"
-                                : v != DM_TOOL_OK                                       ? "for another card"
-                                : oc == ON_CARD_SAME_SIZE                              ? "on the card"
-                                : oc == ON_CARD_OTHER                                  ? "on the card (other version)"
-                                                                                       : "not on the card";
+            const char *state = v == DM_TOOL_WRONG_CONSOLE || v == DM_TOOL_NOT_ON_3DS ? "Not for this console"
+                                : v != DM_TOOL_OK                                       ? "For another card"
+                                : oc == ON_CARD_SAME_SIZE                              ? "On the card"
+                                : oc == ON_CARD_OTHER                                  ? "The card has another version"
+                                                                                       : "Not on the card yet";
             snprintf(labels[i], sizeof(labels[i]), "%s%s", t->name,
                      oc == ON_CARD_SAME_SIZE && v == DM_TOOL_OK ? " *" : "");
-            snprintf(descs[i], sizeof(descs[i]), "%s%s%s\n%s, %s: %s", t->about, t->about[0] && t->installer ? " " : "",
-                     t->writes_nand ? "An installer that changes the NAND: you run it afterwards."
-                     : t->installer ? "An installer: you run it afterwards."
+            // the box has 6 lines of 39 characters; "Install?" says where the file goes
+            snprintf(descs[i], sizeof(descs[i]), "%s\n%s%s. %s.", t->about,
+                     t->writes_nand ? "Changes the NAND when you run it.\n"
+                     : t->installer ? "An installer: you run it afterwards.\n"
                                     : "",
-                     sz, t->install, state);
+                     sz, state);
             items[i] = (menu_item){ labels[i], descs[i], -1, false, NULL };
         }
-        items[n] = (menu_item){ "Get the list again", "Downloads the tools list from your server again.", -1, false,
+        items[n] = (menu_item){ "Get the list again", "Downloads the tools list from the server again.", -1, false,
                                 NULL };
         int c = menu_pick("Install Tools", items, n + 1, &g_sel, NULL);
         if (c < 0)
@@ -683,7 +660,7 @@ int tools_fix_files(const char *const *lines, int nlines, int *failed, char *res
 {
     *failed = 0;
     res[0] = 0;
-    if (no_server(TOOLS_NEED, res, rl))
+    if (!have_server(res, rl))
         return -1;
     char why[400];
     if (!net_up("Getting files", why, sizeof(why)))
@@ -701,6 +678,7 @@ int tools_fix_files(const char *const *lines, int nlines, int *failed, char *res
     dm_tool_env env;
     tool_env(&env);
     int todo[DM_TOOLS_MAX], n = 0;
+    const dm_tool *page = NULL; // fixes it too, but not something to download here
     for (int i = 0; i < g_list->n; i++)
     {
         const dm_tool *t = &g_list->t[i];
@@ -711,15 +689,23 @@ int tools_fix_files(const char *const *lines, int nlines, int *failed, char *res
         for (int l = 0; l < nlines; l++)
             if (dm_tool_fixes_line(t, lines[l]))
             {
-                todo[n++] = i;
+                if (t->url[0])
+                    page = t;
+                else
+                    todo[n++] = i;
                 break;
             }
     }
     if (!n)
     {
         net_down();
-        snprintf(res, rl, "Your DS Medic server's tools list has no file for these problems (or none for this "
-                          "card). Nothing was changed.");
+        if (page)
+            snprintf(res, rl, "%s fixes this, but DS Medic cannot put it on the card itself. Install tools (in Repair "
+                              "Mode) has its page as a QR code for your phone. Nothing was changed.",
+                     page->name);
+        else
+            snprintf(res, rl, "The DS Medic server has no file for these problems (or none for this card). Nothing "
+                              "was changed.");
         return -1;
     }
     int done = 0;
@@ -745,6 +731,8 @@ int tools_fix_files(const char *const *lines, int nlines, int *failed, char *res
             break;
     }
     net_down();
+    if (page && w < rl)
+        snprintf(res + w, rl - w, "\n%s: its page is in Install tools", page->name);
     if (done)
         A.result_gen++;
     return done;
@@ -754,7 +742,6 @@ int tools_fix_files(const char *const *lines, int nlines, int *failed, char *res
 // Check for Updates: update.txt on the same server
 
 #define UPDATE_LIST_MAX (16 * 1024)
-#define UPDATE_NEED "Check for Updates asks your own server, which names the newest version in update.txt."
 #ifdef DM_EDITION_PICO
 #define EDITION_KEY "flashcart"
 #else
@@ -786,7 +773,7 @@ static void top_update_notes(const dm_update *up)
             ui_text(SCR_TOP, &font_small, 10 + (j ? 8 : 0), y, C_TEXT, lines[j]);
     }
     if (!up->nnotes)
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 84, C_DIM, "(your server gives no notes)");
+        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 84, C_DIM, "(the server gives no notes)");
 }
 
 // The releases page as a QR code, for the phone.
@@ -814,27 +801,22 @@ static bool self_path(char *out, size_t len)
 // Downloads update.txt and reads it. false: why says why.
 static bool fetch_update(dm_update *up, char *why, size_t wl)
 {
-    mem_ctx m = { malloc(UPDATE_LIST_MAX), 0, UPDATE_LIST_MAX };
-    if (!m.buf)
-    {
-        snprintf(why, wl, "Not enough memory");
-        return false;
-    }
-    bool ok = false, missing = false, too_big = false;
+    size_t len = 0;
+    int st = 0;
+    char *text = NULL;
     if (net_up("Check for Updates", why, wl))
-        ok = fetch_text("update.txt", "Asking your server", &m, &missing, &too_big, why, wl);
-    net_down();
-    if (!ok && missing)
-        snprintf(why, wl, "Your DS Medic server has no update list (update.txt) yet. tools/make_update.py in DS "
-                          "Medic's source makes one from a release");
-    else if (!ok && too_big)
-        snprintf(why, wl, "Your server's update list is too big for the DS (over 16 KB)");
-    else if (ok && !dm_update_parse(up, m.buf, m.len))
     {
-        snprintf(why, wl, "Your server's update list cannot be used: %s", up->error);
+        work_tick(-1, "Asking the DS Medic server...");
+        text = app_server_call("get update.txt", NULL, 0, UPDATE_LIST_MAX, &len, &st, why, wl);
+    }
+    net_down();
+    bool ok = st == 200;
+    if (ok && !dm_update_parse(up, text, len))
+    {
+        snprintf(why, wl, "The server's update list cannot be used: %s", up->error);
         ok = false;
     }
-    free(m.buf);
+    free(text);
     return ok;
 }
 
@@ -842,25 +824,19 @@ void update_check(void)
 {
     top_update();
     char why[480];
-    dm_url u;
-    if (dm_url_join(app_server_base(), "update.txt", &u) == DM_URL_EMPTY)
+    app_server_info s;
+    if (!app_server(&s, why, sizeof(why)))
     {
         // no server: the phone can look instead
-        if (ask_yes_no("Check for Updates",
-                       "No DS Medic server is set in this copy of DS Medic, so it cannot ask for updates itself.\n\n"
-                       "Your phone can: the releases page lists every version and what changed.\n\nTo check from "
-                       "the console, add server=http://... to DSMedic/settings.ini.",
-                       "Show QR code", "Back"))
+        size_t n = strlen(why);
+        snprintf(why + n, sizeof(why) - n,
+                 "\n\nYour phone can look for updates: the releases page lists every version and what changed.");
+        if (ask_yes_no("Check for Updates", why, "Show QR code", "Back"))
             releases_qr();
         return;
     }
-    if (no_server(UPDATE_NEED, why, sizeof(why)))
-    {
-        msg_box("Check for Updates", why);
-        return;
-    }
     if (!ask_yes_no("Check for Updates",
-                    "DS Medic asks your DS Medic server for the newest version, with your Wi-Fi settings. Only the "
+                    "DS Medic asks the DS Medic server for the newest version, with your Wi-Fi settings. Only the "
                     "app version is sent.\n\nNothing changes until you say so.",
                     "Check now", "Back"))
         return;
@@ -887,7 +863,7 @@ void update_check(void)
         if (cmp == 0)
             snprintf(t, sizeof(t), "You have the newest version: DS Medic %s.", DM_VERSION_STR);
         else
-            snprintf(t, sizeof(t), "You have the newest version: DS Medic %s. Your server offers %s, which is older.",
+            snprintf(t, sizeof(t), "You have the newest version: DS Medic %s. The server offers %s, which is older.",
                      DM_VERSION_STR, up.version);
         msg_box("Up to date", t);
         return;
@@ -897,7 +873,7 @@ void update_check(void)
     {
         char t[240];
         snprintf(t, sizeof(t),
-                 "DS Medic %s is out, but your server has no %s file for it, so this copy cannot update from it.",
+                 "DS Medic %s is out, but the server has no %s file for it, so this copy cannot update from it.",
                  up.version, DM_EDITION_NAME);
         msg_box("No file for this edition", t);
         return;
@@ -975,7 +951,7 @@ void update_check(void)
         break;
     default:
         app_error("Update to %s: %s", up.version, msg);
-        snprintf(out, sizeof(out), "%s\n\nNothing on the card was changed: this version of DS Medic stays.", msg);
+        snprintf(out, sizeof(out), "%s.\n\nNothing on the card was changed: this version of DS Medic stays.", msg);
         msg_box("Not updated", out);
         break;
     }

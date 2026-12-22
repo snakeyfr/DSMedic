@@ -10,7 +10,7 @@ export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 
 export const LIMITS = {
-  box: 72 * 1024, // bytes of a sealed request (the app's reports end at 64 KB)
+  box: 72 * 1024, // bytes of a sealed request (the app's reports end at 44 KB)
   report: 48 * 1024, // characters of a report as it is stored
   keepDays: 180, // reports and feedback are deleted after this
   perConsoleDay: 20, // reports from one console in 24 hours

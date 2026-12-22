@@ -229,8 +229,66 @@ static bool feed(dm_dl *d, const char *resp, size_t len, size_t step)
 {
     for (size_t i = 0; i < len; i += step)
         if (!dm_dl_feed(d, resp + i, (uint32_t)(len - i < step ? len - i : step)))
-            return false;
+            return !d->error; // it stops by itself when everything is here
     return true;
+}
+
+// [link]: something with a page of its own instead of a file
+static void test_tools_links(void)
+{
+    static const char text[] =
+        "[tools]\n[link]\nid = unlaunch\nname = Unlaunch (the official guide)\n"
+        "url = https://dsi.cfw.guide/installing-unlaunch.html\nconsole = dsi\nnand = yes\nabout = Follow the guide.\n"
+        "[tool]\nid = a\nname = A\nfile = a\nurl = https://example.com/\nsize = 9\nsha1 = "
+        "0123456789012345678901234567890123456789\ninstall = /a.nds\n"
+        "[link]\nid = pico\nname = Pico Loader\nurl = https://example.com/pico\ncard = DSpico\nfixes = Pico Loader\n"
+        "[link]\nid = nourl\nname = N\n"
+        "[link]\nid = plain\nname = P\nurl = http://example.com/\n";
+    static dm_tools l;
+    CHECK_EQ(dm_tools_parse(&l, text, sizeof(text) - 1), 3);
+    CHECK_EQ(l.skipped, 2);
+    CHECK_STR(l.first_error, "nourl: no url");
+    const dm_tool *u = &l.t[0], *a = &l.t[1], *p = &l.t[2];
+    CHECK_STR(u->url, "https://dsi.cfw.guide/installing-unlaunch.html");
+    CHECK(u->writes_nand && !u->installer);
+    CHECK_EQ(u->console, DM_TC_DSI);
+    CHECK_STR(a->url, ""); // a tool has a file, never a page
+    CHECK_STR(p->url, "https://example.com/pico");
+    CHECK(!p->writes_nand);
+    CHECK(dm_tool_fixes_line(p, "Pico Loader ARM9 missing (/_pico/picoLoader9.bin)"));
+    CHECK(!dm_tool_fixes_line(u, "Pico Loader ARM9 missing (/_pico/picoLoader9.bin)"));
+
+    // which console and card it is for
+    char why[420];
+    dm_tool_env dsi_sd = { true, false, true, true, "Nintendo DSi", "DSi SD card" };
+    dm_tool_env n3ds = { true, true, true, true, "Nintendo 3DS/2DS family", "SD card" };
+    dm_tool_env lite = { false, false, false, true, "Nintendo DS Lite", "R4i Gold" };
+    dm_tool_env dspico = { false, false, false, false, "Nintendo DS Lite", "DSpico" };
+    CHECK_EQ(dm_tool_check(u, &dsi_sd, why, sizeof(why)), DM_TOOL_OK);
+    CHECK_EQ(dm_tool_check(u, &n3ds, why, sizeof(why)), DM_TOOL_NOT_ON_3DS);
+    CHECK_EQ(dm_tool_check(u, &lite, why, sizeof(why)), DM_TOOL_WRONG_CONSOLE);
+    CHECK_EQ(dm_tool_check(p, &dspico, why, sizeof(why)), DM_TOOL_OK); // needs no card to write to
+    CHECK_EQ(dm_tool_check(p, &lite, why, sizeof(why)), DM_TOOL_NEEDS_CARD);
+    CHECK_STR(why, "Pico Loader is for a DSpico only, and DS Medic is running from R4i Gold.");
+    CHECK_EQ(dm_tool_check(p, &dsi_sd, why, sizeof(why)), DM_TOOL_NEEDS_CARD);
+    CHECK_STR(why, "Pico Loader goes on a flashcart's microSD card (DSpico), not on the DSi's SD card.");
+
+    // addresses
+    CHECK(dm_tool_url_ok("https://github.com/DS-Homebrew/TWiLightMenu/releases/latest"));
+    CHECK(!dm_tool_url_ok("http://example.com/"));
+    CHECK(!dm_tool_url_ok("https://"));
+    CHECK(!dm_tool_url_ok("https:///x"));
+    CHECK(!dm_tool_url_ok("https://example.com/a b"));
+    CHECK(!dm_tool_url_ok("https://example.com/\"x"));
+    CHECK(!dm_tool_url_ok("javascript:alert(1)"));
+    CHECK(!dm_tool_url_ok(""));
+    char longurl[140];
+    memset(longurl, 'a', sizeof(longurl));
+    memcpy(longurl, "https://", 8);
+    longurl[96] = 0;
+    CHECK(!dm_tool_url_ok(longurl));
+    longurl[95] = 0;
+    CHECK(dm_tool_url_ok(longurl));
 }
 
 static void test_tools_download(void)
@@ -243,23 +301,24 @@ static void test_tools_download(void)
     for (size_t step = 1; step <= sizeof(ok); step += 7)
     {
         sink s = { { 0 }, 0, false };
-        dm_dl d;
+        static dm_dl d;
         dm_dl_init(&d, 11, sink_write, &s);
         CHECK(feed(&d, ok, sizeof(ok) - 1, step));
+        CHECK(d.http.done);
         CHECK(dm_dl_finish(&d, sha));
-        CHECK_EQ(d.status, 200);
-        CHECK_EQ(d.body, 11);
+        CHECK_EQ(d.http.status, 200);
+        CHECK_EQ(d.http.body, 11);
         CHECK(s.n == 11 && !memcmp(s.buf, "hello world", 11));
         CHECK(!memcmp(sha, want, 20));
     }
 
     sink s = { { 0 }, 0, false };
-    dm_dl d;
+    static dm_dl d;
     // cut off
     dm_dl_init(&d, 11, sink_write, &s);
     CHECK(feed(&d, ok, sizeof(ok) - 4, 5));
     CHECK(!dm_dl_finish(&d, sha));
-    CHECK_STR(d.error, "The download was cut off");
+    CHECK_STR(d.error, "The connection was cut off");
     // bigger than the list says
     s.n = 0;
     dm_dl_init(&d, 5, sink_write, &s);
@@ -276,14 +335,32 @@ static void test_tools_download(void)
     s.n = 0;
     dm_dl_init(&d, 100, sink_write, &s);
     CHECK(!feed(&d, nf, sizeof(nf) - 1, 10));
-    CHECK_EQ(d.status, 404);
+    CHECK_EQ(d.http.status, 404);
     CHECK_EQ(s.n, 0); // an error page never reaches the file
     CHECK(!dm_dl_finish(&d, sha));
-    // chunked answers are refused
-    static const char ch[] = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nb\r\nhello world\r\n0\r\n\r\n";
+    CHECK_STR(d.error, "The server does not have it (error 404)");
+    // ... also when it has no body
+    static const char nf0[] = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
     dm_dl_init(&d, 100, sink_write, &s);
+    CHECK(feed(&d, nf0, sizeof(nf0) - 1, 10));
+    CHECK(!dm_dl_finish(&d, sha));
+    CHECK_STR(d.error, "The server does not have it (error 404)");
+    static const char busy[] = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n";
+    dm_dl_init(&d, 100, sink_write, &s);
+    CHECK(feed(&d, busy, sizeof(busy) - 1, 10));
+    CHECK(!dm_dl_finish(&d, sha));
+    CHECK(strstr(d.error, "Too many downloads") != NULL);
+    // an answer in chunks
+    static const char ch[] = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nb\r\nhello world\r\n0\r\n\r\n";
+    s.n = 0;
+    dm_dl_init(&d, 11, sink_write, &s);
+    CHECK(feed(&d, ch, sizeof(ch) - 1, 10));
+    CHECK(dm_dl_finish(&d, sha));
+    CHECK(s.n == 11 && !memcmp(sha, want, 20));
+    s.n = 0;
+    dm_dl_init(&d, 5, sink_write, &s);
     CHECK(!feed(&d, ch, sizeof(ch) - 1, 10));
-    CHECK(strstr(d.error, "chunks") != NULL);
+    CHECK_STR(d.error, "The file is bigger than the list says");
     // nothing at all
     dm_dl_init(&d, 100, sink_write, &s);
     CHECK(!dm_dl_finish(&d, sha));
@@ -300,6 +377,7 @@ const tt_case tools_tests[] = {
     TT_CASE(test_tools_parse),
     TT_CASE(test_tools_paths),
     TT_CASE(test_tools_check),
+    TT_CASE(test_tools_links),
     TT_CASE(test_tools_download),
     { NULL, NULL },
 };

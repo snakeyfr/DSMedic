@@ -359,7 +359,9 @@ static void build_files(void)
         dm_strlcpy(g_file_lines[g_nfile++], l->text, sizeof(g_file_lines[0]));
         fail |= l->status == ST_FAIL;
     }
-    if (!g_nfile || !app_server_base()[0])
+    app_server_info srv;
+    char why[200];
+    if (!g_nfile || !app_server(&srv, why, sizeof(why)))
         return; // without a server they stay tips
     for (int i = 0; i < g_nfile; i++)
         cover(SEC_SETUP, g_file_lines[i]);
@@ -370,7 +372,7 @@ static void build_files(void)
     for (int i = 0; i < g_nfile && w < sizeof(it->problem); i++)
         w += (size_t)snprintf(it->problem + w, sizeof(it->problem) - w, "%s %s", i ? ";" : "", g_file_lines[i]);
     dm_strlcpy(it->plan,
-               "Get new copies from your DS Medic server: its tools list says which file fixes which problem. Each "
+               "Get new copies from the DS Medic server: its tools list says which file fixes which problem. Each "
                "download is checked (size and SHA-1) before it goes on the card, an old copy is kept as .bak, and "
                "the new file is read back.",
                sizeof(it->plan));
@@ -515,8 +517,8 @@ static void build_tools(bool pixel_problem)
              d);
     it = fx_add(FX_TOOL_INSTALL, ST_NONE, -1, "Install tools");
     dm_strlcpy(it->plan,
-               "Downloads homebrew tools and replacement files from your DS Medic server: nds-bootstrap, TWiLight "
-               "Menu++ files, the Unlaunch installer and more. Each file is checked before it goes on the card.",
+               "Homebrew tools and replacement files from the DS Medic server: nds-bootstrap, GodMode9i and more, "
+               "each checked before it goes on the card. The TWiLight Menu++ and Unlaunch pages open on your phone.",
                sizeof(it->plan));
     it = fx_add(FX_TOOL_RECHECK, ST_NONE, -1, "Run the checks again");
     dm_strlcpy(it->plan, "Runs the Quick Health Check again (nothing is changed) and updates this list.",
@@ -2035,7 +2037,7 @@ static void fx_run_files(fx_item *it)
     }
     char q[200];
     snprintf(q, sizeof(q),
-             "Connect with your Wi-Fi settings and get new copies of the files for %d problem%s from your DS Medic "
+             "Connect with your Wi-Fi settings and get new copies of the files for %d problem%s from the DS Medic "
              "server?",
              g_nfile, g_nfile == 1 ? "" : "s");
     if (!ask_yes_no("Get new files", q, "Get them", "Cancel"))

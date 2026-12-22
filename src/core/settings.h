@@ -17,8 +17,10 @@ typedef struct
 {
     int diag_consent;      // dm_consent
     bool ask_after_tests;  // "Upload info?" after a test
-    char server[160];      // optional: overrides the server address built into DS Medic
-    uint8_t secret[16];    // random: makes the device ID anonymous
+    char server[160];      // optional: a server of one's own instead of the one built into DS Medic
+    char server_key[72];   // optional: that server's public key (64 hex digits); requests to it are sealed
+    bool told_server;      // has read that reports now go to the DS Medic server
+    uint8_t secret[16];    // random: what the device ID is made from
     bool have_secret;
     uint32_t uploads;      // diagnostics sent so far
     uint32_t reports;      // diagnostics reports made (names the files waiting to be sent)
