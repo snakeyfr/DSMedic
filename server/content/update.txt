@@ -6,12 +6,23 @@
 
 [update]
 version = 1.3.0
+date    = 2026-12-22
 notes   = DS Medic has its own server now: nothing to set up
 notes   = Everything you send is encrypted on the console
 notes   = Settings > Diagnostics: see where your data goes, or delete it
 notes   = Install Tools also shows web pages as QR codes
 notes   = Motherboards put right: two for the DSi, one for the DSi XL
 notes   = Fixed: on a DS or DS Lite, going online a second time could fail
+[file]
+edition = twl
+file    = 1.3.0/DSMedic_TWL.nds
+size    = 710656
+sha1    = 8b7bc74b3249393dbebf84e19da25020cb7a5ec3
+[file]
+edition = flashcart
+file    = 1.3.0/DSMedic_Flashcart.nds
+size    = 710656
+sha1    = c51d370f37d117fbc8ef4715fbaae25dbaa2dbc4
 
 [update]
 version = 1.2.0
