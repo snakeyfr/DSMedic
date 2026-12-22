@@ -27,7 +27,7 @@ async function bundle(changeTools, updates) {
   let root = ROOT;
   if (changeTools || updates !== undefined) {
     root = join(dir, 'copy');
-    for (const f of ['wrangler.jsonc', 'server/src', 'server/vendor', 'server/content', 'tools/fixes.txt'])
+    for (const f of ['wrangler.jsonc', 'server/src', 'server/vendor', 'server/content', 'tools/fixes.txt', 'docs'])
       await cp(join(ROOT, f), join(root, f), { recursive: true });
     const list = join(root, 'server/content/tools.json');
     if (changeTools) await writeFile(list, JSON.stringify(changeTools(JSON.parse(await readFile(list, 'utf8')))));
@@ -52,6 +52,8 @@ export async function start({ github = () => new Response('nothing', { status: 4
     compatibilityDate: '2026-12-01',
     durableObjects: { STORE: { className: 'Store', useSQLite: true } },
     bindings: { ADMIN_PASSWORD: PASSWORD, ...vars },
+    // as in wrangler.jsonc: these files are looked at first, then the server
+    assets: { directory: join(ROOT, 'docs'), routerConfig: { has_user_worker: true }, assetConfig: { html_handling: 'none' } },
     outboundService: async (request) => github(request.url, request),
     host: '127.0.0.1',
     port,

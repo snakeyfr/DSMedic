@@ -124,7 +124,14 @@ const junk = await get(base + 'box', { method: 'POST', body: new Blob(['DSM1', r
 say(junk.status === 421, `a message for another server: ${junk.status} ${(await junk.text()).trim()}`);
 for (const path of ['', 'privacy']) {
   const r = await get(pages + path);
-  say(r.status === 200 && /DS Medic/.test(await r.text()), `${pages}${path}: ${r.status}`);
+  const page = await r.text();
+  say(r.status === 200 && /DS Medic/.test(page), `${pages}${path}: ${r.status}`);
+  const pictures = [...new Set([...page.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]))];
+  const there = await Promise.all(pictures.map(async (p) => {
+    const a = await get(new URL(p, pages));
+    return (await a.arrayBuffer()).byteLength > 0 && a.status === 200 && /^image\//.test(a.headers.get('Content-Type'));
+  }));
+  say(there.every(Boolean), `its pictures: ${there.filter(Boolean).length} of ${pictures.length}`);
 }
 const admin = await get(pages + 'admin');
 const words = (await admin.text()).replace(/<(style|title)[^>]*>.*?<\/\1>|<[^>]+>/gs, ' ').replace(/\s+/g, ' ').trim();

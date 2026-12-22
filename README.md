@@ -25,7 +25,8 @@ fails.
 
 **[Download DS Medic](https://github.com/snakeyfr/DSMedic/releases/latest)**: get
 `DSMedic_TWL.nds` for TWiLight Menu++ or Unlaunch on a DSi or 3DS, or `DSMedic_Flashcart.nds` for
-a flashcart (R4, Acekard, DSTT, DSpico, SuperCard and 40 more).
+a flashcart (R4, Acekard, DSTT, DSpico, SuperCard and 40 more). The
+[website](https://dsmedic.excellent-lavender.workers.dev) shows which one you need and how to start it.
 
 > This page describes version 1.3.0. Versions before it have no server built in, so with them nothing
 > is sent anywhere.
@@ -369,7 +370,7 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
   Wi-Fi, a captive portal, a worn battery, a blocked or silent server, damaged downloads...)
   and checks the verdicts, the saved reports, what is sent, privacy masking, and text that does
   not fit. 92 scenarios, 1436 checks.
-* `make server-test`: the **server's own tests** in Cloudflare's runtime (50 tests), and then the
+* `make server-test`: the **server's own tests** in Cloudflare's runtime (53 tests), and then the
   app's real code with the real server code. Something in between listens, changes messages and sends
   them again. 9 scenarios, 164 checks. Needs Node.js 22 or later.
 * `make emu`: the **emulator tests** boot the real `.nds` files in

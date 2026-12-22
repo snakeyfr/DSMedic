@@ -4,15 +4,17 @@
 //   GET  /tools/<file>     official tool and update files; DS Medic checks each
 //   GET  /update/<v>/<f>   one against the encrypted lists before it uses it
 //   GET  /key              this server's public key
-//   GET  / and /privacy    pages for people
+//   GET  / and /privacy    pages for people. Their pictures never get here:
+//                          Cloudflare hands out docs/ by itself (wrangler.jsonc)
 //        /admin            what was sent, only with the password (admin.js)
 //
 // This part only passes things on: the keys and the data live in one Durable
 // Object (store.js). It logs nothing.
 // SPDX-License-Identifier: MIT
-import { LIMITS } from './limits.js';
-import { AGENT, toolFile, updateFile } from './lists.js';
-import { home, icon, notFound, privacy, robots, style } from './pages.js';
+import { home } from './home.js';
+import { LIMITS, MINUTE } from './limits.js';
+import { AGENT, toolFile, updateFile, updates } from './lists.js';
+import { icon, notFound, privacy, robots, style } from './pages.js';
 import { looksSealed } from './seal.js';
 import { Store } from './store.js';
 
@@ -22,7 +24,7 @@ const NO_STORE = { 'Cache-Control': 'no-store, no-transform' };
 const text = (status, message, headers = {}) =>
   new Response(message + '\n', { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...NO_STORE, ...headers } });
 
-const PAGES = { '/': home, '/privacy': privacy, '/style.css': style, '/icon.svg': icon, '/robots.txt': robots };
+const PAGES = { '/privacy': privacy, '/style.css': style, '/icon.svg': icon, '/robots.txt': robots };
 const OLD = ['/upload', '/feedback', '/fixes.txt', '/tools.txt', '/update.txt'];
 
 // The request's bytes, or null when there are more than most.
@@ -89,6 +91,23 @@ async function download(request, store, kind, name, ctx) {
   return new Response(readable, { headers: fileHeaders(f.size) });
 }
 
+// The newest release, for the home page. The store is asked now and then, not
+// for every visitor. The page does not wait long for the answer: it can do
+// without.
+let newest = { until: 0, release: null };
+async function newestRelease(store) {
+  const now = Date.now();
+  if (now >= newest.until) {
+    const late = new Promise((done) => setTimeout(done, 2000));
+    const version = await Promise.race([store.newestVersion(), late]).catch(() => undefined);
+    newest =
+      version === undefined
+        ? { until: now + MINUTE, release: newest.release }
+        : { until: now + 10 * MINUTE, release: updates.find((u) => u.version === version) || null };
+  }
+  return newest.release;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -110,6 +129,7 @@ export default {
         return Response.redirect(url.toString(), get ? 301 : 303);
       }
       if (path === '/admin' || path.startsWith('/admin/')) return await store.fetch(request);
+      if (get && path === '/') return home(url.origin, await newestRelease(store));
       if (get && Object.hasOwn(PAGES, path)) return PAGES[path]();
       return notFound();
     } catch {

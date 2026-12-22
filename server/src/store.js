@@ -317,10 +317,20 @@ export class Store extends DurableObject {
   // ---- updates -------------------------------------------------------------------------------------------
 
   // The newest version whose files are on the project's releases page.
+  async newest(now) {
+    for (const u of updates) if (await this.isReleased(u, now)) return u;
+    return null;
+  }
+
   async updateList(now) {
-    if (this.on('updates'))
-      for (const u of updates) if (await this.isReleased(u, now)) return u.text;
-    throw new Refused(404, 'The server has no update to offer.');
+    const u = this.on('updates') ? await this.newest(now) : null;
+    if (!u) throw new Refused(404, 'The server has no update to offer.');
+    return u.text;
+  }
+
+  // For the home page.
+  async newestVersion() {
+    return (await this.newest(Date.now()))?.version || null;
   }
 
   async isReleased(u, now) {

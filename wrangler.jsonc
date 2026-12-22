@@ -11,6 +11,9 @@
     "bindings": [{ "name": "STORE", "class_name": "Store" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
+  // The home page's pictures. Cloudflare hands out this folder by itself, and
+  // that does not count as requests to the server.
+  "assets": { "directory": "./docs", "html_handling": "none" },
   // no request logs: DS Medic promises not to keep addresses
   "observability": { "enabled": false }
 }

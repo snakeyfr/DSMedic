@@ -76,13 +76,15 @@ function readUpdates(text) {
       const get = (k) => (new RegExp(`^${k}\\s*=\\s*(\\S+)`, 'm').exec(f) || [])[1] || '';
       const file = get('file'); // "1.3.0/DSMedic_TWL.nds"
       files.push({
+        edition: get('edition'),
         file,
         url: download(PROJECT, 'v' + version[1], file.split('/').pop()),
         size: Number(get('size')),
         sha1: get('sha1'),
       });
     }
-    if (files.length) all.push({ version: version[1], text: block.trimEnd() + '\n', files });
+    const date = (/^date\s*=\s*(\S+)/m.exec(block) || [])[1] || '';
+    if (files.length) all.push({ version: version[1], date, text: block.trimEnd() + '\n', files });
   }
   return all;
 }

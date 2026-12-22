@@ -1,7 +1,7 @@
 // The whole server, as a console sees it.
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { LIMITS, DAY } from '../src/limits.js';
@@ -306,6 +306,105 @@ test('pages are for people: over https, without scripts, and honest about the da
   assert.equal((await s.get('/nothing')).status, 404);
   assert.match(await (await s.get('/robots.txt')).text(), /Disallow: \/admin/);
   assert.match(await (await s.get('/style.css')).text(), /--bg/);
+});
+
+// The values of an attribute in a page, each once.
+const values = (page, name) => [...new Set([...page.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'g'))].map((m) => m[1]))];
+const PROJECT = 'https://github.com/snakeyfr/DSMedic';
+
+test('the home page offers the newest release that is out', async () => {
+  const block = (version, date) => `[update]
+version = ${version}
+date    = ${date}
+notes   = Better
+[file]
+edition = twl
+file    = ${version}/DSMedic_TWL.nds
+size    = 661504
+sha1    = ${'a'.repeat(40)}
+[file]
+edition = flashcart
+file    = ${version}/DSMedic_Flashcart.nds
+size    = 661504
+sha1    = ${'b'.repeat(40)}
+`;
+  const out = new Set(['v9.0.0']);
+  let looked = 0;
+  const h = await start({
+    updates: block('9.1.0', '2027-02-03') + '\n' + block('9.0.0', '2027-01-09'),
+    github: (url) => {
+      looked++;
+      const v = /\/download\/(v[0-9.]+)\/DSMedic_\w+\.nds$/.exec(url)?.[1];
+      return out.has(v) ? new Response('x', { status: 206, headers: { 'Content-Range': 'bytes 0-0/661504' } }) : new Response('no', { status: 404 });
+    },
+  });
+  try {
+    const page = await (await h.get('/')).text();
+    assert.match(page, />Version 9\.0\.0<\/a>, 9 January 2027\./);
+    assert.ok(!page.includes('9.1.0'), 'a release that is not out yet is not on the page');
+    for (const file of ['DSMedic_TWL.nds', 'DSMedic_Flashcart.nds'])
+      assert.ok(values(page, 'href').includes(`${PROJECT}/releases/download/v9.0.0/${file}`), file);
+    assert.equal(page.match(/646 KB/g).length, 2);
+    const before = looked;
+    for (let i = 0; i < 5; i++) await (await h.get('/')).text();
+    assert.equal(looked, before, 'not every visitor makes the server ask GitHub');
+  } finally {
+    await h.stop();
+  }
+  // GitHub does not answer, and the server has not seen a release yet
+  const b = await start({ github: () => new Response('busy', { status: 503 }) });
+  try {
+    const r = await b.get('/');
+    const page = await r.text();
+    assert.equal(r.status, 200);
+    assert.ok(!/Version \d/.test(page) && !page.includes('undefined') && !page.includes('null'));
+    for (const file of ['DSMedic_TWL.nds', 'DSMedic_Flashcart.nds'])
+      assert.ok(values(page, 'href').includes(`${PROJECT}/releases/latest/download/${file}`), file);
+  } finally {
+    await b.stop();
+  }
+});
+
+test('everything the home page points to is there', async () => {
+  const page = await (await s.get('/')).text();
+  const pictures = values(page, 'src');
+  assert.ok(pictures.length >= 8, pictures.join(' '));
+  for (const path of [...pictures, '/social.png']) {
+    const r = await s.get(path);
+    assert.equal(r.status, 200, path);
+    assert.match(r.headers.get('Content-Type'), /^image\//, path);
+    assert.equal(r.headers.get('X-Content-Type-Options'), 'nosniff', path);
+    assert.match(r.headers.get('Cache-Control'), /^public, max-age=3600$/, path);
+    const bytes = Buffer.from(await r.arrayBuffer());
+    if (path.startsWith('/screenshots/')) assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [512, 780], path);
+    if (path === '/social.png') assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [1200, 630]);
+  }
+  assert.ok(values(page, 'content').includes('https://ds.example/social.png'), 'chats need the whole address');
+  assert.equal(page.match(/<img /g).length, page.match(/<img [^>]*alt="/g).length, 'every picture is described');
+  const ids = values(page, 'id');
+  for (const to of values(page, 'href')) {
+    if (to.startsWith('#') || to.startsWith('/#')) assert.ok(ids.includes(to.split('#')[1]), to);
+    else if (to.startsWith('/')) assert.equal((await s.get(to)).status, 200, to);
+    else assert.match(to, /^https:\/\//);
+  }
+  // the browser would refuse these, because of the page's own rules
+  assert.ok(!/<script|<style|\sstyle=|\son\w+=/i.test(page));
+  // a new look has a new address
+  const style = values(page, 'href').find((x) => x.startsWith('/style.css'));
+  assert.match(style, /^\/style\.css\?v=[0-9a-f]{6,8}$/);
+  assert.match(await (await s.get(style)).text(), /\.hero/);
+});
+
+test('the folder that Cloudflare hands out holds pictures only', () => {
+  // A file there comes before the server: docs/key would answer consoles that
+  // ask for /key. And whatever is there is public.
+  const all = readdirSync(join(ROOT, 'docs'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+  assert.ok(all.length > 8);
+  for (const f of all) assert.match(f.name, /^(_headers|[\w-]+\.png)$/);
+  const folders = readdirSync(join(ROOT, 'docs'), { withFileTypes: true }).filter((f) => f.isDirectory()).map((f) => f.name);
+  assert.deepEqual(folders, ['screenshots']);
+  const settings = readFileSync(join(ROOT, 'wrangler.jsonc'), 'utf8');
+  assert.match(settings, /"assets": \{ "directory": "\.\/docs", "html_handling": "none" \}/, 'as in harness.mjs');
 });
 
 test('the same key after a restart, and SERVER_SEED brings a key back', async () => {

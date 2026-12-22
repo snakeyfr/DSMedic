@@ -2,7 +2,8 @@
 
 DS Medic talks to this server. It takes the diagnostics and feedback that people choose to send,
 and gives consoles the fixes list, the tools and the updates. The address and the public key of the
-public server are built into DS Medic, so nobody has to run one.
+public server are built into DS Medic, so nobody has to run one. In a browser, the same address is DS
+Medic's [home page](https://dsmedic.excellent-lavender.workers.dev).
 
 It is a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with one small database (a
 Durable Object). The free plan is enough for it. This page is for whoever runs the public server, or
@@ -105,6 +106,7 @@ you did not create the Worker from GitHub, connect it now: open the Worker, then
 |---|---|
 | Repair Mode's tips | Edit `tools/fixes.txt` and run `make fixes` |
 | The tools | Run `python3 tools/pin_server_tools.py --latest`, which moves each tool to its newest release, and look at the changes. New tools and links go into `content/tools.json` |
+| The home page | Edit `src/home.js`. It always offers the newest release that is out, so a new version needs no change here. Its pictures are the ones in `docs/`, made by `tools/make_doc_shots.py` |
 | The update that consoles get | Write its notes into `content/update.txt`. `make dist` then adds the files' sizes and SHA-1s. Publish the release with exactly the files from `dist/` |
 
 The server offers a new version of DS Medic only once its files are on the releases page. It looks
@@ -126,6 +128,9 @@ They are in `src/limits.js`. Cloudflare's free plan allows
 [its own limits](https://developers.cloudflare.com/durable-objects/platform/pricing/) for the
 database. When a day's limit is used up, the server stops answering until midnight UTC. Reports then
 wait on the consoles' cards and nothing is lost.
+
+The home page's pictures do not count towards these limits, because Cloudflare hands out the `docs/`
+folder by itself. Everything in that folder is public, so keep only pictures in it.
 
 ## Move it or bring it back
 
@@ -165,8 +170,11 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `src/store.js` | The database: opens the messages, keeps reports and feedback, deletes them in time |
 | `src/seal.js` | The encryption ([PROTOCOL.md](PROTOCOL.md)) |
 | `src/check.js` | What a report and a feedback message may hold |
-| `src/admin.js`, `src/pages.js` | The admin page, and the public pages |
+| `src/home.js`, `src/pages.js` | The home page, and the other public pages |
+| `src/admin.js` | The admin page |
+| `src/style.js`, `src/html.js` | What all pages look like, and how they are put together |
 | `src/limits.js`, `src/lists.js` | The limits, and the lists consoles get |
 | `content/` | The tools and updates |
 | `vendor/` | One cipher that Cloudflare does not have built in (unchanged from npm) |
+| `../docs/` | The pictures of the home page, and in `_headers` how Cloudflare hands them out |
 | `../wrangler.jsonc` | The settings for Cloudflare |

@@ -1,27 +1,22 @@
-// DS Medic server - the public pages: what this is, and what happens to the
-// data consoles send. DS Medic shows the same promises on the console.
+// DS Medic server - the public pages except the home page (home.js): what
+// happens to the data consoles send. DS Medic shows the same promises on the
+// console.
 // SPDX-License-Identifier: MIT
 import { html, page } from './html.js';
 import { LIMITS } from './limits.js';
+import { STYLE } from './style.js';
 
-const PROJECT = 'https://github.com/snakeyfr/DSMedic';
-const PUBLIC = { 'Cache-Control': 'public, max-age=300' };
+export const PROJECT = 'https://github.com/snakeyfr/DSMedic';
+export const PUBLIC = { 'Cache-Control': 'public, max-age=300' };
 
-export const home = () => page('DS Medic', html`<h1>DS Medic's server</h1>
-<p>DS Medic is a free health checker and repair app for the Nintendo DSi, DSi XL, DS and DS Lite. This is the server
-it talks to: it takes the diagnostics and feedback that people choose to send, and gives consoles the newest fixes
-list, updates and tools.</p>
-<p><a class="button" href="${PROJECT}">Get DS Medic</a> <a class="button plain" href="/privacy">Your data and privacy</a></p>
-<h2>How it stays safe</h2>
-<ul>
-<li>Nothing is sent unless you agree on the console, and you can look at a report before it goes.</li>
-<li>What you send is encrypted on the console, for this server only.</li>
-<li>Updates and tools are official releases. DS Medic checks each one before it uses it.</li>
-<li>You can delete what your console sent, from the console itself.</li>
-</ul>
-<p class="quiet">Everything here is open source, this server included:
-<a href="${PROJECT}/tree/main/server">look at the code</a>. DS Medic is a homebrew project and has nothing to do with Nintendo.</p>`,
-{ headers: PUBLIC });
+// At the top and the bottom of every page for visitors.
+export const NAV = html`<nav class="site" aria-label="DS Medic"><a href="/#download">Download</a><a href="/privacy">Privacy</a><a href="${PROJECT}">GitHub</a></nav>`;
+export const FOOT = html`<footer>
+<p><a href="${PROJECT}">Source code</a> <a href="${PROJECT}/issues">Report a problem</a> <a href="/privacy">Your data and privacy</a></p>
+<p class="quiet">DS Medic is free and open source, this website and its server included. It is a homebrew project and has
+nothing to do with Nintendo.</p>
+</footer>
+`;
 
 export const privacy = () => page('Privacy - DS Medic', html`<h1>Your data and privacy</h1>
 <p>In short: nothing is sent unless you say so, it is only used to improve DS Medic, it is never shared, sold or used
@@ -59,9 +54,10 @@ your console sent, at once. For feedback, or if you no longer have the console, 
 issue</a> with the ID that DS Medic showed (it looks like DM-7K3F-9QXC). Please do not post serial numbers there.</p>
 <h2>Turning it off</h2>
 <p>In DS Medic, open <b>Settings</b>, then <b>Diagnostics</b>, and turn it off. Everything else keeps working.</p>`,
-{ headers: PUBLIC });
+{ headers: PUBLIC, nav: NAV, foot: FOOT });
 
-export const notFound = () => page('Not found - DS Medic', html`<h1>Nothing here</h1><p><a href="/">DS Medic's server</a></p>`, { status: 404 });
+export const notFound = () => page('Not found - DS Medic', html`<h1>Nothing here</h1><p><a href="/">Go to the home page</a></p>`,
+  { status: 404, nav: NAV, foot: FOOT });
 
 const file = (type, body) => () =>
   new Response(body, { headers: { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=3600' } });
@@ -74,66 +70,4 @@ export const icon = file('image/svg+xml', `<svg xmlns="http://www.w3.org/2000/sv
 <path d="M4 26h8l2-4 3 6 2-2h9" fill="none" stroke="#bfe0ff" stroke-width="2" stroke-linejoin="round"/></svg>
 `);
 
-export const style = file('text/css; charset=utf-8', `
-:root { color-scheme: dark; --bg: #0b1220; --card: #141e33; --line: #263654; --text: #e8eefb; --quiet: #a3b3d0;
-  --accent: #6db3ff; --button: #2566c4; --pass: #1d7a46; --warn: #8a5a00; --fail: #b3261e; --none: #44536f; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }
-header, main { max-width: 1000px; margin: 0 auto; padding: 0 16px; }
-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding-top: 14px; padding-bottom: 10px; }
-main { padding-bottom: 60px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--text); text-decoration: none; }
-nav { display: flex; flex-wrap: wrap; gap: 4px; }
-nav a, .tabs a { padding: 8px 12px; border-radius: 8px; color: var(--quiet); text-decoration: none; }
-nav a[aria-current], .tabs a[aria-current] { background: var(--card); color: var(--text); }
-.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-a { color: var(--accent); }
-a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-h1 { font-size: 28px; line-height: 1.2; margin: 22px 0 14px; }
-h2 { font-size: 20px; margin: 32px 0 10px; }
-h3 { font-size: 16px; margin: 0 0 8px; }
-p, ul, ol { margin: 0 0 14px; }
-code { word-break: break-all; }
-.quiet { color: var(--quiet); }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 14px; }
-.card > :last-child { margin-bottom: 0; }
-.note { background: #1b2c4d; border-left: 4px solid var(--accent); border-radius: 6px; padding: 10px 14px; }
-.note.bad { background: #3a1815; border-color: #ff8a80; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
-.tiles .card { margin: 0; color: var(--quiet); }
-.tiles .card > b { display: block; font-size: 26px; color: var(--text); }
-.tiles h3 { color: var(--text); }
-table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-thead th { color: var(--quiet); font-weight: 600; }
-.wide { overflow-x: auto; margin: 0 0 14px; }
-.wide td { white-space: nowrap; }
-.wide td:last-child { white-space: normal; min-width: 160px; }
-.share td, .lines td { padding: 5px 0; }
-.share td:last-child { text-align: right; }
-.lines td:first-child { width: 70px; }
-.facts th { width: 150px; padding-left: 0; color: var(--quiet); font-weight: 600; }
-tr:last-child > td, tr:last-child > th { border-bottom: 0; }
-.badge { display: inline-block; min-width: 30px; padding: 1px 8px; border-radius: 6px; font-size: 13px; font-weight: 700;
-  text-align: center; color: #fff; background: var(--none); }
-.badge.pass { background: var(--pass); } .badge.warn { background: var(--warn); } .badge.fail { background: var(--fail); }
-.badge + .badge { margin-left: 4px; }
-.stars { color: #ffcf5c; }
-summary { cursor: pointer; }
-details .lines { margin-top: 10px; }
-label { display: block; margin: 0 0 6px; }
-input:not([type=checkbox]):not([type=hidden]) { font: inherit; color: var(--text); background: var(--bg); border: 1px solid #5b6f97;
-  border-radius: 8px; padding: 9px 12px; width: 100%; max-width: 420px; }
-.row { margin: 14px 0 0; }
-.row input:not([type=hidden]) { width: 200px; }
-.check { margin: 12px 0; }
-button, .button { display: inline-block; font: inherit; font-weight: 600; color: #fff; background: var(--button); border: 0;
-  border-radius: 8px; padding: 9px 16px; text-decoration: none; cursor: pointer; margin: 4px 0; }
-.button.plain { background: var(--none); }
-button.bad { background: var(--fail); }
-button.small { padding: 5px 12px; }
-.inline { display: inline; }
-.login { max-width: 460px; }
-.login button { margin-top: 14px; }
-@media (max-width: 560px) { .facts th { width: 110px; } th, td { padding: 7px 6px; } nav { gap: 0; } nav a { padding: 8px 9px; } }
-`);
+export const style = file('text/css; charset=utf-8', STYLE);

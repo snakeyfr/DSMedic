@@ -1,6 +1,7 @@
 // DS Medic server - HTML made safe: every value put into html`...` is
 // escaped, unless it is itself a piece made with html`...`.
 // SPDX-License-Identifier: MIT
+import { STYLE_URL } from './style.js';
 
 class Piece {
   constructor(s) {
@@ -41,22 +42,23 @@ export const PAGE_HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000',
 };
 
-export function page(title, body, { status = 200, headers = {}, nav = '' } = {}) {
+export function page(title, body, { status = 200, headers = {}, nav = '', head = '', foot = '' } = {}) {
   const doc = html`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1220">
 <title>${title}</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css">
-</head>
+<link rel="stylesheet" href="${STYLE_URL}">
+${head}</head>
 <body>
 <header><a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28">DS Medic</a>${nav}</header>
 <main>
 ${body}
 </main>
-</body>
+${foot}</body>
 </html>
 `;
   return new Response(String(doc), { status, headers: { ...PAGE_HEADERS, ...headers } });
