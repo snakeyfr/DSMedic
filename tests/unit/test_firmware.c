@@ -130,12 +130,15 @@ static void test_fw_dslite(void)
     CHECK(tt_find(&s, "HomeNet") < 0);
     CHECK(tt_find(&s, "00:09:BF:xx:xx:xx") >= 0);
     CHECK(tt_find(&s, "1-13") >= 0);
+    CHECK(tt_find(&s, "192.168.1.50") < 0); // the fixed address of a saved connection
+    CHECK(tt_find(&s, "IP (hidden) DNS auto MTU 1400") >= 0);
     sec_free(&s);
     sec_init(&s, "fwi", "Firmware info", 0);
     dm_fw_describe(&fi, &s, false);
     dm_fw_describe_wifi(&fi, &s, false);
     CHECK(tt_find(&s, "Medic") >= 0);
     CHECK(tt_find(&s, "HomeNet") >= 0);
+    CHECK(tt_find(&s, "IP 192.168.1.50 DNS auto MTU 1400") >= 0);
     sec_free(&s);
 
     // Corrupt copy B -> active A, warning
@@ -420,6 +423,27 @@ static void test_console_identify(void)
     sec_finish(&s);
     CHECK(tt_find(&s, "present (hidden for privacy)") >= 0);
     CHECK(tt_find(&s, "2026-12-20 Sun 14:30:00") >= 0);
+    sec_free(&s);
+    // the clock page in 12-hour mode: 2 hours + the PM flag is 14:00
+    hw.a7.rtc_stat1 = 0;
+    hw.a7.rtc_dt[4] = 0x40 | 0x02;
+    sec_init(&s, "clk", "Clock", 0);
+    dm_rtc_describe(&hw, &s);
+    CHECK(tt_find(&s, "2026-12-20 Sun 14:30:00") >= 0);
+    CHECK(tt_find(&s, "12h, POC") >= 0);
+    sec_free(&s);
+    hw.a7.rtc_dt[4] = 0x02; // the same without it: 02:00
+    sec_init(&s, "clk", "Clock", 0);
+    dm_rtc_describe(&hw, &s);
+    CHECK(tt_find(&s, "2026-12-20 Sun 02:30:00") >= 0);
+    sec_free(&s);
+    hw.a7.rtc_stat1 = 2; // 24-hour mode: the chip sets the flag from noon on, and the hour stands as it is
+    hw.a7.rtc_dt[4] = 0x40 | 0x14;
+    sec_init(&s, "sys", "System", 0);
+    dm_rtc_describe(&hw, &s);
+    CHECK(tt_find(&s, "2026-12-20 Sun 14:30:00") >= 0);
+    dm_console_describe(&hw, &c, &s, true);
+    dm_scfg_describe(&hw, &s);
     CHECK(tt_find(&s, "ST/Numonyx/Micron, 256 KB") >= 0);
     CHECK(tt_find(&s, "ARM9 134 MHz") >= 0);
     sec_free(&s);
@@ -488,7 +512,25 @@ static void test_sd_cid_decode(void)
     sec_free(&s);
     sec_init(&s, "sd", "SD", 0);
     dm_sdcard_describe(&hw, &s, false);
-    CHECK(tt_find(&s, "12345678") >= 0);
+    CHECK(tt_find(&s, "SD serial: 12345678") >= 0);
+    // privacy mode switched while the result is there: the serial goes, nothing else, and comes back
+    int lines = s.nlines;
+    dm_sdcard_privacy(&hw, &s, true);
+    CHECK(tt_find(&s, "SD serial: (hidden)") >= 0);
+    CHECK(tt_find(&s, "12345678") < 0);
+    CHECK(tt_find(&s, "SC32G rev 8.0") >= 0);
+    dm_sdcard_privacy(&hw, &s, true); // twice changes nothing
+    CHECK(tt_find(&s, "SD serial: (hidden)") >= 0);
+    dm_sdcard_privacy(&hw, &s, false);
+    CHECK(tt_find(&s, "SD serial: 12345678") >= 0);
+    CHECK_EQ(s.nlines, lines);
+    sec_free(&s);
+    // a result without the card's lines stays as it is
+    sec_init(&s, "sd", "SD", 0);
+    sec_skip(&s, "Cancelled");
+    dm_sdcard_privacy(&hw, &s, false);
+    CHECK_EQ(s.nlines, 1);
+    CHECK(tt_find(&s, "12345678") < 0);
     sec_free(&s);
     // unbranded card: no manufacturer ID
     be[0] = 0x00;

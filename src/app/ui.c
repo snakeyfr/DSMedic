@@ -16,6 +16,38 @@
 static uint16_t g_fb[2][SCR_W * SCR_H] __attribute__((aligned(32)));
 static bool g_dirty[2];
 
+#ifdef DM_SIM
+// Which text drew each pixel (0: none), to find texts drawn over each other:
+// the scenario runner flags them.
+#define OWNERS 4096
+static uint16_t g_owner[2][SCR_W * SCR_H];
+static struct
+{
+    int16_t x, y;
+    char s[64];
+} g_owners[OWNERS];
+static uint16_t g_text_id;
+static bool g_overlap;
+
+static void own_text(int x, int y, const char *s)
+{
+    g_text_id = (uint16_t)(g_text_id % (OWNERS - 1) + 1);
+    g_owners[g_text_id].x = (int16_t)x;
+    g_owners[g_text_id].y = (int16_t)y;
+    snprintf(g_owners[g_text_id].s, sizeof(g_owners[0].s), "%s", s);
+    g_overlap = false;
+}
+
+static void own_pixel(int scr, int x, int y)
+{
+    uint16_t *o = &g_owner[scr & 1][y * SCR_W + x], t = g_text_id;
+    if (*o && *o != t &&
+        (g_owners[*o].x != g_owners[t].x || g_owners[*o].y != g_owners[t].y || strcmp(g_owners[*o].s, g_owners[t].s)))
+        g_overlap = true;
+    *o = t;
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // theme
 
@@ -169,6 +201,7 @@ void ui_clear(int scr, uint16_t c)
         p[i] = v;
     ui_mark(scr);
 #ifdef DM_SIM
+    memset(g_owner[scr & 1], 0, sizeof(g_owner[0]));
     plat_screen_cleared(scr & 1);
 #endif
 }
@@ -178,6 +211,8 @@ void ui_rect(int scr, int x, int y, int w, int h, uint16_t c)
     if (!clip(&x, &y, &w, &h))
         return;
 #ifdef DM_SIM
+    for (int j = y; j < y + h; j++)
+        memset(&g_owner[scr & 1][j * SCR_W + x], 0, (size_t)w * sizeof(uint16_t));
     plat_area_filled(scr & 1, x, y, w, h);
 #endif
     uint16_t *fb = g_fb[scr & 1];
@@ -360,7 +395,12 @@ static void draw_glyph(int scr, const ui_font *f, int x, int y, uint16_t c, unsi
             {
                 int xx = x + i;
                 if ((unsigned)xx < SCR_W)
+                {
                     fb[yy * SCR_W + xx] = c;
+#ifdef DM_SIM
+                    own_pixel(scr, xx, yy);
+#endif
+                }
             }
         }
     }
@@ -373,6 +413,7 @@ int ui_textn(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s,
     const char *s0 = s;
     int y0 = y;
     bool clipped = false;
+    own_text(x, y, s);
 #endif
     for (int n = 0; *s && (maxchars < 0 || n < maxchars); s++, n++)
     {
@@ -395,6 +436,8 @@ int ui_textn(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s,
 #ifdef DM_SIM
     if (clipped)
         plat_text_issue("clipped", scr, x0, y0, s0);
+    if (g_overlap)
+        plat_text_issue("overlap", scr, x0, y0, s0);
     plat_text_drawn(scr & 1, x0, y0, s0, maxchars);
 #endif
     ui_mark(scr);
@@ -507,6 +550,12 @@ int ui_wrap_clip(const char *s, int cols, char out[][64], int max_lines)
         memcpy(l + len, "...", 4);
     }
     return n;
+}
+
+int ui_text_fit(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s, int cols)
+{
+    char l[1][64];
+    return ui_wrap_clip(s, cols, l, 1) > 0 ? ui_text(scr, f, x, y, c, l[0]) : x;
 }
 
 void ui_bar(int scr, int x, int y, int w, int h, int pct, uint16_t fg, uint16_t bg)

@@ -164,9 +164,9 @@ static void page_power(dm_section *s)
     dm_arm7_info a7;
     if (!A.hw.dsi_mode && plat_arm7(DM_CMD_TEMP, 0, &a7) && a7.tsc_ok)
     {
-        int32_t t = a7.tsc_temp;
-        sec_kv(s, ST_NONE, "Temperature", "%d.%d " G_DEGREE "C (TSC raw %u/%u)", (int)(t >> 12),
-               (int)(((t < 0 ? -t : t) & 0xFFF) * 10 / 4096), a7.tsc_temp1, a7.tsc_temp2);
+        char t[16];
+        dm_fmt_tenths(t, sizeof(t), (int32_t)((int64_t)a7.tsc_temp * 10 / 4096), false);
+        sec_kv(s, ST_NONE, "Temperature", "%s " G_DEGREE "C (TSC raw %u/%u)", t, a7.tsc_temp1, a7.tsc_temp2);
     }
     if (A.bh.have_result)
         sec_kv(s, ST_NONE, "Battery health", "~%d%% (%lu of %lu min)", A.bh.health_pct, (unsigned long)A.bh.runtime_min,
@@ -385,11 +385,8 @@ static bool ids_toggle(int idx)
                               "Show", "Back");
         if (!yes)
             return true; // draw the page again after the question
-        A.privacy = false;
     }
-    else
-        A.privacy = true;
-    A.info_built = false;
+    app_privacy(!A.privacy);
     build_sysinfo();
     return true;
 }

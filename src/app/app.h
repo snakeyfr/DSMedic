@@ -138,6 +138,7 @@ typedef struct
     dm_hinge hinge;
     dm_junkscan junk; // macOS junk files (storage check)
     int led_result; // power LED test: 0 not run, 1 ok, 2 failed
+    bool quick_stopped; // the user stopped the last Quick Check: some checks were not done
     bool pixels_reported; // display test: dead or stuck pixels seen
     dm_section repairs;   // what Repair Mode did this session (also in the report)
 
@@ -161,6 +162,10 @@ extern dm_app A;
 
 // ---- app_ui.c: shared drawing and dialogs --------------------------------------
 void top_header(void);
+// Keeps the header's clock and battery up to date while a screen waits for
+// the user: call it before plat_frame(). It reads them once a second at most
+// and draws only when something changed and the header is still on screen.
+void top_refresh(void);
 void top_identity(int y);
 void bot_title(const char *title, const char *right);
 void bot_footer(const char *hint);
@@ -245,9 +250,13 @@ void run_slots(void);
 bool app_rtc_sample(dm_rtc_sample *o); // reads the RTC (t_us: when)
 bool app_rtc_time(dm_rtc_sample *o);   // the date and time only: quicker (no status registers)
 void build_sysinfo(void);
+// Switches privacy mode. Results that hold serial numbers, addresses or
+// network names are made again, so none stays visible (or hidden).
+void app_privacy(bool on);
+void net_results_again(void); // netui.c: the Wi-Fi Scan's and the Network Test's
 void info_name(int page); // gives A.info[page] its id and title
 void quick_check(void);
-int quick_check_run(int *ids); // runs the Quick Check modules; returns how many ran
+int quick_check_run(int *ids); // runs the Quick Check modules; returns how many ran (A.quick_stopped: not all)
 void full_report(void);
 bool write_report(bool interactive);
 void results_screen(const int *ids, int n, const char *title);

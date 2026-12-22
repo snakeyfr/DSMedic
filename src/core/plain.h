@@ -18,7 +18,8 @@ const char *dm_plain_word(dm_status st);
 
 // The sentence for the whole console, e.g. "Your DSi is in great shape."
 // console: a short name ("DSi"); fails/warns: checks with that result.
-void dm_plain_verdict(const char *console, int fails, int warns, char *out, size_t len);
+// stopped: the user stopped the checks, so they say nothing about the console as a whole.
+void dm_plain_verdict(const char *console, int fails, int warns, bool stopped, char *out, size_t len);
 
 // A result line made short and plain: the text before " - " or " (", at
 // most max_chars characters (cut at a word, with "...").

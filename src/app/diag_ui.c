@@ -169,9 +169,8 @@ static void add_secrets(dm_secrets *k)
         snprintf(t, sizeof(t), "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
         dm_secrets_add(k, t);
     }
-    if (A.scan_done)
-        for (int i = 0; i < A.scan.n; i++)
-            dm_secrets_add(k, A.scan.ap[i].ssid);
+    for (int i = 0; i < A.scan.n; i++) // also those of a scan that was stopped
+        dm_secrets_add(k, A.scan.ap[i].ssid);
     dm_secrets_add(k, A.net.ap_ssid);
     // card serial numbers (in reports when privacy mode is off)
     if (A.hw.a7.sd_cid_ok)
@@ -876,16 +875,15 @@ static bool diag_send(const char *trigger, bool once)
         if (once)
             snprintf(t, sizeof(t), "%s.\n\nNothing was sent.%s", why,
                      once_path[0] ? " A copy is on the card: DSMedic/diagnostics_report.json." : "");
-        else if (sent)
+        else if (sent && name[0])
             snprintf(t, sizeof(t),
                      "%d report%s sent, then: %s.\n\n%d report%s still waiting on the card. They will be sent "
                      "next time.",
                      sent, sent == 1 ? " was" : "s were", why, waiting, waiting == 1 ? " is" : "s are");
         else
-            snprintf(t, sizeof(t),
-                     "%s.\n\nThe report is saved on the card and will be sent the next time you send "
-                     "diagnostics.%s",
-                     why,
+            snprintf(t, sizeof(t), "%s.\n\n%s%s", why,
+                     name[0] ? "The report is saved on the card and will be sent the next time you send diagnostics."
+                             : "This report was not sent, and it could not be saved on the card.",
                      cr == -1 && plat_wifi_wfc_count() <= 0
                          ? (A.hw.dsi_mode ? "\n\nSet up a connection in System Settings > Internet."
                                           : "\n\nDS mode needs a connection saved from a DS Wi-Fi game (open or "
@@ -956,6 +954,7 @@ static int send_confirm(int nres, int nprob)
     wait_release();
     for (;;)
     {
+        top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
         if (in->down)

@@ -262,8 +262,7 @@ void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
         else
         {
             sec_warn(s, 5, "No NAND backup found in the SD root");
-            sec_note(s, "Make one (e.g. with Unlaunch/GodMode9i) and");
-            sec_note(s, "keep a copy on your computer.");
+            sec_note(s, "Make one (e.g. with Unlaunch/GodMode9i) and keep a copy on your computer.");
         }
     }
 }

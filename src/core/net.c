@@ -68,8 +68,7 @@ void dm_wifi_scan_report(const dm_scan *sc, dm_section *s, bool privacy)
     if (sc->n == 0)
     {
         sec_warn(s, 20, "No access points found");
-        sec_note(s, "Check that a 2.4 GHz network is nearby. If");
-        sec_note(s, "networks exist, the Wi-Fi antenna may be faulty.");
+        sec_note(s, "Check that a 2.4 GHz network is nearby. If networks exist, the Wi-Fi antenna may be faulty.");
         return;
     }
     int compat = 0, strongest = -1, bestpct = -1;
@@ -181,8 +180,7 @@ void dm_net_report(const dm_net_result *r, dm_section *s, bool privacy)
         sec_fail(s, 30, "Could not connect to an access point");
         if (r->error[0])
             sec_note(s, "%s", r->error);
-        sec_note(s, "Set up a connection in System Settings (DSi) or");
-        sec_note(s, "a WFC-compatible game; DS mode needs open/WEP.");
+        sec_note(s, "Set up a connection in System Settings (DSi) or a WFC-compatible game; DS mode needs open/WEP.");
         sec_kv(s, ST_NONE, "Internet", "NONE");
         return;
     }
@@ -201,9 +199,9 @@ void dm_net_report(const dm_net_result *r, dm_section *s, bool privacy)
     ipstr(a, sizeof(a), r->ip);
     sec_kv(s, ST_PASS, "IP address", "%s", privacy ? "(hidden)" : a);
     ipstr(a, sizeof(a), r->gw);
-    sec_kv(s, ST_NONE, "Gateway", "%s", a);
+    sec_kv(s, ST_NONE, "Gateway", "%s", privacy ? "(hidden)" : a);
     ipstr(a, sizeof(a), r->dns1);
-    sec_kv(s, ST_NONE, "DNS server", "%s", a);
+    sec_kv(s, ST_NONE, "DNS server", "%s", privacy ? "(hidden)" : a);
     if (r->dns_ok)
         sec_kv(s, ST_PASS, "DNS lookup", "%s in %lu ms", r->dns_host, (unsigned long)r->dns_ms);
     else

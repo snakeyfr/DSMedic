@@ -217,6 +217,7 @@ bool dm_fat_fsinfo(dm_fat *v, dm_fsinfo *fi);
 // FAT[1] flags: clean shutdown / no hard errors. Returns false if unknown.
 bool dm_fat_dirty_flags(dm_fat *v, bool *clean, bool *no_errors);
 // Number of differing sectors between FAT copy 0 and copy n (-1 on error).
+#define DM_FATCMP_STOPPED (-2) // cb returned false
 int32_t dm_fat_compare_copies(dm_fat *v, int copy, dm_progress_fn cb, void *ctx);
 // FAT32 backup boot sector matches the primary BPB?
 int dm_fat_backup_boot_ok(dm_fat *v); // 1 ok, 0 mismatch, -1 n/a

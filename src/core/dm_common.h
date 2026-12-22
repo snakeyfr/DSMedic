@@ -122,6 +122,7 @@ uint64_t dm_time_us(void);
 void dm_fmt_size(char *out, size_t outlen, uint64_t bytes);       // "31.9 GB"
 void dm_fmt_hex(char *out, size_t outlen, const uint8_t *d, size_t n, char sep);
 void dm_fmt_mac(char *out, size_t outlen, const uint8_t mac[6], bool mask);
+void dm_fmt_tenths(char *out, size_t outlen, int32_t v10, bool plus); // -5 -> "-0.5"; plus: "+0.3"
 size_t dm_strlcpy(char *dst, const char *src, size_t size);
 void dm_utf16_to_ascii(char *out, size_t outlen, const uint8_t *utf16le, size_t nchars);
 bool dm_is_printable_ascii(const uint8_t *s, size_t n);

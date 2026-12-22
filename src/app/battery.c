@@ -437,15 +437,16 @@ static bool bh_phase(const char *step, const char *what, const char *hint, int b
     return true;
 }
 
-// Waits up to secs for the charger to be (dis)connected. true = it was.
-static bool bh_wait_charger(bool want_on, int secs, const char *what)
+// Waits up to secs for the charger to be (dis)connected. 1 = it was, 0 = it
+// was not, -1 = stopped with B.
+static int bh_wait_charger(bool want_on, int secs, const char *what)
 {
     for (int f = 0; f < secs * 60; f++)
     {
         bool chg;
         int b = bh_bars(&chg);
         if (chg == want_on)
-            return true;
+            return 1;
         if (f % 30 == 0)
         {
             bh_draw("4/4", what, want_on ? "The charge light should come on." : "", b, (uint32_t)(secs - f / 60),
@@ -455,9 +456,9 @@ static bool bh_wait_charger(bool want_on, int secs, const char *what)
         }
         plat_frame();
         if (plat_in()->down & K_B)
-            return false;
+            return -1;
     }
-    return false;
+    return 0;
 }
 
 static void bh_verdict_screen(const dm_battest *t)
@@ -524,8 +525,9 @@ void battery_health_test(void)
         if (ask_yes_no("Battery Health Test",
                        "Unplug the charger first: with it in, the load test cannot see how the battery holds up on "
                        "its own.",
-                       "Unplugged", "Keep it in"))
-            bh_wait_charger(false, 10, "Waiting for the charger to be unplugged...");
+                       "Unplugged", "Keep it in") &&
+            bh_wait_charger(false, 10, "Waiting for the charger to be unplugged...") < 0)
+            return;
         bh_bars(&chg);
         t.on_charger = chg;
     }
@@ -557,9 +559,11 @@ void battery_health_test(void)
     else if (ask_yes_no("Charger test", "Step 4: plug in the charger now. DS Medic checks that the console sees it.",
                         "Plugged in", "Skip"))
     {
-        if (bh_wait_charger(true, 15, "Step 4: looking for the charger..."))
+        int w = bh_wait_charger(true, 15, "Step 4: looking for the charger...");
+        if (w > 0)
             t.charger = DM_CHG_SEEN;
-        else if (ask_yes_no("Charger test",
+        else if (w == 0 &&
+                 ask_yes_no("Charger test",
                             "The console does not see the charger.\n\nIs it plugged in firmly, with the charger in a "
                             "working socket?",
                             "Yes", "No, skip"))

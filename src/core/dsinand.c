@@ -230,22 +230,24 @@ static bool read_verdata(dm_fat *v, const dm_fat_dirent *app, uint8_t *buf, uint
     return dm_verdata_parse(buf, want, out, outlen, NULL, NULL);
 }
 
-static void check_title(dm_nand *n, dm_title *t, const char *dir, const dm_nand_opts *o, uint8_t *buf, uint32_t bufsz)
+// false = stopped by the user. pct, what: the progress to show; a large title takes a while.
+static bool check_title(dm_nand *n, dm_title *t, const char *dir, const dm_nand_opts *o, uint8_t *buf, uint32_t bufsz,
+                        int pct, const char *what)
 {
     char path[96];
     snprintf(path, sizeof(path), "%s/content/title.tmd", dir);
     dm_fat_dirent e;
     if (!dm_fat_lookup(&n->main, path, &e))
-        return;
+        return true;
     t->tmd_size = e.size;
     uint32_t want = DM_MIN(e.size, bufsz);
     if (dm_fat_read(&n->main, &e, 0, buf, want) != (int32_t)want)
-        return;
+        return true;
     uint64_t tid;
     uint32_t cid;
     uint8_t sha[20];
     if (!dm_tmd_parse(buf, want, &tid, &t->version, &t->num_contents, &cid, &t->content_size, sha))
-        return;
+        return true;
     t->unlaunch_safe_marker = want >= 0x191 && buf[0x190] == 0x47;
     t->tmd_ok = (uint32_t)(tid >> 32) == t->tid_high && ((uint32_t)tid == t->tid_low || t->unlaunch_safe_marker);
     if ((t->tid_high == 0x00030017) && (t->tid_low >> 8) == 0x484E41)
@@ -256,7 +258,7 @@ static void check_title(dm_nand *n, dm_title *t, const char *dir, const dm_nand_
     snprintf(path, sizeof(path), "%s/content/%08lx.app", dir, (unsigned long)cid);
     dm_fat_dirent c;
     if (!dm_fat_lookup(&n->main, path, &c))
-        return;
+        return true;
     t->content_present = true;
     t->file_size = c.size;
     t->size_ok = (uint64_t)c.size == t->content_size;
@@ -270,7 +272,7 @@ static void check_title(dm_nand *n, dm_title *t, const char *dir, const dm_nand_
     }
     bool want_hash = o && o->verify_hashes && (t->is_system || o->include_dsiware);
     if (!want_hash || !t->size_ok)
-        return;
+        return true;
     dm_sha1_ctx sc;
     dm_sha1_init(&sc);
     dm_fat_file f;
@@ -278,11 +280,13 @@ static void check_title(dm_nand *n, dm_title *t, const char *dir, const dm_nand_
     uint32_t total = 0;
     while (total < c.size)
     {
+        if (total && !progress(o, pct, what))
+            return false;
         int32_t r = dm_fat_fread(&f, buf, bufsz);
         if (r <= 0)
         {
             t->read_error = true;
-            return;
+            return true;
         }
         dm_sha1_update(&sc, buf, (size_t)r);
         total += (uint32_t)r;
@@ -291,22 +295,25 @@ static void check_title(dm_nand *n, dm_title *t, const char *dir, const dm_nand_
     dm_sha1_final(&sc, got);
     t->hash_checked = true;
     t->hash_ok = memcmp(got, sha, 20) == 0;
+    return true;
 }
 
-static void scan_titles(dm_nand *n, const dm_nand_opts *o)
+// false = stopped by the user: the titles not looked at yet are not damaged.
+static bool scan_titles(dm_nand *n, const dm_nand_opts *o)
 {
+    bool ok = true;
     enum
     {
         BUFSZ = 64 * 1024
     };
     uint8_t *buf = (uint8_t *)malloc(BUFSZ);
     if (!buf)
-        return;
+        return true;
     dm_fat_dirent troot;
     if (!dm_fat_lookup(&n->main, "/title", &troot) || !(troot.attr & DM_ATTR_DIR))
     {
         free(buf);
-        return;
+        return true;
     }
     dm_fat_dir *cats = (dm_fat_dir *)malloc(sizeof(dm_fat_dir));
     dm_fat_dir *tids = (dm_fat_dir *)malloc(sizeof(dm_fat_dir));
@@ -349,15 +356,42 @@ static void scan_titles(dm_nand *n, const dm_nand_opts *o)
             snprintf(dir, sizeof(dir), "/title/%08lx/%08lx", (unsigned long)t->tid_high, (unsigned long)t->tid_low);
             char what[48];
             snprintf(what, sizeof(what), "Verifying %s", t->name);
-            if (!progress(o, 40 + i * 50 / (n->ntitles ? n->ntitles : 1), what))
+            int pct = 40 + i * 50 / (n->ntitles ? n->ntitles : 1);
+            if (!progress(o, pct, what) || !check_title(n, t, dir, o, buf, BUFSZ, pct, what))
+            {
+                ok = false;
                 goto out;
-            check_title(n, t, dir, o, buf, BUFSZ);
+            }
         }
     }
 out:
     free(cats);
     free(tids);
     free(buf);
+    return ok;
+}
+
+// The folder check of a partition, as the part lo..hi of the whole progress. false = stopped by the user.
+typedef struct
+{
+    const dm_nand_opts *o;
+    int lo, hi;
+} part_progress;
+
+static bool part_cb(void *ctx, int pct, const char *what)
+{
+    const part_progress *p = ctx;
+    return pct >= 100 || progress(p->o, p->lo + pct * (p->hi - p->lo) / 100, what);
+}
+
+static bool check_folders(dm_fat *v, const dm_nand_opts *o, int lo, int hi, dm_chk_result *r, bool *ran)
+{
+    part_progress p = { o, lo, hi };
+    dm_chk_opts co = { 0 };
+    co.cb = part_cb;
+    co.ctx = &p;
+    *ran = dm_fat_check(v, &co, r);
+    return !r->cancelled;
 }
 
 static void count_photos(dm_nand *n)
@@ -539,13 +573,15 @@ bool dm_nand_analyze(dm_nand *n, const dm_blockdev *bd, const uint8_t *raw0, con
 
         if (!progress(o, 30, "Scanning titles"))
             return false;
-        scan_titles(n, o);
+        if (!scan_titles(n, o))
+            return false;
 
         if (o && o->run_chkdsk)
         {
             if (!progress(o, 90, "Checking system partition"))
                 return false;
-            n->main_chk_ran = dm_fat_check(&n->main, NULL, &n->main_chk) || n->main_chk.cancelled;
+            if (!check_folders(&n->main, o, 90, 96, &n->main_chk, &n->main_chk_ran))
+                return false;
         }
     }
     if (n->photo_rc == DM_FAT_OK)
@@ -557,7 +593,8 @@ bool dm_nand_analyze(dm_nand *n, const dm_blockdev *bd, const uint8_t *raw0, con
         {
             if (!progress(o, 96, "Checking photo partition"))
                 return false;
-            n->photo_chk_ran = dm_fat_check(&n->photo, NULL, &n->photo_chk) || n->photo_chk.cancelled;
+            if (!check_folders(&n->photo, o, 96, 100, &n->photo_chk, &n->photo_chk_ran))
+                return false;
         }
     }
     progress(o, 100, "Done");
@@ -622,8 +659,8 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
         if (n->main_rc != DM_FAT_OK)
         {
             sec_fail(h, 50, "System partition (twln) cannot be read");
-            sec_note(h, "Error %d. The console may be bricked or the", n->main_rc);
-            sec_note(h, "NAND keys are wrong (non-DSi console?).");
+            sec_note(h, "Error %d. The console may be bricked or the NAND keys are wrong (non-DSi console?).",
+                     n->main_rc);
         }
         else
         {
@@ -751,8 +788,7 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
             else if (n->launcher_found)
             {
                 sec_info(h, "Unlaunch is not installed");
-                sec_note(h, "Without Unlaunch a NAND problem can brick the");
-                sec_note(h, "console. Keep a NAND backup on your PC.");
+                sec_note(h, "Without Unlaunch a NAND problem can brick the console. Keep a NAND backup on your PC.");
             }
         }
 

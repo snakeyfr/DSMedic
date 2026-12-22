@@ -96,8 +96,18 @@ static void scan_draw(const dm_scan *sc, int first, uint32_t ms, bool live)
     bot_footer(live ? "A: finish now  B: cancel  " G_UP G_DOWN ": scroll" : "A: report  B: back  " G_UP G_DOWN ": scroll");
 }
 
+static bool g_scan_lines; // the section holds the last scan's result (not "cancelled")
+
+static void scan_lines(dm_section *s)
+{
+    sec_kv(s, ST_NONE, "Wi-Fi mode", "%s", A.scan.dsi_mode ? "DSi (Atheros, WPA2 capable)" : "DS (open/WEP only)");
+    sec_kv(s, ST_NONE, "Driver", "%s", plat_wifi_lib_version());
+    dm_wifi_scan_report(&A.scan, s, A.privacy);
+}
+
 static void scan_run(void)
 {
+    g_scan_lines = false;
     dm_section *s = sec_begin(SEC_WIFI);
     work_begin("Wi-Fi Scan", "Starting the wireless hardware...");
     bool ok = plat_wifi_init();
@@ -110,6 +120,7 @@ static void scan_run(void)
         return;
     }
     plat_wifi_scan_start();
+    A.scan_done = false; // System Info's "Last scan": a finished one
     uint64_t t0 = dm_time_us();
     int first = 0;
     bool cancelled = false;
@@ -155,6 +166,7 @@ static void scan_run(void)
     wait_release();
     for (;;)
     {
+        top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
         int old = first;
@@ -168,9 +180,8 @@ static void scan_run(void)
         if (in->down & (K_A | K_B))
             break;
     }
-    sec_kv(s, ST_NONE, "Wi-Fi mode", "%s", A.scan.dsi_mode ? "DSi (Atheros, WPA2 capable)" : "DS (open/WEP only)");
-    sec_kv(s, ST_NONE, "Driver", "%s", plat_wifi_lib_version());
-    dm_wifi_scan_report(&A.scan, s, A.privacy);
+    scan_lines(s);
+    g_scan_lines = true;
     sec_end(s);
 }
 
@@ -341,8 +352,58 @@ static void joined_ssid(dm_net_result *r)
         dm_strlcpy(r->ap_ssid, first->ssid, sizeof(r->ap_ssid));
 }
 
+static bool g_net_lines; // the section holds the last test's result (not "cancelled")
+static int g_portal;     // -1 unknown, 0 none, 1 captive portal
+static bool g_net_dsi, g_net_no_ap;
+
+static void net_lines(dm_section *s)
+{
+    const dm_net_result *r = &A.net;
+    sec_kv(s, ST_NONE, "Wi-Fi mode", "%s", g_net_dsi ? "DSi (WPA2 capable)" : "DS (open/WEP only)");
+    dm_net_report(r, s, A.privacy);
+    if (g_portal == 1)
+    {
+        sec_warn(s, 10, "A login page intercepts web traffic (captive portal)");
+        sec_note(s, "Hotel or cafe Wi-Fi often needs a browser login first. The DS cannot complete most of them.");
+    }
+    else if (g_portal == 0)
+        sec_kv(s, ST_PASS, "Login page", "none (direct internet)");
+    if (r->http_ok && !r->throughput_kbs)
+        sec_kv(s, ST_INFO, "Download", "speed test servers did not answer");
+    if (r->http_date_unix)
+    {
+        sec_note(s, "The web server's clock was saved: the Clock test will now compare the RTC with internet "
+                    "time.");
+    }
+    if (g_net_no_ap)
+    {
+        sec_note(s, A.hw.dsi_mode ? "Add a connection in System Settings > Internet, then run the test again."
+                                  : "DS mode uses the Nintendo WFC settings (set up from a DS Wi-Fi game or "
+                                    "the DS Lite/DSi settings) and only open or WEP networks.");
+    }
+}
+
+static void result_again(sec_id id, void (*lines)(dm_section *s))
+{
+    dm_section *s = &A.sec[id];
+    uint32_t ms = s->run_ms;
+    sec_clear(s);
+    lines(s);
+    sec_finish(s);
+    s->run_ms = ms;
+}
+
+void net_results_again(void)
+{
+    if (g_scan_lines)
+        result_again(SEC_WIFI, scan_lines);
+    if (g_net_lines)
+        result_again(SEC_NETWORK, net_lines);
+}
+
 static void net_run(void)
 {
+    g_net_lines = false;
     dm_net_result *r = &A.net;
     memset(r, 0, sizeof(*r));
     r->ap_signal_pct = -1; // unknown until measured
@@ -350,7 +411,7 @@ static void net_run(void)
         step(i, STEP_WAIT, NULL);
     dm_section *s = sec_begin(SEC_NETWORK);
     bool cancelled = false;
-    int portal = -1; // -1 unknown, 0 none, 1 captive portal
+    g_portal = -1;
     char portal_host[40] = "";
 
     step(NS_HW, STEP_RUN, NULL);
@@ -541,8 +602,8 @@ static void net_run(void)
         {
             int st = dm_http_status(g_http);
             const char *body = strstr(g_http, "\r\n\r\n");
-            portal = !(st == 200 && body && strstr(body, "success"));
-            step(NS_PORTAL, portal ? STEP_BAD : STEP_OK, portal ? "intercepted" : "none");
+            g_portal = !(st == 200 && body && strstr(body, "success"));
+            step(NS_PORTAL, g_portal ? STEP_BAD : STEP_OK, g_portal ? "intercepted" : "none");
         }
         else
             step(NS_PORTAL, STEP_NA, "no answer");
@@ -586,28 +647,10 @@ report:
         return;
     }
     A.net_done = true;
-    sec_kv(s, ST_NONE, "Wi-Fi mode", "%s", plat_wifi_dsi_mode() ? "DSi (WPA2 capable)" : "DS (open/WEP only)");
-    dm_net_report(r, s, A.privacy);
-    if (portal == 1)
-    {
-        sec_warn(s, 10, "A login page intercepts web traffic (captive portal)");
-        sec_note(s, "Hotel/café Wi-Fi often needs a browser login first. The DS cannot complete most of them.");
-    }
-    else if (portal == 0)
-        sec_kv(s, ST_PASS, "Login page", "none (direct internet)");
-    if (r->http_ok && !r->throughput_kbs)
-        sec_kv(s, ST_INFO, "Download", "speed test servers did not answer");
-    if (r->http_date_unix)
-    {
-        sec_note(s, "The web server's clock was saved: the Clock test will now compare the RTC with internet "
-                    "time.");
-    }
-    if (!r->associated && plat_wifi_wfc_count() <= 0)
-    {
-        sec_note(s, A.hw.dsi_mode ? "Add a connection in System Settings > Internet, then run the test again."
-                                  : "DS mode uses the Nintendo WFC settings (set up from a DS Wi-Fi game or "
-                                    "the DS Lite/DSi settings) and only open or WEP networks.");
-    }
+    g_net_dsi = plat_wifi_dsi_mode();
+    g_net_no_ap = !r->associated && plat_wifi_wfc_count() <= 0;
+    net_lines(s);
+    g_net_lines = true;
     sec_end(s);
 }
 

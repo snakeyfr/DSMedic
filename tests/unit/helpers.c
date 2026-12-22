@@ -115,3 +115,12 @@ uint64_t dm_time_us(void)
     return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 #endif
 }
+
+bool tt_stop_cb(void *ctx, int pct, const char *what)
+{
+    tt_stop *s = ctx;
+    (void)pct;
+    if (++s->calls == s->stop_at && strcmp(what, "Done") != 0)
+        s->stopped = true;
+    return !s->stopped;
+}

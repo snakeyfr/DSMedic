@@ -774,10 +774,10 @@ int32_t dm_fat_compare_copies(dm_fat *v, int copy, dm_progress_fn cb, void *ctx)
         for (uint32_t i = 0; i < n; i++)
             if (memcmp(a + i * 512, b + i * 512, 512) != 0)
                 diff++;
-        if (cb && (s % 1024) == 0 && !cb(ctx, (int)((uint64_t)s * 100 / v->fat_size), "Comparing FAT copies"))
+        if (cb && (s % 128) == 0 && !cb(ctx, (int)((uint64_t)s * 100 / v->fat_size), "Comparing FAT copies"))
         {
             free(a);
-            return -1;
+            return DM_FATCMP_STOPPED;
         }
     }
     free(a);

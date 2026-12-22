@@ -135,10 +135,19 @@ void run_firmware(void)
 // ---------------------------------------------------------------------------
 // NAND
 
+// The NAND page of System Info, from the last check.
+static void nand_page(void)
+{
+    dm_section *info = &A.info[INFO_NAND];
+    sec_clear(info);
+    info_name(INFO_NAND); // titled for a report saved before System Info is opened
+    dm_nand_report(A.nand, NULL, info, A.privacy);
+    sec_finish(info);
+}
+
 bool run_nand(bool thorough)
 {
     dm_section *h = sec_begin(SEC_NAND);
-    dm_section *info = &A.info[INFO_NAND];
     if (!A.hw.dsi_mode)
     {
         sec_unscored(h);
@@ -170,6 +179,7 @@ bool run_nand(bool thorough)
         sec_end(h);
         return true;
     }
+    A.nand_done = false; // the result of an earlier check goes now, also when this one is stopped
     memset(A.nand, 0, sizeof(*A.nand));
     memset(A.nand_raw0, 0, sizeof(A.nand_raw0));
     plat_nand_raw(0, A.nand_raw0);
@@ -190,14 +200,12 @@ bool run_nand(bool thorough)
         sec_end(h);
         return false;
     }
-    sec_clear(info);
-    info_name(INFO_NAND); // titled for a report saved before System Info is opened
-    dm_nand_report(A.nand, h, info, A.privacy);
+    dm_nand_report(A.nand, h, NULL, A.privacy);
     sec_head(h, "Safety");
     sec_note(h, "DS Medic only reads the NAND. Nothing was written.");
     sec_end(h);
-    sec_finish(info);
     A.nand_done = true;
+    nand_page();
     app_board_update();
     return true;
 }
@@ -234,6 +242,7 @@ bool run_storage(bool chkdsk)
         sec_end(s);
         return true;
     }
+    A.stor_done = false;
     memset(A.stor, 0, sizeof(*A.stor));
     dm_storage_opts o;
     memset(&o, 0, sizeof(o));
@@ -291,10 +300,10 @@ bool run_speed(void)
     snprintf(path, sizeof(path), "%s/speedtest.tmp", dir);
     uint32_t kb = A.hw.dsi_mode ? 4096 : 2048;
     work_begin("Storage Speed Test", "Writing, verifying and reading a temporary file...");
-    bool ok = dm_bench_run(path, kb, work_progress_cb, NULL, &A.bench);
+    dm_bench_run(path, kb, work_progress_cb, NULL, &A.bench);
     work_end();
     remove(path);
-    if (!ok && !A.bench.error[0])
+    if (A.bench.cancelled)
     {
         sec_skip(s, "Cancelled");
         sec_unscored(s);
@@ -306,6 +315,19 @@ bool run_speed(void)
     sec_end(s);
     A.bench_done = true;
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// privacy mode
+
+void app_privacy(bool on)
+{
+    A.privacy = on;
+    A.info_built = false; // System Info is made again when it is needed
+    if (A.nand_done && A.info[INFO_NAND].ran)
+        nand_page();
+    dm_sdcard_privacy(&A.hw, &A.sec[SEC_STORAGE], on);
+    net_results_again();
 }
 
 // ---------------------------------------------------------------------------
@@ -332,12 +354,11 @@ void run_power(void)
     dm_battest_report(&A.btest, &A.bh, s);
     if (!A.hw.dsi_mode && plat_arm7(DM_CMD_TEMP, 0, &a7) && a7.tsc_ok)
     {
-        int32_t t = a7.tsc_temp; // 20.12 fixed point
-        int whole = (int)(t >> 12);
-        int frac = (int)(((t < 0 ? -t : t) & 0xFFF) * 10 / 4096);
-        if (whole > -20 && whole < 90)
-            sec_kv(s, whole >= 55 ? ST_WARN : ST_NONE, "Temperature", "%d.%d " G_DEGREE "C (touch controller sensor)",
-                   whole, frac);
+        int32_t t10 = (int32_t)((int64_t)a7.tsc_temp * 10 / 4096); // from 20.12 fixed point
+        char t[16];
+        dm_fmt_tenths(t, sizeof(t), t10, false);
+        if (t10 > -200 && t10 < 900)
+            sec_kv(s, t10 >= 550 ? ST_WARN : ST_NONE, "Temperature", "%s " G_DEGREE "C (touch controller sensor)", t);
     }
     if (A.led_result == 1)
         sec_pass(s, "Power LED blinks on request");
@@ -430,14 +451,16 @@ bool run_memory(bool thorough)
         volatile uint32_t *p = plat_uncached(blk, want);
         dm_memtest_result r;
         bool ok = dm_memtest_run(p, want, DM_MT_ALL, NULL, work_progress_cb, NULL, &r);
-        A.mem_main = r;
-        A.mem_done = true;
-        char label[48];
-        snprintf(label, sizeof(label), "Main RAM (%lu KB tested)", (unsigned long)(want / 1024));
         if (!ok && r.cancelled)
             cancelled = true;
         else
+        {
+            A.mem_main = r; // "Last RAM test" in System Info: a finished one
+            A.mem_done = true;
+            char label[48];
+            snprintf(label, sizeof(label), "Main RAM (%lu KB tested)", (unsigned long)(want / 1024));
             dm_memtest_report(&r, s, label);
+        }
         free(blk);
     }
     else
@@ -715,8 +738,69 @@ static void problem_words(int sec, char *out, size_t len)
         dm_plain_line(text, 36, out, len);
 }
 
+// The list of checks on the bottom screen, in both views.
+#define RES_Y0 21
+typedef struct
+{
+    int row_h, rows;        // height of a row, rows on screen
+    int first;              // the check at the top
+    uint8_t len[SEC_COUNT]; // rows of each check: 2 with its problem below (plain view)
+    bool bar;               // a scroll bar is shown
+} res_list;
+
+// Moves the list so that check sel is on screen, without empty rows at the end.
+static void res_scroll(res_list *l, int n, int sel)
+{
+    l->first = DM_MIN(l->first, sel);
+    int used = 0;
+    for (int i = sel; i >= l->first; i--)
+    {
+        used += l->len[i];
+        if (used > l->rows)
+        {
+            l->first = i + 1;
+            break;
+        }
+    }
+    used = 0;
+    for (int i = l->first; i < n; i++)
+        used += l->len[i];
+    while (l->first > 0 && used + l->len[l->first - 1] <= l->rows)
+        used += l->len[--l->first];
+}
+
+// Where check i is on screen: its first row and how many rows of it fit. 0 = not on screen.
+static int res_rows(const res_list *l, int i, int *row)
+{
+    if (i < l->first)
+        return 0;
+    *row = 0;
+    for (int k = l->first; k < i; k++)
+        *row += l->len[k];
+    return DM_CLAMP(l->rows - *row, 0, l->len[i]);
+}
+
+static bool res_scrollbar(const res_list *l, int n)
+{
+    int total = 0, above = 0;
+    for (int i = 0; i < n; i++)
+    {
+        total += l->len[i];
+        if (i < l->first)
+            above += l->len[i];
+    }
+    if (total <= l->rows)
+        return false;
+    int track = l->rows * l->row_h;
+    int h = DM_MAX(track * l->rows / total, 8);
+    int y = RES_Y0 + (track - h) * DM_MIN(above, total - l->rows) / (total - l->rows);
+    ui_rect(SCR_BOT, SCR_W - 5, RES_Y0, 3, track, C_PANEL2);
+    ui_rect(SCR_BOT, SCR_W - 5, y, 3, h, C_ACC_D);
+    return true;
+}
+
 // The simple view: a sentence for the console and a word for each check.
-static void draw_plain(const int *ids, int n, int sel, int *row_of)
+static void draw_plain(const int *ids, int n, int sel, res_list *l)
 {
     int fails = 0, warns = 0;
     for (int i = 0; i < n; i++)
@@ -732,9 +816,9 @@ static void draw_plain(const int *ids, int n, int sel, int *row_of)
     top_header();
     top_identity(58);
     char v[96];
-    dm_plain_verdict(A.con.short_name, fails, warns, v, sizeof(v));
+    dm_plain_verdict(A.con.short_name, fails, warns, A.quick_stopped, v, sizeof(v));
     ui_round_rect(SCR_TOP, 10, 92, SCR_W - 20, 62, C_PANEL);
-    uint16_t vc = fails ? C_FAIL : warns ? C_WARN : C_PASS;
+    uint16_t vc = fails ? C_FAIL : warns ? C_WARN : A.quick_stopped ? C_INFO : C_PASS;
     char lines[3][64];
     int nl = ui_wrap(v, 30, lines, 3);
     for (int i = 0; i < nl; i++)
@@ -755,43 +839,102 @@ static void draw_plain(const int *ids, int n, int sel, int *row_of)
         ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 166, C_ACC_L, b);
     }
 
-    ui_clear(SCR_BOT, C_BG);
-    bot_title("In plain words", "");
-    int row = 0;
-    const int max_rows = 13;
+    char words[SEC_COUNT][48]; // the problem of each check that has one
+    l->row_h = 12;
+    l->rows = 13;
     for (int i = 0; i < n; i++)
     {
-        row_of[i] = -1;
         const dm_section *s = &A.sec[ids[i]];
-        if (row >= max_rows)
-            continue;
-        row_of[i] = row;
-        int y = 22 + row * 12;
+        words[i][0] = 0;
+        if (s->ran && (s->status == ST_WARN || s->status == ST_FAIL))
+            problem_words(ids[i], words[i], sizeof(words[i]));
+        l->len[i] = words[i][0] ? 2 : 1;
+    }
+    res_scroll(l, n, sel);
+
+    ui_clear(SCR_BOT, C_BG);
+    char pos[16];
+    snprintf(pos, sizeof(pos), "%d/%d", sel + 1, n);
+    bot_title("In plain words", pos);
+    for (int i = l->first; i < n; i++)
+    {
+        const dm_section *s = &A.sec[ids[i]];
+        int row, fit = res_rows(l, i, &row);
+        if (!fit)
+            break;
+        int y = RES_Y0 + row * l->row_h;
         if (i == sel)
-            ui_round_rect(SCR_BOT, 2, y - 1, SCR_W - 4, 12, C_SEL);
-        ui_text(SCR_BOT, &font_small, 8, y, i == sel ? C_WHITE : C_TEXT, dm_plain_name(s->id, s->title));
-        dm_status st = s->ran ? (dm_status)s->status : ST_SKIP;
+            ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, fit * l->row_h, C_SEL);
+        ui_text(SCR_BOT, &font_small, 8, y + 1, i == sel ? C_WHITE : C_TEXT, dm_plain_name(s->id, s->title));
+        dm_status st = s->ran && !s->skipped ? (dm_status)s->status : ST_SKIP;
         uint16_t c = st == ST_PASS ? C_PASS : st == ST_WARN ? C_WARN : st == ST_FAIL ? C_FAIL : st == ST_INFO ? C_INFO
                                                                                                       : C_DIM;
         char w[24];
         snprintf(w, sizeof(w), "%s %s", ui_status_glyph(st), dm_plain_word(st));
-        ui_text_right(SCR_BOT, &font_small, SCR_W - 8, y, c, w);
-        row++;
-        if ((st == ST_WARN || st == ST_FAIL) && row < max_rows)
+        ui_text_right(SCR_BOT, &font_small, SCR_W - 12, y + 1, c, w);
+        if (fit > 1)
         {
-            char p[48];
-            problem_words(ids[i], p, sizeof(p));
-            if (p[0])
-            {
-                char t[56];
-                snprintf(t, sizeof(t), G_RIGHT " %s", p);
-                ui_text(SCR_BOT, &font_small, 16, 22 + row * 12, C_DIM, t);
-                row++;
-            }
+            char t[56];
+            snprintf(t, sizeof(t), G_RIGHT " %s", words[i]);
+            ui_text(SCR_BOT, &font_small, 16, y + 13, i == sel ? C_TEXT : C_DIM, t);
         }
     }
+    l->bar = res_scrollbar(l, n);
     bot_footer("A:open B:back X:repair Y:list START:save");
     plat_snapshot("results simple");
+}
+
+// The detailed view: the score of the console and of each check.
+static void draw_scores(const int *ids, int n, int sel, const char *title, res_list *l)
+{
+    int fails = 0;
+    int overall = app_overall(&fails);
+    top_header();
+    top_identity(58);
+    draw_score_panel(SCR_TOP, 16, 92, 224, overall,
+                     A.quick_stopped ? "HEALTH SO FAR" : A.basic ? "BASIC HEALTH SCORE" : "OVERALL HEALTH");
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 150, C_DIM,
+                   A.quick_stopped ? "Stopped early: not every check was done"
+                   : overall >= 0  ? dm_verdict_hint(overall)
+                                   : "No scored results yet");
+    char b[48];
+    if (fails)
+    {
+        snprintf(b, sizeof(b), "%d failed check%s found", fails, fails == 1 ? "" : "s");
+        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 164, C_FAIL, b);
+    }
+    int fixes, tips;
+    repair_counts(&fixes, &tips);
+    if (fixes)
+    {
+        snprintf(b, sizeof(b), "X: Repair Mode (%d possible fix%s)", fixes, fixes == 1 ? "" : "es");
+        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 178, C_ACC_L, b);
+    }
+
+    l->row_h = 15;
+    l->rows = 10;
+    memset(l->len, 1, sizeof(l->len));
+    res_scroll(l, n, sel);
+    ui_clear(SCR_BOT, C_BG);
+    snprintf(b, sizeof(b), "%d/%d", sel + 1, n);
+    bot_title(title, b);
+    for (int i = l->first; i < n && i < l->first + l->rows; i++)
+    {
+        const dm_section *s = &A.sec[ids[i]];
+        int y = RES_Y0 + (i - l->first) * l->row_h;
+        if (i == sel)
+            ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, l->row_h - 1, C_SEL);
+        ui_text(SCR_BOT, &font_small, 8, y + 2, i == sel ? C_WHITE : C_TEXT, s->title);
+        char tag[16];
+        sec_short_status(s, tag, sizeof(tag));
+        if (s->ran && s->scored && s->score >= 0)
+            ui_text_right(SCR_BOT, &font_bold, SCR_W - 44, y, ui_score_color(s->score), tag);
+        if (s->ran)
+            ui_status_tag(SCR_BOT, SCR_W - 38, y + 2, s->status);
+    }
+    l->bar = res_scrollbar(l, n);
+    bot_footer("A:open B:back X:repair Y:plain START:save");
+    plat_snapshot("results");
 }
 
 void results_screen(const int *ids, int n, const char *title)
@@ -799,78 +942,47 @@ void results_screen(const int *ids, int n, const char *title)
     int sel = 0;
     bool redraw = true;
     bool plain = A.set.simple;
-    int row_of[SEC_COUNT];
+    res_list l;
+    memset(&l, 0, sizeof(l));
     wait_release();
     for (;;)
     {
-        if (redraw && plain)
-        {
-            draw_plain(ids, n, sel, row_of);
-            redraw = false;
-        }
         if (redraw)
         {
-            int fails = 0;
-            int overall = app_overall(&fails);
-            top_header();
-            top_identity(58);
-            draw_score_panel(SCR_TOP, 16, 92, 224, overall, A.basic ? "BASIC HEALTH SCORE" : "OVERALL HEALTH");
-            ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 150, C_DIM,
-                           overall >= 0 ? dm_verdict_hint(overall) : "No scored results yet");
-            if (fails)
-            {
-                char b[48];
-                snprintf(b, sizeof(b), "%d failed check%s found", fails, fails == 1 ? "" : "s");
-                ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 164, C_FAIL, b);
-            }
-            int fixes, tips;
-            repair_counts(&fixes, &tips);
-            if (fixes)
-            {
-                char b[48];
-                snprintf(b, sizeof(b), "X: Repair Mode (%d possible fix%s)", fixes, fixes == 1 ? "" : "es");
-                ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 178, C_ACC_L, b);
-            }
-            ui_clear(SCR_BOT, C_BG);
-            bot_title(title, "");
-            for (int i = 0; i < n && i < 10; i++)
-            {
-                const dm_section *s = &A.sec[ids[i]];
-                int y = 22 + i * 15;
-                if (i == sel)
-                    ui_round_rect(SCR_BOT, 2, y - 2, SCR_W - 4, 14, C_SEL);
-                ui_text(SCR_BOT, &font_small, 8, y, i == sel ? C_WHITE : C_TEXT, s->title);
-                char tag[16];
-                sec_short_status(s, tag, sizeof(tag));
-                if (s->ran && s->scored && s->score >= 0)
-                    ui_text_right(SCR_BOT, &font_bold, SCR_W - 40, y - 2, ui_score_color(s->score), tag);
-                if (s->ran)
-                    ui_status_tag(SCR_BOT, SCR_W - 34, y, s->status);
-            }
-            bot_footer("A:open B:back X:repair Y:plain START:save");
-            plat_snapshot("results");
+            if (plain)
+                draw_plain(ids, n, sel, &l);
+            else
+                draw_scores(ids, n, sel, title, &l);
             redraw = false;
         }
+        top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
         int old = sel;
+        bool open = in->down & K_A;
         if (in->repeat & K_DOWN)
             sel = (sel + 1) % n;
         if (in->repeat & K_UP)
             sel = (sel + n - 1) % n;
-        for (int i = 0; i < n && i < 10; i++)
-        {
-            int y = plain ? (row_of[i] >= 0 ? 21 + row_of[i] * 12 : -100) : 20 + i * 15;
-            if (hit(0, y, SCR_W, plain ? 12 : 15))
+        if (in->repeat & K_RIGHT)
+            sel = DM_MIN(sel + 10, n - 1);
+        if (in->repeat & K_LEFT)
+            sel = DM_MAX(sel - 10, 0);
+        if (l.bar && hit(SCR_W - 8, RES_Y0, 8, l.rows * l.row_h))
+            sel = (in->py - RES_Y0) * n / (l.rows * l.row_h); // the scroll bar
+        else
+            for (int i = l.first; i < n; i++)
             {
-                if (sel == i)
+                int row, fit = res_rows(&l, i, &row);
+                if (!fit)
+                    break;
+                if (hit(0, RES_Y0 + row * l.row_h, SCR_W, fit * l.row_h))
                 {
-                    view_section(&A.sec[ids[i]], NULL);
-                    redraw = true;
+                    open |= sel == i;
+                    sel = i;
+                    break;
                 }
-                sel = i;
             }
-        }
         if (in->down & K_Y)
         {
             // the choice is kept on the card for the next results
@@ -881,10 +993,11 @@ void results_screen(const int *ids, int n, const char *title)
         }
         if (sel != old)
             redraw = true;
-        if (in->down & K_A)
+        if (open)
         {
             view_section(&A.sec[ids[sel]], NULL);
             redraw = true;
+            continue;
         }
         if (in->down & K_START)
         {
@@ -908,30 +1021,31 @@ void results_screen(const int *ids, int n, const char *title)
 int quick_check_run(int *ids)
 {
     int n = 0;
+    A.quick_stopped = true; // until all are done. The one that was stopped is listed, as cancelled
     run_firmware();
     ids[n++] = SEC_FIRMWARE;
     run_power();
     ids[n++] = SEC_POWER;
-    if (!run_clock())
-        goto done;
     ids[n++] = SEC_CLOCK;
-    if (!run_memory(false))
-        goto done;
+    if (!run_clock())
+        return n;
     ids[n++] = SEC_MEMORY;
-    if (!run_storage(false))
-        goto done;
+    if (!run_memory(false))
+        return n;
     ids[n++] = SEC_STORAGE;
+    if (!run_storage(false))
+        return n;
     if (!A.basic)
     {
-        if (!run_nand(false))
-            goto done;
         ids[n++] = SEC_NAND;
+        if (!run_nand(false))
+            return n;
     }
     run_setup();
     ids[n++] = SEC_SETUP;
     run_slots();
     ids[n++] = SEC_SLOTS;
-done:
+    A.quick_stopped = false;
     return n;
 }
 
@@ -955,8 +1069,7 @@ void full_report(void)
                                "Run the thorough checks too?\n\nThorough mode walks every folder on the SD card and "
                                "verifies every installed title. It can take several minutes on a full card.",
                                "Thorough", "Normal");
-    uint64_t start = dm_time_us();
-    (void)start;
+    A.quick_stopped = false; // a stopped Full Report shows no results
     run_firmware();
     run_power();
     if (!run_clock())

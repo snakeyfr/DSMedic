@@ -11,35 +11,65 @@ dm_app A;
 // ---------------------------------------------------------------------------
 // common chrome
 
-// The clock and the battery in the top right corner of the header (read at
-// most once a second).
-static void status_bar(void)
+#define HEAD_H 52
+// The clock and the battery in the top right corner of the header.
+#define STAT_X 216 // right of the logo
+#define STAT_Y 4
+#define STAT_W (SCR_W - STAT_X)
+#define STAT_H 34
+static struct
 {
-    static uint64_t last_us;
-    static bool have;
-    static char clock[8];
-    static dm_battery b;
+    bool have;    // read at least once
+    uint64_t us;  // when
+    char clock[8];
+    dm_battery b;
+    bool shown;   // drawn by the last top_header()
+    uint32_t sum; // of the corner's pixels then
+} T;
+
+// Reads the clock and the battery, at most once a second. True when what they show changed.
+static bool status_read(void)
+{
     uint64_t now = dm_time_us();
-    if (!have || now - last_us >= 1000000)
-    {
-        have = true;
-        last_us = now;
-        clock[0] = 0;
-        dm_rtc_sample r;
-        dm_datetime d;
-        if (app_rtc_time(&r) && r.ok && dm_rtc_to_datetime(&r, &d))
-            snprintf(clock, sizeof(clock), "%02d:%02d", d.hour, d.min);
-        dm_battery_decode(plat_battery_raw(), A.hw.dsi_mode, &b);
-    }
-    if (b.valid)
+    if (T.have && now - T.us < 1000000)
+        return false;
+    char clock[8] = "";
+    dm_battery b;
+    dm_rtc_sample r;
+    dm_datetime d;
+    if (app_rtc_time(&r) && r.ok && dm_rtc_to_datetime(&r, &d))
+        snprintf(clock, sizeof(clock), "%02d:%02d", d.hour, d.min);
+    dm_battery_decode(plat_battery_raw(), A.hw.dsi_mode, &b);
+    bool changed = !T.have || strcmp(clock, T.clock) != 0 || b.valid != T.b.valid || b.bars != T.b.bars ||
+                   b.charging != T.b.charging;
+    T.have = true;
+    T.us = now;
+    dm_strlcpy(T.clock, clock, sizeof(T.clock));
+    T.b = b;
+    return changed;
+}
+
+static uint32_t status_sum(void)
+{
+    const uint16_t *fb = ui_fb(SCR_TOP);
+    uint32_t h = 2166136261u;
+    for (int y = STAT_Y; y < STAT_Y + STAT_H; y++)
+        for (int x = STAT_X; x < STAT_X + STAT_W; x++)
+            h = (h ^ fb[y * SCR_W + x]) * 16777619u;
+    return h;
+}
+
+static void status_draw(void)
+{
+    if (T.b.valid)
     {
         int x = SCR_W - 27, y = 9;
         ui_frame(SCR_TOP, x, y, 20, 10, C_TEXT);
         ui_rect(SCR_TOP, x + 20, y + 3, 2, 4, C_TEXT);
-        uint16_t c = b.bars >= 2 ? C_TEXT : (b.bars == 1 ? C_WARN : C_FAIL);
-        int w = b.bars <= 0 ? 2 : b.bars * 4;
+        uint16_t c = T.b.bars >= 2 ? C_TEXT : (T.b.bars == 1 ? C_WARN : C_FAIL);
+        int w = T.b.bars <= 0 ? 2 : T.b.bars * 4;
         ui_rect(SCR_TOP, x + 2, y + 2, w, 6, c);
-        if (b.charging)
+        if (T.b.charging)
         {
             // a small lightning bolt left of the battery
             ui_line(SCR_TOP, x - 3, y, x - 6, y + 5, C_WARN);
@@ -47,20 +77,47 @@ static void status_bar(void)
             ui_line(SCR_TOP, x - 2, y + 5, x - 5, y + 10, C_WARN);
         }
     }
-    if (clock[0])
-        ui_text(SCR_TOP, &font_small, SCR_W - 5 - (int)strlen(clock) * 6, 25, C_TEXT, clock);
+    if (T.clock[0])
+        ui_text(SCR_TOP, &font_small, SCR_W - 5 - (int)strlen(T.clock) * 6, 25, C_TEXT, T.clock);
+    T.shown = true;
+    T.sum = status_sum();
+}
+
+// The header's background, or a part of it.
+static void head_bg(int x, int y, int w, int h)
+{
+    uint16_t low = ui_mix(C_HEADER, C_BG, 128);
+    for (int j = y; j < y + h; j++)
+        ui_rect(SCR_TOP, x, j, w, 1, ui_mix(C_HEADER, low, j * 256 / (HEAD_H - 1)));
 }
 
 void top_header(void)
 {
     ui_clear(SCR_TOP, C_BG);
-    ui_gradient_v(SCR_TOP, 0, 0, SCR_W, 52, C_HEADER, ui_mix(C_HEADER, C_BG, 128));
+    head_bg(0, 0, SCR_W, HEAD_H);
     // the logo moves left to make room for the clock and the battery
     ui_image_draw(SCR_TOP, &img_logo, A.identified ? 4 : (SCR_W - img_logo.w) / 2, 4);
-    ui_hline(SCR_TOP, 0, 52, SCR_W, C_ACC_D);
-    ui_hline(SCR_TOP, 0, 53, SCR_W, C_ACC);
+    ui_hline(SCR_TOP, 0, HEAD_H, SCR_W, C_ACC_D);
+    ui_hline(SCR_TOP, 0, HEAD_H + 1, SCR_W, C_ACC);
+    T.shown = false;
     if (A.identified)
-        status_bar();
+    {
+        status_read();
+        status_draw();
+    }
+}
+
+void top_refresh(void)
+{
+    if (!T.shown || !status_read())
+        return;
+    if (status_sum() != T.sum)
+    {
+        T.shown = false; // another screen has taken the header's place
+        return;
+    }
+    head_bg(STAT_X, STAT_Y, STAT_W, STAT_H);
+    status_draw();
 }
 
 void top_identity(int y)
@@ -127,6 +184,7 @@ static struct
     uint64_t start_us;
     bool cancelled;
     bool locked; // repair in progress: B does nothing
+    bool net;    // the network is in use
     int spin;
 } W;
 
@@ -201,6 +259,7 @@ void work_begin(const char *title, const char *what)
 void work_begin_net(const char *title, const char *what)
 {
     work_start(title, what, false, "Using the network...", "Keep the console near your access point.");
+    W.net = true;
 }
 
 void work_begin_repair(const char *title, const char *what)
@@ -220,6 +279,8 @@ bool work_tick(int pct, const char *what)
     W.last_us = now;
     W.spin++;
     work_draw();
+    if (!W.locked && !W.net) // a repair and the network have the console to themselves
+        top_refresh();
     plat_frame();
     if ((plat_in()->down & K_B) && !W.locked)
         W.cancelled = true;
@@ -235,6 +296,10 @@ bool work_progress_cb(void *ctx, int pct, const char *what)
 void work_end(void)
 {
     wait_release();
+    // The result may be a message on the bottom screen: "Running..." and "Do
+    // not turn the console off" must not stay above it.
+    top_header();
+    top_identity(62);
 }
 
 // ---------------------------------------------------------------------------
@@ -332,6 +397,7 @@ bool app_warning(bool strong, const char *title, const char *risk, const char *o
     bool hinted = false;
     for (;;)
     {
+        top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
         bool lr = (in->held & (K_L | K_R)) == (K_L | K_R);
@@ -387,6 +453,7 @@ void msg_box(const char *title, const char *text)
     wait_release();
     for (;;)
     {
+        top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
         if (in->down)
@@ -412,6 +479,7 @@ bool ask_yes_no(const char *title, const char *text, const char *yes, const char
     wait_release();
     for (;;)
     {
+        top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
         if (in->down)
@@ -445,6 +513,7 @@ int ask_choice3(const char *title, const char *text, const char *a, const char *
     wait_release();
     for (;;)
     {
+        top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
         if (in->down)
@@ -547,13 +616,9 @@ void top_describe(const char *label, const char *desc, int sec)
         ui_hline(SCR_TOP, 12, y - 4, SCR_W - 24, C_LINE);
         int x = 14;
         x += ui_status_tag(SCR_TOP, x, y, s->status) + 4;
-        char b[64];
-        if (s->scored && s->score >= 0)
-            snprintf(b, sizeof(b), "%d/100 " G_BULLET " %s", s->score, s->summary);
-        else
-            snprintf(b, sizeof(b), "%s", s->summary);
-        ui_textn(SCR_TOP, &font_small, x, y, s->scored && s->score >= 0 ? ui_score_color(s->score) : C_DIM, b,
-                 (SCR_W - 14 - x) / 6);
+        // the summary starts with the score when there is one
+        ui_textn(SCR_TOP, &font_small, x, y, s->scored && s->score >= 0 ? ui_score_color(s->score) : C_DIM,
+                 s->summary, (SCR_W - 14 - x) / 6);
     }
 }
 
@@ -639,6 +704,7 @@ int menu_pick_ex(const char *title, const menu_item *items, int n, int *sel, voi
             plat_snapshot(title);
             redraw = false;
         }
+        top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
         if (in->down)

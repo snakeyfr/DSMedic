@@ -215,6 +215,7 @@ bool kbd_edit(const char *title, const char *prompt, char *buf, size_t cap)
             plat_snapshot("keyboard");
             dirty = 0;
         }
+        top_refresh();
         plat_frame();
         if (plat_quit_requested())
             return false;

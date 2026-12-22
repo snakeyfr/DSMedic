@@ -83,6 +83,9 @@ static struct
     long rtc_ppm;                // --rtc-drift PPM: the clock runs this much fast (+) or slow (-)
     int wifi_board;              // --wifi-board N: DSi firmware byte 1FDh (1 DWM-W015, 2 DWM-W024), -1 default
     int batt_sag;                // --battery-sag N: N bars fewer while the backlight is at full
+    int temp10;                  // --temp N: the touch controller measures N/10 degrees C (DS mode)
+    long io_us;                  // --io-us N: reading a sector of the NAND or card takes N microseconds
+    long cpu_us;                 // --cpu-us N: ...and every look at the time (25)
     bool fw_bad_crc;
     int battery_raw;
     // Repair Mode testing
@@ -140,14 +143,14 @@ static void die(const char *fmt, ...)
 }
 
 // ---------------------------------------------------------------------------
-// virtual time: every call costs 25 us of "CPU time", frames are 16.715 ms
+// virtual time: every call costs 25 us of "CPU time" (--cpu-us), frames are 16.715 ms
 
 #define FRAME_US 16715ull
 static uint64_t g_us, g_frame_us;
 
 uint64_t dm_time_us(void)
 {
-    g_us += 25;
+    g_us += (uint64_t)O.cpu_us;
     return g_us;
 }
 
@@ -818,7 +821,7 @@ static void usage(void)
         "[--builtin-server URL] [--builtin-key HEX] [--net-real] [--server-fail] [--server-status N] "
         "[--server-says TEXT] [--server-deleted N] [--server-outer N] [--server-forged] [--server-chunked] "
         "[--server-cut] [--fixes FILE] [--fixes-cut] [--dldi NAME IO FEATURES] "
-        "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--battery-sag N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
+        "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--battery-sag N] [--temp TENTHS] [--io-us N] [--cpu-us N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
         "[--corrupt-write N[:K]] [--cut-power N] [--fail-restore] [--rtc-reset] [--rtc-invalid] [--rtc-write-fail] "
         "[--fw-bad-copy] [--fw-write-fail] [--card-free-mb N] [--fault NAME]");
 }
@@ -843,6 +846,8 @@ void plat_init(int argc, char **argv)
     O.battery_raw = -1;
     O.card_free_mb = -1;
     O.wifi_board = -1;
+    O.temp10 = 315;
+    O.cpu_us = 25;
     for (int i = 1; i < argc; i++)
     {
         const char *a = argv[i];
@@ -915,6 +920,12 @@ void plat_init(int argc, char **argv)
         }
         else if (strcmp(a, "--battery-sag") == 0)
             O.batt_sag = atoi(NEXT());
+        else if (strcmp(a, "--temp") == 0)
+            O.temp10 = atoi(NEXT());
+        else if (strcmp(a, "--io-us") == 0)
+            O.io_us = strtol(NEXT(), NULL, 10);
+        else if (strcmp(a, "--cpu-us") == 0)
+            O.cpu_us = strtol(NEXT(), NULL, 10);
         else if (strcmp(a, "--rtc-drift") == 0)
             O.rtc_ppm = strtol(NEXT(), NULL, 10);
         else if (strcmp(a, "--wifi-board") == 0)
@@ -1238,7 +1249,7 @@ static void build_profile(void)
     else
     {
         g_a7.tsc_ok = 1;
-        g_a7.tsc_temp = 31 << 12 | 0x800; // 31.5 C
+        g_a7.tsc_temp = O.temp10 * 4096 / 10; // 20.12 fixed point
     }
     g_a7.jedec = prof_dsi_mode() || O.prof == P_DSI_DSMODE ? 0x204011 : 0x204012;
     g_a7.fw_ok = 1;
@@ -1486,6 +1497,7 @@ static bool img_read(void *ctx, uint32_t sector, uint32_t count, void *buf)
     img_t *im = ctx;
     if (!im->f || sector + count > im->sectors)
         return false;
+    g_us += (uint64_t)O.io_us * count;
     if (fseeko(im->f, (off_t)sector * 512, SEEK_SET) != 0)
         return false;
     return fread(buf, 512, count, im->f) == count;

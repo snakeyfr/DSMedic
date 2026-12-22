@@ -229,12 +229,7 @@ static void main_top(int idx)
         const dm_section *s = &A.sec[it->sec];
         int x = 14;
         x += ui_status_tag(SCR_TOP, x, 175, s->status) + 4;
-        char b[64];
-        if (s->scored && s->score >= 0)
-            snprintf(b, sizeof(b), "%d " G_BULLET " %s", s->score, s->summary);
-        else
-            snprintf(b, sizeof(b), "%s", s->summary);
-        ui_textn(SCR_TOP, &font_small, x, 175, C_DIM, b, (SCR_W - 14 - x) / 6);
+        ui_textn(SCR_TOP, &font_small, x, 175, C_DIM, s->summary, (SCR_W - 14 - x) / 6);
     }
 }
 
@@ -323,10 +318,7 @@ static void settings_menu(void)
         if (c < 0)
             return;
         if (c == 0)
-        {
-            A.privacy = !A.privacy;
-            A.info_built = false;
-        }
+            app_privacy(!A.privacy);
         else if (c == 1)
             A.thorough = !A.thorough;
         else if (c == 2)

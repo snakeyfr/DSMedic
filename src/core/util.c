@@ -63,6 +63,13 @@ void dm_fmt_mac(char *out, size_t outlen, const uint8_t mac[6], bool mask)
                  mac[5]);
 }
 
+void dm_fmt_tenths(char *out, size_t outlen, int32_t v10, bool plus)
+{
+    uint32_t a = v10 < 0 ? 0u - (uint32_t)v10 : (uint32_t)v10;
+    snprintf(out, outlen, "%s%lu.%lu", v10 < 0 ? "-" : plus ? "+" : "", (unsigned long)(a / 10),
+             (unsigned long)(a % 10));
+}
+
 void dm_utf16_to_ascii(char *out, size_t outlen, const uint8_t *utf16le, size_t nchars)
 {
     size_t o = 0;

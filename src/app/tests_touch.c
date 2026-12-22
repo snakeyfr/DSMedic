@@ -315,10 +315,10 @@ static bool touch_line(bool horizontal)
             else if (started && ++up >= 30)
                 break;
         }
-        dm_touch_line *l = horizontal ? &A.touch.hline : &A.touch.vline;
-        dm_touch_line_eval(g_pts, n, horizontal, l);
+        dm_touch_line l; // kept once the stroke is long enough: a short try leaves an earlier result alone
+        dm_touch_line_eval(g_pts, n, horizontal, &l);
         int need = horizontal ? 150 : 110;
-        if (l->length < need && attempt < 2)
+        if (l.length < need && attempt < 2)
         {
             top_status("Too short: draw along the whole line.", C_WARN);
             for (int f = 0; f < 60; f++)
@@ -326,13 +326,19 @@ static bool touch_line(bool horizontal)
             continue;
         }
         if (horizontal)
+        {
+            A.touch.hline = l;
             A.touch.have_hline = true;
+        }
         else
+        {
+            A.touch.vline = l;
             A.touch.have_vline = true;
+        }
         char b[64];
-        snprintf(b, sizeof(b), "Deviation %d.%02d px RMS, biggest gap %d px", l->rms_dev100 / 100, l->rms_dev100 % 100,
-                 l->max_gap);
-        top_status(b, l->max_gap > 20 ? C_WARN : C_PASS);
+        snprintf(b, sizeof(b), "Deviation %d.%02d px RMS, biggest gap %d px", l.rms_dev100 / 100, l.rms_dev100 % 100,
+                 l.max_gap);
+        top_status(b, l.max_gap > 20 ? C_WARN : C_PASS);
         for (int f = 0; f < 90; f++)
         {
             plat_frame();
@@ -356,7 +362,7 @@ static void paint_cell(int cx, int cy)
 
 static bool touch_paint(void)
 {
-    dm_touch_grid *g = &A.touch.grid;
+    dm_touch_grid grid, *g = &grid; // kept once finished: stopping with B leaves an earlier result alone
     memset(g, 0, sizeof(*g));
     touch_top("Paint the screen",
               "Scribble over the whole bottom screen until every square is filled. Squares that stay empty "
@@ -425,6 +431,7 @@ static bool touch_paint(void)
         if (complete_at && plat_frames() - complete_at > 45)
             break;
     }
+    A.touch.grid = grid;
     A.touch.have_grid = true;
     A.touch.edge_hits = ((edges >> 0) & 1) + ((edges >> 1) & 1) + ((edges >> 2) & 1) + ((edges >> 3) & 1);
     plat_snapshot("touch_paint");
@@ -592,7 +599,7 @@ void test_touch_menu(void)
         if (c < 0)
             return;
         uint64_t t0 = dm_time_us();
-        bool show = true;
+        bool show = true, half = false; // half: something was measured before the user stopped
         switch (c)
         {
         case 0:
@@ -605,7 +612,8 @@ void test_touch_menu(void)
             show = touch_jitter();
             break;
         case 3:
-            show = touch_line(true) && touch_line(false);
+            half = touch_line(true);
+            show = half && touch_line(false);
             break;
         case 4:
             show = touch_paint();
@@ -620,7 +628,7 @@ void test_touch_menu(void)
         default:
             break;
         }
-        if (c >= 1 && c <= 5 && show)
+        if (c >= 1 && c <= 5 && (show || half))
             touch_build_report((uint32_t)((dm_time_us() - t0) / 1000));
         if (show || c == 7)
         {

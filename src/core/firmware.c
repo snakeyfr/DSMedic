@@ -410,10 +410,12 @@ int dm_fw_calibration_quality(const dm_user_settings *u, char *why, size_t whyle
     return q;
 }
 
-static void fmt_ip(char *out, size_t n, const uint8_t ip[4])
+static void fmt_ip(char *out, size_t n, const uint8_t ip[4], bool hide)
 {
     if (ip[0] == 0 && ip[1] == 0 && ip[2] == 0 && ip[3] == 0)
         snprintf(out, n, "auto");
+    else if (hide)
+        snprintf(out, n, "(hidden)");
     else
         snprintf(out, n, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
 }
@@ -480,8 +482,7 @@ void dm_fw_check(const dm_fw_info *fi, dm_section *s)
     else if (fi->active >= 0)
     {
         sec_warn(s, 10, "One settings copy is damaged");
-        sec_note(s, "The console uses the good copy. Re-saving any");
-        sec_note(s, "setting in System Settings rewrites the bad one.");
+        sec_note(s, "The console uses the good copy. Re-saving any setting in System Settings rewrites the bad one.");
     }
     else
     {
@@ -672,8 +673,8 @@ void dm_fw_describe_wifi(const dm_fw_info *fi, dm_section *s, bool privacy)
             continue;
         }
         char ip[20], dns[20];
-        fmt_ip(ip, sizeof(ip), a->ip);
-        fmt_ip(dns, sizeof(dns), a->dns1);
+        fmt_ip(ip, sizeof(ip), a->ip, privacy);
+        fmt_ip(dns, sizeof(dns), a->dns1, privacy);
         sec_kv(s, a->crc_ok ? ST_NONE : ST_WARN, key, "\"%s\" %s", privacy ? "(hidden)" : a->ssid,
                a->extended ? wpa_name(a->security) : wep_name(a->wep_mode));
         sec_note(s, "IP %s DNS %s MTU %u%s", ip, dns, a->mtu ? a->mtu : 1500, a->crc_ok ? "" : " CRC BAD");

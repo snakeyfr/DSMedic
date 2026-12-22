@@ -82,4 +82,12 @@ const char *tt_path(const char *name); // build/testimg/<name>
 int tt_find(const dm_section *s, const char *needle);
 void tt_dump(const dm_section *s);
 
+// A progress callback that stops at its Nth call, as B does. "Done" comes after the work: nothing is left to stop.
+typedef struct
+{
+    int calls, stop_at;
+    bool stopped;
+} tt_stop;
+bool tt_stop_cb(void *ctx, int pct, const char *what);
+
 #endif

@@ -61,7 +61,7 @@ typedef struct
     dm_status st; // severity (ST_NONE for tools)
     int sec;      // section the problem came from, -1 = none
     int order;    // list group
-    char title[48];
+    char title[96];
     char problem[288];
     char plan[DM_FIX_TEXT + 7]; // repair: what DS Medic will do; tip: the advice
     char head[DM_FIX_TITLE];    // tip: the advice's title from the fixes list
@@ -470,9 +470,7 @@ static void build_tips(void)
             const dm_line *l = &sec->lines[i];
             if (l->kind != LN_TEXT || (l->status != ST_WARN && l->status != ST_FAIL) || covered(s, l->text))
                 continue;
-            char title[48];
-            snprintf(title, sizeof(title), "%s", l->text);
-            fx_item *it = fx_add(FX_TIP, (dm_status)l->status, s, title);
+            fx_item *it = fx_add(FX_TIP, (dm_status)l->status, s, l->text);
             size_t w = (size_t)snprintf(it->problem, sizeof(it->problem), "%s: %s.", sec->title, l->text);
             for (int j = i + 1; j < sec->nlines && sec->lines[j].kind == LN_NOTE && w < sizeof(it->problem); j++)
                 w += (size_t)snprintf(it->problem + w, sizeof(it->problem) - w, " %s", sec->lines[j].text);
@@ -724,7 +722,7 @@ static void fx_top(const fx_item *it)
     uint16_t gc;
     fx_glyph(it, &g, &gc);
     ui_text(SCR_TOP, &font_small, 12, 78, gc, g);
-    ui_textn(SCR_TOP, &font_bold, 22, 76, C_ACC_L, it->title, 36);
+    ui_text_fit(SCR_TOP, &font_bold, 22, 76, C_ACC_L, it->title, 36);
     const char *text = it->kind >= FX_DONE ? it->plan : it->problem; // done: what the repair did
     draw_preview(SCR_TOP, 12, 93, 38, 7, C_TEXT, text);
     const char *hint = it->kind < FX_REPAIR_END ? "A: see the repair"
@@ -759,9 +757,9 @@ static void fx_list_draw(int sel, int first)
         const char *title = it->title;
         if (it->kind == FX_DONE && strncmp(title, "Repaired: ", 10) == 0)
             title += 10; // the tick and DONE say it
-        ui_textn(SCR_BOT, &font_small, 16, y + 2, on ? C_WHITE : C_TEXT, title, 33);
         uint16_t tc;
         const char *tag = fx_tag(it, &tc);
+        ui_text_fit(SCR_BOT, &font_small, 16, y + 2, on ? C_WHITE : C_TEXT, title, 37 - (int)strlen(tag));
         if (tag[0])
             ui_text_right(SCR_BOT, &font_small, SCR_W - 10, y + 2, tc, tag);
     }
@@ -795,6 +793,7 @@ static int fx_pick(int *sel)
             plat_snapshot("repair list");
             redraw = false;
         }
+        top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
         int old = cur, choose = -1;
@@ -904,7 +903,7 @@ static void draw_detail(const fx_item *it, bool action, bool search)
     uint16_t gc;
     fx_glyph(it, &g, &gc);
     ui_text(SCR_TOP, &font_small, 12, 63, gc, g);
-    ui_textn(SCR_TOP, &font_bold, 22, 61, C_ACC_L, it->title, 36);
+    ui_text_fit(SCR_TOP, &font_bold, 22, 61, C_ACC_L, it->title, 36);
     // the safety note sits at the bottom of the panel, the problem fills the rest
     char sl[2][64];
     int ns, nl = detail_lines(it, sl, &ns);
@@ -975,6 +974,7 @@ static bool fx_detail(const fx_item *it)
     wait_release();
     for (;;)
     {
+        top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
         bool go = action && ((in->down & K_A) || (search ? hit(6, 146, 78, 28) : hit(14, 146, 108, 28)));
@@ -1788,6 +1788,7 @@ static bool clock_editor(int v[5], const char *note)
             plat_snapshot("clock editor");
             redraw = false;
         }
+        top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
         int delta = 0;
@@ -2116,7 +2117,7 @@ static void fx_open(fx_item *it)
     case FX_CARD_FSINFO:
     case FX_CARD_BACKUPBOOT:
     case FX_CARD_LOST:
-        if (warning_screen(false, k_card_risk))
+        if (power_ok() && warning_screen(false, k_card_risk))
             fx_run_fat(it);
         break;
     case FX_FW_USERCOPY:
@@ -2189,7 +2190,7 @@ void repair_offer(void)
     top_header();
     top_identity(58);
     ui_round_rect(SCR_TOP, 16, 96, SCR_W - 32, 60, C_PANEL);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 106, C_ACC_L, "Checks finished");
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 106, C_ACC_L, A.quick_stopped ? "Checks stopped" : "Checks finished");
     snprintf(t, sizeof(t), "%d problem%s Repair Mode can fix", fixes, fixes == 1 ? "" : "s");
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 126, C_TEXT, t);
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 138, C_DIM, "Nothing has been changed");

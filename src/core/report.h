@@ -42,6 +42,7 @@ typedef struct
     int weight;       // weight in the overall health score
     bool ran;
     bool scored;
+    bool skipped; // it ran, but checked nothing: stopped, or not possible here (after sec_finish)
     uint32_t run_ms;
     int n_pass, n_warn, n_fail;
     dm_line *lines;
@@ -60,6 +61,7 @@ void sec_head(dm_section *s, const char *fmt, ...) DM_PRINTF(2, 3);
 void sec_text(dm_section *s, const char *fmt, ...) DM_PRINTF(2, 3);
 void sec_note(dm_section *s, const char *fmt, ...) DM_PRINTF(2, 3);
 void sec_kv(dm_section *s, dm_status st, const char *key, const char *fmt, ...) DM_PRINTF(4, 5);
+void sec_set_kv(dm_section *s, const char *key, const char *fmt, ...) DM_PRINTF(3, 4); // a new value, if the key is there
 void sec_bar(dm_section *s, dm_status st, int percent, const char *fmt, ...) DM_PRINTF(4, 5);
 
 // Status lines that also adjust the score.
@@ -70,6 +72,10 @@ void sec_fail(dm_section *s, int penalty, const char *fmt, ...) DM_PRINTF(3, 4);
 void sec_skip(dm_section *s, const char *fmt, ...) DM_PRINTF(2, 3);
 void sec_penalty(dm_section *s, int penalty);
 void sec_unscored(dm_section *s); // section is informational only
+// A test of several parts was stopped by the user. What it found wrong so far
+// stays, with its score. Without that it has no result: the good parts say
+// nothing about the others.
+void sec_stopped(dm_section *s, const char *what);
 
 // Computes status/score/summary. Call once the module is done.
 void sec_finish(dm_section *s);

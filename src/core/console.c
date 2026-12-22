@@ -399,6 +399,8 @@ void dm_rtc_describe(const dm_hwinfo *hw, dm_section *s)
     int y, mo, d, wd, h, mi, se;
     bool ok;
     dm_rtc_decode_datetime(a7->rtc_dt, &y, &mo, &d, &wd, &h, &mi, &se, &ok);
+    if (!(a7->rtc_stat1 & 2) && (a7->rtc_dt[4] & 0x40)) // 12-hour mode: hour 0-11 + PM flag
+        h = h % 12 + 12;
     if (ok)
         sec_kv(s, ST_NONE, "RTC time", "%04d-%02d-%02d %s %02d:%02d:%02d", y, mo, d, dm_weekday_name(wd), h, mi, se);
     else
@@ -534,10 +536,23 @@ void dm_sdcard_describe(const dm_hwinfo *hw, dm_section *s, bool privacy)
     sec_kv(s, ST_NONE, "SD vendor", "%s (MID %02X, OEM \"%s\")", dm_sd_vendor(cid.mid), cid.mid, cid.oid);
     sec_kv(s, ST_NONE, "SD product", "%s rev %u.%u", cid.pnm, cid.prv >> 4, cid.prv & 15);
     sec_kv(s, ST_NONE, "SD made", "%02d/%04d", cid.month, cid.year);
-    if (!privacy)
+    if (privacy)
+        sec_kv(s, ST_NONE, "SD serial", "(hidden)");
+    else
         sec_kv(s, ST_NONE, "SD serial", "%08lX", (unsigned long)cid.psn);
     if (cid.mid == 0x00 || cid.mid == 0xFF)
         sec_note(s, "No manufacturer ID: typical of unbranded or counterfeit cards.");
+}
+
+void dm_sdcard_privacy(const dm_hwinfo *hw, dm_section *s, bool privacy)
+{
+    dm_sd_cid cid;
+    if (!hw->a7.sd_cid_ok || !dm_sd_cid_decode(hw->a7.sd_cid, &cid))
+        return;
+    if (privacy)
+        sec_set_kv(s, "SD serial", "(hidden)");
+    else
+        sec_set_kv(s, "SD serial", "%08lX", (unsigned long)cid.psn);
 }
 
 void dm_console_describe(const dm_hwinfo *hw, const dm_console *c, dm_section *s, bool privacy)

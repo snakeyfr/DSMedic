@@ -74,6 +74,42 @@ static void test_storage(void)
     free(st);
 }
 
+// B at any point of the card check stops it, also while the FAT copies are compared.
+static void test_storage_stopped(void)
+{
+    static dm_blockdev bd;
+    // fat32.img: big enough for several looks at B while counting and comparing
+    static const char *const k_img[] = { "fat32.img", "fat16.img" };
+    dm_storage *st = malloc(sizeof(dm_storage));
+    for (unsigned i = 0; i < DM_ARRAY_LEN(k_img); i++)
+    {
+        tt_img img;
+        if (!tt_img_open(&img, tt_path(k_img[i]), false))
+        {
+            CHECK(0);
+            continue;
+        }
+        tt_img_bd(&img, &bd);
+        tt_stop stop = { 0, 0, false };
+        dm_storage_opts o = { .count_free = true, .compare_fats = true, .chkdsk = true, .cb = tt_stop_cb, .ctx = &stop };
+        CHECK(dm_storage_analyze(st, &bd, &o));
+        CHECK_EQ(st->fatdiff, 0);
+        int steps = stop.calls;
+        CHECK(steps >= (i == 0 ? 10 : 3));
+        int in_compare = 0;
+        for (int k = 1; k <= steps; k++)
+        {
+            stop = (tt_stop){ 0, k, false };
+            bool done = dm_storage_analyze(st, &bd, &o);
+            CHECK_EQ(done, !stop.stopped);
+            in_compare += st->fatdiff == DM_FATCMP_STOPPED && st->usage_ok && !st->chk_ran;
+        }
+        CHECK(in_compare > 0);
+        tt_img_close(&img);
+    }
+    free(st);
+}
+
 static void test_bench_and_scan(void)
 {
     char path[256];
@@ -101,6 +137,18 @@ static void test_bench_and_scan(void)
     sec_free(&s);
     CHECK(!dm_bench_run("/nonexistent-dir/x/y.tmp", 64, NULL, NULL, &b));
     CHECK_STR(b.error, "cannot create test file");
+    CHECK(!b.cancelled);
+    // stopped with B while writing and while reading back: not a failure of the card
+    for (int k = 1; k <= 32; k++)
+    {
+        tt_stop stop = { 0, k, false };
+        CHECK(!dm_bench_run(path, 512, tt_stop_cb, &stop, &b));
+        CHECK(stop.stopped);
+        CHECK(b.cancelled);
+        CHECK(!b.ok);
+        CHECK_STR(b.error, "");
+        CHECK(access(path, F_OK) != 0);
+    }
     CHECK_STR(dm_speed_rating(2000, false), "Excellent");
     CHECK_STR(dm_speed_rating(100, true), "Slow");
 
@@ -198,6 +246,33 @@ static void test_battery(void)
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "Battery is worn out (~46% of new)"), ST_FAIL);
     sec_free(&s);
+    // the charger was plugged in during the test -> no result, and the report says why
+    char *plugged = (char *)malloc(sizeof(text));
+    snprintf(plugged, sizeof(text), "%s", text);
+    dm_battlog_format_sample(line, sizeof(line), 181 * 60, 15, true);
+    strcat(plugged, line);
+    CHECK(dm_battlog_parse(plugged, log));
+    dm_battlog_analyze(log, &h);
+    CHECK(!h.have_result);
+    CHECK(!h.complete);
+    CHECK_STR(h.basis, "the charger was plugged in");
+    sec_init(&s, "pw", "Battery", 10);
+    dm_power_check(&b, &h, &hw, &c, &s);
+    sec_finish(&s);
+    CHECK_EQ(tt_find(&s, "No runtime result yet"), ST_INFO);
+    CHECK(tt_find(&s, "Last test: the charger was plugged in.") >= 0);
+    CHECK(tt_find(&s, "No runtime test yet") < 0);
+    sec_free(&s);
+    free(plugged);
+    // never tested
+    dm_batt_health none;
+    memset(&none, 0, sizeof(none));
+    sec_init(&s, "pw", "Battery", 10);
+    dm_power_check(&b, &none, &hw, &c, &s);
+    sec_finish(&s);
+    CHECK_EQ(tt_find(&s, "No runtime test yet"), ST_INFO);
+    CHECK(tt_find(&s, "Last test") < 0);
+    sec_free(&s);
     // user stopped the test early -> no result
     strcat(text, "# end\n");
     CHECK(dm_battlog_parse(text, log));
@@ -206,7 +281,8 @@ static void test_battery(void)
     sec_init(&s, "pw", "Battery", 10);
     dm_power_check(&b, &h, &hw, &c, &s);
     sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "No runtime test yet"), ST_INFO);
+    CHECK_EQ(tt_find(&s, "No runtime result yet"), ST_INFO);
+    CHECK(tt_find(&s, "Last test: stopped early (partial result).") >= 0);
     CHECK_EQ(s.score, 100);
     sec_free(&s);
     free(log);
@@ -262,7 +338,48 @@ static void test_clock(void)
     dm_rtc_check(&a, NULL, 1797777005LL + 3600 * 5, 2026, &s); // console 5h behind UTC
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "Differs from UTC by 5h00 (time zone)"), ST_INFO);
+    CHECK_EQ(tt_find(&s, "Set the date"), -1);
     sec_free(&s);
+    // every difference that a time zone has, and what is no time zone (seconds the console is ahead of UTC)
+    static const struct
+    {
+        int32_t ahead;
+        const char *line;
+        bool zone;
+    } offs[] = {
+        { 100, "Within 100s of internet time", true },
+        { 3600 + 30, "Differs from UTC by 1h00 (time zone)", true },
+        { 3600 - 30, "Differs from UTC by 1h00 (time zone)", true }, // not "0h59"
+        { -5 * 3600 + 5, "Differs from UTC by 5h00 (time zone)", true },
+        { 5 * 3600 + 1800, "Differs from UTC by 5h30 (time zone)", true },
+        { 5 * 3600 + 2700, "Differs from UTC by 5h45 (time zone)", true },   // Nepal
+        { 12 * 3600 + 2700, "Differs from UTC by 12h45 (time zone)", true }, // Chatham Islands
+        { 14 * 3600, "Differs from UTC by 14h00 (time zone)", true },
+        { -12 * 3600, "Differs from UTC by 12h00 (time zone)", true },
+        { -(2 * 3600 + 1800), "Differs from UTC by 2h30 (time zone)", true },
+        { 3600 + 600, "Clock is at least 10 min off", false },
+        { 3600 + 180, "Clock is at least 3 min off", false },
+        { 5 * 3600 + 2700 + 180, "Clock is at least 3 min off", false },
+        { -(5 * 3600 + 2700), "Clock is at least 15 min off", false }, // nobody is 5:45 behind
+        { 15 * 3600, "Clock is at least 60 min off", false },
+        { -13 * 3600, "Clock is at least 60 min off", false },
+        { 20 * 3600, "Date is about 1 day off", false },
+        { 77 * 3600, "Date is about 3 days off", false }, // was: "77h00 (time zone)"
+        { -400 * 86400, "Date is about 400 days off", false },
+        { -26 * 365 * 86400, "Date is about 26 years off", false },
+    };
+    for (size_t i = 0; i < DM_ARRAY_LEN(offs); i++)
+    {
+        sec_init(&s, "rtc", "Clock", 10);
+        dm_rtc_check(&a, NULL, 1797777005LL - offs[i].ahead, 2026, &s);
+        sec_finish(&s);
+        if (tt_find(&s, offs[i].line) < 0)
+            tt_dump(&s);
+        CHECK(tt_find(&s, offs[i].line) >= 0);
+        CHECK_EQ(tt_find(&s, "Set the date and time in System Settings.") >= 0, !offs[i].zone);
+        CHECK_EQ(s.score, 100);
+        sec_free(&s);
+    }
     // 12-hour mode with PM flag
     dm_rtc_sample pm = { .ok = true, .stat1 = 0, .dt = { 0x26, 0x12, 0x20, 0, 0x40 | 0x02, 0x00, 0 } };
     dm_datetime d;
@@ -429,6 +546,33 @@ static void test_touch(void)
     CHECK_EQ(tt_find(&s, "Touch accuracy is good"), ST_PASS);
     CHECK_EQ(tt_find(&s, "never registered"), ST_WARN);
     CHECK_EQ(tt_find(&s, "px gap"), ST_WARN);
+    CHECK(tt_find(&s, "5.3 px (target 5)") >= 0);
+    sec_free(&s);
+
+    // every touch exactly on its target: there is no worst one ("target 0")
+    dm_touch_targets_init(&t);
+    for (int i = 0; i < 9; i++)
+    {
+        for (int k = 0; k < 10; k++)
+        {
+            pts[k].x = (int16_t)t.tx[i];
+            pts[k].y = (int16_t)t.ty[i];
+            pts[k].rawx = (uint16_t)(0x2DF + (t.tx[i] - 32) * 2652 / 192);
+            pts[k].rawy = (uint16_t)(0x32C + (t.ty[i] - 32) * 2491 / 128);
+        }
+        dm_touch_targets_set(&t, i, pts, 10);
+    }
+    dm_touch_results exact;
+    memset(&exact, 0, sizeof(exact));
+    exact.have_acc = true;
+    dm_touch_accuracy(&t, &us, &exact.acc);
+    CHECK_EQ(exact.acc.max_err10, 0);
+    sec_init(&s, "touch", "Touch", 10);
+    dm_touch_report(&exact, &us, &s);
+    sec_finish(&s);
+    CHECK_EQ(tt_find(&s, "Touch accuracy is excellent"), ST_PASS);
+    CHECK(tt_find(&s, "0.0 px") >= 0);
+    CHECK(tt_find(&s, "target 0") < 0);
     sec_free(&s);
 
     dm_touch_pressure p;
@@ -662,6 +806,23 @@ static void test_net(void)
     CHECK(tt_find(&s, "(hidden)") >= 0);
     CHECK_EQ(s.score, 100);
     sec_free(&s);
+    // privacy mode hides every address of the user's network, also the router's
+    static const uint8_t ip[4] = { 192, 168, 7, 23 }, gw[4] = { 192, 168, 7, 1 }, ns[4] = { 192, 168, 7, 2 };
+    memcpy(r.ip, ip, 4);
+    memcpy(r.gw, gw, 4);
+    memcpy(r.dns1, ns, 4);
+    for (int k = 0; k < 2; k++)
+    {
+        sec_init(&s, "net", "Network", 10);
+        dm_net_report(&r, &s, k == 0);
+        sec_finish(&s);
+        CHECK_EQ(tt_find(&s, "192.168.7.23") >= 0, k == 1);
+        CHECK_EQ(tt_find(&s, "192.168.7.1") >= 0, k == 1);
+        CHECK_EQ(tt_find(&s, "192.168.7.2") >= 0, k == 1);
+        CHECK(tt_find(&s, "Gateway") >= 0);
+        CHECK(tt_find(&s, "DNS server") >= 0);
+        sec_free(&s);
+    }
 
     // joined the access point, but DHCP never answered; signal not measured
     dm_net_result d;
@@ -722,6 +883,116 @@ static void test_net(void)
 }
 
 // ---------------------------------------------------------------- report
+// The one-line result of a check: a check that did not take place never says "Done".
+static void test_section_summary(void)
+{
+    dm_section s;
+    sec_init(&s, "nand", "NAND Health", 30);
+    sec_skip(&s, "Cancelled");
+    sec_unscored(&s);
+    sec_finish(&s);
+    CHECK_STR(s.summary, "Cancelled");
+    CHECK_EQ(s.score, -1);
+    CHECK(s.skipped);
+    sec_free(&s);
+
+    sec_init(&s, "speed", "Speed", 5);
+    sec_skip(&s, "Not possible on this card");
+    sec_note(&s, "why it is not possible");
+    sec_unscored(&s);
+    sec_finish(&s);
+    CHECK_STR(s.summary, "Not possible on this card");
+    CHECK(s.skipped);
+    sec_free(&s);
+
+    sec_init(&s, "sys", "System", 0); // only information
+    sec_kv(&s, ST_NONE, "Region", "USA");
+    sec_unscored(&s);
+    sec_finish(&s);
+    CHECK_STR(s.summary, "Done");
+    CHECK(!s.skipped);
+    sec_free(&s);
+
+    sec_init(&s, "input", "Buttons", 10); // one part skipped, the rest has a result
+    sec_skip(&s, "Lid switch not tested");
+    sec_info(&s, "12 of 12 buttons");
+    sec_unscored(&s);
+    sec_finish(&s);
+    CHECK_STR(s.summary, "Done");
+    sec_free(&s);
+
+    sec_init(&s, "sd", "SD", 20);
+    sec_skip(&s, "File system check cancelled");
+    sec_pass(&s, "Partition table OK");
+    sec_finish(&s);
+    CHECK_STR(s.summary, "100/100 EXCELLENT");
+    sec_free(&s);
+
+    // a longer reason than the field holds is cut, not written past its end
+    sec_init(&s, "x", "X", 0);
+    sec_skip(&s, "%s", "0123456789012345678901234567890123456789012345678901234567890123456789");
+    sec_unscored(&s);
+    sec_finish(&s);
+    CHECK_EQ(strlen(s.summary), sizeof(s.summary) - 1);
+    sec_free(&s);
+}
+
+// A test of several parts that the user stopped: a fault stays, a good part is no result.
+static void test_section_stopped(void)
+{
+    dm_section s;
+    sec_init(&s, "audio", "Audio", 4);
+    sec_head(&s, "Speakers");
+    sec_pass(&s, "Left speaker works");
+    sec_stopped(&s, "Audio test stopped early");
+    sec_finish(&s);
+    CHECK_EQ(s.status, ST_INFO);
+    CHECK_EQ(s.score, -1);
+    CHECK_EQ(s.n_pass, 0);
+    CHECK(s.skipped);
+    CHECK_STR(s.summary, "Audio test stopped early");
+    CHECK(tt_find(&s, "Left speaker works") < 0);
+
+    sec_clear(&s); // run again: a result like any other
+    sec_pass(&s, "Left speaker works");
+    sec_finish(&s);
+    CHECK_EQ(s.score, 100);
+    CHECK(!s.skipped);
+
+    sec_clear(&s);
+    sec_fail(&s, 25, "Left speaker: no sound reported");
+    sec_stopped(&s, "Audio test stopped early");
+    sec_finish(&s);
+    CHECK_EQ(s.status, ST_FAIL);
+    CHECK_EQ(s.score, 69);
+    CHECK(!s.skipped);
+    CHECK_EQ(tt_find(&s, "Left speaker: no sound reported"), ST_FAIL);
+    CHECK_EQ(tt_find(&s, "Audio test stopped early"), ST_SKIP);
+    sec_free(&s);
+}
+
+static void test_section_set_kv(void)
+{
+    dm_section s;
+    sec_init(&s, "a", "A", 0);
+    sec_kv(&s, ST_NONE, "Serial", "TW1234567890");
+    sec_kv(&s, ST_PASS, "Serial no.", "other");
+    sec_text(&s, "Serial: not a value");
+    sec_set_kv(&s, "Serial", "%s", "(hidden)");
+    CHECK_STR(s.lines[0].text, "Serial: (hidden)");
+    CHECK_EQ(s.lines[0].keylen, 6);
+    CHECK_EQ(s.lines[0].kind, LN_KV);
+    CHECK_STR(s.lines[1].text, "Serial no.: other");
+    CHECK_EQ(s.lines[1].status, ST_PASS);
+    CHECK_STR(s.lines[2].text, "Serial: not a value");
+    sec_set_kv(&s, "Serial", "%s%d", "a much longer value than the first one was, ", 42);
+    CHECK_STR(s.lines[0].text, "Serial: a much longer value than the first one was, 42");
+    sec_set_kv(&s, "Region", "USA"); // not there: nothing is added
+    CHECK_EQ(s.nlines, 3);
+    CHECK(tt_find(&s, "Region") < 0);
+    sec_free(&s);
+}
+
 static void test_report_file(void)
 {
     dm_section a, b, c;
@@ -773,7 +1044,8 @@ static void test_report_file(void)
 }
 
 const tt_case module_tests[] = {
-    TT_CASE(test_storage), TT_CASE(test_bench_and_scan), TT_CASE(test_battery), TT_CASE(test_clock),
+    TT_CASE(test_storage), TT_CASE(test_storage_stopped), TT_CASE(test_bench_and_scan), TT_CASE(test_battery), TT_CASE(test_clock),
     TT_CASE(test_memtest), TT_CASE(test_touch),          TT_CASE(test_headers), TT_CASE(test_setup),
-    TT_CASE(test_net),     TT_CASE(test_report_file),    { NULL, NULL },
+    TT_CASE(test_net),     TT_CASE(test_section_summary), TT_CASE(test_section_stopped),
+    TT_CASE(test_section_set_kv), TT_CASE(test_report_file), { NULL, NULL },
 };

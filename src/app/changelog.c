@@ -14,6 +14,22 @@ typedef struct
 } cl_version;
 
 static const char *const k_v131[] = {
+    "Fixed: a check stopped with B could still give a result, and a wrong one. The NAND check could call healthy "
+    "titles missing or damaged, the speed test and the cameras counted as failed, and the memory and audio tests as "
+    "passed. A stopped Quick Health Check says that it was stopped.",
+    "B stops more: the NAND check also in the middle of a large title, and the Battery Health Test while it waits for "
+    "you to unplug the charger. A touch test you stop leaves your earlier result alone.",
+    "The clock and the battery at the top of the screen keep up while a menu, a question or a message waits.",
+    "Fixed: with more than ten checks in a list of results, the last ones were off the screen. The list scrolls now, "
+    "also with the stylus.",
+    "Privacy mode hides the addresses of your router and DNS server too. Turned on again, it also hides what is "
+    "already in the results, so a report saved after that has no serial numbers or Wi-Fi names. What DS Medic sends "
+    "never had Wi-Fi names in it.",
+    "After a Network Test, the Clock check says how far off your clock is. A clock that was some minutes or days off "
+    "could pass as set to another time zone.",
+    "Card repairs ask for the charger when the battery is almost empty, as NAND repairs do.",
+    "Smaller fixes: A in the camera test before there was a picture, texts that were cut off, temperatures below "
+    "zero, the clock page with a 12-hour clock, and what DS Medic says when a report could not be saved on the card.",
     "Updates count now: when Check for Updates has installed a new version, DS Medic tells its server the version "
     "and the edition, for the download counter on its website and GitHub page. Nothing about your console is sent.",
     NULL,
@@ -156,10 +172,11 @@ void whats_new_startup(void)
     if (!updated)
         return;
     msg_box("What's new in " DM_VERSION_STR,
-            had_server ? G_BULLET " Updates count now: when an update was installed, DS Medic tells its server the new "
-                                  "version and edition, for the download counter on its website.\n" G_BULLET
-                                  " Nothing about your console is sent.\n\nEverything else is as it was. The full list "
-                                  "is in What's New / Changelog in the menu."
+            had_server ? G_BULLET " A check stopped with B no longer gives a wrong result.\n" G_BULLET
+                                  " The clock and the battery keep up.\n" G_BULLET
+                                  " Long lists of results scroll.\n" G_BULLET " Privacy mode hides more.\n" G_BULLET
+                                  " An installed update is counted: only its version and edition are sent.\n\n"
+                                  "The full list is in What's New / Changelog in the menu."
                        : G_BULLET " DS Medic has its own server now: updates, tools, fixes and feedback just work.\n"
                          G_BULLET " What you send is encrypted, and only sent when you say so.\n" G_BULLET
                          " Settings > Diagnostics: where your data goes, and Delete my data.\n" G_BULLET

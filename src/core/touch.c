@@ -283,7 +283,11 @@ void dm_touch_report(const dm_touch_results *t, const dm_user_settings *us, dm_s
         const dm_touch_acc *a = &t->acc;
         sec_head(s, "Accuracy (%d targets)", a->measured);
         sec_kv(s, ST_NONE, "Average error", "%d.%d px", a->mean_err10 / 10, a->mean_err10 % 10);
-        sec_kv(s, ST_NONE, "Worst error", "%d.%d px (target %d)", a->max_err10 / 10, a->max_err10 % 10, a->worst + 1);
+        if (a->worst >= 0)
+            sec_kv(s, ST_NONE, "Worst error", "%d.%d px (target %d)", a->max_err10 / 10, a->max_err10 % 10,
+                   a->worst + 1);
+        else // every touch was exact: there is no worst target
+            sec_kv(s, ST_NONE, "Worst error", "%d.%d px", a->max_err10 / 10, a->max_err10 % 10);
         if (a->max_err10 <= 50)
             sec_pass(s, "Touch accuracy is excellent");
         else if (a->max_err10 <= 100)
@@ -296,8 +300,7 @@ void dm_touch_report(const dm_touch_results *t, const dm_user_settings *us, dm_s
         else
         {
             sec_fail(s, 25, "Touch is inaccurate (up to %d px)", a->max_err10 / 10);
-            sec_note(s, "Recalibrate; if it stays off, the digitizer or");
-            sec_note(s, "its ribbon cable may be damaged.");
+            sec_note(s, "Recalibrate; if it stays off, the digitizer or its ribbon cable may be damaged.");
         }
         if (a->fit_ok)
         {

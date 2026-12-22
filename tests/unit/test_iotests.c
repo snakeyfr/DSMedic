@@ -231,6 +231,34 @@ static void test_mic(void)
     CHECK_EQ(tt_find(&s, "Very weak response to sound"), ST_WARN);
     sec_free(&s);
 
+    // a little quieter than the background: the sign must stay ("-0.4", not "0.4")
+    dm_mic_result less = { .started = true, .quiet_rms = 1000, .quiet_peak = 4000, .loud_rms = 955, .loud_peak = 4000 };
+    CHECK_EQ(dm_db20_10(955, 1000), -4);
+    sec_init(&s, "audio", "Audio", 4);
+    dm_mic_report(&less, &s);
+    sec_finish(&s);
+    CHECK(tt_find(&s, "-0.4 dB above the quiet level") >= 0);
+    CHECK_EQ(tt_find(&s, "Very weak response to sound (-0.4 dB)"), ST_WARN);
+    sec_free(&s);
+
+    // numbers with one decimal
+    static const struct
+    {
+        int32_t v;
+        bool plus;
+        const char *want;
+    } tenths[] = {
+        { 0, false, "0.0" },     { 0, true, "+0.0" },    { 5, false, "0.5" },   { 3, true, "+0.3" },
+        { -5, false, "-0.5" },   { -5, true, "-0.5" },   { -15, false, "-1.5" }, { 123, false, "12.3" },
+        { -400, true, "-40.0" }, { 400, true, "+40.0" }, { INT32_MIN, false, "-214748364.8" },
+    };
+    for (size_t i = 0; i < DM_ARRAY_LEN(tenths); i++)
+    {
+        char t[24];
+        dm_fmt_tenths(t, sizeof(t), tenths[i].v, tenths[i].plus);
+        CHECK_STR(t, tenths[i].want);
+    }
+
     // noisy background (loose connector)
     dm_mic_result noisy = { .started = true, .quiet_rms = 3000, .quiet_peak = 32000, .loud_rms = 9000, .loud_peak = 32767 };
     sec_init(&s, "audio", "Audio", 4);

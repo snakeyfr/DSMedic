@@ -148,6 +148,7 @@ void dm_battlog_analyze(const dm_battlog *log, dm_batt_health *h)
         if (log->s[i].charging)
         {
             end = i;
+            dm_strlcpy(h->basis, "the charger was plugged in", sizeof(h->basis));
             break;
         }
         if (log->s[i].level <= 3)
@@ -254,15 +255,14 @@ void dm_power_check(const dm_battery *b, const dm_batt_health *h, const dm_hwinf
             sec_fail(s, 25, "Battery is worn out (~%d%% of new)", h->health_pct);
             sec_note(s, "A new battery will restore runtime.");
         }
-        sec_note(s, "Estimate only: based on DS Medic's runtime");
-        sec_note(s, "test vs. Nintendo's published battery life.");
+        sec_note(s, "Estimate only: based on DS Medic's runtime test vs. Nintendo's published battery life.");
     }
     else
     {
-        sec_info(s, "No runtime test yet");
-        sec_note(s, "Run Battery & Power > Battery runtime test");
-        sec_note(s, "from a full charge to estimate its capacity.");
-        if (h && h->basis[0])
-            sec_note(s, "Last test: %s", h->basis);
+        bool tried = h && h->basis[0];
+        sec_info(s, "%s", tried ? "No runtime result yet" : "No runtime test yet");
+        if (tried)
+            sec_note(s, "Last test: %s.", h->basis);
+        sec_note(s, "Run Battery & Power > Battery runtime test from a full charge to estimate its capacity.");
     }
 }

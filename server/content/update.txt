@@ -7,19 +7,24 @@
 [update]
 version = 1.3.1
 date    = 2026-12-22
-notes   = Updates count now: once one is installed, its version and edition go to the download counter
-notes   = Nothing about your console is sent for that
-notes   = Everything else is as it was in 1.3.0
+notes   = Fixed: a check stopped with B could give a wrong result (NAND, speed, cameras and more)
+notes   = The clock and the battery at the top keep up, and long lists of results scroll
+notes   = Privacy mode hides more, also in results that are already there
+notes   = After a Network Test, the Clock check says how far off your clock is
+notes   = A touch test you stop leaves your earlier result alone
+notes   = Card repairs ask for the charger when the battery is almost empty
+notes   = Smaller fixes: texts that were cut off, temperatures below zero and more
+notes   = An installed update is counted now: only its version and edition are sent
 [file]
 edition = twl
 file    = 1.3.1/DSMedic_TWL.nds
-size    = 711680
-sha1    = 2780629bec09d1a9aae6e6fcf614e647beb412d0
+size    = 716800
+sha1    = 321a3667a466447c4e5d6a639d144ebaaf3b7240
 [file]
 edition = flashcart
 file    = 1.3.1/DSMedic_Flashcart.nds
-size    = 711680
-sha1    = ec97550dcc5655c3baa97083bca4ff7f2377b6b5
+size    = 716800
+sha1    = 914f19d7d600200743104f1ad3c14f5c204e15bd
 
 [update]
 version = 1.3.0

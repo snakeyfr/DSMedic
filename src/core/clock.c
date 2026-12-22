@@ -164,12 +164,28 @@ void dm_rtc_check(const dm_rtc_sample *a, const dm_rtc_sample *b, int64_t net_un
             sec_pass(s, "Within %llds of internet time (UTC)", am);
         else
         {
-            // The DS clock is local time; whole-hour offsets are time zones.
-            long long rem = am % 1800;
-            if (rem < 120 || rem > 1680)
-                sec_info(s, "Differs from UTC by %lldh%02lld (time zone)", am / 3600, (am % 3600) / 60);
+            // The console's clock shows local time, so a difference that some
+            // time zone has is no error: -12 to +14 hours in steps of 30
+            // minutes, and the zones at +5:45, +8:45, +12:45 and +13:45.
+            long long q = (am + 450) / 900, dist = am - q * 900; // from the nearest quarter of an hour
+            dist = dist < 0 ? -dist : dist;
+            bool range = q <= (off < 0 ? 48 : 56);
+            bool zone = q % 2 == 0 || (off > 0 && (q == 23 || q == 35 || q == 51 || q == 55));
+            if (range && zone && dist < 120)
+                sec_info(s, "Differs from UTC by %lldh%02lld (time zone)", q / 4, q % 4 * 15);
             else
-                sec_info(s, "Clock is off by %lld min vs internet time", am / 60);
+            {
+                // The zone isn't known, so this is how far the clock is from the nearest one.
+                long long least = !range ? am - (off < 0 ? 43200 : 50400) : zone ? dist : 900 - dist;
+                long long days = (am + 43200) / 86400;
+                if (least < 7200)
+                    sec_info(s, "Clock is at least %lld min off (internet time)", least / 60);
+                else if (days < 730)
+                    sec_info(s, "Date is about %lld day%s off (internet time)", days, days == 1 ? "" : "s");
+                else
+                    sec_info(s, "Date is about %lld years off (internet time)", (days + 182) / 365);
+                sec_note(s, "Set the date and time in System Settings.");
+            }
         }
     }
 }

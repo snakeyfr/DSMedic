@@ -227,9 +227,10 @@ void dm_stability_report(const dm_stability *r, dm_section *s)
                r->charging ? " (charging)" : "");
     if (r->temp_ok)
     {
-        int32_t a0 = r->temp0 < 0 ? -r->temp0 : r->temp0, a1 = r->temp1 < 0 ? -r->temp1 : r->temp1;
-        sec_kv(s, ST_NONE, "Temperature", "%s%ld.%ld C at the start, %s%ld.%ld C at the end", r->temp0 < 0 ? "-" : "",
-               (long)(a0 / 10), (long)(a0 % 10), r->temp1 < 0 ? "-" : "", (long)(a1 / 10), (long)(a1 % 10));
+        char a[16], b[16];
+        dm_fmt_tenths(a, sizeof(a), r->temp0, false);
+        dm_fmt_tenths(b, sizeof(b), r->temp1, false);
+        sec_kv(s, ST_NONE, "Temperature", "%s C at the start, %s C at the end", a, b);
     }
     if (r->errors == 0)
         sec_pass(s, "No errors under full load");

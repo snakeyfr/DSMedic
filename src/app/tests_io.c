@@ -344,11 +344,14 @@ static bool show_patterns(void)
             k_patterns[i].fn(SCR_BOT);
             if (label)
             {
-                ui_round_rect(SCR_BOT, 8, 150, 240, 34, C_PANEL);
-                char b[48];
+                char b[48], look[2][64];
+                int nl = ui_wrap(k_patterns[i].look, 38, look, 2);
+                int y = 161 - nl * 11;
+                ui_round_rect(SCR_BOT, 8, y, 240, 184 - y, C_PANEL);
                 snprintf(b, sizeof(b), "%d/%d  %s", i + 1, NPAT, k_patterns[i].name);
-                ui_text(SCR_BOT, &font_bold, 14, 152, C_ACC_L, b);
-                ui_textn(SCR_BOT, &font_small, 14, 168, C_TEXT, k_patterns[i].look, 38);
+                ui_text(SCR_BOT, &font_bold, 14, y + 2, C_ACC_L, b);
+                for (int k = 0; k < nl; k++)
+                    ui_text(SCR_BOT, &font_small, 14, y + 18 + k * 11, C_TEXT, look[k]);
             }
             plat_snapshot(k_patterns[i].name);
             redraw = false;
@@ -356,8 +359,8 @@ static bool show_patterns(void)
         }
         plat_frame();
         const plat_input *in = plat_in();
-        // the label hides after 2 s so the whole screen can be inspected
-        if (label && plat_frames() - shown_at > 120)
+        // the label hides after 3 s so the whole screen can be inspected
+        if (label && plat_frames() - shown_at > 180)
         {
             label = false;
             redraw = true;
@@ -499,7 +502,7 @@ static void display_run(void)
     if (backlight_test(&ok, &nl))
     {
         if (ok)
-            sec_pass(s, "Backlight responds to all %d settings", nl);
+            sec_pass(s, nl == 2 ? "Backlight responds to both settings" : "Backlight responds to all %d settings", nl);
         else
         {
             sec_warn(s, 15, "Backlight did not respond to every setting");
@@ -701,11 +704,7 @@ static void audio_run(void)
             dm_mic_report(&m, s);
     }
     if (stopped)
-    {
-        sec_skip(s, "Audio test stopped early");
-        if (s->n_pass + s->n_fail + s->n_warn == 0)
-            sec_unscored(s);
-    }
+        sec_stopped(s, "Audio test stopped early");
     sec_end(s);
 }
 
@@ -725,6 +724,8 @@ void test_audio(void)
 // ===========================================================================
 // Cameras (DSi mode)
 
+// Shows one camera until A is pressed. Returns false when the user stopped with
+// B: then there is no result (r->tested is false).
 static bool camera_preview(int which, dm_cam_result *r)
 {
     memset(r, 0, sizeof(*r));
@@ -739,7 +740,7 @@ static bool camera_preview(int which, dm_cam_result *r)
     ui_text(SCR_BOT, &font_small, 8, 30, C_TEXT, "The live picture is on the top screen.");
     ui_text(SCR_BOT, &font_small, 8, 42, C_TEXT, which ? "Point it at something bright."
                                                        : "It should show your face.");
-    bot_button(60, 120, 136, 30, "A: Looks good / next", true);
+    bot_button(60, 120, 136, 30, "A: Looks good / next", false);
     bot_footer("A: continue  B: stop");
     ui_clear(SCR_TOP, C_BLACK);
     ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 90, C_ACC_L, "Starting camera...");
@@ -748,7 +749,7 @@ static bool camera_preview(int which, dm_cam_result *r)
     uint64_t t0 = dm_time_us();
     uint64_t first = 0, last = 0;
     int frames = 0;
-    bool stop = false;
+    bool ready = false; // A counts once the picture has been there for a second
     for (int f = 0;; f++)
     {
         if (plat_cam_poll(fb))
@@ -763,12 +764,17 @@ static bool camera_preview(int which, dm_cam_result *r)
         }
         plat_frame();
         const plat_input *in = plat_in();
-        if ((in->down & K_A) || hit(60, 120, 136, 30))
+        if (ready && ((in->down & K_A) || hit(60, 120, 136, 30)))
             break;
         if (in->down & K_B)
         {
-            stop = true;
-            break;
+            r->tested = false;
+            return false;
+        }
+        if (!ready && frames > 0 && dm_time_us() - first >= 1000000)
+        {
+            ready = true;
+            bot_button(60, 120, 136, 30, "A: Looks good / next", true);
         }
         // no picture after 4 s: give up on this camera
         if (frames == 0 && dm_time_us() - t0 > 4000000)
@@ -790,8 +796,6 @@ static bool camera_preview(int which, dm_cam_result *r)
     if (frames > 0)
         dm_cam_frame_stats(fb, SCR_W, SCR_H, r);
     plat_snapshot(which ? "camera_outer" : "camera_inner");
-    if (stop)
-        return false;
     if (frames > 0)
     {
         char q[96];
@@ -824,12 +828,12 @@ static void cameras_run(void)
         sec_end(s);
         return;
     }
-    bool go = camera_preview(0, &in);
-    if (go)
-        camera_preview(1, &out);
+    bool finished = camera_preview(0, &in) && camera_preview(1, &out);
     plat_cam_stop();
     wait_release();
     dm_cam_report(&in, &out, s);
+    if (!finished)
+        sec_stopped(s, "Camera test stopped early");
     sec_end(s);
 }
 

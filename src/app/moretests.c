@@ -274,6 +274,7 @@ static void stab_run(void)
         }
         if (frame++ % 20 == 0)
             stab_draw(&r, (uint32_t)((want - el + 999999) / 1000000), (int)(el * 100 / want));
+        top_refresh();
         plat_frame();
         if (plat_in()->down & K_B)
         {

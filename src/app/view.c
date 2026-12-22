@@ -278,9 +278,14 @@ static void draw_bottom(dm_section *const *secs, int n, int idx, bool can_rerun)
     {
         const dm_section *p = secs[(idx + n - 1) % n];
         const dm_section *q = secs[(idx + 1) % n];
-        snprintf(line, sizeof(line), G_LEFT " L: %.14s", p->title);
+        // both titles share a line of 40 characters: a long one gets what the other leaves
+        int a = (int)strlen(p->title), b = (int)strlen(q->title), room = 40 - 10 - 1;
+        char t[1][64];
+        ui_wrap_clip(p->title, DM_MAX(room / 2, room - b), t, 1);
+        snprintf(line, sizeof(line), G_LEFT " L: %.40s", t[0]);
         ui_text(SCR_BOT, &font_small, 6, 121, C_DIM, line);
-        snprintf(line, sizeof(line), "R: %.14s " G_RIGHT, q->title);
+        ui_wrap_clip(q->title, DM_MAX(room / 2, room - a), t, 1);
+        snprintf(line, sizeof(line), "R: %.40s " G_RIGHT, t[0]);
         ui_text_right(SCR_BOT, &font_small, SCR_W - 6, 121, C_DIM, line);
     }
     bot_button(6, 138, 56, 34, G_UP " Up", false);

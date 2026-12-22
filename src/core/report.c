@@ -28,6 +28,7 @@ void sec_clear(dm_section *s)
     s->score = 100;
     s->scored = true;
     s->ran = false;
+    s->skipped = false;
     s->n_pass = s->n_warn = s->n_fail = 0;
     s->summary[0] = '\0';
     s->run_ms = 0;
@@ -123,6 +124,33 @@ void sec_kv(dm_section *s, dm_status st, const char *key, const char *fmt, ...)
         s->lines[s->nlines - 1].keylen = (uint8_t)DM_CLAMP(klen, 0, 255);
 }
 
+void sec_set_kv(dm_section *s, const char *key, const char *fmt, ...)
+{
+    size_t klen = strlen(key);
+    for (int i = 0; i < s->nlines; i++)
+    {
+        dm_line *l = &s->lines[i];
+        if (l->kind != LN_KV || l->keylen != klen || strncmp(l->text, key, klen) != 0)
+            continue;
+        char vbuf[224];
+        va_list ap;
+        va_start(ap, fmt);
+        vsnprintf(vbuf, sizeof(vbuf), fmt, ap);
+        va_end(ap);
+        size_t len = klen + 2 + strlen(vbuf) + 1;
+        char *t = (char *)malloc(len);
+        if (t == NULL)
+        {
+            memset(l->text + klen + 2, '*', strlen(l->text + klen + 2)); // no memory: the old value must not stay
+            return;
+        }
+        snprintf(t, len, "%s: %s", key, vbuf);
+        free(l->text);
+        l->text = t;
+        return;
+    }
+}
+
 void sec_bar(dm_section *s, dm_status st, int percent, const char *fmt, ...)
 {
     va_list ap;
@@ -140,6 +168,16 @@ void sec_penalty(dm_section *s, int penalty)
 void sec_unscored(dm_section *s)
 {
     s->scored = false;
+}
+
+void sec_stopped(dm_section *s, const char *what)
+{
+    if (s->n_warn + s->n_fail == 0)
+    {
+        sec_clear(s);
+        sec_unscored(s);
+    }
+    sec_skip(s, "%s", what);
 }
 
 void sec_pass(dm_section *s, const char *fmt, ...)
@@ -188,9 +226,15 @@ void sec_finish(dm_section *s)
 {
     s->ran = true;
     dm_status worst = ST_NONE;
+    const char *skipped = NULL; // the first "skipped" line, if nothing else has a result
+    bool result = false;
     for (int i = 0; i < s->nlines; i++)
     {
         dm_status st = (dm_status)s->lines[i].status;
+        if (st == ST_SKIP && !skipped)
+            skipped = s->lines[i].text;
+        else if (st != ST_SKIP && st != ST_NONE)
+            result = true;
         if (st == ST_FAIL)
             worst = ST_FAIL;
         else if (st == ST_WARN && worst != ST_FAIL)
@@ -201,6 +245,7 @@ void sec_finish(dm_section *s)
             worst = ST_INFO;
     }
     s->status = worst == ST_NONE ? ST_INFO : worst;
+    s->skipped = skipped && !result;
     if (!s->scored)
     {
         s->score = -1;
@@ -223,6 +268,8 @@ void sec_finish(dm_section *s)
             snprintf(s->summary, sizeof(s->summary), "%d problem(s)", s->n_fail);
         else if (s->n_warn)
             snprintf(s->summary, sizeof(s->summary), "%d warning(s)", s->n_warn);
+        else if (s->skipped)
+            dm_strlcpy(s->summary, skipped, sizeof(s->summary)); // "Cancelled", "Not possible on this card"
         else
             snprintf(s->summary, sizeof(s->summary), "Done");
     }

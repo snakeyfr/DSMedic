@@ -217,7 +217,7 @@ class Script:
         self.menu("report").until("ask Generate Full Report").press("A" if thorough else "B")
         if exists:
             self.until("ask3 Report already exists", 400000).press(exists)
-        self.until("msg Report saved", 400000).press("A")
+        self.until("msg Report saved", 400000).shot("full_report_saved").press("A")
         if offer:
             self.until("ask Problems found").press(offer)
         self.until("results").shot("full_report_results")
@@ -269,7 +269,7 @@ class Script:
             if i == 5:
                 self.until("Colour bars").shot("display_bars")
             if i == 7:
-                self.until("Checkerboard").wait(130).shot("display_checker")  # label hidden after 2 s
+                self.until("Checkerboard").wait(190).shot("display_checker")  # label hidden after 3 s
             if i == 8:
                 self.until("Edges & grid").shot("display_grid")
         for a in answers:
@@ -289,9 +289,9 @@ class Script:
         return self.press("B")
 
     def cameras(self):
-        self.menu("cameras").until("camera_inner_start").wait(40).shot("camera_inner").press("A")
+        self.menu("cameras").until("camera_inner_start").wait(80).shot("camera_inner").press("A")
         self.until("ask Inner camera").press("A")
-        self.until("camera_outer_start").wait(40).shot("camera_outer").press("A")
+        self.until("camera_outer_start").wait(80).shot("camera_outer").press("A")
         self.until("ask Outer camera").press("A")
         return self.until("camera").shot("camera_report").press("B")
 
@@ -474,7 +474,7 @@ class Checker:
         lines = open(p).read().splitlines() if os.path.exists(p) else []
         for l in lines[:6]:
             self.ok(False, "text drawn correctly: " + l.replace("\t", " | "))
-        return self.ok(not lines, "no text cut off at the screen edges or drawn with missing glyphs" +
+        return self.ok(not lines, "no text cut off, drawn with missing glyphs or drawn over other text" +
                        (f" ({len(lines)} cases)" if lines else ""))
 
     def card_text(self, rel, pattern, present=True, count=None):
@@ -558,6 +558,15 @@ def png_rows(path):
     return w, h, [r[1:] for r in rows]
 
 
+def shot_area(c, name, x0, y0, x1, y1):
+    """The pixels of an area of shot `name`: rows 0..191 are the top screen, 198..389 the bottom one (None: no shot)."""
+    fn = next((s for s in c.r.screens if re.search(r"^\d+_" + re.escape(name) + r"\.png$", s)), None)
+    if not fn:
+        return None
+    rows = png_rows(os.path.join(c.r.dir, fn))[2]
+    return [row[3 * x0:3 * x1] for row in rows[y0:y1]]
+
+
 def accent_hue(path, y0=0, y1=192):
     """The mean hue (degrees) of the strongly coloured pixels in rows y0..y1-1 (the top screen by
     default), or None when there are too few."""
@@ -592,6 +601,7 @@ def _(s):
     s.boot().quick_check().save_report()
     s.press("A").until("firmware").shot("result_firmware").press("B")  # open the first result
     s.until("results").press("B")
+    s.until("DS Medic").press("DOWN").press("DOWN").press("DOWN").press("DOWN").shot("menu_nand")
     s.sysinfo()
     s.full_report(exists="A")
     s.simple("about", "msg About DS Medic", "about")
@@ -627,6 +637,11 @@ def _check(c):
     c.sec_text("Software", r"DSi System Menu \.+ 1\.4\.5U$")
     for n in ["quick_results", "report_saved", "sysinfo_console", "sysinfo_regs", "sysinfo_soft", "about"]:
         c.screen(n)
+    c.shot_text("full_report_saved", r"Report saved")
+    c.shot_text("full_report_saved", r"Running diagnostics", present=False)     # the checks are done
+    c.shot_text("menu_nand", r"NAND Health Reads the whole .* PASS 100/100 EXCELLENT DS Medic 5/")   # the score once
+    c.shot_text("sysinfo_cpu", r"R: Firmware & User ")
+    c.shot_text("sysinfo_wifi", r"L: Firmware & User ")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -699,6 +714,11 @@ def _check(c):
               "display_bars", "backlight", "mic_loud", "camera_inner", "camera_outer", "wifi_scan", "network_report",
               "speed_report", "nand_report"]:
         c.screen(n)
+    # the whole hint is on the pattern, and the label goes away by itself
+    c.shot_text("display_bars", r"Eight clean bars: white, yellow, cyan, green, magenta, red, blue, black\.")
+    c.shot_text("display_grid", r"The white border must touch every edge\. Lines should be straight\.")
+    label = shot_area(c, "display_checker", 8, 192 + 6 + 136, 248, 192 + 6 + 184)   # on the bottom screen
+    c.ok(label is not None and set(b"".join(label)) == {0, 255}, "shot display_checker shows only the pattern")
     # the colours are the user's choice, so the instructions name none
     c.shot_text("touch_accuracy", r"Dots: where the touches landed\. Lines show the error from each target")
     c.shot_text("touch_accuracy", r"\bpink\b", present=False)
@@ -1086,7 +1106,7 @@ def _check(c):
     c.status("power", "PASS", "INFO")
     c.text(r"only report high/low")
     c.status("display", "PASS")
-    c.text(r"Backlight responds to all 2 settings")
+    c.text(r"Backlight responds to both settings")
     c.status("touch", "PASS")
     c.not_ran("nand")
 
@@ -2022,6 +2042,41 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
+# D2b -----------------------------------------------------------------------
+@scenario("twl_diag_ids_shown", "twl", "dsi", card_twl,
+          settings=f"diagnostics=on\r\nask_after_tests=off\r\nserver={SERVER}\r\n",
+          desc="Privacy mode off, a Wi-Fi scan, the network test and every System Info page, then a report is sent: "
+               "the screen shows names and addresses, the report holds none")
+def _(s):
+    s.boot().menu("settings").until("Settings").press("A").until("Settings").press("B")   # privacy mode off
+    s.simple("nand", "nand").simple("storage", "storage").simple("firmware", "firmware")
+    s.wifi_scan()
+    s.network()
+    s.sysinfo()
+    s.menu("diag").until("ask Send Diagnostics").press("A")
+    s.until("msg Diagnostics sent", 20000).press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("wifi_report", r"HomeNet .* Neighbour5G")
+    c.shot_text("network_report", r"Connected to HomeNet .* 192\.168\.1\.50 .* 192\.168\.1\.1")
+    req = uploads(c.r.dir)
+    c.ok(len(req) == 1, f"one report sent (got {len(req)})")
+    for head, body in req[:1]:
+        check_post(c, head, body)
+        j = check_payload(c, body, "report", serial="TW1234567890", sysver="1.4.5U", trigger="menu")
+        text = body.decode("utf-8", "replace")
+        for name in ("HomeNet-Guest", "PrinterSetup"):
+            c.ok(name not in text, f"report: holds no {name}")
+        ids = {r.get("id") for r in j.get("results", [])} if isinstance(j, dict) else set()
+        c.ok({"wifi", "net"} <= ids or {"wifi", "network"} <= ids, f"report holds the Wi-Fi results ({sorted(ids)})")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
 # D3 ------------------------------------------------------------------------
 @scenario("twl_diag_server_down", "twl", "dsi", card_twl,
           settings=f"diagnostics=on\r\nask_after_tests=on\r\nserver={SERVER}\r\n", args=["--server-fail"],
@@ -2160,7 +2215,7 @@ def _check(c):
     c.shot_text("whats_new", r"DS Medic has its own server now")
     c.shot_text("whats_new", r"What's New / Changelog in the menu")
     c.shot_text("changelog", r"Version " + re.escape(VERSION) + r", this one")
-    c.shot_text("changelog", r"Upload info\?")
+    c.shot_text("changelog", r"Fixed: a check stopped with B could still give a result, and a wrong one")
     c.shot_text("changelog_2", r"Version 1\.0\.0 \(December 2026\)")
     st = settings_of(c)
     c.ok("last_version=" + VERSION in st, f"settings.ini: last_version={VERSION}")
@@ -2182,8 +2237,8 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"Updates count now")
-    c.shot_text("whats_new", r"Nothing about your console is sent")
+    c.shot_text("whats_new", r"A check stopped with B no longer gives a wrong result")
+    c.shot_text("whats_new", r"An installed update is counted: only its version and edition are sent")
     c.shot_text("whats_new", r"What's New / Changelog in the menu")
     c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
 
@@ -4196,6 +4251,437 @@ def _check(c):
         c.ok((j.get("feedback") or {}).get("text") == "Works well on my DSpico", "the text as typed")
         c.ok(set(j.get("device") or {}) == {"model", "system_version", "mode", "flashcart"}, "no device ID or serial")
         no_private(c, json.dumps(j), "feedback")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# The small things put right in 1.3.1
+
+
+STATUS = (216, 0, 256, 54)   # the clock and the battery in the header
+HEADER = (0, 0, 256, 54)
+
+
+def same_area(c, a, b, area, same=True, what="header"):
+    """The area looks the same in shots a and b (same=False: it does not)."""
+    pa, pb = shot_area(c, a, *area), shot_area(c, b, *area)
+    c.ok(pa is not None and pb is not None and (pa == pb) == same,
+         f"{what} in shot {b} {'is the same as' if same else 'differs from'} the one in {a}")
+
+
+# F1 ------------------------------------------------------------------------
+@scenario("twl_results_scroll", "twl", "dsi", card_twl_damaged,
+          desc="A Full Report with more than ten checks: both views of the results scroll, with the keys, a tap on a "
+               "row and the scroll bar")
+def _(s):
+    s.boot().touch_all().display().wifi_scan()
+    s.network()
+    s.menu("report").until("ask Generate Full Report").press("B").until("msg Report saved", 400000).press("A")
+    s.until("results").shot("list_top")
+    s.press("UP").until("results").shot("list_end")                   # above the first is the last
+    s.press("A").until("slots").press("B").until("results").shot("list_back")
+    s.tap(100, 21 + 0 * 15 + 7).until("results").shot("list_tapped")  # a tap selects the row that is on screen...
+    s.tap(100, 21 + 0 * 15 + 7).until("storage").press("B")           # ...and a second one opens it
+    s.until("results").tap(253, 23).until("results").shot("list_bar")  # the scroll bar's top
+    s.press("Y").until("results simple").shot("plain_top")
+    s.press("UP").until("results simple").shot("plain_end")
+    s.press("A").until("slots").press("B").until("results simple")
+    s.press("LEFT").until("results simple").shot("plain_left").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("list_top", r"Full Report 1/12 100 NAND Health ")
+    c.shot_text("list_top", r"Slot-1 / Slot-2", present=False)      # below the window
+    for shot in ("list_end", "list_back"):                          # also after opening a check and coming back
+        c.shot_text(shot, r"Full Report 12/12 90 Storage / SD Card .* 60 Setup Check FAIL Slot-1 / Slot-2 ")
+        c.shot_text(shot, r"NAND Health", present=False)
+    c.shot_text("list_tapped", r"Full Report 3/12 90 Storage / SD Card ")   # the row on the screen, not row 1 of the list
+    c.shot_text("list_bar", r"Full Report 1/12 100 NAND Health ")
+    c.shot_text("plain_top", r"In plain words 1/12 Internal memory ")
+    c.shot_text("plain_top", r"Game card slots", present=False)
+    c.shot_text("plain_end", r"In plain words 12/12 System settings .* Homebrew setup .* Fix the setup Game card slots ")
+    c.shot_text("plain_left", r"In plain words 2/12 System settings ")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F2 ------------------------------------------------------------------------
+@scenario("twl_status_bar", "twl", "dsi", card_twl,
+          desc="The clock and the battery in the header keep up while a menu, a question or a message waits")
+def _(s):
+    s.boot().shot("menu_start").wait(3700).shot("menu_later")
+    s.add("charger on").wait(70).shot("menu_charging")
+    s.press("DOWN").until("DS Medic").press("UP").until("DS Medic").shot("menu_drawn_again")
+    s.add("charger off").wait(70).shot("menu_unplugged")
+    s.menu("about").until("msg About DS Medic").shot("msg_start").wait(3700).shot("msg_later").press("A")
+    s.menu("exit").until("ask Exit").shot("ask_start").wait(3700).shot("ask_later").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    for shot, t in (("menu_start", "10:00"), ("menu_later", "10:01"), ("msg_start", "10:01"), ("msg_later", "10:02"),
+                    ("ask_start", "10:02"), ("ask_later", "10:03")):
+        c.shot_text(shot, r"^ ?" + t)
+    same_area(c, "menu_later", "menu_charging", STATUS, same=False, what="battery")
+    same_area(c, "menu_later", "menu_unplugged", HEADER)
+    # what is drawn on its own looks exactly like a header drawn whole, and nothing else on the screen changes
+    same_area(c, "menu_charging", "menu_drawn_again", HEADER)
+    for a, b in (("menu_start", "menu_later"), ("menu_later", "menu_charging"), ("msg_start", "msg_later"),
+                 ("ask_start", "ask_later")):
+        same_area(c, a, b, (0, 0, 216, 192), what="the screen left of the corner")
+        same_area(c, a, b, (216, 54, 256, 192), what="the screen below the corner")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F3 ------------------------------------------------------------------------
+@scenario("twl_privacy_switch", "twl", "dsi", card_twl,
+          desc="IDs shown while the checks run, then hidden again: nothing private stays in the results or goes into "
+               "a report; shown once more they are back")
+def _(s):
+    s.boot().menu("settings").until("Settings").press("A").until("Settings").press("B")   # privacy mode off
+    s.simple("nand", "nand")
+    s.simple("storage", "storage", "storage_shown")
+    s.wifi_scan()
+    s.network()
+    s.menu("settings").until("Settings").press("A").until("Settings").shot("settings_on").press("B")   # on again
+    s.menu("report").until("ask Generate Full Report").press("B").until("msg Report saved", 400000).press("A")
+    s.until("results").press("B")
+    s.menu("settings").until("Settings").press("A").until("Settings").press("B")   # off once more
+    s.sysinfo()
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("settings_on", r"Privacy mode: ON")
+    c.report_saved()
+    check_privacy(c, masked=True)
+    c.text(r"HomeNet|CoffeeShop|192\.168\.|TW1234567890|SD serial \.+ [0-9A-F]{8}", "report", present=False)
+    c.text(r"SD serial \.+ \(hidden\)", "report")
+    c.text(r"IP address \.+ \(hidden\)", "report")
+    c.text(r"Wi-Fi radio works: 7 network", "report")      # the results themselves stay
+    c.text(r"Internet: FULL", "report")
+    c.sec_text("Storage / SD Card", r"SD serial \.+ 12345678")
+    c.sec_text("Wi-Fi Scan", r"Strongest \.+ HomeNet")
+    c.sec_text("Network", r"IP address \.+ 192\.168\.1\.50")
+    c.sec_text("Network", r"Gateway \.+ 192\.168\.1\.1")
+    c.sec_text("NAND", r"Serial \.+ TW1234567890")
+    c.sec_text("Storage", r"SD serial \.+ 12345678")
+    c.sec_text("Wi-Fi", r"MAC address \.+ 00:09:BF:12:34:56")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F4 ------------------------------------------------------------------------
+@scenario("twl_nand_check_stopped", "twl", "dsi", card_twl, nand="dsinand_unl.img", args=["--io-us", "2000"],
+          desc="A second NAND check stopped with B among the titles: it says so, instead of calling the titles it did "
+               "not get to damaged, and the Setup Check and System Info don't use it")
+def _(s):
+    s.boot().menu("nand").until("nand", 200000).shot("nand_first").press("X").until("work").press("B")
+    s.until("nand", 200000).shot("nand_stopped").press("B")
+    s.simple("setup", "setup", "setup_after")
+    s.sysinfo()
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("nand_first", r"Unlaunch installed \(1\.8\)")
+    c.shot_text("nand_first", r"1 installed, 1 OK, 0 damaged")
+    c.shot_text("nand_stopped", r"INFO - Cancelled")
+    c.shot_text("nand_stopped", r"/100|missing|damaged| Done ", present=False)
+    c.status("nand", "INFO", summary=r"^Cancelled$")
+    c.sec_text("NAND Health", r"Cancelled")
+    c.shot_text("setup_after", r"not installed", present=False)
+    c.sec_text("Setup Check", r"Unlaunch is|Unlaunch not", present=False)          # unknown: nothing is claimed
+    c.shot_text("sysinfo_nand", r"Run NAND Health for partitions")
+    c.sec_text("NAND", r"twln free|Unlaunch", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F4b -----------------------------------------------------------------------
+@scenario("twl_checks_stopped", "twl", "dsi", card_twl, sd="fat32.img", args=["--io-us", "2000", "--cpu-us", "20000"],
+          desc="The SD card check, the speed test and the memory test stopped with B: they say so, with no score and "
+               "no fault, and nothing takes them for finished")
+def _(s):
+    s.boot().menu("storage").until("storage", 200000).shot("storage_first").press("X").until("work").press("B")
+    s.until("storage", 200000).shot("storage_stopped").press("B")
+    s.menu("speed").until("work").press("B").until("DS Medic", 200000).shot("menu_speed")   # straight back to the menu
+    s.menu("memory").until("work").press("B").until("DS Medic", 200000)
+    s.sysinfo()
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("storage_first", r"File system is FAT32")
+    c.shot_text("storage_stopped", r"INFO - Cancelled")
+    c.shot_text("storage_stopped", r"/100|POOR", present=False)
+    c.shot_text("menu_speed", r"Storage Speed Test .*INFO Cancelled")
+    for sec in ("storage", "speed", "memory"):
+        c.status(sec, "INFO", summary=r"^Cancelled$")
+    c.text(r"Speed test failed", present=False)
+    c.sec_text("CPU & Memory", r"Last RAM test", present=False)
+    c.shot_text("sysinfo_storage", r"Run Storage / SD Card for partition")
+    c.file("DSMedic/speedtest.tmp", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F4c -----------------------------------------------------------------------
+@scenario("twl_quick_stopped", "twl", "dsi", card_twl,
+          desc="The Quick Check stopped with B: both views say so and list the check that was stopped as not done, "
+               "without a word on the console as a whole; run to its end, everything is as usual")
+def _(s):
+    s.boot().menu("quick").until("work").press("B").until("results", 200000).shot("stopped").press("Y")
+    s.until("results simple").shot("stopped_plain").press("Y").until("results").press("B").until("DS Medic")
+    s.quick_check(shot="finished").press("Y").until("results simple").shot("finished_plain").press("Y")
+    s.until("results").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("stopped", r"HEALTH SO FAR .* Stopped early: not every check was done")
+    c.shot_text("stopped", r"great shape|OVERALL HEALTH", present=False)
+    c.shot_text("stopped", r"Clock \(RTC\) .*INFO")
+    c.shot_text("stopped", r"Memory Test|NAND Health", present=False)
+    c.shot_text("stopped_plain", r"Stopped early\. No problems found so far\.")
+    c.shot_text("stopped_plain", r"Clock . Not run")
+    c.shot_text("stopped_plain", r"great shape", present=False)
+    c.shot_text("finished", r"OVERALL HEALTH .* great shape")
+    c.shot_text("finished_plain", r"Stopped early|Not run", present=False)
+    c.status("clock", "PASS", min_score=100)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F4d -----------------------------------------------------------------------
+@scenario("twl_camera_stopped", "twl", "dsi", card_twl,
+          desc="The camera test stopped with B before the first picture, then in the second camera, then after a bad "
+               "picture: no made-up fault and no good marks, but the fault that was seen stays. A before the first "
+               "picture does nothing")
+def _(s):
+    s.boot().menu("cameras").until("camera_inner_start").press("B").until("camera").shot("at_once").press("X")
+    s.until("camera_inner_start").press("A").wait(90).shot("inner").press("A").until("ask Inner camera").press("A")
+    s.until("camera_outer_start").wait(20).press("B").until("camera").shot("in_the_second").press("X")
+    s.until("camera_inner_start").wait(80).press("A").until("ask Inner camera").press("B")
+    s.until("camera_outer_start").wait(20).press("B").until("camera").shot("after_a_fault").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    for shot in ("at_once", "in_the_second"):
+        c.shot_text(shot, r"INFO - Camera test stopped early")
+        c.shot_text(shot, r"No picture|slow frame rate|black|/100|0 passed .* [1-9]\d* (warnings|failed)", present=False)
+    c.shot_text("inner", r"Camera Test Inner camera .* fps")
+    c.shot_text("after_a_fault", r"You reported a bad picture")
+    c.shot_text("after_a_fault", r"Outer camera - Not tested - Camera test stopped early")
+    c.status("camera", "FAIL", max_score=69)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F4e -----------------------------------------------------------------------
+@scenario("twl_audio_stopped", "twl", "dsi", card_twl,
+          desc="The audio test stopped with B after one good speaker: no 100/100 for the rest. After a silent speaker: "
+               "that fault stays")
+def _(s):
+    s.boot().menu("audio").until("ask Audio test").press("A").until("ask Left speaker").press("A")
+    s.until("Right speaker").press("B").until("audio").shot("after_one").press("X")
+    s.until("ask Audio test").press("A").until("ask Left speaker").press("B")
+    s.until("Right speaker").press("B").until("audio").shot("after_a_fault").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("after_one", r"INFO - Audio test stopped early")
+    c.shot_text("after_one", r"/100|EXCELLENT|1 passed", present=False)
+    c.shot_text("after_a_fault", r"Left speaker: no sound reported")
+    c.shot_text("after_a_fault", r"- Audio test stopped early")
+    c.status("audio", "FAIL", max_score=69)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F4f -----------------------------------------------------------------------
+@scenario("twl_wifi_stopped", "twl", "dsi", card_twl,
+          desc="A second Wi-Fi scan stopped with B: its half list is not System Info's \"Last scan\"")
+def _(s):
+    s.boot().wifi_scan().sysinfo()
+    s.menu("wifi").until("wifi_scanning").wait(30).press("B").until("wifi").shot("stopped").press("B")
+    s.sysinfo(shots=False)
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("sysinfo_wifi", r"Last scan .*7 network\(s\)")
+    c.shot_text("stopped", r"INFO - Scan cancelled")
+    c.status("wifi", "INFO", summary=r"^Scan cancelled$")
+    c.sec_text("Wi-Fi", r"Last scan", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F5 ------------------------------------------------------------------------
+@scenario("pico_ds_cold", "pico", "dslite", card_pico, basic=True, args=["--temp", "-5"],
+          desc="A cold DS Lite: a temperature just below zero keeps its minus sign")
+def _(s):
+    s.boot().menu("power").until("Battery & Power").press("A").until("power").shot("power").press("B")
+    s.until("Battery & Power").press("B").sysinfo()
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("power", r"Temperature -0\.5 .C")
+    c.sec_text("Battery & Power", r"Temperature \.+ -0\.5 .C")
+    c.sec_text("Power", r"Temperature \.+ -0\.5 .C")
+    c.text(r"Temperature \.+ 0\.5", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F6 ------------------------------------------------------------------------
+@scenario("twl_battery_stopped", "twl", "dsi", card_twl,
+          desc="Battery Health Test: B stops it while it waits for the charger to be unplugged; while it looks for "
+               "the charger B skips that step only")
+def _(s):
+    s.boot().add("charger on").menu("battery").until("ask Battery Health Test").press("A")
+    s.until("ask Battery Health Test").press("A").until("Waiting for unplugging").shot("unplug_wait").press("B")
+    s.until("DS Medic").shot("stopped")
+    s.add("charger off").menu("battery").until("ask Battery Health Test").press("A")
+    s.until("1/4").until("ask Charger test", 20000).press("A").until("Waiting for the charger").press("B")
+    s.until("msg Battery health", 3000).shot("bh_verdict").press("A")
+    s.until("power").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("unplug_wait", r"Waiting for the charger to be unplugged")
+    c.shot_text("unplug_wait", r"B: stop")
+    c.shot_text("stopped", r"DS Medic 4/")                 # back in the menu, no verdict
+    c.shot_text("bh_verdict", r"Battery health")
+    c.text(r"charger was not|did not see the charger|charger is not seen", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F7 ------------------------------------------------------------------------
+@scenario("twl_repair_low_battery", "twl", "dsi", card_twl, writable=True, args=["--battery", "0x01"],
+          prep=lambda ctx: card_faults(ctx, ["dirty"]),
+          desc="An almost empty battery: a card repair asks for the charger first, as a NAND repair does")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    s.press("A").until("repair detail").press("A").until("msg Battery too low").shot("too_low").press("A")
+    s.until("repair list").press("B").until("results").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("too_low", r"Connect the charger")
+    c.shot_text("too_low", r"Nothing was changed")
+    c.image_unchanged("sd")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F8 ------------------------------------------------------------------------
+def outbox_blocked(ctx):
+    """Something else is called DSMedic/outbox: no report can be saved there."""
+    os.makedirs(os.path.join(ctx["card"], "DSMedic"), exist_ok=True)
+    with open(os.path.join(ctx["card"], "DSMedic", "outbox"), "w") as f:
+        f.write("not a folder")
+
+
+@scenario("pico_report_not_kept", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_ON,
+          args=BUILTIN + ["--wifi-fail"], prep=outbox_blocked,
+          desc="A report that could neither be sent nor saved on the card: the message says so")
+def _(s):
+    s.boot().diag_button().until("ask3 Send Diagnostics").press("Y").until("ask Send Diagnostics").press("A")
+    s.until("msg Not sent", 5000).shot("not_sent").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("not_sent", r"This report was not sent, and it could not be saved on the card")
+    c.shot_text("not_sent", r"will be sent the next time", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F9 ------------------------------------------------------------------------
+@scenario("twl_touch_redone", "twl", "dsi", card_twl,
+          desc="Touch tests done again but stopped with B, or with a stroke that is too short, leave the earlier "
+               "results alone; a first line stays when the second one is not drawn")
+def _(s):
+    at = [0]                                    # the selected row
+
+    def item(row):
+        s.until("Touch Screen")
+        for _i in range(abs(row - at[0])):
+            s.press("DOWN" if row > at[0] else "UP")
+        at[0] = row
+        return s.press("A")
+
+    def results(shot):
+        item(7).until("touch").shot(shot).press("B")
+
+    s.boot().menu("touch")
+    item(3).until("touch_hline").add("drag 16 96 240 96 40").until("touch_vline").press("B")
+    results("only_horizontal")
+    item(3).until("touch_hline").add("drag 16 96 240 96 40").press("A")
+    s.until("touch_vline").add("drag 128 12 128 180 40").press("A").until("touch").shot("both_lines").press("B")
+    item(3).until("touch_hline").add("drag 16 100 60 100 6").wait(120).press("B")
+    results("lines_kept")
+    item(4).until("touch_paint_start").add("scribble").until("touch").shot("painted").press("B")
+    item(4).until("touch_paint_start").add("drag 16 96 60 96 10").press("B")
+    results("paint_kept")
+    # another test makes the report again: what was stopped must not have changed what it is made of
+    item(2).until("touch_jitter").tap(128, 96, 200).until("touch_jitter_result").press("A")
+    s.until("touch").press("DOWN", 30).shot("made_again").press("B")
+    return s.until("Touch Screen").press("B").exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("only_horizontal", r"Horizontal line \(\d+ samples\)")
+    c.shot_text("only_horizontal", r"Vertical line", present=False)
+    for shot in ("both_lines", "lines_kept", "painted", "paint_kept"):
+        c.shot_text(shot, r"Horizontal line \(\d+ samples\).*Vertical line \(\d+ samples\)")
+        c.shot_text(shot, r"wavy|dead strip|dead zone", present=False)
+    c.screen("made_again")
+    c.sec_text("Touch Screen", r"192 of 192 cells")
+    c.sec_text("Touch Screen", r"Every area of the screen responds")
+    c.sec_text("Touch Screen", r"Horizontal line \(\d+ samples\)[^[]*Length \.+ 224 px")
+    c.sec_text("Touch Screen", r"Vertical line \(\d+ samples\)[^[]*Length \.+ 168 px")
 
 
 SCENARIOS[-1]["check"] = _check

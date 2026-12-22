@@ -44,12 +44,16 @@ const char *dm_plain_word(dm_status st)
     }
 }
 
-void dm_plain_verdict(const char *console, int fails, int warns, char *out, size_t len)
+void dm_plain_verdict(const char *console, int fails, int warns, bool stopped, char *out, size_t len)
 {
     const char *c = console && console[0] ? console : "console";
     if (fails > 0)
         snprintf(out, len, "%d %s need%s fixing. Repair Mode can help.", fails, fails == 1 ? "thing" : "things",
                  fails == 1 ? "s" : "");
+    else if (stopped && warns > 0)
+        snprintf(out, len, "Stopped early. %d %s could be better so far.", warns, warns == 1 ? "thing" : "things");
+    else if (stopped)
+        snprintf(out, len, "Stopped early. No problems found so far.");
     else if (warns > 0)
         snprintf(out, len, "Your %s works. %d %s could be better.", c, warns, warns == 1 ? "thing" : "things");
     else

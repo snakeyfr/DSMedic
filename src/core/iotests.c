@@ -267,7 +267,9 @@ void dm_mic_report(const dm_mic_result *m, dm_section *s)
     sec_kv(s, ST_NONE, "Quiet level", "RMS %d, peak %d", m->quiet_rms, m->quiet_peak);
     sec_kv(s, ST_NONE, "Sound level", "RMS %d, peak %d", m->loud_rms, m->loud_peak);
     int gain10 = dm_db20_10((uint32_t)DM_MAX(m->loud_rms, 1), (uint32_t)DM_MAX(m->quiet_rms, 1));
-    sec_kv(s, ST_NONE, "Response", "%+d.%d dB above the quiet level", gain10 / 10, (gain10 < 0 ? -gain10 : gain10) % 10);
+    char db[16];
+    dm_fmt_tenths(db, sizeof(db), gain10, true);
+    sec_kv(s, ST_NONE, "Response", "%s dB above the quiet level", db);
     bool noisy = m->quiet_rms > 2500 || m->quiet_peak >= 30000;
     if (m->loud_peak < 1200 && m->loud_rms < 300)
     {
@@ -276,7 +278,7 @@ void dm_mic_report(const dm_mic_result *m, dm_section *s)
     }
     else if (gain10 < 60)
     {
-        sec_warn(s, 15, "Very weak response to sound (%d.%d dB)", gain10 / 10, (gain10 < 0 ? -gain10 : gain10) % 10);
+        sec_warn(s, 15, "Very weak response to sound (%s dB)", db);
         sec_note(s, "Blocked mic hole or a weak microphone. Try again closer to the mic.");
     }
     else

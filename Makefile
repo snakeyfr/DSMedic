@@ -169,6 +169,7 @@ testimg:
 test: build/host/unittest testimg
 	@ASAN_OPTIONS=detect_leaks=1 ./build/host/unittest > build/host/unittest.txt 2>&1; rc=$$?; \
 		cat build/host/unittest.txt; exit $$rc
+	@$(PYTHON) tests/tools/check_texts.py
 
 # UI simulator: the real application code on the PC with a scripted console
 SIM_SRC := $(CORE_SRC) $(MONO_SRC) $(sort $(wildcard src/app/*.c)) src/app/gen/assets.c src/plat/plat_host.c

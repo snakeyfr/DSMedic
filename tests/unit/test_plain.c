@@ -18,14 +18,21 @@ static void test_plain_words(void)
     CHECK_STR(dm_plain_word(ST_SKIP), "Not run");
 
     char t[80];
-    dm_plain_verdict("DSi", 0, 0, t, sizeof(t));
+    dm_plain_verdict("DSi", 0, 0, false, t, sizeof(t));
     CHECK_STR(t, "Your DSi is in great shape.");
-    dm_plain_verdict("DS Lite", 0, 2, t, sizeof(t));
+    dm_plain_verdict("DS Lite", 0, 2, false, t, sizeof(t));
     CHECK_STR(t, "Your DS Lite works. 2 things could be better.");
-    dm_plain_verdict("DSi", 1, 3, t, sizeof(t));
+    dm_plain_verdict("DSi", 1, 3, false, t, sizeof(t));
     CHECK_STR(t, "1 thing needs fixing. Repair Mode can help.");
-    dm_plain_verdict("", 2, 0, t, sizeof(t));
+    dm_plain_verdict("", 2, 0, false, t, sizeof(t));
     CHECK_STR(t, "2 things need fixing. Repair Mode can help.");
+    // stopped by the user: nothing good about the console as a whole
+    dm_plain_verdict("DSi", 0, 0, true, t, sizeof(t));
+    CHECK_STR(t, "Stopped early. No problems found so far.");
+    dm_plain_verdict("DSi", 0, 1, true, t, sizeof(t));
+    CHECK_STR(t, "Stopped early. 1 thing could be better so far.");
+    dm_plain_verdict("DSi", 1, 0, true, t, sizeof(t));
+    CHECK_STR(t, "1 thing needs fixing. Repair Mode can help.");
 
     dm_plain_line("nds-bootstrap not found - DS games won't run", 40, t, sizeof(t));
     CHECK_STR(t, "nds-bootstrap not found");

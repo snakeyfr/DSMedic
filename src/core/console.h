@@ -87,6 +87,7 @@ typedef struct
 bool dm_sd_cid_decode(const uint8_t be[16], dm_sd_cid *out);
 const char *dm_sd_vendor(uint8_t mid);
 void dm_sdcard_describe(const dm_hwinfo *hw, dm_section *s, bool privacy);
+void dm_sdcard_privacy(const dm_hwinfo *hw, dm_section *s, bool privacy); // hides or shows the serial in those lines
 
 // System Info listing (unscored).
 void dm_console_describe(const dm_hwinfo *hw, const dm_console *c, dm_section *s, bool privacy);

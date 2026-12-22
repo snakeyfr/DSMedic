@@ -84,6 +84,41 @@ static void test_nand_clean(void)
     tt_img_close(&img);
 }
 
+// B at any point of the check stops it: it never ends as a "finished" check
+// that calls the titles it did not get to damaged.
+static void test_nand_stopped(void)
+{
+    static dm_blockdev bd;
+    tt_img img;
+    if (!tt_img_open(&img, tt_path("dsinand.img"), false))
+    {
+        CHECK(0);
+        return;
+    }
+    tt_img_bd(&img, &bd);
+    dm_nand *n = (dm_nand *)malloc(sizeof(dm_nand));
+    for (int thorough = 0; thorough < 2; thorough++)
+    {
+        dm_nand_opts o = full;
+        tt_stop st = { 0, 0, false };
+        o.run_chkdsk = thorough;
+        o.cb = tt_stop_cb;
+        o.ctx = &st;
+        CHECK(dm_nand_analyze(n, &bd, NULL, &o));
+        int steps = st.calls;
+        CHECK(steps >= 9); // table, free space, titles, 6 titles
+        for (int k = 1; k <= steps; k++)
+        {
+            st = (tt_stop){ 0, k, false };
+            bool done = dm_nand_analyze(n, &bd, NULL, &o);
+            CHECK_EQ(done, !st.stopped);
+            CHECK_EQ(st.stopped, k < steps); // only the last call, "Done", is too late
+        }
+    }
+    free(n);
+    tt_img_close(&img);
+}
+
 static void test_nand_damaged(void)
 {
     tt_img img;
@@ -210,6 +245,6 @@ static void test_unlaunch_markers(void)
 }
 
 const tt_case nand_tests[] = {
-    TT_CASE(test_nand_clean), TT_CASE(test_nand_damaged), TT_CASE(test_nand_bad_mbr_and_io),
+    TT_CASE(test_nand_clean), TT_CASE(test_nand_stopped), TT_CASE(test_nand_damaged), TT_CASE(test_nand_bad_mbr_and_io),
     TT_CASE(test_nand_3ds), TT_CASE(test_unlaunch_markers), { NULL, NULL },
 };

@@ -59,6 +59,7 @@ typedef struct
     uint32_t rand_iops; // 4 KB random reads per second
     bool verify_ok;
     uint32_t mismatch_at;
+    bool cancelled;
     char error[64];
 } dm_bench;
 

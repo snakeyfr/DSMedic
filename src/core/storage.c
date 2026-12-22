@@ -53,7 +53,11 @@ bool dm_storage_analyze(dm_storage *st, const dm_blockdev *bd, const dm_storage_
             return false;
     }
     if (o && o->compare_fats && st->v.num_fats > 1)
+    {
         st->fatdiff = dm_fat_compare_copies(&st->v, 1, o->cb, o->ctx);
+        if (st->fatdiff == DM_FATCMP_STOPPED)
+            return false;
+    }
     if (o && o->chkdsk)
     {
         dm_chk_opts co = { 0 };
@@ -350,7 +354,7 @@ bool dm_bench_run(const char *path, uint32_t size_kb, dm_progress_fn cb, void *c
         {
             fclose(f);
             remove(path);
-            dm_strlcpy(b->error, "cancelled", sizeof(b->error));
+            b->cancelled = true;
             goto out;
         }
     }
@@ -401,7 +405,7 @@ bool dm_bench_run(const char *path, uint32_t size_kb, dm_progress_fn cb, void *c
         {
             fclose(f);
             remove(path);
-            dm_strlcpy(b->error, "cancelled", sizeof(b->error));
+            b->cancelled = true;
             goto out;
         }
     }
@@ -458,8 +462,7 @@ void dm_bench_report(const dm_bench *b, dm_section *s)
     else
     {
         sec_fail(s, 50, "DATA CORRUPTION at byte %lu", (unsigned long)b->mismatch_at);
-        sec_note(s, "The card returned different data. It may be");
-        sec_note(s, "fake or failing - back up your files now.");
+        sec_note(s, "The card returned different data. It may be fake or failing - back up your files now.");
     }
 }
 

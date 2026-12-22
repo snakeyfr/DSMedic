@@ -123,7 +123,7 @@ DS Medic keeps everything it writes in a `DSMedic/` folder on the card: reports
 
 | Menu | What it does |
 |---|---|
-| Quick Health Check / Basic Health Check | Runs the automatic checks and shows an overall score (EXCELLENT, GOOD, FAIR, POOR or CRITICAL) |
+| Quick Health Check / Basic Health Check | Runs the automatic checks and shows an overall score (EXCELLENT, GOOD, FAIR or POOR) |
 | Repair Mode | Lists what the checks found, with a repair (FIX) or advice (TIP) for each, and runs the repairs you confirm |
 | Install Tools | Tools and replacement files from the DS Medic server ([more](#install-tools)) |
 | Battery Health Test | The guided 2-minute battery test with a health verdict |
@@ -305,8 +305,9 @@ Medic promises its users that their data is never shared or used against them.
 * DS Medic only writes inside its own `DSMedic/` folder on the card, plus the files that Install
   Tools, Check for Updates and file repairs put in place after you confirm.
 * **Privacy mode** is on at every start. It hides serial numbers, MAC and IP addresses, network
-  names, and your nickname and message in reports and on screen. Show IDs in System Info shows
-  them until you leave DS Medic. The DSi's console ID never appears in reports, on screen or in
+  names, and your nickname and message in results and reports. Only the list you see during a Wi-Fi
+  scan has the names of the networks. Show IDs in System Info shows everything until you hide it
+  again or leave DS Medic. The DSi's console ID never appears in reports, on screen or in
   diagnostics. The only place DS Medic writes it is the footer of the NAND backup, because NAND
   tools need it to read the backup. Keep your NAND backup private.
 * Nothing is sent anywhere unless you choose to. What you send goes encrypted to the
@@ -372,14 +373,14 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
   encryption, updates, feedback...) on disk images made by `tests/tools/`, built with AddressSanitizer
   and UndefinedBehaviorSanitizer. The repair tests cut the power at every single write, make writes
   fail or store wrong data, and check that the disk ends up either repaired or exactly as it was.
-  104 test cases, 4980 checks.
+  109 test cases, 5535 checks. It also checks that the DS font has every character in the app's texts.
 * `make sim`: the **UI simulator** runs the real app code on a PC against simulated consoles
   (DSi, DSi XL, DSi in DS mode, DS Lite, original DS, 3DS) with a scripted user who presses
   buttons, taps, drags, types on the keyboard, closes the lid and makes noise. It injects faults
   (a stopped clock, bad firmware CRCs, a damaged NAND, a bad digitizer, a dead camera or mic, no
   Wi-Fi, a captive portal, a worn battery, a blocked or silent server, damaged downloads...)
   and checks the verdicts, the saved reports, what is sent, privacy masking, and text that does
-  not fit. 93 scenarios, 1449 checks.
+  not fit. 108 scenarios, 1653 checks.
 * `make server-test`: the **server's own tests** in Cloudflare's runtime (59 tests), and then the
   app's real code with the real server code. Something in between listens, changes messages and sends
   them again. 11 scenarios, 198 checks. Needs Node.js 22 or later.
@@ -395,7 +396,7 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
   answers or a filter answers instead, and no report may get lost. 7 scenarios, 91 checks. Needs
   Node.js too.
 * `make armtest`: the unit tests that need no disk images, **on the DS's own processor** in melonDS,
-  with the time and memory that the encryption takes there. 57 test cases, 3591 checks.
+  with the time and memory that the encryption takes there. 57 test cases, 3609 checks.
 
 DSi mode cannot run in the emulator tests, because melonDS needs dumps of a console's own DSi
 BIOS and NAND for it. The simulator covers DSi mode.
