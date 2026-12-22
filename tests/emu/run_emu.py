@@ -37,6 +37,10 @@ import run_scenarios as sim  # noqa: E402  (shared script builder and card conte
 FW_MAC = "00:09:BF:11:22:33"
 FW_NICK = "melonDS"
 
+# The server built into the ROMs. "make SERVER=" builds them without one.
+_server = os.path.join(ROOT, "build", "server.txt")
+SERVER = open(_server).read().strip() if os.path.exists(_server) else ""
+
 
 class EmuRun:
     def __init__(self, sc, outdir, code, wall, log):
@@ -376,7 +380,7 @@ SCENARIOS[-1]["check"] = _check
 
 @scenario("pico_dslite_first_start", "DSMedic_Flashcart.nds", sim.card_pico, settings=None,
           desc="a first start on a DS Lite: the diagnostics question (opt out), results in plain words, "
-               "the clock accuracy test against the clock chip, Install Tools with no server, the changelog, "
+               "the clock accuracy test against the clock chip, Install Tools (cancelled), the changelog, "
                "Show IDs and hiding them again; settings.ini written through the card's FAT driver")
 def _(s):
     s.until("msg Basic Health Check").press("A")
@@ -385,7 +389,10 @@ def _(s):
     s.menu("more").until("More Tests").press("A").until("ask3 Clock Accuracy").press("A")
     s.until("extra", 20000).shot("clock_result").press("B")
     s.until("More Tests").press("B")
-    s.menu("tools").until("msg Install Tools").shot("tools_no_server").press("A")
+    if SERVER:
+        s.menu("tools").until("ask Install Tools").shot("tools_ask").press("B")
+    else:
+        s.menu("tools").until("msg Install Tools").shot("tools_no_server").press("A")
     s.menu("changelog").until("changelog").shot("changelog").press("B")
     s.menu("sysinfo").until("i_console").press("Y").until("ask Show IDs?").shot("ask_show").press("A")
     s.until("i_console").shot("ids_shown").press("Y").until("i_console").shot("ids_hidden").press("B")
@@ -399,7 +406,8 @@ def _check(c):
     c.exit_ok("powered off")
     c.no_emulator_errors()
     c.reached("splash", "msg Basic Health Check", "ask Diagnostics", "DS Medic", "results", "results simple",
-              "ask3 Clock Accuracy", "extra", "msg Install Tools", "changelog", "ask Show IDs?", "msg Report saved",
+              "ask3 Clock Accuracy", "extra", ("ask" if SERVER else "msg") + " Install Tools", "changelog",
+              "ask Show IDs?", "msg Report saved",
               "results simple", "ask Exit")
     c.ok(not any(n.startswith("msg What's new") for n in c.r.snaps), "no \"What's new\" at a first start")
     st = c.r.settings or ""
@@ -423,9 +431,9 @@ EMU_FEEDBACK_SENT = EMU_FEEDBACK.replace(FW_NICK, "(hidden)")  # the console's n
 
 
 @scenario("pico_dslite_feedback", "DSMedic_Flashcart.nds", sim.card_pico,
-          desc="Send Feedback on the real ROM with no server: an idea typed with the stylus on the on-screen "
-               "keyboard (Shift, symbols; the console's nickname in it is hidden), the QR code for a GitHub "
-               "issue, then a copy saved through the card's FAT driver")
+          desc="Send Feedback on the real ROM, which cannot reach a server here: an idea typed with the stylus "
+               "on the on-screen keyboard (Shift, symbols; the console's nickname in it is hidden), the QR code "
+               "for a GitHub issue, and a copy saved through the card's FAT driver")
 def _(s):
     s.boot().menu("feedback").until("Send Feedback").press("DOWN").press("A")
     s.until("How is DS Medic?")
@@ -435,10 +443,13 @@ def _(s):
     sim.kb_type(s, EMU_FEEDBACK).shot("typed")
     sim.kb_tap(s, sim.KB_DONE)
     s.until("ask3 Send Feedback").shot("review").press("A")
+    if SERVER:  # sending fails, which saves the copy; the QR code is the second choice
+        s.until("msg Not sent", 20000).shot("not_sent").press("A").until("ask3 Send Feedback").press("Y")
     s.until("qr").shot("issue_qr").press("B")
-    s.until("ask Send Feedback").press("B")
-    s.until("ask3 Send Feedback").press("Y")
-    s.until("msg Feedback saved").shot("saved").press("A")
+    s.until("ask Send Feedback").press("A" if SERVER else "B")
+    if not SERVER:
+        s.until("ask3 Send Feedback").press("Y")
+        s.until("msg Feedback saved").shot("saved").press("A")
     s.until("DS Medic")
     s.exit()
 
@@ -446,7 +457,12 @@ def _(s):
 def _check(c):
     c.exit_ok("powered off")
     c.no_emulator_errors()
-    c.reached("keyboard", "ask3 Send Feedback", "qr", "ask Send Feedback", "msg Feedback saved", "ask Exit")
+    if SERVER:
+        c.reached("keyboard", "ask3 Send Feedback", "msg Not sent", "ask3 Send Feedback", "qr", "ask Send Feedback",
+                  "ask Exit")
+    else:
+        c.reached("keyboard", "ask3 Send Feedback", "qr", "ask Send Feedback", "ask3 Send Feedback",
+                  "msg Feedback saved", "ask Exit")
     p = os.path.join(c.r.sd, "DSMedic", "feedback", "feedback_0001.txt")
     f = open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else None
     c.ok(f is not None, "DSMedic/feedback/feedback_0001.txt written")

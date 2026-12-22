@@ -44,7 +44,8 @@ You need a GitHub account and a [Cloudflare account](https://dash.cloudflare.com
    **Save and Deploy**. Keep the name `dsmedic`.
 3. The server now runs at `https://dsmedic.<name>.workers.dev`. This address will be public inside
    the app, so `<name>` should not be your real name. To change it, open **Workers & Pages** and
-   choose **Change** next to **Your subdomain**. Do that before the next steps.
+   choose **Change** next to **Your subdomain**. Do that before the next steps, and never after you
+   have published DS Medic with the address: its copies could not reach the server any more.
 4. Turn on the admin page. Open the Worker, then **Settings** > **Variables and Secrets** > **Add**.
    Choose the type **Secret**, the name `ADMIN_PASSWORD`, and a password of at least 12 characters
    that you use nowhere else. Then deploy.

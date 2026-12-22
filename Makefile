@@ -40,8 +40,8 @@ SDK_VERSION := $(shell cat $(BLOCKSDS)/version.txt 2>/dev/null || echo unknown)
 # ---- the DS Medic server ---------------------------------------------------
 # Its address and public key (server/README.md). Neither is a secret: the key
 # only locks what is sent, and only the server can open it.
-SERVER     ?=
-SERVER_KEY ?=
+SERVER     ?= http://dsmedic.excellent-lavender.workers.dev/
+SERVER_KEY ?= de79b4143cd2b51670e247023b0ec715b9b48479cd638cdd63c1d326f1ce2d3b
 SERVER_DEF := '-DDM_SERVER_URL="$(strip $(SERVER))"' '-DDM_SERVER_KEY="$(strip $(SERVER_KEY))"'
 
 # ---- flags -----------------------------------------------------------------

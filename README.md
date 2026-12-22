@@ -27,8 +27,8 @@ fails.
 `DSMedic_TWL.nds` for TWiLight Menu++ or Unlaunch on a DSi or 3DS, or `DSMedic_Flashcart.nds` for
 a flashcart (R4, Acekard, DSTT, DSpico, SuperCard and 40 more).
 
-> **This page describes version 1.3.0, which is not out yet.** The DS Medic server goes online with
-> it. The newest release is 1.2.0. It has no server built in, so with it nothing is sent anywhere.
+> **This page describes version 1.3.0, which is not out yet.** The newest release is 1.2.0. It has no
+> server built in, so with it nothing is sent anywhere.
 
 Built with BlocksDS (libnds, DSWiFi). MIT licence.
 
@@ -251,7 +251,8 @@ DS Medic only talks to it when you choose something that needs it.
   itself, for this server only. Others on the network can see that a console talks to the server and
   which tools or updates it downloads, but not what it sends.
 * **It keeps little.** Reports and feedback, for 180 days. Like any website, the server sees the
-  internet address that connects, but it does not store it.
+  internet address that connects, but it does not store it. Its
+  [privacy page](https://dsmedic.excellent-lavender.workers.dev/privacy) says the same in full.
 * **It is open.** The code is in [`server/`](server/README.md), with a description of
   [how the two talk](server/PROTOCOL.md). It holds no keys or passwords.
 
