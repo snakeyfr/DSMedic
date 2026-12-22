@@ -17,7 +17,7 @@ typedef enum
     DM_SURE_YES,         // read straight from the console
 } dm_sureness;
 
-#define DM_BOARD_CLUES 6
+#define DM_BOARD_CLUES 8
 
 typedef struct
 {
@@ -25,7 +25,10 @@ typedef struct
     char short_name[12]; // "DSi XL"
     char model_no[12];   // "UTL-001"
     char board[40];      // "C/UTL-CPU-01"
-    char board_note[48]; // "the DSi XL board"
+    char board_note[48]; // "2nd of 2: RevA"
+    char made[32];       // when consoles with this board were made
+    char chip[24];       // main chip: "CPU TWL A"
+    char parts[96];      // other chips it usually has
     char wifi[32];       // "DWM-W024 (AR6013)"
     dm_sureness sure;    // how sure the board answer is
     bool model_sure;     // model and short_name may replace the console's name
@@ -44,7 +47,8 @@ void dm_board_guess(const dm_console *c, const dm_fw_info *fw, const dm_hwinfo *
 // Puts a sure model name (DSi or DSi XL, ...) into the console's name.
 void dm_console_refine(dm_console *c, const dm_board_info *b);
 
-// "Model number", "Board", "Wi-Fi module", "How sure" and the clues.
+// "Model number", "Motherboard", "Revision", "Made", "Main chip", "Wi-Fi
+// module", "How sure" and the clues.
 void dm_board_describe(const dm_board_info *b, dm_section *s);
 
 #endif // DM_BOARD_H

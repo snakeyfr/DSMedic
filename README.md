@@ -275,7 +275,17 @@ homebrew in DS mode. Use `DSMedic_TWL.nds` from TWiLight Menu++ or Unlaunch for 
 because the 3DS NAND is different.
 
 **Which motherboard do I have?** See System Info > Console. DS Medic reads clues such as the
-serial number, the Wi-Fi module and the NAND chip, and says how sure it is.
+serial number, the Wi-Fi module and the NAND chip's date, and says how sure it is. The small DSi
+has two boards, the DSi XL has one:
+
+| Console | Board | Main chip | Wi-Fi module | Made |
+| --- | --- | --- | --- | --- |
+| DSi, first board | C/TWL-CPU-01 | CPU TWL | DWM-W015 | 2008 to early 2009 |
+| DSi, second board ("RevA") | C/TWL-CPU-10 | CPU TWL A | DWM-W024 | late 2009 and after |
+| DSi XL | C/UTL-CPU-01 | CPU TWL A | DWM-W024 | late 2009 and after |
+
+The two DSi boards have the same speed and memory. The board's name is printed on the green board
+inside, near the battery and the game slot. More on [DSiBrew](https://dsibrew.org/wiki/Hardware).
 
 **Do I need a server?** No. Without one, everything else works, and QR codes take feedback and
 searches to your phone.

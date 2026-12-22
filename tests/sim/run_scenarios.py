@@ -2660,14 +2660,39 @@ def _check(c):
     c.sec_text("Console", r"Model \.+ Nintendo DSi XL")
     c.sec_text("Console", r"Model number \.+ UTL-001")
     c.sec_text("Console", r"Motherboard \.+ C/UTL-CPU-01")
-    c.sec_text("Console", r"Revision \.+ the DSi XL board")
+    c.sec_text("Console", r"Revision \.+ none: the only XL board")
+    c.sec_text("Console", r"Main chip \.+ CPU TWL A")
     c.sec_text("Console", r"Wi-Fi module \.+ DWM-W024 \(AR6013\)")
-    c.sec_text("Console", r"How sure \.+ Likely")
+    c.sec_text("Console", r"How sure \.+ Sure")
     c.sec_text("Console", r"Clue: Serial starts with W: a DSi XL")
     c.sec_text("Console", r"Clue: Wi-Fi module byte 02")
     c.sec_text("Console", r"Serial \.+ WW\*+ \(masked\)")
     c.text(r"WW1234567890", present=False)  # privacy mode: the serial is masked
     c.shot_text("xl_console", r"C/UTL-CPU-01")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@scenario("twl_board_dsi_reva", "twl", "dsi", card_twl, args=["--wifi-board", "2"],
+          desc="A small DSi with the later Wi-Fi module (DWM-W024): System Info names the second of its two boards, "
+               "C/TWL-CPU-10 (RevA), and what differs from the first")
+def _(s):
+    s.boot().menu("sysinfo").until("i_console").shot("reva_console")
+    return s.press("B").exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.head("model", "DSi")
+    c.sec_text("Console", r"Model \.+ Nintendo DSi$")
+    c.sec_text("Console", r"Model number \.+ TWL-001")
+    c.sec_text("Console", r"Motherboard \.+ C/TWL-CPU-10")
+    c.sec_text("Console", r"Revision \.+ 2nd of 2: RevA")
+    c.sec_text("Console", r"Made \.+ late 2009 and after")
+    c.sec_text("Console", r"Main chip \.+ CPU TWL A")
+    c.sec_text("Console", r"The small DSi has two boards")
+    c.shot_text("reva_console", r"C/TWL-CPU-10")
 
 
 SCENARIOS[-1]["check"] = _check
