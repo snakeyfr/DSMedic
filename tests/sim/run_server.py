@@ -121,19 +121,23 @@ class Wire:
         self.listen.close()
 
 
+def serve(out, files=None, tools=None, updates=None):
+    """Starts the server. files: {address: bytes}, what the internet has."""
+    setup = dict(files={})
+    for i, (url, blob) in enumerate((files or {}).items()):
+        put(out, f"internet/{i}", blob)
+        setup["files"][url] = os.path.join(out, "internet", str(i))
+    if tools is not None:
+        setup["tools"] = tools
+    if updates is not None:
+        setup["updates"] = updates
+    return Server(out, setup)
+
+
 def real(files=None, tools=None, updates=None, more=None):
-    """prep: starts the server and the wire to it. files: {address: bytes}, what the internet has. more: another
-    prep to call."""
+    """prep: starts the server and the wire to it. more: another prep to call."""
     def prep(ctx):
-        setup = dict(files={})
-        for i, (url, blob) in enumerate((files or {}).items()):
-            put(ctx["out"], f"internet/{i}", blob)
-            setup["files"][url] = os.path.join(ctx["out"], "internet", str(i))
-        if tools is not None:
-            setup["tools"] = tools
-        if updates is not None:
-            setup["updates"] = updates
-        ctx["server"] = Server(ctx["out"], setup)
+        ctx["server"] = serve(ctx["out"], files, tools, updates)
         ctx["wire"] = Wire(ctx["server"].port)
         ctx["key"], ctx["port"] = ctx["server"].key, ctx["wire"].port
 

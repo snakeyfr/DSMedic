@@ -152,6 +152,18 @@ static void test_seal_hedged_keys(void)
     CHECK(memcmp(a + 4, b + 4, 32) != 0);
 }
 
+static void test_seal_is_answer(void)
+{
+    // as it arrives, byte by byte
+    CHECK(dm_seal_is_answer("", 0));
+    CHECK(dm_seal_is_answer("D", 1));
+    CHECK(dm_seal_is_answer("DSA", 3));
+    CHECK(dm_seal_is_answer("DSA1xyz", 7));
+    CHECK(!dm_seal_is_answer("<", 1));
+    CHECK(!dm_seal_is_answer("DSM1", 4));
+    CHECK(!dm_seal_is_answer("<!DOCTYPE html>", 15));
+}
+
 static void test_seal_tampering(void)
 {
     uint8_t server[32], other[32], pub[32], rnd[32], k1[32], k2[32], box[256], ans[128], t[256];
@@ -278,5 +290,6 @@ static void test_seal_random(void)
 const tt_case seal_tests[] = {
     TT_CASE(test_seal_primitives), TT_CASE(test_seal_key_hex),     TT_CASE(test_seal_matches_server),
     TT_CASE(test_seal_round_trip), TT_CASE(test_seal_hedged_keys), TT_CASE(test_seal_tampering),
+    TT_CASE(test_seal_is_answer),
     TT_CASE(test_seal_device_id),  TT_CASE(test_seal_random),      { NULL, NULL },
 };

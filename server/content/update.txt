@@ -11,6 +11,7 @@ notes   = Everything you send is encrypted on the console
 notes   = Settings > Diagnostics: see where your data goes, or delete it
 notes   = Install Tools also shows web pages as QR codes
 notes   = Motherboards put right: two for the DSi, one for the DSi XL
+notes   = Fixed: on a DS or DS Lite, going online a second time could fail
 
 [update]
 version = 1.2.0

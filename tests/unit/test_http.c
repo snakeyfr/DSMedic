@@ -172,10 +172,25 @@ static void test_http_bad_answers(void)
     CHECK(!dm_http_in_finish(&h));
 }
 
+static void test_http_on_the_way(void)
+{
+    CHECK_STR(dm_http_on_the_way(403), DM_HTTP_BLOCKED); // a filter, or the protection in front of the server
+    CHECK_STR(dm_http_on_the_way(451), DM_HTTP_BLOCKED);
+    CHECK_STR(dm_http_on_the_way(302), DM_HTTP_OTHER_PAGE); // hotspots with a login page
+    CHECK_STR(dm_http_on_the_way(307), DM_HTTP_OTHER_PAGE);
+    CHECK_STR(dm_http_on_the_way(511), DM_HTTP_OTHER_PAGE);
+    static const int own[] = { 200, 400, 404, 413, 421, 426, 429, 500, 503, 0 };
+    for (size_t i = 0; i < DM_ARRAY_LEN(own); i++)
+        CHECK(dm_http_on_the_way(own[i]) == NULL);
+    // the app's shortest buffer for it has 96 bytes
+    CHECK(strlen(DM_HTTP_BLOCKED) < 96 && strlen(DM_HTTP_OTHER_PAGE) < 96);
+}
+
 const tt_case http_tests[] = {
     TT_CASE(test_http_url),
     TT_CASE(test_http_head),
     TT_CASE(test_http_answers),
     TT_CASE(test_http_bad_answers),
+    TT_CASE(test_http_on_the_way),
     { NULL, NULL },
 };

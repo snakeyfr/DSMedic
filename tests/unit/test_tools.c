@@ -350,6 +350,17 @@ static void test_tools_download(void)
     CHECK(feed(&d, busy, sizeof(busy) - 1, 10));
     CHECK(!dm_dl_finish(&d, sha));
     CHECK(strstr(d.error, "Too many downloads") != NULL);
+    // something on the way answers with a page of its own
+    static const char page[] = "HTTP/1.1 403 Forbidden\r\nContent-Length: 15\r\n\r\nJust a moment..";
+    dm_dl_init(&d, 100, sink_write, &s);
+    CHECK(!feed(&d, page, sizeof(page) - 1, 10));
+    CHECK(!dm_dl_finish(&d, sha));
+    CHECK_STR(d.error, DM_HTTP_BLOCKED);
+    static const char login[] = "HTTP/1.1 302 Found\r\nLocation: http://login.example/\r\nContent-Length: 2\r\n\r\nHi";
+    dm_dl_init(&d, 100, sink_write, &s);
+    CHECK(!feed(&d, login, sizeof(login) - 1, 10));
+    CHECK(!dm_dl_finish(&d, sha));
+    CHECK_STR(d.error, DM_HTTP_OTHER_PAGE);
     // an answer in chunks
     static const char ch[] = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nb\r\nhello world\r\n0\r\n\r\n";
     s.n = 0;

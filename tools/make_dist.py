@@ -121,6 +121,7 @@ RESULTS = [
     ("host/unittest.txt", "unit_tests.txt"),
     ("sim/summary.txt", "simulator_scenarios.txt"),
     ("emu/out/summary.txt", "emulator_scenarios.txt"),
+    ("emu/online/summary.txt", "emulator_online_scenarios.txt"),
 ]
 
 SKIP_DIRS = {"build", "deps", "dist", "__pycache__", "node_modules"}

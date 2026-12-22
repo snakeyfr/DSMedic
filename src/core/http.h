@@ -69,4 +69,11 @@ bool dm_http_in_feed(dm_http_in *h, const void *data, uint32_t len, dm_http_body
 // After the connection ended: true when a whole answer arrived.
 bool dm_http_in_finish(dm_http_in *h);
 
+// Something on the way answered instead of the DS Medic server: a filter or
+// the protection in front of the server, or the login page of a hotspot.
+#define DM_HTTP_BLOCKED "This Wi-Fi was blocked on the way to the server. Try another Wi-Fi, or try again later"
+#define DM_HTTP_OTHER_PAGE "Another page answered instead of the server: this Wi-Fi may need a login first"
+// Which of the two a status says, NULL when it can be the server's own.
+const char *dm_http_on_the_way(int status);
+
 #endif // DM_HTTP_H

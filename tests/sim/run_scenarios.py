@@ -3822,6 +3822,78 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
+# S5b -----------------------------------------------------------------------
+@scenario("pico_server_blocked", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_ON,
+          args=BUILTIN + ["--server-outer", "403"], args2=BUILTIN,
+          desc="A school's filter answers in the server's place: DS Medic says that this connection is blocked, and "
+               "keeps the report, which goes out with the next one from another Wi-Fi")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("blocked").press("A")
+    s.menu("tools").until("ask Install Tools").press("A").until("msg No tools list", 20000).shot("no_tools").press("A")
+    return s.exit()
+
+
+def _second(s):
+    s.boot().simple("clock", "clock").upload_prompt("A").until("msg Diagnostics sent", 20000).shot("sent").press("A")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    says = r"This Wi-Fi was blocked on the way to the server\. Try another Wi-Fi, or try again later\."
+    c.shot_text("blocked", says + r" The report is", run=c.r.first)
+    c.shot_text("no_tools", says, run=c.r.first)
+    sealed(c, run=c.r.first, want=["upload", "get tools.txt"])
+    sealed(c, want=["upload", "upload"])
+    c.ok(not outbox_of(c), "nothing waits on the card any more")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S5c -----------------------------------------------------------------------
+@scenario("twl_server_hotspot", "twl", "dsi", card_twl, settings=SETTINGS_ON, args=BUILTIN + ["--server-outer", "200"],
+          desc="A hotspot's login page answers as if all were well: it is not believed, and the report waits")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("hotspot").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("hotspot", r"Another page answered instead of the server: this Wi-Fi may need a login first\. The report is")
+    sealed(c, want=["upload"])
+    c.ok(len(outbox_of(c)) == 1, f"the report waits on the card ({outbox_of(c)})")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# S5d -----------------------------------------------------------------------
+@scenario("dslite_own_server_blocked", "pico", "dslite", card_pico, basic=True,
+          settings=SETTINGS_ON + "server=http://dsm.home:8080/\r\n", args=["--server-outer", "403"],
+          desc="A server of the user's own, without a key, behind a filter: the filter's page is too big to keep, "
+               "but its status says enough")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("filter").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("filter", r"This Wi-Fi was blocked on the way to the server\. Try another Wi-Fi, or try again later\.")
+    c.ok(len(outbox_of(c)) == 1, f"the report waits on the card ({outbox_of(c)})")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
 # S6 ------------------------------------------------------------------------
 @scenario("twl_server_not_ours", "twl", "dsi", card_twl, settings=SETTINGS_ON,
           args=BUILTIN + ["--server-forged", "--fixes", FIXES_ONLINE], args2=BUILTIN + ["--server-outer", "302"],

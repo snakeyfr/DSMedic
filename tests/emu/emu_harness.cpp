@@ -8,10 +8,16 @@
 //
 //   emu_harness ROM.nds OUTDIR [--sd DIR | --sd-image FILE] [--script FILE]
 //                              [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]
+//                              [--net PORT]
 //
 // --sd DIR uses a fresh FAT image (--sd-size MB, default 64) synced with the
 // folder DIR; --sd-image FILE uses an existing card image as it is (it is
 // written to).
+//
+// --net PORT gives melonDS's access point a network (DHCP, DNS and TCP by
+// libslirp). Nothing leaves this PC: every name leads here, and every TCP
+// connection to PORT, whatever address and port the DS asked for. Without it
+// the DS can join the access point but gets no address.
 //
 // Script commands (one per line, '#' comments):
 //   wait N                 run N frames
@@ -40,6 +46,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -49,6 +56,9 @@
 #include <thread>
 #include <vector>
 
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <sys/socket.h>
 #include <unistd.h>
 #include <zlib.h>
 
@@ -59,6 +69,7 @@
 #include "Platform.h"
 #include "RTC.h"
 #include "SPI.h"
+#include "net/Net_Slirp.h"
 
 namespace fs = std::filesystem;
 using namespace melonDS;
@@ -80,6 +91,43 @@ static void snap_seen(const char *name)
     g_snaps.emplace_back(name);
     if (g_log_all)
         fprintf(stderr, "[screen] %s\n", name);
+}
+
+// ---------------------------------------------------------------------------
+// --net: what is behind melonDS's access point
+
+static std::unique_ptr<Net_Slirp> g_net;
+static std::deque<std::vector<u8>> g_net_in; // for the DS
+static int g_net_port;
+
+// Net_Slirp.cpp and libslirp are compiled to call these two instead of
+// getaddrinfo and connect.
+extern "C" int harness_getaddrinfo(const char *, const char *, const struct addrinfo *, struct addrinfo **res)
+{
+    static struct sockaddr_in here;
+    static struct addrinfo info;
+    here.sin_family = AF_INET;
+    here.sin_addr.s_addr = htonl(0x0A400001); // the gateway, which is this PC
+    info.ai_family = AF_INET;
+    info.ai_addr = reinterpret_cast<struct sockaddr *>(&here);
+    info.ai_addrlen = sizeof(here);
+    *res = &info;
+    return 0;
+}
+
+extern "C" int harness_connect(int fd, const struct sockaddr *, socklen_t)
+{
+    struct sockaddr_in here = {};
+    here.sin_family = AF_INET;
+    here.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    here.sin_port = htons((u16)g_net_port);
+    return connect(fd, reinterpret_cast<struct sockaddr *>(&here), sizeof(here));
+}
+
+static void net_start(int port)
+{
+    g_net_port = port;
+    g_net = std::make_unique<Net_Slirp>([](const u8 *data, int len) { g_net_in.emplace_back(data, data + len); });
 }
 
 // ---------------------------------------------------------------------------
@@ -375,7 +423,7 @@ void WriteGBASave(const u8 *, u32, u32, u32, void *) {}
 void WriteFirmware(const Firmware &, u32, u32, void *) {}
 void WriteDateTime(int, int, int, int, int, int, void *) {}
 
-// local multiplayer and networking: nobody else is out there
+// local multiplayer: nobody else is out there
 void MP_Begin(void *) {}
 void MP_End(void *) {}
 int MP_SendPacket(u8 *, int len, u64, void *) { return len; }
@@ -385,8 +433,24 @@ int MP_SendReply(u8 *, int len, u64, u16, void *) { return len; }
 int MP_SendAck(u8 *, int len, u64, void *) { return len; }
 int MP_RecvHostPacket(u8 *, u64 *, void *) { return 0; }
 u16 MP_RecvReplies(u8 *, u64, u16, void *) { return 0; }
-int Net_SendPacket(u8 *, int len, void *) { return len; }
-int Net_RecvPacket(u8 *, void *) { return 0; }
+
+int Net_SendPacket(u8 *data, int len, void *)
+{
+    return g_net ? g_net->SendPacket(data, len) : len;
+}
+
+int Net_RecvPacket(u8 *data, void *)
+{
+    if (!g_net)
+        return 0;
+    g_net->RecvCheck();
+    if (g_net_in.empty())
+        return 0;
+    std::vector<u8> p = std::move(g_net_in.front());
+    g_net_in.pop_front();
+    memcpy(data, p.data(), p.size());
+    return (int)p.size();
+}
 
 void Camera_Start(int, void *) {}
 void Camera_Stop(int, void *) {}
@@ -629,6 +693,7 @@ struct Options
     bool jit = true;
     bool fw_bad_copy = false; // settings copy B damaged (its CRC no longer matches)
     bool rtc_reset = false;   // the clock lost power: 2000-01-01 00:00, 12-hour mode
+    int net_port = 0;
 };
 
 static void usage()
@@ -636,7 +701,7 @@ static void usage()
     fprintf(stderr,
             "usage: emu_harness ROM.nds OUTDIR [--sd DIR | --sd-image FILE] [--script FILE]\n"
             "                   [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]\n"
-            "                   [--fw-bad-copy] [--rtc-reset]\n");
+            "                   [--fw-bad-copy] [--rtc-reset] [--net PORT]\n");
     exit(2);
 }
 
@@ -670,6 +735,8 @@ static Options parse_args(int argc, char **argv)
             o.fw_bad_copy = true;
         else if (a == "--rtc-reset")
             o.rtc_reset = true;
+        else if (a == "--net")
+            o.net_port = std::stoi(next());
         else if (a.size() > 1 && a[0] == '-')
             usage();
         else
@@ -921,6 +988,9 @@ int main(int argc, char **argv)
         return 3;
     }
 
+    if (o.net_port)
+        net_start(o.net_port);
+
     NDSArgs args;
     if (!o.jit)
         args.JIT = std::nullopt;
@@ -963,7 +1033,9 @@ int main(int argc, char **argv)
         nds->Stop();
         // destroying the console saves the SD image back to the folder
     }
+    g_net.reset(); // connections that are still open end here, and are logged
     if (g_log)
         fclose(g_log);
+    g_log = nullptr;
     return rc;
 }

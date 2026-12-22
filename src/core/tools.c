@@ -551,6 +551,8 @@ static bool head_ok(dm_dl *d)
         d->error = "The server does not have it (error 404)";
     else if (st == 429)
         d->error = "Too many downloads from your connection for now. Try again in a few minutes";
+    else if (dm_http_on_the_way(st))
+        d->error = dm_http_on_the_way(st);
     else if (st == 502 || st == 503)
         d->error = "The server cannot give it out right now. Try again later";
     else if (st != 200)

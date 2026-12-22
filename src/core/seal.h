@@ -33,6 +33,8 @@ bool dm_key_from_hex(const char *hex, uint8_t key[32]);
 size_t dm_seal_request(const uint8_t server_key[32], const uint8_t random[32], const char *op, const void *body,
                        size_t n, uint8_t *out, size_t cap, uint8_t answer_key[32]);
 
+// Can these first n bytes of an answer be a sealed one?
+bool dm_seal_is_answer(const void *start, size_t n);
 // Opens an answer in place. Returns the server's status (200, 400, ...), with
 // body and blen the text after it (NUL-terminated: the last byte moves up),
 // or -1 when this server did not make it for this request.

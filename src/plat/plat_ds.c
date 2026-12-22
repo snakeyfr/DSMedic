@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "plat.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fat.h>
 #include <sys/statvfs.h>
@@ -104,6 +105,34 @@ static int g_bg_main, g_bg_sub;
 static bool g_fat_ok;
 static char g_root[8];
 
+static bool try_root(const char *drive)
+{
+    DIR *d = opendir(drive);
+    if (!d)
+        return false;
+    closedir(d);
+    dm_strlcpy(g_root, drive, sizeof(g_root));
+    return true;
+}
+
+// Which card DS Medic keeps its files on: "sd:/" (the DSi's SD slot) or
+// "fat:/" (a flashcart), "" when neither can be read. Never the NAND, also
+// when DS Medic was started from there.
+static void find_root(void)
+{
+    g_root[0] = '\0';
+    if (!g_fat_ok)
+        return;
+#ifdef DM_EDITION_PICO
+    // The Flashcart edition always prefers the flashcart's card.
+    if (!try_root("fat:/") && isDSiMode())
+        try_root("sd:/");
+#else
+    if (!isDSiMode() || !try_root("sd:/"))
+        try_root("fat:/");
+#endif
+}
+
 void plat_init(int argc, char **argv)
 {
     if (argc > 0 && argv && argv[0])
@@ -125,23 +154,8 @@ void plat_init(int argc, char **argv)
     keysSetRepeat(20, 4);
     soundEnable();
 
-    // File systems (fat: = DLDI, sd: = DSi SD slot)
     g_fat_ok = fatInitDefault();
-    g_root[0] = '\0';
-    if (g_fat_ok)
-    {
-        const char *drv = fatGetDefaultDrive();
-        if (drv && drv[0])
-            snprintf(g_root, sizeof(g_root), "%s/", drv); // "sd:/" or "fat:/"
-#ifdef DM_EDITION_PICO
-        // The Flashcart edition always prefers the flashcart card.
-        if (access("fat:/", F_OK) == 0)
-            dm_strlcpy(g_root, "fat:/", sizeof(g_root));
-#else
-        if (isDSiMode() && access("sd:/", F_OK) == 0)
-            dm_strlcpy(g_root, "sd:/", sizeof(g_root));
-#endif
-    }
+    find_root();
 
     if (isDSiMode())
     {
@@ -1035,10 +1049,15 @@ void plat_wifi_scan_start(void)
     Wifi_ScanModeFilter(WSCAN_LIST_AP_ALL);
 }
 
+// Turns the radio off and waits until it is: the ARM7 empties the list of
+// access points then (arm7/source/wifi.c), so the next connection searches.
 void plat_wifi_off(void)
 {
-    if (g_wifi_ok)
-        Wifi_DisableWifi();
+    if (!g_wifi_ok)
+        return;
+    Wifi_DisableWifi();
+    for (int f = 0; f < 60 && Wifi_GetNumAP() > 0; f++)
+        swiWaitForVBlank();
 }
 
 void plat_wifi_scan_get(dm_scan *sc)
@@ -1152,11 +1171,10 @@ int plat_net_connect_poll(dm_net_result *r)
 
 void plat_net_disconnect(void)
 {
-    if (g_wifi_ok)
-    {
-        Wifi_DisconnectAP();
-        Wifi_DisableWifi();
-    }
+    if (!g_wifi_ok)
+        return;
+    Wifi_DisconnectAP();
+    plat_wifi_off();
 }
 
 bool plat_net_dns(const char *host, uint8_t ip[4], uint32_t *ms)

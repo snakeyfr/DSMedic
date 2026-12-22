@@ -2415,14 +2415,21 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
     // answer it
     uint8_t *data = NULL;
     size_t n = 0;
-    int st = O.server_outer                  ? O.server_outer
-             : sealed && !sealed_op          ? 421
-                                             : server_answer(op, &data, &n);
+    int st = O.server_outer ? O.server_outer : sealed && !sealed_op ? 421 : server_answer(op, &data, &n);
+    if (O.server_outer)
+    {
+        // a page of something on the way, as big as such pages are
+        static const char page[] = "<!DOCTYPE html><html><head><title>Hello</title>";
+        n = 8000;
+        data = malloc(n);
+        memset(data, '.', n);
+        memcpy(data, page, sizeof(page) - 1);
+    }
     const char *name = !strncmp(op, "get tools/", 10) ? op + 10 : !strncmp(op, "get update/", 11) ? op + 11 : "";
     bool cut = O.server_cut || (name[0] && !strcmp(name, O.tools_cut)) || (O.fixes_cut && !strcmp(op, "get fixes.txt"));
     if (n && name[0] && !strcmp(name, O.tools_bad))
         data[n / 3] ^= 0x5A;
-    if (sealed && data)
+    if (sealed && data && !O.server_outer)
     {
         uint8_t nonce[24], *all = malloc(n + 64);
         memset(nonce, g_nreq, sizeof(nonce));

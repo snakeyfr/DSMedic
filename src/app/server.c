@@ -157,6 +157,8 @@ typedef struct
     size_t n, cap;
     bool too_big;
     bool can_cancel, cancelled; // with B
+    bool sealed;                // only a sealed answer can be the server's
+    bool other;                 // this one is not: a page of something on the way
 } answer;
 
 static dm_http_in g_in; // more than 4 KB: too much for the stack
@@ -164,14 +166,13 @@ static dm_http_in g_in; // more than 4 KB: too much for the stack
 static bool keep(void *ctx, const void *data, uint32_t len)
 {
     answer *a = ctx;
-    if (len > a->cap - a->n)
-    {
-        a->too_big = true;
-        return false;
-    }
+    a->too_big = len > a->cap - a->n;
+    if (a->too_big)
+        len = (uint32_t)(a->cap - a->n);
     memcpy(a->buf + a->n, data, len);
     a->n += len;
-    return true;
+    a->other = a->sealed && (g_in.status != 200 || !dm_seal_is_answer(a->buf, a->n));
+    return !a->too_big && !a->other; // the rest of a page says no more than its status
 }
 
 static bool sink(void *ctx, const void *data, uint32_t len)
@@ -189,7 +190,10 @@ static bool sink(void *ctx, const void *data, uint32_t len)
 // What an answer means that the server did not seal.
 static void unsealed(int status, char *why, size_t wl)
 {
-    if (status == 421)
+    const char *way = status >= 200 && status <= 299 ? DM_HTTP_OTHER_PAGE : dm_http_on_the_way(status);
+    if (way)
+        snprintf(why, wl, "%s", way);
+    else if (status == 421)
         snprintf(why, wl, "The server needs a newer DS Medic: get it on the GitHub page");
     else if (status == 429)
         snprintf(why, wl, "The server got too many requests from your connection. Try again in a few minutes");
@@ -197,8 +201,6 @@ static void unsealed(int status, char *why, size_t wl)
         snprintf(why, wl, "The server says this is too big");
     else if (status >= 500)
         snprintf(why, wl, "The server has a problem right now (error %d). Try again later", status);
-    else if (status >= 300 && status < 400)
-        snprintf(why, wl, "Another page answered instead of the server: this Wi-Fi may need a login first");
     else
         snprintf(why, wl, "The server answered with error %d", status);
 }
@@ -237,7 +239,7 @@ char *app_server_call(const char *op, const void *body, size_t n, size_t max, si
     char head[480];
     dm_url u;
     // a list can be cancelled; what is being sent may have arrived already
-    answer a = { NULL, 0, max + DM_SEAL_ANSWER_HEAD + 4, false, get, false };
+    answer a = { .cap = max + DM_SEAL_ANSWER_HEAD + 4, .can_cancel = get, .sealed = s.sealed };
     a.buf = malloc(a.cap + 1);
     size_t blen = n;
     if (s.sealed)
@@ -273,6 +275,8 @@ char *app_server_call(const char *op, const void *body, size_t n, size_t max, si
         snprintf(why, wl, "Cancelled");
     else if (got < 0)
         snprintf(why, wl, "The DS Medic server did not answer");
+    else if (a.other || (a.too_big && (g_in.status < 200 || g_in.status > 299)))
+        unsealed(g_in.status, why, wl);
     else if (a.too_big)
         snprintf(why, wl, "The server's answer is too big for the DS");
     else if (!dm_http_in_finish(&g_in))

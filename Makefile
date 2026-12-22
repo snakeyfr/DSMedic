@@ -7,6 +7,7 @@
 #   make sim        UI simulator scenarios (host, screenshots in build/sim)
 #   make server-test  the public server's tests, and the app against it (Node)
 #   make emu        the real ROMs in melonDS; make armtest: unit tests in it
+#   make emu-online the real ROMs online in melonDS, with the server's code
 #   make check      test + sim + both ROMs; make check-all: all of the above
 #   make dist       release zip
 #
@@ -63,7 +64,7 @@ MONO     := src/third_party/monocypher
 MONO_SRC := $(MONO)/monocypher.c $(MONO)/monocypher-ed25519.c
 APP_SRC  := $(sort $(wildcard src/app/*.c)) src/app/gen/assets.c
 PLAT_SRC := src/plat/plat_ds.c
-ARM7_SRC := arm7/source/main.c src/core/hwinfo.c
+ARM7_SRC := arm7/source/main.c arm7/source/wifi.c src/core/hwinfo.c
 ARM9_SRC := $(CORE_SRC) $(APP_SRC) $(PLAT_SRC) $(MONO_SRC)
 
 ICON     := assets/icon.png
@@ -73,7 +74,7 @@ BANNER_PICO := DS Medic;System Diagnostic;Flashcart Edition
 ROM_TWL  := build/DSMedic_TWL.nds
 ROM_PICO := build/DSMedic_Flashcart.nds
 
-.PHONY: all twl pico test sim server-test emu armtest check check-all dist clean assets testimg fixes
+.PHONY: all twl pico test sim server-test emu emu-online armtest check check-all dist clean assets testimg fixes
 
 all: twl pico
 
@@ -87,8 +88,11 @@ build/arm7/obj/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(COMMON) $(ARM7ARCH) -DARM7 $(INC) -MMD -MP -c $< -o $@
 
+# these calls inside DSWiFi go through arm7/source/wifi.c
+ARM7_WRAP := -Wl,--wrap=Wifi_NTR_Start,--wrap=Wifi_NTR_Stop,--wrap=Wifi_TWL_Stop
+
 build/arm7/arm7.elf: $(ARM7_OBJ)
-	$(CC) $(ARM7ARCH) -Wl,--gc-sections $^ $(LIBDIRS) $(LIBS7) -o $@
+	$(CC) $(ARM7ARCH) -Wl,--gc-sections $(ARM7_WRAP) $^ $(LIBDIRS) $(LIBS7) -o $@
 
 # ---- ARM9 per edition ---------------------------------------------------------------
 define EDITION
@@ -199,21 +203,32 @@ server-test: build/host/dsmedic_sim_twl build/host/dsmedic_sim_pico testimg | se
 # Emulator tests: the real ROMs booted in melonDS (DS mode, DLDI SD card).
 # tests/emu/build_melonds.sh fetches melonDS and builds its core library.
 MELONDS     ?= deps/melonDS
-MELONDS_LIB := $(MELONDS)/build/src/libcore.a $(MELONDS)/build/src/teakra/src/libteakra.a
+MELONDS_LIB := $(MELONDS)/build/src/libcore.a $(MELONDS)/build/src/teakra/src/libteakra.a \
+               $(MELONDS)/build/slirp/libslirp.a
+MELONDS_INC := -isystem $(MELONDS)/src -isystem $(MELONDS)/build/src -isystem $(MELONDS)/src/teakra/include \
+               -isystem $(MELONDS)/src/net/libslirp/src -isystem $(MELONDS)/build/slirp
 MELONDS_DEF  = $(shell sed -n 's/^CXX_DEFINES = //p' $(MELONDS)/build/src/CMakeFiles/core.dir/flags.make 2>/dev/null)
 EMU_LIBS    := -lz -lpthread -lm $(if $(filter Linux,$(shell uname -s)),-lrt)
 
 $(MELONDS_LIB):
 	sh tests/emu/build_melonds.sh $(MELONDS)
 
-build/emu/emu_harness: tests/emu/emu_harness.cpp $(MELONDS_LIB)
+# melonDS's side of the network, made to ask the harness where a name leads
+build/emu/Net_Slirp.o: $(MELONDS_LIB)
 	@mkdir -p build/emu
-	$(HOSTCXX) -std=gnu++17 -O2 -fwrapv -Wall -Wextra -Wno-unused-parameter $(MELONDS_DEF) \
-		-isystem $(MELONDS)/src -isystem $(MELONDS)/build/src -isystem $(MELONDS)/src/teakra/include \
-		$< $(MELONDS_LIB) $(EMU_LIBS) -o $@
+	$(HOSTCXX) -std=gnu++17 -O2 -w $(MELONDS_DEF) $(MELONDS_INC) -Dgetaddrinfo=harness_getaddrinfo \
+		-c $(MELONDS)/src/net/Net_Slirp.cpp -o $@
+
+build/emu/emu_harness: tests/emu/emu_harness.cpp build/emu/Net_Slirp.o $(MELONDS_LIB)
+	$(HOSTCXX) -std=gnu++17 -O2 -fwrapv -Wall -Wextra -Wno-unused-parameter $(MELONDS_DEF) $(MELONDS_INC) \
+		$^ $(EMU_LIBS) -o $@
 
 emu: build/emu/emu_harness all testimg
 	$(PYTHON) tests/emu/run_emu.py build/emu/emu_harness build build/emu/out
+
+# ... and online, with the server's real code in a small internet on this PC
+emu-online: build/emu/emu_harness all testimg | server/node_modules
+	$(PYTHON) tests/emu/run_online.py build/emu/emu_harness build build/emu/online
 
 # The unit tests that need no disk images on the DS's own processor, in
 # melonDS too. build/armtest.nds also runs on a real console, but shows
@@ -239,7 +254,7 @@ armtest: build/emu/emu_harness build/armtest.nds
 
 check: test sim all
 
-check-all: check server-test emu armtest
+check-all: check server-test emu emu-online armtest
 
 # ---- release ----------------------------------------------------------------------------
 dist: all

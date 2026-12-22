@@ -27,8 +27,8 @@ fails.
 `DSMedic_TWL.nds` for TWiLight Menu++ or Unlaunch on a DSi or 3DS, or `DSMedic_Flashcart.nds` for
 a flashcart (R4, Acekard, DSTT, DSpico, SuperCard and 40 more).
 
-> **This page describes version 1.3.0, which is not out yet.** The newest release is 1.2.0. It has no
-> server built in, so with it nothing is sent anywhere.
+> This page describes version 1.3.0. Versions before it have no server built in, so with them nothing
+> is sent anywhere.
 
 Built with BlocksDS (libnds, DSWiFi). MIT licence.
 
@@ -361,14 +361,14 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
   encryption, updates, feedback...) on disk images made by `tests/tools/`, built with AddressSanitizer
   and UndefinedBehaviorSanitizer. The repair tests cut the power at every single write, make writes
   fail or store wrong data, and check that the disk ends up either repaired or exactly as it was.
-  102 test cases, 4951 checks.
+  104 test cases, 4980 checks.
 * `make sim`: the **UI simulator** runs the real app code on a PC against simulated consoles
   (DSi, DSi XL, DSi in DS mode, DS Lite, original DS, 3DS) with a scripted user who presses
   buttons, taps, drags, types on the keyboard, closes the lid and makes noise. It injects faults
   (a stopped clock, bad firmware CRCs, a damaged NAND, a bad digitizer, a dead camera or mic, no
-  Wi-Fi, a captive portal, a worn battery, a server that does not answer, damaged downloads...)
+  Wi-Fi, a captive portal, a worn battery, a blocked or silent server, damaged downloads...)
   and checks the verdicts, the saved reports, what is sent, privacy masking, and text that does
-  not fit. 89 scenarios, 1396 checks.
+  not fit. 92 scenarios, 1436 checks.
 * `make server-test`: the **server's own tests** in Cloudflare's runtime (50 tests), and then the
   app's real code with the real server code. Something in between listens, changes messages and sends
   them again. 9 scenarios, 164 checks. Needs Node.js 22 or later.
@@ -377,9 +377,14 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
   and drive them with the same scripted user. They check the screens reached, the files the ROM
   wrote, `fsck.fat` on the card afterwards, timings and privacy, including Repair Mode on
   damaged cards, firmware and clock, and Send Feedback typed with the stylus.
-  `tests/emu/build_melonds.sh` fetches and builds the melonDS core. 11 scenarios, 328 checks.
+  `tests/emu/build_melonds.sh` fetches and builds the melonDS core. 11 scenarios, 336 checks.
+* `make emu-online`: the real `.nds` files **go online** in melonDS, through the DS's own Wi-Fi code
+  and an access point on the PC, to the real server code: reports, Delete my data, Install Tools,
+  the fixes list, updates and feedback, one after the other. The connection breaks, nobody
+  answers or a filter answers instead, and no report may get lost. 7 scenarios, 90 checks. Needs
+  Node.js too.
 * `make armtest`: the unit tests that need no disk images, **on the DS's own processor** in melonDS,
-  with the time and memory that the encryption takes there. 55 test cases, 3562 checks.
+  with the time and memory that the encryption takes there. 57 test cases, 3591 checks.
 
 DSi mode cannot run in the emulator tests, because melonDS needs dumps of a console's own DSi
 BIOS and NAND for it. The simulator covers DSi mode.

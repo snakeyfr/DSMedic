@@ -98,9 +98,16 @@ size_t dm_seal_request(const uint8_t server_key[32], const uint8_t random[32], c
     return ok ? DM_SEAL_REQUEST_HEAD + ol + 1 + n : 0;
 }
 
+static const char k_answer[] = "DSA1";
+
+bool dm_seal_is_answer(const void *start, size_t n)
+{
+    return memcmp(start, k_answer, n < MAGIC_LEN ? n : MAGIC_LEN) == 0;
+}
+
 int dm_seal_open(const uint8_t answer_key[32], uint8_t *answer, size_t n, char **body, size_t *blen)
 {
-    if (n < DM_SEAL_ANSWER_HEAD + 4 || memcmp(answer, "DSA1", MAGIC_LEN) != 0)
+    if (n < DM_SEAL_ANSWER_HEAD + 4 || !dm_seal_is_answer(answer, n))
         return -1;
     const uint8_t *nonce = answer + MAGIC_LEN, *tag = nonce + NONCE_LEN;
     uint8_t *text = answer + DM_SEAL_ANSWER_HEAD;
@@ -232,7 +239,7 @@ size_t dm_seal_answer(const uint8_t answer_key[32], const uint8_t nonce[24], int
     text[1] = (uint8_t)('0' + status / 10 % 10);
     text[2] = (uint8_t)('0' + status % 10);
     text[3] = '\n';
-    memcpy(out, "DSA1", MAGIC_LEN);
+    memcpy(out, k_answer, MAGIC_LEN);
     memcpy(out + MAGIC_LEN, nonce, NONCE_LEN);
     crypto_aead_lock(text, tag, answer_key, nonce, out, MAGIC_LEN, text, n + 4);
     return DM_SEAL_ANSWER_HEAD + 4 + n;

@@ -23,6 +23,9 @@ static const char *const k_v130[] = {
     "Unlaunch guide: their pages open on your phone with a QR code.",
     "Motherboards put right: the small DSi has two, C/TWL-CPU-01 and the later C/TWL-CPU-10 (RevA), and System "
     "Info says which one yours is and what differs. The DSi XL has only one, C/UTL-CPU-01.",
+    "Fixed: on a DS or DS Lite (and a DSi in DS mode), going online a second time in one session could fail to "
+    "find the access point.",
+    "When something on the way blocks the DS Medic server, or a hotspot wants a login first, it says so.",
     "A server of your own still works (server= in DSMedic/settings.ini). With its server_key=, what you send to "
     "it is encrypted too.",
     NULL,

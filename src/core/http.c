@@ -312,3 +312,12 @@ bool dm_http_in_finish(dm_http_in *h)
         h->done = true; // it ends where the connection did
     return !h->error;
 }
+
+const char *dm_http_on_the_way(int status)
+{
+    if (status == 403 || status == 451)
+        return DM_HTTP_BLOCKED;
+    if ((status >= 300 && status <= 399) || status == 511)
+        return DM_HTTP_OTHER_PAGE;
+    return NULL;
+}

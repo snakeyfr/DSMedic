@@ -186,15 +186,17 @@ SCENARIOS = []
 
 
 def scenario(name, rom, card=None, jit=True, sd_image=None, desc="", args=(), sd_prep=None,
-             settings=sim.SETTINGS_OFF):
+             settings=sim.SETTINGS_OFF, prep=None):
     """card: function filling the SD folder (fresh 64 MB FAT16 image synced
     with it); sd_image: a card image from build/testimg, copied for the run;
     sd_prep(path): damages that copy first; args: more harness options;
     settings: DSMedic/settings.ini on the card before the run, as in the
-    simulator scenarios (None: no file, a first start)."""
+    simulator scenarios (None: no file, a first start); prep(ctx): starts
+    what the run needs, with ctx["out"] and ctx["sd"], and can set
+    ctx["args"] and ctx["stop"]."""
     def deco(fn):
         SCENARIOS.append(dict(name=name, rom=rom, card=card, jit=jit, sd_image=sd_image, script_fn=fn,
-                              desc=desc, args=list(args), sd_prep=sd_prep, settings=settings))
+                              desc=desc, args=list(args), sd_prep=sd_prep, settings=settings, prep=prep))
         fn.check = None
         return fn
     return deco
@@ -218,6 +220,9 @@ def common_basic(c, edition, storage=("PASS", "WARN"), storage_min=85):
     c.text(r"\[PASS\] RTC is ticking")
     c.section_absent("NAND Health")
     c.text(r"Device \.+ Flashcart \(melonDS DLDI driver\)")
+    # it finds its own file: the card's root and the path it was started with fit together
+    c.text(r"^\s+Root \.+ fat:/$")
+    c.text(r"^Run from  : fat:/DSMedic_(Flashcart|TWL)\.nds$")
     c.text(r"Model \.+ Nintendo DS Lite")
     c.text(r"Emulator \.+ melonDS detected")
     c.text(r"^\s+ITCM \.+ 32 KB, window 32 MB @ 00000000")
@@ -238,7 +243,6 @@ def _check(c):
     c.section("Setup Check", "PASS", min_score=100)
     c.text(r"\[PASS\] Pico Launcher \(_picoboot\.nds\) OK")
     c.text(r"Card \.+ in use by your .+ \(running from\s+it\)")  # long card names wrap
-    c.text(r"^Run from  : fat:/DSMedic_Flashcart\.nds$")
     for page in sim.INFO_PAGES:
         c.ok(any(re.match(r"\d+_sysinfo_" + page[2:] + r"\.png$", f) for f in c.r.screens),
              f"screenshot sysinfo_{page[2:]}")
@@ -629,6 +633,16 @@ def run_one(sc, harness, romdir, outroot):
         sc["card"](sd)
         if sc["settings"] is not None:
             sim.put(sd, "DSMedic/settings.ini", sc["settings"].encode())
+    ctx = dict(out=out, sd=sd, roms=romdir, args=[], stop=lambda: None)
+    if sc["prep"]:
+        sc["prep"](ctx)
+    try:
+        return run_script(sc, harness, romdir, out, sd, image, ctx)
+    finally:
+        ctx["stop"]()
+
+
+def run_script(sc, harness, romdir, out, sd, image, ctx):
     s = sim.Script(basic=True)
     sc["script_fn"](s)
     script = os.path.join(out, "script.txt")
@@ -638,7 +652,7 @@ def run_one(sc, harness, romdir, outroot):
     cmd += ["--sd-image", image] if image else ["--sd", sd]
     if not sc["jit"]:
         cmd.append("--no-jit")
-    cmd += sc["args"]
+    cmd += sc["args"] + ctx["args"]
     t0 = time.time()
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900)
@@ -658,6 +672,7 @@ def run_one(sc, harness, romdir, outroot):
         except OSError:
             pass
     run = EmuRun(sc, out, code, wall, log)
+    run.ctx = ctx
     c = EmuChecker(run)
     try:
         sc["check"](c)
