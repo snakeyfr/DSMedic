@@ -35,6 +35,9 @@ a flashcart (R4, Acekard, DSTT, DSpico, SuperCard and 40 more). The
 > This page describes version 1.3.1. Versions before 1.3.0 have no server built in, so with them
 > nothing is sent anywhere.
 
+**Made with the help of AI:** Claude, an AI assistant, helped write the code, the tests and the
+texts of DS Medic. [Testing](#testing) shows how every version is tested.
+
 Built with BlocksDS (libnds, DSWiFi). MIT licence.
 
 ## Contents
