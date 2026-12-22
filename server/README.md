@@ -118,7 +118,8 @@ The home page shows how often DS Medic was downloaded, and `/downloads.svg` is a
 numbers for the project's page on GitHub:
 
 * **On GitHub**: what GitHub counts for all files of all releases, without what this server sent there
-  or fetched for a console, and without tests.
+  or fetched there, and without tests. The server fetches each update's file once and keeps it, so
+  consoles that update never show up in GitHub's number.
 * **On this website**: the download buttons. They lead to `/get/<file>`, which counts and passes the
   visitor on to the file on GitHub. Link previews, search engines and browsers that load ahead do not
   count.
@@ -198,7 +199,7 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 
 | File | What it does |
 |---|---|
-| `src/index.js` | Takes the requests, and passes on files from the releases pages |
+| `src/index.js` | Takes the requests, and hands out files from the releases pages |
 | `src/store.js` | The database: opens the messages, keeps reports and feedback, deletes them in time |
 | `src/seal.js` | The encryption ([PROTOCOL.md](PROTOCOL.md)) |
 | `src/check.js` | What a report and a feedback message may hold |

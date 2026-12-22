@@ -17,6 +17,20 @@ export function concat(...parts) {
   return out;
 }
 
+// The bytes of a request or an answer, or null when there are more than most.
+export async function readBytes(from, most) {
+  if (Number(from.headers.get('Content-Length')) > most) return null;
+  const parts = [];
+  let n = 0;
+  if (from.body)
+    for await (const chunk of from.body) {
+      n += chunk.length;
+      if (n > most) return null;
+      parts.push(chunk);
+    }
+  return concat(...parts);
+}
+
 export const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
 export function unhex(s) {

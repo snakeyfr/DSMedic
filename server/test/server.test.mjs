@@ -37,7 +37,8 @@ function gitHub(url, request) {
 }
 
 before(async () => {
-  s = await start({ github: gitHub });
+  const updates = readFileSync(join(ROOT, 'server/content/update.txt'), 'utf8').replace(/^(sha1\s*=).*$/gm, `$1 ${sha1(nds(661504, 1))}`);
+  s = await start({ github: gitHub, updates });
 });
 after(() => s?.stop());
 
@@ -250,7 +251,7 @@ test('update and tool files come from the official release, with their size', as
   const u = await s.get('/update/1.2.0/DSMedic_TWL.nds', { headers: ip });
   assert.equal(u.status, 200);
   assert.equal(u.headers.get('Content-Length'), '661504');
-  assert.equal((await u.arrayBuffer()).byteLength, 661504);
+  assert.equal(sha1(Buffer.from(await u.arrayBuffer())), sha1(nds(661504, 1)));
   assert.deepEqual(asked, ['https://github.com/snakeyfr/DSMedic/releases/download/v1.2.0/DSMedic_TWL.nds']);
   const t = TOOLS.tools.find((x) => x.id === 'godmode9i');
   const g = await s.get(`/tools/GodMode9i-${t.version}.nds`, { headers: ip });
@@ -266,8 +267,9 @@ test('only names on the lists can be fetched', async () => {
     '/update/9.9.9/DSMedic_TWL.nds', '/update/1.2.0/other.nds', '/update/1.2.0/'])
     assert.equal((await s.get(p)).status, 404, p);
   assert.deepEqual(asked, []);
-  await s.get('/update/1.2.0/DSMedic_TWL.nds?url=https://example.com/x').then((r) => r.arrayBuffer());
-  assert.deepEqual(asked, ['https://github.com/snakeyfr/DSMedic/releases/download/v1.2.0/DSMedic_TWL.nds']);
+  await s.get('/tools/SafeNANDManager-1.1.1.nds?url=https://example.com/x').then((r) => r.arrayBuffer());
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /^https:\/\/github\.com\/[\w./-]+\.nds$/);
 });
 
 test('a tool in a zip whose bytes are not the pinned ones is not handed out', async () => {
@@ -409,8 +411,9 @@ const shieldsText = (n) => (n < 1000 ? String(n) : n < 9950 ? `${(n / 1000).toFi
 // A server whose version 9.0.0 is out. GitHub counts here as it does: each
 // request to a file, whatever it is for.
 async function countingServer(more = []) {
+  const bytes = (name) => nds(5000, 1 + FILES.indexOf(name));
   const text = `[update]\nversion = 9.0.0\ndate = 2027-01-09\nnotes = Better\n` +
-    [['twl', FILES[0]], ['flashcart', FILES[1]]].map(([ed, name]) => `[file]\nedition = ${ed}\nfile = 9.0.0/${name}\nsize = 5000\nsha1 = ${'a'.repeat(40)}\n`).join('');
+    [['twl', FILES[0]], ['flashcart', FILES[1]]].map(([ed, name]) => `[file]\nedition = ${ed}\nfile = 9.0.0/${name}\nsize = 5000\nsha1 = ${sha1(bytes(name))}\n`).join('');
   const count = new Map([['v9.0.0 ' + FILES[0], 700], ['v9.0.0 ' + FILES[1], 500], ...more]);
   const up = (tag, name) => count.set(`${tag} ${name}`, (count.get(`${tag} ${name}`) || 0) + 1);
   const github = { api: 'up', pages: 'up' };
@@ -428,8 +431,9 @@ async function countingServer(more = []) {
           : Response.json({ label: 'downloads', message: github.shields === undefined ? shieldsText(n) : github.shields });
       }
       if (!url.startsWith(DOWNLOAD)) return new Response('no', { status: 404 });
-      up(...url.slice(DOWNLOAD.length).split('/'));
-      return new Response(nds(5000, 1), { headers: { 'Content-Length': '5000' } });
+      const [tag, name] = url.slice(DOWNLOAD.length).split('/');
+      up(tag, name);
+      return github.file?.() || new Response(bytes(name), { headers: { 'Content-Length': '5000' } });
     },
   });
   const store = await h.store();
@@ -450,10 +454,9 @@ async function countingServer(more = []) {
     },
     // DS Medic downloads the update. Whether it was installed is another thing
     fetchUpdate: async (file) => {
-      const before = await store.sum('passed');
       const r = await h.get('/update/9.0.0/' + file, { headers: { 'User-Agent': 'DSMedic/1.3.0 (Nintendo DS)', 'CF-Connecting-IP': '192.0.2.201' } });
-      assert.equal((await r.arrayBuffer()).byteLength, 5000);
-      for (let i = 0; i < 100 && (await store.sum('passed')) === before; i++) await new Promise((done) => setTimeout(done, 10));
+      assert.equal(r.status, 200);
+      assert.equal(sha1(Buffer.from(await r.arrayBuffer())), sha1(bytes(file)));
     },
   };
 }
@@ -524,6 +527,45 @@ test('an update on a console counts once it is installed, not before', async () 
     // nothing about the console is kept
     for (const table of ['meta', 'counts', 'used', 'downloads', 'reports', 'feedback'])
       assert.ok(!JSON.stringify(await h.store.all(`SELECT * FROM ${table}`)).includes('192.0.2'), table);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('the server gets an update from GitHub once, and keeps it', async () => {
+  const h = await countingServer();
+  const got = () => [h.count.get('v9.0.0 ' + FILES[0]) - 700, h.count.get('v9.0.0 ' + FILES[1]) - 500];
+  const status = async (file) => {
+    const r = await h.get('/update/9.0.0/' + file, { headers: { 'CF-Connecting-IP': '192.0.2.206' } });
+    await r.arrayBuffer();
+    return r.status;
+  };
+  try {
+    assert.deepEqual(await h.shown(), ['1,200', '1,200', '0', '0']);
+    // two consoles at the same moment, and more of them later
+    await Promise.all([h.fetchUpdate(FILES[0]), h.fetchUpdate(FILES[0])]);
+    for (let i = 0; i < 3; i++) await h.fetchUpdate(FILES[0]);
+    assert.deepEqual(got(), [1, 0]);
+    // nothing of it is on the counter, whether GitHub has counted it yet or not
+    assert.deepEqual(await h.shown(), ['1,200', '1,200', '0', '0']);
+    assert.deepEqual(await h.shown(true), ['1,200', '1,200', '0', '0']);
+    // what is not the right file is not kept, and no console gets it
+    for (const answer of [
+      () => new Response(nds(5000, 1), { headers: { 'Content-Length': '5000' } }),
+      () => new Response(nds(4999, 2), { headers: { 'Content-Length': '4999' } }),
+      () => new Response(nds(6000, 2), { headers: { 'Content-Length': '6000' } }),
+      () => new Response(new Blob([nds(6000, 2)]).stream()),
+      () => new Response(new ReadableStream({ start: (c) => (c.enqueue(nds(100, 2)), c.error(new Error('the line broke'))) })),
+      () => new Response('busy', { status: 503 }),
+    ]) {
+      h.github.file = answer;
+      assert.equal(await status(FILES[1]), 502);
+    }
+    assert.deepEqual(await h.store.all('SELECT count(*) AS n FROM files'), [{ n: 1 }]);
+    h.github.file = null;
+    await h.fetchUpdate(FILES[1]);
+    await h.fetchUpdate(FILES[1]);
+    assert.deepEqual(got(), [1, 7]);
   } finally {
     await h.stop();
   }

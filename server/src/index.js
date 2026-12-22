@@ -14,6 +14,7 @@
 // This part only passes things on: the keys and the data live in one Durable
 // Object (store.js). It logs nothing.
 // SPDX-License-Identifier: MIT
+import { readBytes } from './bytes.js';
 import { counterPicture } from './counter.js';
 import { home } from './home.js';
 import { LIMITS } from './limits.js';
@@ -30,26 +31,6 @@ const text = (status, message, headers = {}) =>
 
 const PAGES = { '/privacy': privacy, '/style.css': style, '/icon.svg': icon, '/robots.txt': robots };
 const OLD = ['/upload', '/feedback', '/fixes.txt', '/tools.txt', '/update.txt'];
-
-// The request's bytes, or null when there are more than most.
-async function readBytes(request, most) {
-  if (Number(request.headers.get('Content-Length')) > most) return null;
-  const parts = [];
-  let n = 0;
-  if (request.body)
-    for await (const chunk of request.body) {
-      n += chunk.length;
-      if (n > most) return null;
-      parts.push(chunk);
-    }
-  const out = new Uint8Array(n);
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
-  return out;
-}
 
 async function box(request, store) {
   if (request.method !== 'POST') return text(405, 'DS Medic sends its messages here.', { Allow: 'POST' });
@@ -77,8 +58,8 @@ async function download(request, store, kind, name, ctx) {
   const gate = await store.allowFile(kind, name, request.headers.get('CF-Connecting-IP'));
   if (gate.status !== 200) return text(gate.status, gate.text);
   const gone = () => text(502, "The project's download page did not answer. Try again later.");
-  if (f.zip) {
-    const bytes = await store.unpacked(name);
+  if (f.zip || kind === 'updates') {
+    const bytes = await (f.zip ? store.unpacked(name) : store.release(name));
     return bytes ? new Response(bytes, { headers: fileHeaders(f.size) }) : gone();
   }
   const from = await fetch(f.url, {
@@ -90,8 +71,6 @@ async function download(request, store, kind, name, ctx) {
     await from?.body?.cancel();
     return gone();
   }
-  // This is no download for the counter yet: a console that has installed it says so.
-  if (kind === 'updates') ctx.waitUntil(store.notGitHubs(name).catch(() => {}));
   const { readable, writable } = new FixedLengthStream(f.size);
   ctx.waitUntil(from.body.pipeTo(writable).catch(() => {}));
   return new Response(readable, { headers: fileHeaders(f.size) });

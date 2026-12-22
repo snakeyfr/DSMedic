@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: MIT
 
 export const TESTS = {
-  '1.3.0/DSMedic_TWL.nds': 10,
+  '1.3.0/DSMedic_TWL.nds': 11,
   '1.3.0/DSMedic_Flashcart.nds': 13,
   '1.2.0/DSMedic_TWL.nds': 10,
   '1.2.0/DSMedic_Flashcart.nds': 8,

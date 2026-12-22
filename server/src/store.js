@@ -7,10 +7,10 @@
 // SPDX-License-Identifier: MIT
 import { DurableObject } from 'cloudflare:workers';
 import { admin } from './admin.js';
-import { concat, digest, fromUtf8, hex, unhex, utf8 } from './bytes.js';
+import { concat, digest, fromUtf8, hex, readBytes, unhex, utf8 } from './bytes.js';
 import { Refused, checkFeedback, checkReport, problemsOf } from './check.js';
 import { DAY, LIMITS, MINUTE, RateLimiter, addressKey, day } from './limits.js';
-import { AGENT, BUTTONS, filesOnPage, fixesList, readReleases, readTotal, toolFile, toolsList, updates } from './lists.js';
+import { AGENT, BUTTONS, filesOnPage, fixesList, readReleases, readTotal, toolFile, toolsList, updateFile, updates } from './lists.js';
 import { keysFromSeed, openBox, sealAnswer } from './seal.js';
 import { TESTED, TESTS } from './tests.js';
 
@@ -58,6 +58,9 @@ CREATE TABLE IF NOT EXISTS counts (day TEXT NOT NULL, what TEXT NOT NULL, n INTE
 CREATE TABLE IF NOT EXISTS used (e TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS downloads (place TEXT NOT NULL, file TEXT NOT NULL, n INTEGER NOT NULL,
   PRIMARY KEY (place, file)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS files (sha1 TEXT PRIMARY KEY, data BLOB NOT NULL);
+-- until 22 December 2026, and higher than what GitHub had counted:
+DELETE FROM downloads WHERE place = 'passed';
 `;
 
 const LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // none that look alike
@@ -82,6 +85,7 @@ export class Store extends DurableObject {
     this.sql = ctx.storage.sql;
     this.limiter = new RateLimiter();
     this.unpackedFiles = new Map();
+    this.coming = new Map(); // releases' files on their way from GitHub
     this.looking = null; // while GitHub is being asked
     this.tally = new Map(); // counts not written yet
     this.tallyAt = 0;
@@ -206,6 +210,31 @@ export class Store extends DurableObject {
     if (out.length !== t.size || hex(await digest('SHA-1', out)) !== t.sha1) return null;
     this.unpackedFiles.set(name, out);
     return out;
+  }
+
+  // An update's file. GitHub counts a download each time it hands one out. So
+  // this server gets each file there only once, checks it, and keeps it for
+  // all consoles.
+  async release(name) {
+    const f = updateFile(name);
+    const kept = this.one('SELECT data FROM files WHERE sha1 = ?', f.sha1);
+    if (kept) return new Uint8Array(kept.data);
+    if (!this.coming.has(name)) {
+      const coming = this.fromGitHub(f).catch(() => null).finally(() => this.coming.delete(name));
+      this.coming.set(name, coming);
+      this.ctx.waitUntil(coming);
+    }
+    return this.coming.get(name);
+  }
+
+  async fromGitHub(f) {
+    const r = await fetch(f.url, { headers: AGENT, signal: AbortSignal.timeout(30000) });
+    if (r.status === 200) this.notGitHubs(f.file);
+    const data = r.status === 200 ? await readBytes(r, f.size) : null;
+    if (!data) await r.body?.cancel().catch(() => {});
+    if (data?.length !== f.size || hex(await digest('SHA-1', data)) !== f.sha1) return null;
+    if (data.length < 2e6) this.sql.exec('INSERT OR REPLACE INTO files VALUES (?, ?)', f.sha1, data); // a row takes no more
+    return data;
   }
 
   // The admin pages.
@@ -423,12 +452,12 @@ export class Store extends DurableObject {
   }
 
   // GitHub counts this one, but nobody got it there: a file that this server
-  // fetched for a console, or a visitor that it sent there without counting.
+  // fetched to keep it, or a visitor that it sent there without counting.
   notGitHubs(file) {
     const now = Date.now();
-    if (this.counted('passed', now) >= LIMITS.downloadsDay) return;
-    this.count('passed', now);
-    this.oneMore('passed', file);
+    if (this.counted('downloads.server', now) >= LIMITS.downloadsDay) return;
+    this.count('downloads.server', now);
+    this.oneMore('server', file);
   }
 
   // Each file's count, or the sum of all. None ever goes down, also not when an
@@ -443,11 +472,11 @@ export class Store extends DurableObject {
     if (github !== null) this.setMeta('github', `${TESTED}:${github}`);
   }
 
-  // GitHub hands out every file in the end, so its counts include the others.
-  // What is left was downloaded on GitHub itself. GitHub counts about ten
-  // minutes late, so this can be too low for a while: then what it was before
-  // stands, unless the list of tests has changed since. github is null as long
-  // as GitHub has not told its counts.
+  // The website's buttons lead to GitHub, so its counts include them, and what
+  // this server fetched there. What is left was downloaded on GitHub itself.
+  // GitHub counts about ten minutes late, so this can be too low for a while:
+  // then what it was before stands, unless the list of tests has changed since.
+  // github is null as long as GitHub has not told its counts.
   downloads() {
     const [website, console] = [this.sum('website'), this.sum('console')];
     const files = this.all("SELECT file, n FROM downloads WHERE place = 'github'");
@@ -455,7 +484,7 @@ export class Store extends DurableObject {
     if (!files.length && !total) return { github: null, website, console };
     const all = Math.max(files.reduce((sum, { file, n }) => sum + Math.max(0, n - (TESTS[file] || 0)), 0), total - TESTED);
     const [tested, before] = (this.meta('github') || '').split(':').map(Number);
-    return { github: Math.max(0, all - website - this.sum('passed'), tested === TESTED && before ? before : 0), website, console };
+    return { github: Math.max(0, all - website - this.sum('server'), tested === TESTED && before ? before : 0), website, console };
   }
 
   // For the home page and the picture of the counter. When GitHub is slow,
