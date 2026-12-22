@@ -63,7 +63,8 @@ export function toolsList() {
 
 // content/update.txt holds one [update] block for each version, the newest
 // first, each followed by its [file] blocks. A version is only offered once
-// its files are on the project's releases page (store.js looks).
+// its files are on the project's releases page (store.js looks). A block
+// without files is a release that is still being prepared.
 function readUpdates(text) {
   const all = [];
   for (const block of text.split(/^(?=\[update\]\s*$)/m)) {
@@ -81,7 +82,7 @@ function readUpdates(text) {
         sha1: get('sha1'),
       });
     }
-    all.push({ version: version[1], text: block.trimEnd() + '\n', files });
+    if (files.length) all.push({ version: version[1], text: block.trimEnd() + '\n', files });
   }
   return all;
 }

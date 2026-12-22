@@ -475,7 +475,7 @@ def _(s):
         s.shot("entry_" + t["id"].replace("-", "_")).press("DOWN")
     s.press("DOWN").press("DOWN").press("A").until("ask Install?").press("A")
     s.until("msg Not installed", 20000).shot("no_file").press("A").until("Install Tools").press("B")
-    R.check_update(s).until("msg No update information", 20000).shot("no_update").press("A")
+    R.check_update(s).until("ask No update information", 20000).shot("no_update").press("B")
     return s.exit()
 
 

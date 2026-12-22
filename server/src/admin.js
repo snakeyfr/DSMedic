@@ -252,20 +252,37 @@ ${x.cut ? html`<p class="quiet">${x.cut} more lines were left out by the console
 ${others > 1 ? button(token, 'delete-console', `Delete all ${others} from this console`, { device: r.device }, 'bad') : ''}</p>`, { token });
 }
 
+const KINDS = ['problem', 'idea', 'confusing', 'praise'];
+
 function feedbackPage(store, token, url) {
-  const kind = url.searchParams.get('kind') || '';
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 60);
+  const kind = KINDS.find((k) => k === url.searchParams.get('kind')) || '';
   const before = Number(url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
-  const kinds = ['problem', 'idea', 'confusing', 'praise'];
-  const rows = kinds.includes(kind)
-    ? store.all(`SELECT * FROM feedback WHERE kind = ? AND n < ? ORDER BY n DESC LIMIT ${PER_PAGE + 1}`, kind, before)
-    : store.all(`SELECT * FROM feedback WHERE n < ? ORDER BY n DESC LIMIT ${PER_PAGE + 1}`, before);
+  const where = ['n < ?'];
+  const args = [before];
+  if (kind) {
+    where.push('kind = ?');
+    args.push(kind);
+  }
+  if (q) {
+    where.push("(id = ? OR instr(lower(ifnull(text, '') || ' ' || ifnull(model, '')), lower(?)) > 0)");
+    args.push(q.toUpperCase(), q);
+  }
+  const rows = store.all(`SELECT * FROM feedback WHERE ${where.join(' AND ')} ORDER BY n DESC LIMIT ${PER_PAGE + 1}`, ...args);
   const more = rows.length > PER_PAGE;
   if (more) rows.pop();
+  const to = (fields) => {
+    const p = new URLSearchParams(Object.entries(fields).filter(([, v]) => v)).toString();
+    return '/admin/feedback' + (p && '?' + p);
+  };
   return show('Feedback', html`<h1>Feedback</h1>
-<p class="tabs"><a href="/admin/feedback"${kinds.includes(kind) ? '' : html` aria-current="true"`}>All</a>${kinds.map((k) =>
-    html`<a href="/admin/feedback?kind=${k}"${k === kind ? html` aria-current="true"` : ''}>${k}</a>`)}</p>
-${rows.length ? feedbackCards(rows, token) : html`<p class="quiet">Nothing here yet.</p>`}
-${more ? html`<p><a class="button" href="/admin/feedback?kind=${kind}&amp;before=${rows[rows.length - 1].n}">Older</a></p>` : ''}`,
+<form class="card search" action="/admin/feedback">
+<label for="q">Feedback ID, or a word</label>
+<input id="q" name="q" value="${q}" maxlength="60">${kind && html`<input type="hidden" name="kind" value="${kind}">`}
+<button>Search</button></form>
+<p class="tabs">${['', ...KINDS].map((k) => html`<a href="${to({ q, kind: k })}"${k === kind ? html` aria-current="true"` : ''}>${k || 'All'}</a>`)}</p>
+${rows.length ? feedbackCards(rows, token) : html`<p class="quiet">${q ? 'Nothing found.' : 'Nothing here yet.'}</p>`}
+${more ? html`<p><a class="button" href="${to({ q, kind, before: rows[rows.length - 1].n })}">Older</a></p>` : ''}`,
   { token, here: '/admin/feedback' });
 }
 

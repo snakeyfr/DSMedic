@@ -255,7 +255,8 @@ class Script:
         self.until("touch_jitter").tap(128, 96, 200).until("touch_jitter_result").shot("touch_jitter").press("A")
         self.until("touch_hline").add("drag 16 96 240 96 40").press("A")
         self.until("touch_vline").add("drag 128 12 128 180 40").press("A")
-        self.until("touch_paint_start").add("scribble").until("touch_paint").shot("touch_paint")
+        self.until("touch_paint_start").shot("touch_paint_start").add("scribble")
+        self.until("touch_paint").shot("touch_paint")
         if not dsi_mode:
             self.until("touch_pressure").tap(128, 80, 250)
         self.until("touch").shot("touch_report").press("B")
@@ -698,6 +699,10 @@ def _check(c):
               "display_bars", "backlight", "mic_loud", "camera_inner", "camera_outer", "wifi_scan", "network_report",
               "speed_report", "nand_report"]:
         c.screen(n)
+    # the colours are the user's choice, so the instructions name none
+    c.shot_text("touch_accuracy", r"Dots: where the touches landed\. Lines show the error from each target")
+    c.shot_text("touch_accuracy", r"\bpink\b", present=False)
+    c.shot_text("touch_paint_start", r"until every square is filled\. Squares that stay empty are dead spots")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -1776,6 +1781,7 @@ def _check(c):
     c.card_text("DSMedic/repair_log.txt", r"Stuck Pixel Fixer: Top screen, small square .*recovered", count=1)
     for n in ["pixel_list", "pixel_warning", "pixel_settings", "pixel_place", "pixel_run", "pixel_ask", "pixel_done"]:
         c.screen(n)
+    c.shot_text("pixel_place", r"Move the frame on the top screen over the stuck pixel")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -3864,12 +3870,14 @@ OTHER_KEY = "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"  
 @scenario("twl_server_new_key", "twl", "dsi", card_twl, settings=SETTINGS_ON,
           args=["--builtin-server", "http://dsmedic.example/", "--builtin-key", OTHER_KEY],
           args2=BUILTIN + ["--server-cut"],
-          desc="The server has another key than this DS Medic knows: it says to get a newer one. Then an answer "
-               "stops halfway")
+          desc="The server has another key than this DS Medic knows: it says to get a newer one, and Check for "
+               "Updates opens the releases page on the phone instead. Then an answer stops halfway")
 def _(s):
     s.boot().menu("diag").until("ask3 Send Diagnostics").shot("no_tests").press("Y")  # basic info only
     s.until("ask Send Diagnostics").press("A")
     s.until("msg Not sent", 20000).shot("other_key").press("A")
+    check_update(s).until("ask No update information", 20000).shot("other_key_update").press("A")
+    s.until("qr").shot("other_key_qr").press("B").until("DS Medic")
     return s.exit()
 
 
@@ -3885,6 +3893,9 @@ SCENARIOS[-1]["script2"] = _second
 def _check(c):
     c.exit_ok()
     c.shot_text("other_key", r"The server needs a newer DS Medic: get it on the GitHub page", run=c.r.first)
+    c.shot_text("other_key_update", r"The server needs a newer DS Medic: get it on the GitHub page\. Nothing was "
+                                    r"downloaded\. The releases page on your phone lists every version too", run=c.r.first)
+    c.shot_text("other_key_qr", r"releases page", run=c.r.first)
     c.shot_text("cut_off", r"The connection was cut off")
     c.ok(len(outbox_of(c)) == 2, f"both reports wait on the card ({outbox_of(c)})")
     c.ok(not uploads(c.r.first.dir), "the server could not open the first request")

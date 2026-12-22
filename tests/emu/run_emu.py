@@ -375,7 +375,7 @@ SCENARIOS[-1]["check"] = _check
 
 
 @scenario("pico_dslite_first_start", "DSMedic_Flashcart.nds", sim.card_pico, settings=None,
-          desc="1.2.0 on a DS Lite, first start: the diagnostics question (opt out), results in plain words, "
+          desc="a first start on a DS Lite: the diagnostics question (opt out), results in plain words, "
                "the clock accuracy test against the clock chip, Install Tools with no server, the changelog, "
                "Show IDs and hiding them again; settings.ini written through the card's FAT driver")
 def _(s):

@@ -1,7 +1,8 @@
-// DS Medic - Check for Updates: the update list (update.txt) on the user's
-// own DS Medic server, and version numbers.
+// DS Medic - Check for Updates: the update list (update.txt) on the DS Medic
+// server, and version numbers.
 //
-// update.txt (made by tools/make_update.py from a release's .nds files):
+// update.txt (the public server's is server/content/update.txt; for a server
+// of one's own, tools/make_update.py makes it from a release's .nds files):
 //   [update]
 //   version = 1.3.0              the newest version the server offers
 //   date    = 2027-01-15         optional

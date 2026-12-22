@@ -61,11 +61,13 @@ export class RateLimiter {
     this.limits = limits;
     this.most = most;
     this.seen = new Map();
+    this.swept = 0;
   }
 
   // Counts one request; false when this address has had enough for now.
   take(kind, address, now) {
     const [count, span] = this.limits[kind];
+    if (now - this.swept >= MINUTE) this.trim(now);
     const key = kind + ' ' + address;
     let e = this.seen.get(key);
     if (!e || now >= e.until) {
@@ -79,8 +81,10 @@ export class RateLimiter {
     return true;
   }
 
-  // Forgets what has run out, then the oldest.
+  // Forgets the addresses whose time has run out (the privacy page promises
+  // it), then the oldest if there are too many.
   trim(now) {
+    this.swept = now;
     for (const [k, e] of this.seen) if (now >= e.until) this.seen.delete(k);
     for (const k of this.seen.keys()) {
       if (this.seen.size <= this.most) break;

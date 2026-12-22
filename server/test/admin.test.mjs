@@ -87,7 +87,8 @@ test('a hostile report is shown as text, wherever it shows up', async () => {
     .replaceAll('&#39;', "'").replaceAll('&amp;', '&'); // as a browser reads it
   for (const p of ['/admin', '/admin/reports', `/admin/reports/${r.json.id}`, '/admin/feedback', problem,
     `/admin/reports?q=${encodeURIComponent(EVIL)}`, `/admin/reports?problem=${encodeURIComponent('x ' + EVIL)}`,
-    `/admin/reports/${encodeURIComponent(EVIL)}`, `/admin/feedback?kind=${encodeURIComponent(EVIL)}`]) {
+    `/admin/reports/${encodeURIComponent(EVIL)}`, `/admin/feedback?kind=${encodeURIComponent(EVIL)}`,
+    `/admin/feedback?q=${encodeURIComponent(EVIL)}`]) {
     const { text } = await b.get(p);
     assert.ok(!/<script|<img src=x|onerror=alert\(2\)>/.test(text), p);
   }
@@ -124,6 +125,28 @@ test('reports can be found and deleted', async () => {
   await b.act({ act: 'delete-console', device: id });
   assert.deepEqual(await found(''), [false, false, true]);
   assert.equal((await b.get('/admin/reports/' + a)).status, 404);
+});
+
+test('feedback can be found and deleted', async () => {
+  const ip = '198.51.100.45';
+  const send = async (text, more) => (await s.ask('feedback', feedback(text, more), { ip })).json.id;
+  const a = await send('The clock is 100% wrong');
+  const c = await send('More colours please', { feedback: { kind: 'praise', rating: 4, text: 'More COLOURS please' } });
+  const b = browser(s);
+  await b.login();
+  const found = async (q) => {
+    const { text } = await b.get('/admin/feedback?' + q);
+    return [a, c].map((x) => text.includes(x + ','));
+  };
+  assert.deepEqual(await found(''), [true, true]);
+  assert.deepEqual(await found('q=' + a.toLowerCase()), [true, false]);
+  assert.deepEqual(await found('q=colours'), [false, true]);
+  assert.deepEqual(await found('q=100%25'), [true, false]);
+  assert.deepEqual(await found('q=colours&kind=idea'), [false, false]);
+  assert.deepEqual(await found('q=colours&kind=praise'), [false, true]);
+  assert.match((await b.get('/admin/feedback?q=no+such+thing')).text, /Nothing found/);
+  await b.act({ act: 'delete-feedback', id: a });
+  assert.deepEqual(await found(''), [false, true]);
 });
 
 test('the switches do what they say', async () => {

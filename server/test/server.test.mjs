@@ -205,6 +205,19 @@ test('what the tools list says about each tool fits on the screen of a DS', asyn
   }
 });
 
+test('a version that is still being prepared is not offered', async () => {
+  const block = (v, files) => `[update]\nversion = ${v}\nnotes = ${v}\n` + (files ? `[file]\nedition = twl\nfile = ${v}/DSMedic_TWL.nds\nsize = 5\nsha1 = ${'0'.repeat(40)}\n` : '') + '\n';
+  const github = () => new Response('12345', { status: 206, headers: { 'Content-Range': 'bytes 0-0/5' } });
+  const some = await start({ github, updates: '# a comment\n\n' + block('9.1.0', false) + block('9.0.0', true) + block('8.0.0', true) });
+  const only = await start({ github, updates: block('9.1.0', false) });
+  try {
+    assert.match((await some.ask('get update.txt')).text, /^version = 9\.0\.0$/m);
+    assert.equal((await only.ask('get update.txt')).status, 404);
+  } finally {
+    await Promise.all([some.stop(), only.stop()]);
+  }
+});
+
 test('an update is offered once its files are on the releases page', async () => {
   const ip = '192.0.2.130';
   const u = await s.ask('get update.txt', '', { ip });

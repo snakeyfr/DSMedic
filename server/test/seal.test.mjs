@@ -160,6 +160,14 @@ test('limits count by address and start again in time', () => {
   assert.ok(l.seen.size <= 100, 'the memory it uses stays small');
 });
 
+test('addresses are forgotten when their time is up', () => {
+  const l = new RateLimiter();
+  for (let i = 0; i < 50; i++) for (const kind of Object.keys(LIMITS.address)) l.take(kind, '192.0.2.' + i, 0);
+  assert.equal(l.seen.size, 50 * Object.keys(LIMITS.address).length);
+  l.take('box', '198.51.100.1', 61 * MINUTE);
+  assert.deepEqual([...l.seen.keys()], ['box 198.51.100.1']);
+});
+
 test('one connection is one address', () => {
   assert.equal(addressKey('192.0.2.7'), '192.0.2.7');
   assert.equal(addressKey('::ffff:192.0.2.7'), '192.0.2.7');

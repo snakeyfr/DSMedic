@@ -1,0 +1,162 @@
+# The DS Medic server
+
+DS Medic talks to this server. It takes the diagnostics and feedback that people choose to send,
+and gives consoles the fixes list, the tools and the updates. The address and the public key of the
+public server are built into DS Medic, so nobody has to run one.
+
+It is a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with one small database (a
+Durable Object). The free plan is enough for it. This page is for whoever runs the public server, or
+wants to run a copy.
+
+* [What keeps it safe](#what-keeps-it-safe)
+* [Put it online](#put-it-online)
+* [The admin page](#the-admin-page)
+* [Keep it up to date](#keep-it-up-to-date)
+* [Limits](#limits)
+* [Move it or bring it back](#move-it-or-bring-it-back)
+* [Tests](#tests)
+
+## What keeps it safe
+
+* **Encrypted.** A DS cannot open `https://` pages. DS Medic encrypts every message itself, for this
+  server's public key, and sends it inside a plain `http://` request. Nobody in between can read it,
+  change it or answer in the server's place. [PROTOCOL.md](PROTOCOL.md) describes how.
+* **Only known fields.** The server builds each report anew from the fields it knows. Anything else
+  is left out, and whatever looks like an IP address, a MAC address or an e-mail address is removed.
+* **No addresses kept.** IP addresses are never stored. To stop abuse, the server counts the requests
+  of each address in its memory only, and forgets them after about an hour.
+* **Deleted in time.** Reports and feedback are deleted after 180 days. **Delete my data** on a
+  console deletes that console's reports at once.
+* **Private.** Reports can only be read on the admin page. It needs a password, works only over
+  `https://`, and is off until you set the password.
+* **Exact files.** The server only hands out the tools and updates listed in this repository. They
+  come from official GitHub releases, and DS Medic checks the size and SHA-1 of each file.
+* **No secrets in this repository.** The server makes its own key when it first starts, and the
+  password is a secret in the Cloudflare dashboard.
+
+## Put it online
+
+You need a GitHub account and a [Cloudflare account](https://dash.cloudflare.com/sign-up).
+
+1. If this repository is not yours, fork it on GitHub.
+2. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages** and choose
+   **Create application**, then **GitHub**. Sign in, select the repository, and choose
+   **Save and Deploy**. Keep the name `dsmedic`.
+3. The server now runs at `https://dsmedic.<name>.workers.dev`. This address will be public inside
+   the app, so `<name>` should not be your real name. To change it, open **Workers & Pages** and
+   choose **Change** next to **Your subdomain**. Do that before the next steps.
+4. Turn on the admin page. Open the Worker, then **Settings** > **Variables and Secrets** > **Add**.
+   Choose the type **Secret**, the name `ADMIN_PASSWORD`, and a password of at least 12 characters
+   that you use nowhere else. Then deploy.
+5. Save the server's key. Open `https://dsmedic.<name>.workers.dev/admin`, sign in, open
+   **Settings**, and choose **Download the key**. Keep the file private and safe. If the server is
+   ever deleted, DS Medic can only use a new one that has this key.
+6. Check that a console can reach the server. This must print 64 letters and digits, the public key:
+
+   ```bash
+   curl http://dsmedic.<name>.workers.dev/key
+   ```
+
+7. Build DS Medic with the address and that public key. For your own copy of DS Medic you can also
+   put both into the `Makefile` (`SERVER` and `SERVER_KEY`). Neither of them is a secret.
+
+   ```bash
+   make SERVER=http://dsmedic.<name>.workers.dev/ SERVER_KEY=<the public key>
+   ```
+
+If step 6 shows an error or a redirect to `https://`, give the Worker a domain of your own: open its
+**Settings** > **Domains & Routes** > **Add** > **Custom Domain**. Then turn off **Always Use HTTPS**
+for that domain, because a DS cannot follow to `https://`, and use the domain as the address.
+
+## The admin page
+
+Open `https://<the server>/admin` in a browser.
+
+* **Overview**: how many reports came in, the most common problems, and which models, motherboards,
+  system versions, flashcarts and DS Medic versions people have.
+* **Reports**: every report. Search for an ID (`DM-7K3F-9QXC`), a device ID, a serial number or a
+  word such as a model.
+* **Feedback**: what people wrote. You can search here too, for an ID or a word.
+* **Settings**: turn reports, feedback, updates or tools off for a while, delete old data, download
+  copies, download the key, and sign out everywhere.
+
+DS Medic promises its users that their data is only used to improve the app, and is never shared or
+used against them. Please keep that promise: do not post serial numbers or whole reports, and keep
+downloaded copies private.
+
+If someone asks you to delete their feedback or reports, they give you the ID that DS Medic showed.
+Search for it and choose **Delete**.
+
+## Keep it up to date
+
+When the repository is connected to Cloudflare, every push to its main branch updates the server. If
+you did not create the Worker from GitHub, connect it now: open the Worker, then **Settings** >
+**Builds** > **Connect**.
+
+| To change | Do this, then push |
+|---|---|
+| Repair Mode's tips | Edit `tools/fixes.txt` and run `make fixes` |
+| The tools | Run `python3 tools/pin_server_tools.py --latest`, which moves each tool to its newest release, and look at the changes. New tools and links go into `content/tools.json` |
+| The update that consoles get | Write its notes into `content/update.txt`. `make dist` then adds the files' sizes and SHA-1s. Publish the release with exactly the files from `dist/` |
+
+The server offers a new version of DS Medic only once its files are on the releases page. It looks
+again after ten minutes.
+
+## Limits
+
+| | |
+|---|---|
+| Reports from one console | 20 a day |
+| Reports from everyone | 3000 a day |
+| Feedback from everyone | 500 a day |
+| Requests from one internet address | 60 in 10 minutes, with 20 reports, 6 feedback messages and 6 delete requests an hour |
+| Tool and update files for one internet address | 20 in 10 minutes |
+| Storage | 800 MB. A report takes a few KB |
+
+They are in `src/limits.js`. Cloudflare's free plan allows
+[100,000 requests a day](https://developers.cloudflare.com/workers/platform/limits/) and has
+[its own limits](https://developers.cloudflare.com/durable-objects/platform/pricing/) for the
+database. When a day's limit is used up, the server stops answering until midnight UTC. Reports then
+wait on the consoles' cards and nothing is lost.
+
+## Move it or bring it back
+
+DS Medic only trusts a server that has the key it was built with. To run the server in another
+account, or after it was deleted:
+
+1. Put it online there (steps 1 to 4 above).
+2. Add a second **Secret** with the name `SERVER_SEED` and the 64 letters and digits from the key
+   file you downloaded.
+3. If the address changed, build and publish a new DS Medic with it. Copies with the old address stop
+   reaching the server. Their owners get the new version from the releases page.
+
+The reports do not move. Download them first in **Settings** if you need them.
+
+If somebody else got hold of the key file, delete the `SERVER_SEED` secret if you use one, delete the
+Worker, put it online again so that it makes a new key, and publish a new DS Medic with that key.
+
+## Tests
+
+They run the server in Cloudflare's own runtime on your computer, with a stand-in for GitHub. Nothing
+goes online. They need Node.js 22 or later.
+
+```bash
+cd server && npm ci && npm test
+```
+
+`make server-test` runs them too, and then lets the app's real code send reports to the real server
+code, with somebody in between who listens and changes things (`tests/sim/run_server.py`).
+
+## Files
+
+| File | What it does |
+|---|---|
+| `src/index.js` | Takes the requests, and passes on files from the releases pages |
+| `src/store.js` | The database: opens the messages, keeps reports and feedback, deletes them in time |
+| `src/seal.js` | The encryption ([PROTOCOL.md](PROTOCOL.md)) |
+| `src/check.js` | What a report and a feedback message may hold |
+| `src/admin.js`, `src/pages.js` | The admin page, and the public pages |
+| `src/limits.js`, `src/lists.js` | The limits, and the lists consoles get |
+| `content/` | The tools and updates |
+| `vendor/` | One cipher that Cloudflare does not have built in (unchanged from npm) |
+| `../wrangler.jsonc` | The settings for Cloudflare |

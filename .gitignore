@@ -4,3 +4,7 @@
 __pycache__/
 /server/node_modules
 .wrangler/
+# passwords and keys for trying the server on a PC never belong here
+.dev.vars*
+.env*
+*-server-key.txt

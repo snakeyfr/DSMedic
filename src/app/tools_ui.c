@@ -851,9 +851,11 @@ void update_check(void)
             return;
         }
         app_error("Check for Updates: %s", why);
-        char t[560];
-        snprintf(t, sizeof(t), "%s.\n\nNothing was downloaded.", why);
-        msg_box("No update information", t);
+        char t[600];
+        snprintf(t, sizeof(t), "%s.\n\nNothing was downloaded. The releases page on your phone lists every version too.",
+                 why);
+        if (ask_yes_no("No update information", t, "Show QR code", "Back"))
+            releases_qr();
         return;
     }
     int cmp = dm_version_cmp(up.version, DM_VERSION_STR);

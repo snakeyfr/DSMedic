@@ -48,8 +48,8 @@ this server and which tools or updates it downloads, but not what it sends.</p>
 <ul>
 <li>Only the people who run DS Medic, behind a password.</li>
 <li>Reports and feedback are deleted by themselves after ${LIMITS.keepDays} days.</li>
-<li>Your IP address is not stored. To stop abuse, the server counts requests for each address in its memory for up to
-an hour.</li>
+<li>Your IP address is not stored. To stop abuse, the server counts the requests of each address in its memory, and
+forgets them after about an hour.</li>
 <li>This server runs on the computers of a company called Cloudflare. They handle the connection and hold the server's
 storage (<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>).</li>
 </ul>

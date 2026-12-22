@@ -16,9 +16,18 @@ Layout of the zip:
 
 Run "make check-all" first so the test results and screenshots are current;
 missing ones are skipped with a warning.
+
+The two .nds files are also copied to dist/, and their sizes and SHA-1s go
+into the version's block in server/content/update.txt, from which the public
+server offers the update. No two builds are the same (System Info shows the
+build time), so publish exactly the files from dist/, and push update.txt.
 """
+import datetime
 import glob
+import hashlib
 import os
+import re
+import shutil
 import sys
 import zipfile
 
@@ -27,6 +36,8 @@ B = os.path.join(ROOT, "build")
 
 ROMS = [("build/DSMedic_Flashcart.nds", "Flashcart/DSMedic_Flashcart.nds"),
         ("build/DSMedic_TWL.nds", "TWiLightMenu/DSMedic_TWL.nds")]
+EDITIONS = {"twl": "build/DSMedic_TWL.nds", "flashcart": "build/DSMedic_Flashcart.nds"}
+UPDATES = os.path.join(ROOT, "server", "content", "update.txt")
 
 # (source under build/, name in the zip). sim = DS Medic code run by the PC
 # simulator; emu = the real ROM in melonDS. Screenshots are named by the
@@ -66,9 +77,9 @@ SHOTS = [
     ("emu/out/pico_dslite_repair_fw_clock/*_repair_list.png", "36_dslite_repair_mode_melonDS.png"),
     ("emu/out/pico_dslite_repair_fw_clock/*_warning_fw.png", "37_dslite_firmware_repair_warning_melonDS.png"),
     ("emu/out/twl_dslite_repair_card/*_repair_list_after.png", "38_dslite_card_repaired_melonDS.png"),
-    # new in 1.2.0
-    ("sim/twl_diag_first_start/*_consent.png", "40_diagnostics_choice.png"),
-    ("sim/twl_diag_first_start/*_upload_prompt.png", "41_diagnostics_upload_info.png"),
+    # diagnostics, updates and feedback
+    ("sim/twl_server_first_start/*_consent.png", "40_diagnostics_choice.png"),
+    ("sim/twl_server_first_start/*_upload_prompt.png", "41_diagnostics_upload_info.png"),
     ("sim/twl_diag_first_start/*_view_data.png", "42_diagnostics_view_data.png"),
     ("sim/twl_battery_health/*_bh_verdict.png", "43_battery_health_test.png"),
     ("sim/twl_more_tests/*_more_menu.png", "44_more_tests.png"),
@@ -85,6 +96,9 @@ SHOTS = [
     ("sim/twl_feedback_send/*_review.png", "55_send_feedback_review.png"),
     ("sim/pico_dslite_feedback_no_server/*_issue_qr.png", "56_send_feedback_qr_code.png"),
     ("sim/twl_whats_new/*_whats_new.png", "57_whats_new.png"),
+    ("sim/twl_server_first_start/*_where.png", "60_where_your_data_goes.png"),
+    ("sim/twl_server_first_start/*_delete_ask.png", "61_delete_my_data.png"),
+    ("sim/twl_server_lists/*_qr_twilight.png", "62_install_tools_web_page.png"),
     ("emu/out/pico_dslite_feedback/*_typed.png", "58_dslite_send_feedback_melonDS.png"),
     ("emu/out/pico_dslite_feedback/*_issue_qr.png", "59_dslite_feedback_qr_melonDS.png"),
 ]
@@ -109,17 +123,55 @@ RESULTS = [
     ("emu/out/summary.txt", "emulator_scenarios.txt"),
 ]
 
-SKIP_DIRS = {"build", "deps", "dist", ".git", "__pycache__"}
+SKIP_DIRS = {"build", "deps", "dist", "__pycache__", "node_modules"}
 
 
 def source_files():
+    """The source tree. Hidden files and folders stay out (.git, and a .dev.vars with a password in it)."""
     for dirpath, dirnames, filenames in os.walk(ROOT):
         rel = os.path.relpath(dirpath, ROOT)
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
         for f in sorted(filenames):
-            if f.endswith((".pyc", ".o", ".d")):
+            if f.endswith((".pyc", ".o", ".d", "-server-key.txt")) or (f.startswith(".") and f != ".gitignore"):
                 continue
             yield os.path.join(dirpath, f), os.path.normpath(os.path.join(rel, f))
+
+
+def put_update(version):
+    """Writes this build's sizes and SHA-1s into the version's block of the public server's updates list."""
+    server = os.path.join(B, "server.txt")
+    if not os.path.exists(server) or not open(server).read().strip():
+        print("warning: this build has no server built in, so server/content/update.txt was left alone", file=sys.stderr)
+        return
+    files = ""
+    for edition, path in EDITIONS.items():
+        with open(os.path.join(ROOT, path), "rb") as f:
+            data = f.read()
+        files += (f"[file]\nedition = {edition}\nfile    = {version}/{os.path.basename(path)}\nsize    = {len(data)}\n"
+                  f"sha1    = {hashlib.sha1(data).hexdigest()}\n")
+    with open(UPDATES, encoding="utf-8") as f:
+        text = f.read()
+    head, *blocks = re.split(r"^(?=\[update\]\s*$)", text, flags=re.M)
+    date = f"date    = {datetime.date.today().isoformat()}\n"
+    for i, block in enumerate(blocks):
+        if re.search(rf"^version\s*=\s*{re.escape(version)}\s*$", block, re.M):
+            top, *old = re.split(r"^(?=\[file\]\s*$)", block, maxsplit=1, flags=re.M)
+            if old and old[0].strip() == files.strip():
+                return
+            if old:
+                print(f"note: {version} was built before. If those files are on the releases page already, replace "
+                      "them with the ones in dist/", file=sys.stderr)
+            top = re.sub(r"^date\s*=.*\n", "", top, flags=re.M)
+            top = re.sub(r"^(version\s*=.*\n)", lambda m: m.group(1) + date, top, count=1, flags=re.M)
+            blocks[i] = top.rstrip("\n") + "\n" + files + ("\n" if i + 1 < len(blocks) else "")
+            break
+    else:
+        blocks.insert(0, f"[update]\nversion = {version}\n{date}{files}" + ("\n" if blocks else ""))
+        print(f"note: {version} has no notes in server/content/update.txt: the console will show none", file=sys.stderr)
+    with open(UPDATES + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+        f.write(head + "".join(blocks))
+    os.replace(UPDATES + ".tmp", UPDATES)
+    print(f"server/content/update.txt: {version} has this build's files now")
 
 
 def main():
@@ -132,13 +184,15 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, top + ".zip")
     missing = []
+    for src, _ in ROMS:
+        if not os.path.exists(os.path.join(ROOT, src)):
+            print(f"error: {src} is missing - run make first", file=sys.stderr)
+            return 1
+    put_update(version)  # first: the zip holds the source too
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for src, dst in ROMS:
-            p = os.path.join(ROOT, src)
-            if not os.path.exists(p):
-                print(f"error: {src} is missing - run make first", file=sys.stderr)
-                return 1
-            z.write(p, f"{top}/{dst}")
+            z.write(os.path.join(ROOT, src), f"{top}/{dst}")
+            shutil.copyfile(os.path.join(ROOT, src), os.path.join(out_dir, os.path.basename(src)))
         z.write(os.path.join(ROOT, "README.md"), f"{top}/README.md")
         z.write(os.path.join(ROOT, "LICENSE"), f"{top}/LICENSE")
         for group, items in (("screenshots", SHOTS), ("sample-reports", REPORTS), ("test-results", RESULTS)):

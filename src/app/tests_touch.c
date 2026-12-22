@@ -162,7 +162,7 @@ static bool touch_accuracy(void)
     char b[64];
     snprintf(b, sizeof(b), "Average error %d.%d px, worst %d.%d px", A.touch.acc.mean_err10 / 10,
              A.touch.acc.mean_err10 % 10, A.touch.acc.max_err10 / 10, A.touch.acc.max_err10 % 10);
-    touch_top("Accuracy", "Pink dots: where the touches landed. Lines show the error from each target.");
+    touch_top("Accuracy", "Dots: where the touches landed. Lines show the error from each target.");
     top_status(b, A.touch.acc.max_err10 <= 100 ? C_PASS : (A.touch.acc.max_err10 <= 180 ? C_WARN : C_FAIL));
     plat_snapshot("touch_accuracy_result");
     for (int f = 0; f < 600; f++)
@@ -271,7 +271,7 @@ static bool touch_line(bool horizontal)
     for (int attempt = 0; attempt < 3; attempt++)
     {
         touch_top(horizontal ? "Straight line (horizontal)" : "Straight line (vertical)",
-                  "Drag the stylus along the pink line, from one end to the other, in one smooth stroke. "
+                  "Drag the stylus along the line, from one end to the other, in one smooth stroke. "
                   "Kinks or gaps in your trail point to a worn digitizer strip.\n\nB: stop");
         faint_grid();
         if (horizontal)
@@ -359,8 +359,8 @@ static bool touch_paint(void)
     dm_touch_grid *g = &A.touch.grid;
     memset(g, 0, sizeof(*g));
     touch_top("Paint the screen",
-              "Scribble over the whole bottom screen until every square is pink. Squares that will not turn "
-              "pink are dead spots.\n\nA: finish   B: stop");
+              "Scribble over the whole bottom screen until every square is filled. Squares that stay empty "
+              "are dead spots.\n\nA: finish   B: stop");
     ui_clear(SCR_BOT, C_BG);
     for (int x = 0; x <= SCR_W; x += CELL)
         ui_vline(SCR_BOT, DM_MIN(x, SCR_W - 1), 0, SCR_H, C_PANEL2);

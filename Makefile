@@ -5,7 +5,9 @@
 #   make pico       Flashcart edition        -> build/DSMedic_Flashcart.nds
 #   make test       host unit tests (gcc + AddressSanitizer)
 #   make sim        UI simulator scenarios (host, screenshots in build/sim)
-#   make check      test + sim + both ROMs
+#   make server-test  the public server's tests, and the app against it (Node)
+#   make emu        the real ROMs in melonDS; make armtest: unit tests in it
+#   make check      test + sim + both ROMs; make check-all: all of the above
 #   make dist       release zip
 #
 #   make SERVER=http://example.com/ SERVER_KEY=<64 hex digits>
@@ -185,6 +187,15 @@ $(eval $(call SIMULATOR,pico,-DDM_EDITION_PICO))
 sim: build/host/dsmedic_sim_twl build/host/dsmedic_sim_pico testimg
 	$(PYTHON) tests/sim/run_scenarios.py build/host build/sim
 
+# The public server (server/): its own tests, then the app's real code against
+# the real server code. Needs Node.js 22 or later.
+server/node_modules:
+	cd server && npm ci --no-audit --no-fund
+
+server-test: build/host/dsmedic_sim_twl build/host/dsmedic_sim_pico testimg | server/node_modules
+	cd server && npm test --silent
+	$(PYTHON) tests/sim/run_server.py build/host build/server_test
+
 # Emulator tests: the real ROMs booted in melonDS (DS mode, DLDI SD card).
 # tests/emu/build_melonds.sh fetches melonDS and builds its core library.
 MELONDS     ?= deps/melonDS
@@ -228,7 +239,7 @@ armtest: build/emu/emu_harness build/armtest.nds
 
 check: test sim all
 
-check-all: check emu
+check-all: check server-test emu armtest
 
 # ---- release ----------------------------------------------------------------------------
 dist: all

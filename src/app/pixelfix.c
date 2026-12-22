@@ -210,7 +210,7 @@ static bool pf_place(pf_opts *o)
                 ui_text(SCR_TOP, &font_bold, 12, 61, C_ACC_L, "Place the square");
                 char b[200];
                 snprintf(b, sizeof(b),
-                         "Move the pink frame on the bottom screen over the stuck pixel: touch it, or use the D-pad "
+                         "Move the frame on the bottom screen over the stuck pixel: touch it, or use the D-pad "
                          "(hold R to move faster).\n\nX: background colour (%s), to see the pixel better.\nA: start  "
                          "B: back",
                          k_find_names[bg]);
@@ -222,7 +222,7 @@ static bool pf_place(pf_opts *o)
                 bot_title("Place the square", "");
                 char b[220];
                 snprintf(b, sizeof(b),
-                         "Move the pink frame on the top screen over the stuck pixel with the D-pad (hold R to move "
+                         "Move the frame on the top screen over the stuck pixel with the D-pad (hold R to move "
                          "faster), or touch here at the same place.\n\nX: background colour (%s), to see the pixel "
                          "better.",
                          k_find_names[bg]);

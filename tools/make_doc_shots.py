@@ -26,8 +26,10 @@ SHOTS = [
     ("sim/twl_dsi_interactive/*_touch_accuracy.png", "06_touch_screen_test.png"),
     ("sim/twl_feedback_send/*_keyboard_typed.png", "07_send_feedback.png"),
     ("emu/out/pico_dslite_basic/*_quick_results.png", "08_ds_lite_basic_check_melonDS.png"),
-    ("sim/twl_diag_first_start/*_consent.png", "09_diagnostics_choice.png"),
+    ("sim/twl_server_first_start/*_consent.png", "09_diagnostics_choice.png"),
     ("sim/twl_tools_install/*_nand_warning.png", "10_nand_warning.png"),
+    ("sim/twl_server_first_start/*_where.png", "11_where_your_data_goes.png"),
+    ("sim/twl_server_first_start/*_delete_ask.png", "12_delete_my_data.png"),
 ]
 
 
