@@ -3,9 +3,10 @@
 //   node server/test/live.mjs http://dsmedic.<name>.workers.dev/ [public key]
 //
 // It reads the key, the lists and the pages, downloads every file that the
-// lists offer, and sends two made-up reports, which it deletes again. Give it
-// the public key that DS Medic was built with to be sure that the server still
-// has that key. Node.js 22 or later is enough, there is nothing to install.
+// lists offer, and sends two made-up reports, which it deletes again. None of
+// that changes the download counter. Give it the public key that DS Medic was
+// built with to be sure that the server still has that key. Node.js 22 or later
+// is enough, there is nothing to install.
 //
 // Use the http:// address, because that is what a console uses. Behind a proxy
 // that only lets https:// through, the https:// address checks all the rest.
@@ -132,6 +133,14 @@ for (const path of ['', 'privacy']) {
     return (await a.arrayBuffer()).byteLength > 0 && a.status === 200 && /^image\//.test(a.headers.get('Content-Type'));
   }));
   say(there.every(Boolean), `its pictures: ${there.filter(Boolean).length} of ${pictures.length}`);
+}
+const picture = await get(pages + 'downloads.svg');
+const title = /<title>DS Medic: ([^<]*)<\/title>/.exec(await picture.text())?.[1];
+say(picture.status === 200 && /^image\/svg/.test(picture.headers.get('Content-Type')) && title, `the download counter: ${picture.status}, ${title}`);
+for (const name of ['DSMedic_TWL.nds', 'DSMedic_Flashcart.nds']) {
+  const r = await get(pages + 'get/' + name, { method: 'HEAD' }); // HEAD is not counted
+  const to = r.headers.get('Location') || '';
+  say(r.status === 302 && /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\//.test(to) && to.endsWith('/' + name), `get/${name}: ${r.status} to ${to}`);
 }
 const admin = await get(pages + 'admin');
 const words = (await admin.text()).replace(/<(style|title)[^>]*>.*?<\/\1>|<[^>]+>/gs, ' ').replace(/\s+/g, ' ').trim();

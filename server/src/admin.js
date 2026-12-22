@@ -139,6 +139,7 @@ function overview(store, token, now) {
   const month = store.one('SELECT count(*) AS n, count(DISTINCT device) AS c FROM reports WHERE at >= ?', since);
   const words = store.one('SELECT count(*) AS n FROM feedback').n;
   const used = store.sql.databaseSize;
+  const got = store.downloads();
   const problems = store.all(
     `SELECT json_extract(p.value, '$[0]') AS sec, json_extract(p.value, '$[1]') AS st, json_extract(p.value, '$[2]') AS line,
        count(DISTINCT r.device) AS c
@@ -159,6 +160,8 @@ New reports are refused when it is full: delete old ones in Settings.</p>` : ''}
 <div class="card"><b>${num(month.n)}</b>in 30 days, from ${num(month.c)} console${month.c === 1 ? '' : 's'}</div>
 <div class="card"><b>${num(total.n)}</b>stored, from ${num(total.c)} console${total.c === 1 ? '' : 's'}</div>
 <div class="card"><b>${num(words)}</b>feedback messages</div>
+<div class="card"><b>${num(got.github + got.website + got.console)}</b>downloads: ${num(got.github)} on GitHub, ${num(got.website)} on the
+website, ${num(got.console)} updates on a DS</div>
 <div class="card"><b>${mb(used)}</b>of ${mb(LIMITS.storage)} used</div>
 </div>
 <h2>Most common problems</h2>
@@ -288,7 +291,7 @@ ${more ? html`<p><a class="button" href="${to({ q, kind, before: rows[rows.lengt
 
 function settingsPage(store, token, message = null) {
   const field = html`<input type="hidden" name="token" value="${token}">`;
-  const version = updates.find((u) => store.meta('released.' + u.version) === '1')?.version;
+  const version = updates.find((u) => store.isReleased(u))?.version;
   return show('Settings', html`<h1>Settings</h1>
 ${message && html`<p class="note">${message}</p>`}
 <h2>What the server does</h2>

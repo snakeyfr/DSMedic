@@ -2,9 +2,11 @@
 // which file to get. The pictures are the ones of the project page: Cloudflare
 // hands out docs/ by itself (wrangler.jsonc).
 // SPDX-License-Identifier: MIT
+import { counterRow } from './counter.js';
 import { html, page } from './html.js';
 import { LIMITS } from './limits.js';
-import { FOOT, NAV, PROJECT, PUBLIC } from './pages.js';
+import { BUTTONS } from './lists.js';
+import { FOOT, NAV, PROJECT } from './pages.js';
 
 const ABOUT =
   'Free homebrew app that tests a Nintendo DSi, DSi XL, DS or DS Lite, gives it a health score and repairs many problems. For TWiLight Menu++ and flashcarts.';
@@ -43,14 +45,13 @@ const CHECKS = [
   ['Game slots', 'the DS slot, and the GBA slot of a DS or DS Lite'],
 ];
 
-// The files of the newest release. Without one, whatever GitHub calls the latest.
-function get(release, edition, name) {
-  const f = release?.files.find((x) => x.edition === edition);
-  return {
-    name,
-    url: f ? f.url : `${PROJECT}/releases/latest/download/${name}`,
-    size: f ? `${Math.round(f.size / 1024)} KB` : '',
-  };
+// The two files. Their addresses are the server's own, so that it can count
+// the downloads. GitHub gives the file (index.js).
+function files(release) {
+  return Object.entries(BUTTONS).map(([name, edition]) => {
+    const f = release?.files.find((x) => x.edition === edition);
+    return { name, url: `/get/${name}`, size: f ? `${Math.round(f.size / 1024)} KB` : '' };
+  });
 }
 
 const day = (date) =>
@@ -72,20 +73,20 @@ const head = (origin) => html`<meta name="description" content="${ABOUT}">
 `;
 
 // origin: this server's own address. release: the newest one that is out
-// (lists.js), or null when that is not known.
-export function home(origin, release) {
-  const twl = get(release, 'twl', 'DSMedic_TWL.nds');
-  const cart = get(release, 'flashcart', 'DSMedic_Flashcart.nds');
+// (lists.js). downloads: the counter (store.js). Both are null when not known.
+export function home(origin, { release, downloads }) {
+  const [twl, cart] = files(release);
   return page('DS Medic: health check and repair for Nintendo DSi and DS', html`<div class="hero">
 <div>
 <h1>Health check and repair for your DSi and DS</h1>
 <p class="lead">DS Medic is a free homebrew app for the Nintendo DSi, DSi XL, DS and DS Lite. It tests the battery,
 memory, storage, screens, buttons, sound, cameras and Wi-Fi, gives you a score out of 100, and repairs many of the
 problems it finds.</p>
-<p class="get"><a class="button" href="${twl.url}">Download for TWiLight Menu++ <span>DSi, DSi XL, 3DS and 2DS</span></a>
-<a class="button" href="${cart.url}">Download for flashcarts <span>DS, DS Lite and others</span></a></p>
+<p class="get"><a class="button" href="${twl.url}" rel="nofollow">Download for TWiLight Menu++ <span>DSi, DSi XL, 3DS and 2DS</span></a>
+<a class="button" href="${cart.url}" rel="nofollow">Download for flashcarts <span>DS, DS Lite and others</span></a></p>
 <p class="quiet">${release && html`<a href="${PROJECT}/releases/tag/v${release.version}">Version ${release.version}</a>, ${day(release.date)}. `}<a
 href="#download">Which file do I need?</a></p>
+${counterRow(downloads)}
 </div>
 <div class="ds">
 <div class="half"><img src="${shot('02_quick_health_check')}" width="256" height="192"
@@ -110,7 +111,7 @@ follow the <a href="https://dsi.cfw.guide/">DSi guide</a> first, or get a flashc
 <h3>TWiLight Menu++ or Unlaunch</h3>
 <p class="quiet">For a DSi, DSi XL, 3DS or 2DS. This one gives a DSi the full check.</p>
 <ol>
-<li><a class="button" href="${twl.url}">Download ${twl.name}</a> <span class="quiet">${twl.size}</span></li>
+<li><a class="button" href="${twl.url}" rel="nofollow">Download ${twl.name}</a> <span class="quiet">${twl.size}</span></li>
 <li>Copy it to the SD card, for example into <b>roms/nds</b>.</li>
 <li>Start it from TWiLight Menu++.</li>
 </ol>
@@ -119,7 +120,7 @@ follow the <a href="https://dsi.cfw.guide/">DSi guide</a> first, or get a flashc
 <h3>Flashcart</h3>
 <p class="quiet">For a DS or DS Lite, and any other console with an R4, Acekard, DSTT, DSpico, SuperCard or one of 40 more.</p>
 <ol>
-<li><a class="button" href="${cart.url}">Download ${cart.name}</a> <span class="quiet">${cart.size}</span></li>
+<li><a class="button" href="${cart.url}" rel="nofollow">Download ${cart.name}</a> <span class="quiet">${cart.size}</span></li>
 <li>Copy it to the flashcart's microSD card.</li>
 <li>Start it from the card's menu.</li>
 </ol>
@@ -154,5 +155,5 @@ ${CHECKS.map(([what, more]) => html`<li><b>${what}</b> <span class="quiet">${mor
 <li>You can delete it yourself at any time, from the console. <a href="/privacy">Your data and privacy</a> has the rest.</li>
 </ul>
 </section>
-</div>`, { headers: PUBLIC, nav: NAV, head: head(origin), foot: FOOT });
+</div>`, { headers: { 'Cache-Control': 'no-cache' }, nav: NAV, head: head(origin), foot: FOOT }); // no-cache: the counter goes on
 }

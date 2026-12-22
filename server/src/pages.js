@@ -48,6 +48,10 @@ forgets them after about an hour.</li>
 <li>This server runs on the computers of a company called Cloudflare. They handle the connection and hold the server's
 storage (<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>).</li>
 </ul>
+<h2>The download counter</h2>
+<p>This server counts how often DS Medic was downloaded: on GitHub, with the buttons of this website, and by consoles that
+updated themselves. After an update, a console sends its new version and edition for this, and nothing about itself. These
+are only numbers. Nothing is kept about who downloaded it.</p>
 <h2>Deleting it</h2>
 <p>In DS Medic, open <b>Settings</b>, then <b>Diagnostics</b>, then <b>Delete my data</b>. That deletes every report
 your console sent, at once. For feedback, or if you no longer have the console, <a href="${PROJECT}/issues">open an
@@ -62,7 +66,7 @@ export const notFound = () => page('Not found - DS Medic', html`<h1>Nothing here
 const file = (type, body) => () =>
   new Response(body, { headers: { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=3600' } });
 
-export const robots = file('text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /tools/\nDisallow: /update/\n');
+export const robots = file('text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /get/\nDisallow: /tools/\nDisallow: /update/\n');
 
 export const icon = file('image/svg+xml', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
 <rect x="1" y="1" width="30" height="30" rx="7" fill="#2f7fe0"/>

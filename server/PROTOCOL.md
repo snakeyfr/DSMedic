@@ -78,6 +78,7 @@ Medic never uses anything else from an answer that is not encrypted.
 | `get fixes.txt` | | The fixes list (`src/core/fixes.h` has the format) |
 | `get tools.txt` | | The tools list (`src/core/tools.h`) |
 | `get update.txt` | | The newest version (`src/core/update.h`) |
+| `updated` | The version and edition that were installed, such as `1.3.1 twl` | `ok` |
 
 | Status | Meaning |
 |---|---|
@@ -94,6 +95,8 @@ Medic never uses anything else from an answer that is not encrypted.
 
 Sending the same report twice gives the same ID and stores it once, for when an answer got lost. A
 `forget` message works only once. A copy that somebody recorded and sends again later deletes nothing.
+An `updated` message counts once too. It is for the download counter, and only its version and edition
+are kept, as a number.
 
 ## Files
 

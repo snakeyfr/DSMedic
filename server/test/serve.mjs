@@ -13,12 +13,14 @@
 // SPDX-License-Identifier: MIT
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { start } from './harness.mjs';
+import { DOWNLOAD, RELEASES, releases, start } from './harness.mjs';
 
 const setup = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const files = new Map(Object.entries(setup.files || {}).map(([url, path]) => [url, readFileSync(path)]));
 
 function github(url, request) {
+  if (url === RELEASES)
+    return releases([...files].filter(([at]) => at.startsWith(DOWNLOAD)).map(([at, all]) => [...at.slice(DOWNLOAD.length).split('/'), all.length]));
   const all = files.get(url);
   if (!all) return new Response('not there', { status: 404 });
   const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('Range') || '');

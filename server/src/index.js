@@ -6,14 +6,18 @@
 //   GET  /key              this server's public key
 //   GET  / and /privacy    pages for people. Their pictures never get here:
 //                          Cloudflare hands out docs/ by itself (wrangler.jsonc)
+//   GET  /get/<file>       the website's download buttons: counted, then GitHub
+//                          gives the file
+//   GET  /downloads.svg    the download counter as a picture, for GitHub
 //        /admin            what was sent, only with the password (admin.js)
 //
 // This part only passes things on: the keys and the data live in one Durable
 // Object (store.js). It logs nothing.
 // SPDX-License-Identifier: MIT
+import { counterPicture } from './counter.js';
 import { home } from './home.js';
-import { LIMITS, MINUTE } from './limits.js';
-import { AGENT, toolFile, updateFile, updates } from './lists.js';
+import { LIMITS } from './limits.js';
+import { AGENT, BUTTONS, latest, toolFile, updateFile, updates } from './lists.js';
 import { icon, notFound, privacy, robots, style } from './pages.js';
 import { looksSealed } from './seal.js';
 import { Store } from './store.js';
@@ -86,26 +90,41 @@ async function download(request, store, kind, name, ctx) {
     await from?.body?.cancel();
     return gone();
   }
+  // This is no download for the counter yet: a console that has installed it says so.
+  if (kind === 'updates') ctx.waitUntil(store.notGitHubs(name).catch(() => {}));
   const { readable, writable } = new FixedLengthStream(f.size);
   ctx.waitUntil(from.body.pipeTo(writable).catch(() => {}));
   return new Response(readable, { headers: fileHeaders(f.size) });
 }
 
-// The newest release, for the home page. The store is asked now and then, not
-// for every visitor. The page does not wait long for the answer: it can do
-// without.
-let newest = { until: 0, release: null };
-async function newestRelease(store) {
-  const now = Date.now();
-  if (now >= newest.until) {
-    const late = new Promise((done) => setTimeout(done, 2000));
-    const version = await Promise.race([store.newestVersion(), late]).catch(() => undefined);
-    newest =
-      version === undefined
-        ? { until: now + MINUTE, release: newest.release }
-        : { until: now + 10 * MINUTE, release: updates.find((u) => u.version === version) || null };
-  }
-  return newest.release;
+// What the store says, or null when it takes too long. The pages for people
+// can do without.
+const soon = (answer) => Promise.race([answer, new Promise((done) => setTimeout(done, 2000, null))]).catch(() => null);
+
+// The newest release and the download counter. When the store does not answer:
+// what it said last.
+let last = { version: null, downloads: null };
+async function front(store) {
+  last = (await soon(store.front())) || last;
+  return { release: updates.find((u) => u.version === last.version) || null, downloads: last.downloads };
+}
+
+// Programs that look through the web, link previews, and browsers that load
+// ahead or show a page's pictures: no downloads.
+const ROBOT = /bot\b|crawl|spider|slurp|preview|scan|monitor|facebookexternalhit/i;
+function isDownload(request) {
+  const h = (name) => request.headers.get(name) || '';
+  return (
+    !/prefetch|preview|prerender/.test(h('Sec-Purpose') + h('Purpose')) &&
+    ['', 'document', 'empty'].includes(h('Sec-Fetch-Dest')) &&
+    !ROBOT.test(h('User-Agent'))
+  );
+}
+
+// A download button of the website. It works even when the counting does not.
+async function button(request, store, name) {
+  const url = await soon(store.button(name, request.headers.get('CF-Connecting-IP'), isDownload(request), request.method === 'GET'));
+  return new Response(null, { status: 302, headers: { Location: url || latest(name), ...NO_STORE } });
 }
 
 export default {
@@ -129,7 +148,9 @@ export default {
         return Response.redirect(url.toString(), get ? 301 : 303);
       }
       if (path === '/admin' || path.startsWith('/admin/')) return await store.fetch(request);
-      if (get && path === '/') return home(url.origin, await newestRelease(store));
+      if (get && path === '/') return home(url.origin, await front(store));
+      if (get && path === '/downloads.svg') return counterPicture((await front(store)).downloads);
+      if (get && path.startsWith('/get/') && Object.hasOwn(BUTTONS, path.slice(5))) return await button(request, store, path.slice(5));
       if (get && Object.hasOwn(PAGES, path)) return PAGES[path]();
       return notFound();
     } catch {

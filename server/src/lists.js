@@ -92,3 +92,64 @@ function readUpdates(text) {
 export const updates = readUpdates(UPDATES);
 const updateFiles = new Map(updates.flatMap((u) => u.files.map((f) => [f.file, f])));
 export const updateFile = (name) => updateFiles.get(name) || null;
+
+// ---- releases ----------------------------------------------------------------------------------
+//
+// GitHub counts every request to a release's file as a download, also one that
+// only asks how big it is. So nothing here asks for a file just to look.
+
+// The files of the website's download buttons, /get/<name>, and their edition.
+export const BUTTONS = { 'DSMedic_TWL.nds': 'twl', 'DSMedic_Flashcart.nds': 'flashcart' };
+export const latest = (name) => `${GITHUB}${PROJECT}/releases/latest/download/${name}`;
+
+// What GitHub counted and what was no download: tests of the releases and of
+// this server, and the server's own looks at the files, which it stopped on 22
+// December 2026. They are taken off the download counter.
+export const TESTS = {
+  '1.3.0/DSMedic_TWL.nds': 10,
+  '1.3.0/DSMedic_Flashcart.nds': 10,
+  '1.2.0/DSMedic_TWL.nds': 10,
+  '1.2.0/DSMedic_Flashcart.nds': 8,
+  '1.1.0/DSMedic_Pico.nds': 1,
+  '1.1.0/DSMedic_v1.1.0.zip': 3,
+  '1.0.0/DSMedic_Pico.nds': 1,
+  '1.0.0/DSMedic_v1.0.0.zip': 2,
+};
+export const TESTED = Object.values(TESTS).reduce((sum, n) => sum + n, 0);
+
+// What is on the project's releases page: tag -> { file name -> { size, count } }.
+// count is how often GitHub handed the file out. Null when GitHub does not say.
+export async function readReleases() {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${PROJECT}/releases?per_page=100`, {
+      headers: { ...AGENT, Accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (r.status !== 200) {
+      await r.body?.cancel();
+      return null;
+    }
+    const whole = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
+    const out = new Map();
+    for (const { tag_name: tag, draft, assets } of await r.json())
+      if (!draft) out.set(String(tag), new Map(assets.map((a) => [String(a.name), { size: whole(a.size), count: whole(a.download_count) }])));
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+// For when GitHub does not give that list: the names of the files on one
+// version's page. Null when there is no such page.
+export async function filesOnPage(version) {
+  try {
+    const r = await fetch(`${GITHUB}${PROJECT}/releases/expanded_assets/v${version}`, {
+      headers: AGENT,
+      signal: AbortSignal.timeout(8000),
+    });
+    const page = await r.text();
+    return r.status === 200 ? [...page.matchAll(/\/releases\/download\/v[\d.]+\/([\w.-]+)"/g)].map((m) => m[1]) : null;
+  } catch {
+    return null;
+  }
+}

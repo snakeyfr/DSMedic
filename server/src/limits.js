@@ -17,6 +17,7 @@ export const LIMITS = {
   reportsDay: 3000, // reports from everyone in a day
   bytesDay: 60 * 1024 * 1024, // and their size
   feedbackDay: 500,
+  downloadsDay: 10_000, // for the download counter. Files are handed out all the same
   storage: 800 * 1024 * 1024, // above this new reports are refused, old ones stay
   usedForgets: 100_000, // delete requests remembered, so that none works twice
   // per address: how many, in how long
@@ -26,6 +27,7 @@ export const LIMITS = {
     feedback: [6, HOUR],
     forget: [6, HOUR],
     file: [20, 10 * MINUTE], // tools and updates
+    count: [10, HOUR], // downloads counted
     login: [8, 15 * MINUTE], // the admin page's password
   },
 };

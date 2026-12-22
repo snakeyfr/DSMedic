@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { LIMITS, DAY } from '../src/limits.js';
-import { ROOT, archive, deviceId, feedback, report, sha1, start, token } from './harness.mjs';
+import { DOWNLOAD, RELEASES, ROOT, archive, deviceId, feedback, releases, report, sha1, start, token } from './harness.mjs';
 
 const TOOLS = JSON.parse(readFileSync(join(ROOT, 'server/content/tools.json')));
 const HEX = (b) => Buffer.from(b).toString('hex');
@@ -19,6 +19,8 @@ const nds = (size, fill) => Buffer.alloc(size, fill);
 function gitHub(url, request) {
   asked.push(url);
   if (github === 'down') return new Response('busy', { status: 503 });
+  if (url === RELEASES)
+    return releases([...released].flatMap((tag) => ['DSMedic_TWL.nds', 'DSMedic_Flashcart.nds'].map((name) => [tag, name, 661504])));
   const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('Range') || '');
   const give = (body) => {
     if (!range) return new Response(body, { headers: { 'Content-Length': String(body.length) } });
@@ -115,7 +117,7 @@ test('no address is stored anywhere', async () => {
   await s.ask('feedback', feedback('hello there'), { ip });
   await s.ask('forget', HEX(token()), { ip });
   const store = await s.store();
-  for (const table of ['meta', 'reports', 'feedback', 'counts', 'used'])
+  for (const table of ['meta', 'reports', 'feedback', 'counts', 'used', 'downloads'])
     assert.ok(!JSON.stringify(await store.all(`SELECT * FROM ${table}`)).includes('198.51.100'), table);
 });
 
@@ -207,7 +209,7 @@ test('what the tools list says about each tool fits on the screen of a DS', asyn
 
 test('a version that is still being prepared is not offered', async () => {
   const block = (v, files) => `[update]\nversion = ${v}\nnotes = ${v}\n` + (files ? `[file]\nedition = twl\nfile = ${v}/DSMedic_TWL.nds\nsize = 5\nsha1 = ${'0'.repeat(40)}\n` : '') + '\n';
-  const github = () => new Response('12345', { status: 206, headers: { 'Content-Range': 'bytes 0-0/5' } });
+  const github = (url) => (url === RELEASES ? releases(['v9.1.0', 'v9.0.0', 'v8.0.0'].map((tag) => [tag, 'DSMedic_TWL.nds', 5])) : new Response('no', { status: 404 }));
   const some = await start({ github, updates: '# a comment\n\n' + block('9.1.0', false) + block('9.0.0', true) + block('8.0.0', true) });
   const only = await start({ github, updates: block('9.1.0', false) });
   try {
@@ -311,6 +313,7 @@ test('pages are for people: over https, without scripts, and honest about the da
 // The values of an attribute in a page, each once.
 const values = (page, name) => [...new Set([...page.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'g'))].map((m) => m[1]))];
 const PROJECT = 'https://github.com/snakeyfr/DSMedic';
+const FILES = ['DSMedic_TWL.nds', 'DSMedic_Flashcart.nds'];
 
 test('the home page offers the newest release that is out', async () => {
   const block = (version, date) => `[update]
@@ -328,22 +331,23 @@ file    = ${version}/DSMedic_Flashcart.nds
 size    = 661504
 sha1    = ${'b'.repeat(40)}
 `;
-  const out = new Set(['v9.0.0']);
   let looked = 0;
   const h = await start({
     updates: block('9.1.0', '2027-02-03') + '\n' + block('9.0.0', '2027-01-09'),
     github: (url) => {
       looked++;
-      const v = /\/download\/(v[0-9.]+)\/DSMedic_\w+\.nds$/.exec(url)?.[1];
-      return out.has(v) ? new Response('x', { status: 206, headers: { 'Content-Range': 'bytes 0-0/661504' } }) : new Response('no', { status: 404 });
+      return url === RELEASES ? releases(FILES.map((name) => ['v9.0.0', name, 661504])) : new Response('no', { status: 404 });
     },
   });
   try {
     const page = await (await h.get('/')).text();
     assert.match(page, />Version 9\.0\.0<\/a>, 9 January 2027\./);
     assert.ok(!page.includes('9.1.0'), 'a release that is not out yet is not on the page');
-    for (const file of ['DSMedic_TWL.nds', 'DSMedic_Flashcart.nds'])
-      assert.ok(values(page, 'href').includes(`${PROJECT}/releases/download/v9.0.0/${file}`), file);
+    for (const file of FILES) {
+      assert.ok(values(page, 'href').includes(`/get/${file}`), file);
+      const r = await h.get(`/get/${file}`);
+      assert.deepEqual([r.status, r.headers.get('Location')], [302, `${DOWNLOAD}v9.0.0/${file}`]);
+    }
     assert.equal(page.match(/646 KB/g).length, 2);
     const before = looked;
     for (let i = 0; i < 5; i++) await (await h.get('/')).text();
@@ -358,8 +362,8 @@ sha1    = ${'b'.repeat(40)}
     const page = await r.text();
     assert.equal(r.status, 200);
     assert.ok(!/Version \d/.test(page) && !page.includes('undefined') && !page.includes('null'));
-    for (const file of ['DSMedic_TWL.nds', 'DSMedic_Flashcart.nds'])
-      assert.ok(values(page, 'href').includes(`${PROJECT}/releases/latest/download/${file}`), file);
+    assert.ok(!page.includes('NaN'));
+    for (const file of FILES) assert.equal((await b.get(`/get/${file}`)).headers.get('Location'), `${PROJECT}/releases/latest/download/${file}`);
   } finally {
     await b.stop();
   }
@@ -384,7 +388,7 @@ test('everything the home page points to is there', async () => {
   const ids = values(page, 'id');
   for (const to of values(page, 'href')) {
     if (to.startsWith('#') || to.startsWith('/#')) assert.ok(ids.includes(to.split('#')[1]), to);
-    else if (to.startsWith('/')) assert.equal((await s.get(to)).status, 200, to);
+    else if (to.startsWith('/')) assert.equal((await s.get(to, { method: 'HEAD' })).status, to.startsWith('/get/') ? 302 : 200, to);
     else assert.match(to, /^https:\/\//);
   }
   // the browser would refuse these, because of the page's own rules
@@ -393,6 +397,171 @@ test('everything the home page points to is there', async () => {
   const style = values(page, 'href').find((x) => x.startsWith('/style.css'));
   assert.match(style, /^\/style\.css\?v=[0-9a-f]{6,8}$/);
   assert.match(await (await s.get(style)).text(), /\.hero/);
+});
+
+// The four numbers of the counter on a page or in its picture.
+const counter = (text) => [...text.matchAll(/<dd>([^<]*)<\/dd>|font-weight="700"[^>]*>([^<]*)</g)].map((m) => m[1] ?? m[2]);
+
+// A server whose version 9.0.0 is out. GitHub counts here as it does: each
+// request to a file, whatever it is for.
+async function countingServer(more = []) {
+  const text = `[update]\nversion = 9.0.0\ndate = 2027-01-09\nnotes = Better\n` +
+    [['twl', FILES[0]], ['flashcart', FILES[1]]].map(([ed, name]) => `[file]\nedition = ${ed}\nfile = 9.0.0/${name}\nsize = 5000\nsha1 = ${'a'.repeat(40)}\n`).join('');
+  const count = new Map([['v9.0.0 ' + FILES[0], 700], ['v9.0.0 ' + FILES[1], 500], ...more]);
+  const up = (tag, name) => count.set(`${tag} ${name}`, (count.get(`${tag} ${name}`) || 0) + 1);
+  const github = { api: 'up', pages: 'up' };
+  const h = await start({
+    updates: text,
+    github: (url) => {
+      if (url === RELEASES && github.api !== 'up') return new Response('{"message":"API rate limit exceeded"}', { status: 403 });
+      if (url === RELEASES) return releases([...count].map(([k, n]) => [...k.split(' '), k.startsWith('v9') ? 5000 : 7, n]));
+      const page = /\/releases\/expanded_assets\/(v[\d.]+)$/.exec(url)?.[1];
+      if (page && github.pages === 'up' && [...count.keys()].some((k) => k.startsWith(page + ' ')))
+        return new Response([...count.keys()].filter((k) => k.startsWith(page + ' ')).map((k) => `<a href="/snakeyfr/DSMedic/releases/download/${k.replace(' ', '/')}" rel="nofollow">`).join('\n'));
+      if (!url.startsWith(DOWNLOAD)) return new Response('no', { status: 404 });
+      up(...url.slice(DOWNLOAD.length).split('/'));
+      return new Response(nds(5000, 1), { headers: { 'Content-Length': '5000' } });
+    },
+  });
+  const store = await h.store();
+  return {
+    ...h, store, count, github,
+    // what people see. GitHub is asked first, as it would be ten minutes later
+    shown: async (later = false) => {
+      if (later) await store.forgetReleases();
+      const [page, picture] = [await (await h.get('/')).text(), await (await h.get('/downloads.svg')).text()];
+      assert.deepEqual(counter(page), counter(picture), 'the page and the picture say the same');
+      return counter(page);
+    },
+    // a click on a button: the browser goes on to GitHub
+    click: async (file, headers = {}, method = 'GET') => {
+      const r = await h.get('/get/' + file, { method, headers: { 'CF-Connecting-IP': '192.0.2.200', ...headers } });
+      assert.deepEqual([r.status, r.headers.get('Location')], [302, `${DOWNLOAD}v9.0.0/${file}`]);
+      if (method === 'GET') up('v9.0.0', file);
+    },
+    // DS Medic downloads the update. Whether it was installed is another thing
+    fetchUpdate: async (file) => {
+      const before = await store.sum('passed');
+      const r = await h.get('/update/9.0.0/' + file, { headers: { 'User-Agent': 'DSMedic/1.3.0 (Nintendo DS)', 'CF-Connecting-IP': '192.0.2.201' } });
+      assert.equal((await r.arrayBuffer()).byteLength, 5000);
+      for (let i = 0; i < 100 && (await store.sum('passed')) === before; i++) await new Promise((done) => setTimeout(done, 10));
+    },
+  };
+}
+
+test('the download counter tells GitHub, the website and consoles apart', async () => {
+  const h = await countingServer([['v8.0.0 DSMedic_Pico.nds', 34]]);
+  try {
+    assert.deepEqual(await h.shown(), ['1,234', '1,234', '0', '0']);
+    const picture = await h.get('/downloads.svg');
+    assert.match(picture.headers.get('Content-Type'), /^image\/svg\+xml/);
+    assert.equal(picture.headers.get('Cache-Control'), 'public, max-age=300');
+    assert.match(await picture.text(), /<title>DS Medic: 1,234 downloads, 1,234 on GitHub, 0 on the website, 0 updates on a DS<\/title>/);
+    // the buttons count at once, and not again when GitHub has counted them too
+    await h.click(FILES[0]);
+    await h.click(FILES[1], { 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate' });
+    assert.deepEqual(await h.shown(), ['1,236', '1,234', '2', '0']);
+    assert.deepEqual(await h.shown(true), ['1,236', '1,234', '2', '0']);
+    // what is no download: neither here nor on GitHub's part
+    await h.click(FILES[0], {}, 'HEAD');
+    await h.click(FILES[0], { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' });
+    await h.click(FILES[0], { 'Sec-Purpose': 'prefetch;prerender' });
+    await h.click(FILES[0], { 'Sec-Fetch-Dest': 'image' });
+    assert.equal((await h.get('/get/other.nds')).status, 404);
+    assert.deepEqual(await h.shown(true), ['1,236', '1,234', '2', '0']);
+    // GitHub's part goes up with its count, and never down: not when an old
+    // release is deleted, not when GitHub refuses
+    for (let i = 0; i < 10; i++) h.count.set('v9.0.0 ' + FILES[1], h.count.get('v9.0.0 ' + FILES[1]) + 1);
+    assert.deepEqual(await h.shown(true), ['1,246', '1,244', '2', '0']);
+    h.count.delete('v8.0.0 DSMedic_Pico.nds');
+    assert.deepEqual(await h.shown(true), ['1,246', '1,244', '2', '0']);
+    h.github.api = 'busy';
+    assert.deepEqual(await h.shown(true), ['1,246', '1,244', '2', '0']);
+    h.github.api = 'up';
+    // one address cannot push it up without end, but still gets its file
+    for (let i = 0; i < LIMITS.address.count[0] + 5; i++) await h.click(FILES[0]);
+    assert.deepEqual(await h.shown(true), ['1,254', '1,244', String(LIMITS.address.count[0]), '0']);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('an update on a console counts once it is installed, not before', async () => {
+  const h = await countingServer();
+  const seed = new Uint8Array(32).fill(77);
+  const ip = '192.0.2.202';
+  try {
+    assert.deepEqual(await h.shown(), ['1,200', '1,200', '0', '0']);
+    // looking for updates, and a download that is not installed in the end
+    assert.equal((await h.ask('get update.txt', '', { ip })).status, 200);
+    await h.fetchUpdate(FILES[0]);
+    assert.deepEqual(await h.shown(), ['1,200', '1,200', '0', '0']);
+    assert.deepEqual(await h.shown(true), ['1,200', '1,200', '0', '0']);
+    // one that is
+    await h.fetchUpdate(FILES[0]);
+    const r = await h.ask('updated', '9.0.0 twl', { ip, seed });
+    assert.deepEqual([r.status, r.json], [200, { ok: true }]);
+    assert.deepEqual(await h.shown(), ['1,201', '1,200', '0', '1']);
+    assert.deepEqual(await h.shown(true), ['1,201', '1,200', '0', '1']);
+    // the same message sent again by somebody who recorded it
+    assert.equal((await h.ask('updated', '9.0.0 twl', { ip, seed })).status, 200);
+    // what is no version of DS Medic, or not out
+    for (const text of ['', '9.0.0', '9.0.0 ', '9.0.0 pico', '9.1.0 twl', '9.0.0 twl x', ' 9.0.0 twl', '9.0.0\ntwl', 'x'.repeat(500)])
+      assert.equal((await h.ask('updated', text, { ip })).status, text === '9.0.0 twl x' ? 200 : 400, JSON.stringify(text));
+    assert.equal((await h.shown())[3], '2');
+    assert.equal((await h.ask('updated', '9.0.0 flashcart', { ip: '192.0.2.203' })).status, 200);
+    assert.deepEqual(await h.store.all("SELECT file, n FROM downloads WHERE place = 'console' ORDER BY file"),
+      [{ file: '9.0.0/' + FILES[1], n: 1 }, { file: '9.0.0/' + FILES[0], n: 2 }]);
+    // nothing about the console is kept
+    for (const table of ['meta', 'counts', 'used', 'downloads', 'reports', 'feedback'])
+      assert.ok(!JSON.stringify(await h.store.all(`SELECT * FROM ${table}`)).includes('192.0.2'), table);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('downloads that were tests are not on the counter', async () => {
+  const { TESTS, TESTED } = await import('../src/lists.js').catch(() => ({}));
+  assert.ok(TESTED === undefined || TESTED === Object.values(TESTS).reduce((a, b) => a + b, 0));
+  const h = await countingServer([['v1.3.0 ' + FILES[0], 13], ['v1.0.0 DSMedic_v1.0.0.zip', 1]]);
+  try {
+    // 10 of the 13 were tests. Of the archive GitHub counted fewer than there were tests: none is left
+    assert.deepEqual(await h.shown(), ['1,203', '1,203', '0', '0']);
+    // with another list of tests it starts anew, so that it can go down
+    await h.store.setMeta('github', '12:4000');
+    assert.deepEqual(await h.shown(), ['1,203', '1,203', '0', '0']);
+    assert.deepEqual(await h.shown(true), ['1,203', '1,203', '0', '0']);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('without GitHub\'s list the server looks at the pages of the versions', async () => {
+  const h = await countingServer();
+  try {
+    h.github.api = 'busy';
+    h.github.pages = 'down';
+    assert.equal((await h.ask('get update.txt')).status, 404);
+    assert.ok(!/Version \d/.test(await (await h.get('/')).text()));
+    // the counter does without GitHub's number until there is one
+    assert.deepEqual(counter(await (await h.get('/downloads.svg')).text()), ['-', '-', '0', '0']);
+    h.github.pages = 'up';
+    assert.equal((await h.ask('get update.txt')).status, 404, 'not again within 10 minutes');
+    await h.store.forgetReleases();
+    assert.match((await h.ask('get update.txt')).text, /^version = 9\.0\.0$/m);
+    // a page without an answer takes nothing back, one without the files does
+    h.github.pages = 'down';
+    await h.store.forgetReleases();
+    assert.equal((await h.ask('get update.txt')).status, 200);
+    h.github.pages = 'up';
+    const n = h.count.get('v9.0.0 ' + FILES[0]);
+    h.count.delete('v9.0.0 ' + FILES[0]);
+    await h.store.forgetReleases();
+    assert.equal((await h.ask('get update.txt')).status, 404);
+    assert.deepEqual([n, h.count.get('v9.0.0 ' + FILES[1])], [700, 500], 'GitHub had nothing to count');
+  } finally {
+    await h.stop();
+  }
 });
 
 test('the folder that Cloudflare hands out holds pictures only', () => {

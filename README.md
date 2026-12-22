@@ -28,6 +28,10 @@ fails.
 a flashcart (R4, Acekard, DSTT, DSpico, SuperCard and 40 more). The
 [website](https://dsmedic.excellent-lavender.workers.dev) shows which one you need and how to start it.
 
+<p align="center">
+  <a href="https://dsmedic.excellent-lavender.workers.dev/#download"><img src="https://dsmedic.excellent-lavender.workers.dev/downloads.svg" alt="Download counter: all downloads, those on GitHub and on the website, and updates on a DS"></a>
+</p>
+
 > This page describes version 1.3.0. Versions before it have no server built in, so with them nothing
 > is sent anywhere.
 
@@ -252,7 +256,8 @@ DS Medic only talks to it when you choose something that needs it.
   itself, for this server only. Others on the network can see that a console talks to the server and
   which tools or updates it downloads, but not what it sends.
 * **It keeps little.** Reports and feedback, for 180 days. Like any website, the server sees the
-  internet address that connects, but it does not store it. Its
+  internet address that connects, but it does not store it. For the download counter it keeps
+  numbers, and nothing about who downloads. Its
   [privacy page](https://dsmedic.excellent-lavender.workers.dev/privacy) says the same in full.
 * **It is open.** The code is in [`server/`](server/README.md), with a description of
   [how the two talk](server/PROTOCOL.md). It holds no keys or passwords.

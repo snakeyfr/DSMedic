@@ -112,6 +112,36 @@ you did not create the Worker from GitHub, connect it now: open the Worker, then
 The server offers a new version of DS Medic only once its files are on the releases page. It looks
 again after ten minutes.
 
+## The download counter
+
+The home page shows how often DS Medic was downloaded, and `/downloads.svg` is a picture of the same
+numbers for the project's page on GitHub:
+
+* **On GitHub**: what GitHub counts for all files of all releases, without what this server sent there
+  or fetched for a console, and without tests.
+* **On this website**: the download buttons. They lead to `/get/<file>`, which counts and passes the
+  visitor on to the file on GitHub. Link previews, search engines and browsers that load ahead do not
+  count.
+* **Updates on a DS**: updates that were installed. DS Medic says so once the new version is on the
+  card and was read back. Looking for updates does not count, a download that was cancelled or failed
+  does not either, and an emulator never does. Versions before 1.3.1 cannot say it. For those, the
+  new version does, the first time it asks the server for something.
+
+The server reads GitHub's public list of releases, without a key and at most every ten minutes. When
+GitHub refuses, the last number stays. GitHub itself counts about ten minutes late, and keeps the
+picture for about five.
+
+**Tests must not count.** GitHub counts every request to a file on the releases page as a download,
+even one that only asks for its size. So do not download files from there to check something. This
+shows what is up there, with the SHA-256 of each file:
+
+```bash
+gh api repos/snakeyfr/DSMedic/releases/latest --jq '.assets[] | "\(.digest)  \(.name)"'
+```
+
+`test/live.mjs` changes nothing on the counter. If a test had to download from GitHub after all, add
+it to `TESTS` in `src/lists.js`, and it is taken off.
+
 ## Limits
 
 | | |
@@ -121,6 +151,7 @@ again after ten minutes.
 | Feedback from everyone | 500 a day |
 | Requests from one internet address | 60 in 10 minutes, with 20 reports, 6 feedback messages and 6 delete requests an hour |
 | Tool and update files for one internet address | 20 in 10 minutes |
+| Downloads counted for one internet address | 10 an hour. It still gets the files after that |
 | Storage | 800 MB. A report takes a few KB |
 
 They are in `src/limits.js`. Cloudflare's free plan allows
@@ -171,6 +202,7 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `src/seal.js` | The encryption ([PROTOCOL.md](PROTOCOL.md)) |
 | `src/check.js` | What a report and a feedback message may hold |
 | `src/home.js`, `src/pages.js` | The home page, and the other public pages |
+| `src/counter.js` | The download counter, as a row of numbers and as a picture |
 | `src/admin.js` | The admin page |
 | `src/style.js`, `src/html.js` | What all pages look like, and how they are put together |
 | `src/limits.js`, `src/lists.js` | The limits, and the lists consoles get |

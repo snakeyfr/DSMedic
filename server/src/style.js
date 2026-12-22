@@ -79,6 +79,14 @@ footer a { margin-right: 18px; }
 .get .button { font-size: 17px; line-height: 1.35; padding: 11px 20px 12px; margin: 0; }
 .get span { display: block; font-size: 14px; font-weight: 400; color: #dbe8ff; }
 
+/* the download counter: the number above, what it counts below */
+.count { display: flex; flex-wrap: wrap; gap: 14px 0; margin: 24px 0 0; }
+.count div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 0 16px; border-left: 1px solid var(--line); }
+.count div:first-child { padding-left: 0; border: 0; }
+.count dt { color: var(--quiet); font-size: 14px; line-height: 1.35; white-space: nowrap; }
+.count dd { margin: 0; font-size: 26px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.count div:first-child dd { color: var(--accent); }
+
 /* an open DS. Its two screens are the halves of one screenshot. */
 .ds { --shell: #24355a; --edge: #3f578c; width: 448px; }
 .half { display: grid; grid-template-columns: 1fr 256px 1fr; align-items: center; justify-items: center; padding: 24px 0;
@@ -125,6 +133,14 @@ footer a { margin-right: 18px; }
   .lead { font-size: 17px; }
   .get { justify-content: stretch; }
   .get .button { text-align: center; }
+  /* the sum on a line of its own, the three others side by side */
+  .count { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 0; }
+  .count div { padding: 0 12px; }
+  .count div:first-child { grid-column: 1 / -1; flex-direction: row-reverse; align-items: baseline; gap: 8px; }
+  .count div:nth-child(2) { padding-left: 0; border: 0; }
+  .count dt { white-space: normal; }
+  .count div:first-child dt { font-size: 17px; }
+  .count div:not(:first-child) dd { font-size: 22px; }
   header { column-gap: 8px; }
   .site { margin-right: -6px; }
   .site a { font-size: 15px; padding: 8px 6px; }

@@ -40,6 +40,19 @@ async function bundle(changeTools, updates) {
   return dir;
 }
 
+// The list of DS Medic's releases, where the server asks for it, and as GitHub
+// gives it. files: [tag, name, size, count] each.
+export const RELEASES = 'https://api.github.com/repos/snakeyfr/DSMedic/releases?per_page=100';
+export const DOWNLOAD = 'https://github.com/snakeyfr/DSMedic/releases/download/';
+export function releases(files) {
+  const all = new Map();
+  for (const [tag, name, size, count = 0] of files) {
+    if (!all.has(tag)) all.set(tag, { tag_name: tag, draft: false, prerelease: false, body: 'Notes', assets: [] });
+    all.get(tag).assets.push({ name, size, download_count: count, state: 'uploaded' });
+  }
+  return Response.json([...all.values()]);
+}
+
 // github(url, request) -> Response stands in for the internet.
 export async function start({ github = () => new Response('nothing', { status: 404 }), vars = {}, port = 0, changeTools, updates } = {}) {
   const temp = await bundle(changeTools, updates);
