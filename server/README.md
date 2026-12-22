@@ -209,7 +209,7 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | File | What it does |
 |---|---|
 | `src/index.js` | Takes the requests and gives out the answers and files |
-| `src/ask.js` | Asks the database once more when it has just started anew |
+| `src/ask.js` | Asks the database again when it has just started anew |
 | `src/store.js` | The database: opens the messages, keeps reports and feedback, deletes them in time, and keeps the files that consoles download |
 | `src/seal.js` | The encryption ([PROTOCOL.md](PROTOCOL.md)) |
 | `src/check.js` | What a report and a feedback message may hold |

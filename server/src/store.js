@@ -180,6 +180,10 @@ export class Store extends DurableObject {
   }
 
   // ---- called by the Worker ------------------------------------------------------------------------
+  //
+  // In the first minute after a new version of this server went online, the
+  // Worker of one version can talk to the store of the other. So keep these
+  // names and what they take, and only add to them.
 
   publicKey() {
     return hex(this.keys.pub);

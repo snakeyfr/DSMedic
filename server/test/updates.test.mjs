@@ -315,12 +315,18 @@ test('when the store starts anew in the middle of a question, it is asked again'
       const e = errors[asked.length - 1];
       if (e) throw e;
       return 'answer';
-    }).catch((e) => e.message);
+    }, [0, 1, 1]).catch((e) => e.message);
     return [answer, asked];
   };
+  const other = new TypeError('The RPC receiver does not implement the method "download".'); // the store is of another version
   assert.deepEqual(await run([]), ['answer', [1]]);
   assert.deepEqual(await run([lost({ retryable: true })]), ['answer', [1, 2]], 'over a new connection');
-  assert.equal((await run([lost({ retryable: true }), lost({ retryable: true })]))[1].length, 2, 'not for ever');
+  assert.deepEqual(await run([other, other, lost({ retryable: true })]), ['answer', [1, 2, 3, 4]]);
+  assert.deepEqual(await run(Array(9).fill(other)), [other.message, [1, 2, 3, 4]], 'not for ever');
   assert.equal((await run([lost({ retryable: true, overloaded: true })]))[1].length, 1, 'that would make it worse');
-  assert.equal((await run([new Error('a mistake')]))[1].length, 1);
+  // as it is: within a few seconds
+  const from = performance.now();
+  await assert.rejects(ask(() => 1, async () => { throw other; }), other);
+  const took = performance.now() - from;
+  assert.ok(took > 2900 && took < 4500, `${took} ms`);
 });
