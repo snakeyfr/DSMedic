@@ -32,8 +32,8 @@ a flashcart (R4, Acekard, DSTT, DSpico, SuperCard and 40 more). The
   <a href="https://dsmedic.excellent-lavender.workers.dev/#download"><img src="https://dsmedic.excellent-lavender.workers.dev/downloads.svg" alt="Download counter: all downloads, those on GitHub and on the website, and updates on a DS"></a>
 </p>
 
-> This page describes version 1.3.0. Versions before it have no server built in, so with them nothing
-> is sent anywhere.
+> This page describes version 1.3.1. Versions before 1.3.0 have no server built in, so with them
+> nothing is sent anywhere.
 
 Built with BlocksDS (libnds, DSWiFi). MIT licence.
 
@@ -244,8 +244,10 @@ device ID.
 
 **Check for Updates** asks the DS Medic server for a newer version and shows what changed. It
 downloads the file for your edition and checks its size and SHA-1. Only then does it replace
-the copy you are running, and the old copy is kept as `.bak`. When the server can't be reached, a QR
-code opens the [releases page](https://github.com/snakeyfr/DSMedic/releases) on your phone.
+the copy you are running, and the old copy is kept as `.bak`. Once that is done, it tells the server
+the new version and edition, which adds one to the download counter at the top of this page. When the
+server can't be reached, a QR code opens the
+[releases page](https://github.com/snakeyfr/DSMedic/releases) on your phone.
 
 ## The DS Medic server
 
@@ -288,7 +290,7 @@ For the home server the address is `http://<your computer's address>:8080/dsmedi
 | `POST feedback` | Stores feedback in `<data>/feedback/` (read it with `--feedback`) |
 | `GET fixes.txt` | The online fixes list for Repair Mode's tips (starter list: `tools/fixes.txt`) |
 | `GET tools.txt`, `tools/<file>` | Install Tools. Make the list with `tools/make_tools_list.py` from `tools/tools.in` |
-| `GET update.txt`, `update/<file>` | Check for Updates. Make it from a release with `tools/make_update.py --zip DSMedic_v1.3.0.zip` |
+| `GET update.txt`, `update/<file>` | Check for Updates. Make it from a release with `tools/make_update.py --zip DSMedic_v1.3.1.zip` |
 
 It logs no IP addresses and no feedback text. If others use your server, keep its data private: DS
 Medic promises its users that their data is never shared or used against them.
@@ -374,10 +376,10 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
   (a stopped clock, bad firmware CRCs, a damaged NAND, a bad digitizer, a dead camera or mic, no
   Wi-Fi, a captive portal, a worn battery, a blocked or silent server, damaged downloads...)
   and checks the verdicts, the saved reports, what is sent, privacy masking, and text that does
-  not fit. 92 scenarios, 1436 checks.
-* `make server-test`: the **server's own tests** in Cloudflare's runtime (53 tests), and then the
+  not fit. 93 scenarios, 1449 checks.
+* `make server-test`: the **server's own tests** in Cloudflare's runtime (58 tests), and then the
   app's real code with the real server code. Something in between listens, changes messages and sends
-  them again. 9 scenarios, 164 checks. Needs Node.js 22 or later.
+  them again. 11 scenarios, 198 checks. Needs Node.js 22 or later.
 * `make emu`: the **emulator tests** boot the real `.nds` files in
   [melonDS](https://melonds.kuribo64.net/) (DS mode on an emulated DS Lite, with a DLDI SD card)
   and drive them with the same scripted user. They check the screens reached, the files the ROM
@@ -387,7 +389,7 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
 * `make emu-online`: the real `.nds` files **go online** in melonDS, through the DS's own Wi-Fi code
   and an access point on the PC, to the real server code: reports, Delete my data, Install Tools,
   the fixes list, updates and feedback, one after the other. The connection breaks, nobody
-  answers or a filter answers instead, and no report may get lost. 7 scenarios, 90 checks. Needs
+  answers or a filter answers instead, and no report may get lost. 7 scenarios, 91 checks. Needs
   Node.js too.
 * `make armtest`: the unit tests that need no disk images, **on the DS's own processor** in melonDS,
   with the time and memory that the encryption takes there. 57 test cases, 3591 checks.

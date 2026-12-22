@@ -149,6 +149,8 @@ bool fixes_online(void)
     {
         work_tick(-1, "Downloading the fixes list...");
         body = app_server_call("get fixes.txt", NULL, 0, FIXES_DL_MAX, &blen, &st, why, sizeof(why));
+        if (st == 200)
+            update_tell_late();
     }
     else if (cr == -2)
         dm_strlcpy(why, "Cancelled", sizeof(why));

@@ -2149,7 +2149,7 @@ def _(s):
     s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
     s.until("DS Medic").menu("changelog")
     s.until("changelog").shot("changelog")
-    for _ in range(8):  # to the last page (paging stops there)
+    for _ in range(12):  # to the last page (paging stops there)
         s.press("RIGHT")
     s.shot("changelog_2").press("B")
     return s.exit()
@@ -2165,6 +2165,27 @@ def _check(c):
     st = settings_of(c)
     c.ok("last_version=" + VERSION in st, f"settings.ini: last_version={VERSION}")
     c.ok("diagnostics=off" in st, "settings.ini keeps diagnostics=off")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# W1b -----------------------------------------------------------------------
+@scenario("twl_whats_new_from_130", "twl", "dsi", card_twl,
+          settings="diagnostics=on\r\nask_after_tests=off\r\nlast_version=1.3.0\r\ntold_server=on\r\n",
+          desc="Updated from 1.3.0, which had the server already: \"What's new\" says only what is new since then")
+def _(s):
+    s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
+    s.until("DS Medic")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("whats_new", r"Updates count now")
+    c.shot_text("whats_new", r"Nothing about your console is sent")
+    c.shot_text("whats_new", r"What's New / Changelog in the menu")
+    c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -3250,6 +3271,7 @@ def _check(c):
     log = install_log(c)
     c.ok(re.search(r"dsmedic 9\.9\.0 -> /_nds/DSMedic\.nds: installed", log), "install_log.txt: installed")
     c.ok(re.search(r"dsmedic 9\.9\.0 -> /_nds/DSMedic\.nds: already there", log), "install_log.txt: already there")
+    c.ok("counter" not in log, "a small server at home is not asked to count")
     check_tool_gets(c, ["update.txt", "update/DSMedic_TWL.nds", "update.txt"])
 
 
@@ -4117,7 +4139,8 @@ def _check(c):
     c.shot_text("updated", r"Exit and start DS Medic again")
     c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the running copy is the new version")
     sealed(c, want=["get tools.txt", "GET /tools/godmode9i/GodMode9i.nds", "get fixes.txt", "get update.txt",
-                    "GET /update/DSMedic_TWL.nds"])
+                    "GET /update/DSMedic_TWL.nds", "updated"])
+    c.ok(re.search(r"dsmedic 9\.9\.0 -> download counter: told", install_log(c)), "install_log.txt: the server was told")
 
 
 SCENARIOS[-1]["check"] = _check

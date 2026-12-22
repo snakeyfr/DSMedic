@@ -20,7 +20,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-VERSION      := 1.3.0
+VERSION      := 1.3.1
 
 # ---- toolchain -------------------------------------------------------------
 WONDERFUL_TOOLCHAIN ?= /opt/wonderful

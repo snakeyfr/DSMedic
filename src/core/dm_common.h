@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define DM_VERSION_STR "1.3.0"
+#define DM_VERSION_STR "1.3.1"
 #define DM_APP_NAME "DS Medic"
 // The project's page, for QR codes a phone opens (releases, feedback). A fork
 // puts its own here.

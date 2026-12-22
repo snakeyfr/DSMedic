@@ -299,7 +299,7 @@ def _(s):
 
 def _check(c):
     check_online(c, ["box", "/tools/nds-bootstrap-release-2.17.0.nds", "/tools/GodMode9i-3.10.0.nds", "box", "box"] +
-                 ([] if LIVE else ["/update/9.9.0/DSMedic_TWL.nds"]))
+                 ([] if LIVE else ["/update/9.9.0/DSMedic_TWL.nds"]))  # and no "box" after it: an emulator is no DS
     listed = json.load(open(os.path.join(RS.CONTENT, "tools.json"))) if LIVE else TOOLS
     by = {t["id"]: t for t in listed["tools"]}
     for tool in ("nds-bootstrap-release", "godmode9i"):
@@ -314,6 +314,8 @@ def _check(c):
     else:
         c.ok(on_card(c, TWL[0]) == R.update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
         c.ok(is_itself(c, TWL[0] + ".bak", TWL[0]), "the old copy is kept")
+        rows = c.r.ctx["server"].sql("SELECT * FROM downloads WHERE place = 'console'")
+        c.ok(rows == [], f"the download counter has no update on a DS from an emulator ({rows})")
 
 
 SCENARIOS[-1]["check"] = _check

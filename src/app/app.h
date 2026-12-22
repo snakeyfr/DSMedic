@@ -381,6 +381,10 @@ void tools_menu(void);
 // version and puts it over this copy after checking it; with no server, a
 // QR code opens the releases page on a phone.
 void update_check(void);
+// Tells the DS Medic server that an update to this version was installed, if
+// it does not know yet, for its download counter. For right after the user
+// had it asked for something, with the network still up.
+void update_tell_late(void);
 // Repair Mode: new copies of the files these result lines say are missing or
 // damaged. Returns how many are now right, -1 when nothing could be tried;
 // res says what happened to each.

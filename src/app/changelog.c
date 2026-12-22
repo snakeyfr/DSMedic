@@ -1,6 +1,7 @@
 // DS Medic - "What's new" after an update, and the changelog.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "update.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -11,6 +12,12 @@ typedef struct
     const char *when;
     const char *const *items;
 } cl_version;
+
+static const char *const k_v131[] = {
+    "Updates count now: when Check for Updates has installed a new version, DS Medic tells its server the version "
+    "and the edition, for the download counter on its website and GitHub page. Nothing about your console is sent.",
+    NULL,
+};
 
 static const char *const k_v130[] = {
     "DS Medic has its own server now, so there is nothing to set up: Upload info?, Send Feedback, Install Tools, "
@@ -91,6 +98,7 @@ static const char *const k_v100[] = {
 };
 
 static const cl_version k_versions[] = {
+    { "1.3.1", "December 2026", k_v131 },
     { "1.3.0", "December 2026", k_v130 },
     { "1.2.0", "December 2026", k_v120 },
     { "1.1.0", "December 2026", k_v110 },
@@ -142,15 +150,19 @@ void whats_new_startup(void)
         return;
     // after an update only: a first start has nothing "new"
     bool updated = A.set.last_version[0] != 0 || used_before();
+    bool had_server = A.set.last_version[0] && dm_version_cmp(A.set.last_version, "1.3.0") >= 0;
     dm_strlcpy(A.set.last_version, DM_VERSION_STR, sizeof(A.set.last_version));
     app_settings_save();
     if (!updated)
         return;
-    char t[600];
-    snprintf(t, sizeof(t),
-             G_BULLET " DS Medic has its own server now: updates, tools, fixes and feedback just work.\n" G_BULLET
-             " What you send is encrypted, and only sent when you say so.\n" G_BULLET " Settings > Diagnostics: "
-             "where your data goes, and Delete my data.\n" G_BULLET " The DSi's two motherboards told apart.\n\n"
-             "The full list is in What's New / Changelog in the menu.");
-    msg_box("What's new in " DM_VERSION_STR, t);
+    msg_box("What's new in " DM_VERSION_STR,
+            had_server ? G_BULLET " Updates count now: when an update was installed, DS Medic tells its server the new "
+                                  "version and edition, for the download counter on its website.\n" G_BULLET
+                                  " Nothing about your console is sent.\n\nEverything else is as it was. The full list "
+                                  "is in What's New / Changelog in the menu."
+                       : G_BULLET " DS Medic has its own server now: updates, tools, fixes and feedback just work.\n"
+                         G_BULLET " What you send is encrypted, and only sent when you say so.\n" G_BULLET
+                         " Settings > Diagnostics: where your data goes, and Delete my data.\n" G_BULLET
+                         " The DSi's two motherboards told apart.\n\nThe full list is in What's New / Changelog in "
+                         "the menu.");
 }

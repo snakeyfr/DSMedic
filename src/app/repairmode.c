@@ -513,7 +513,7 @@ static void build_tools(bool pixel_problem)
     fixes_describe(d, sizeof(d));
     snprintf(it->plan, sizeof(it->plan),
              "Downloads the newest fixes list from the DS Medic server with your Wi-Fi settings, so the tips here "
-             "show the latest advice. Only the app version is sent.\n%s",
+             "show the latest advice. Only the app's version and edition are sent.\n%s",
              d);
     it = fx_add(FX_TOOL_INSTALL, ST_NONE, -1, "Install tools");
     dm_strlcpy(it->plan,

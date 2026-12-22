@@ -5,6 +5,23 @@
 # files are on the project's releases page.
 
 [update]
+version = 1.3.1
+date    = 2026-12-22
+notes   = Updates count now: once one is installed, its version and edition go to the download counter
+notes   = Nothing about your console is sent for that
+notes   = Everything else is as it was in 1.3.0
+[file]
+edition = twl
+file    = 1.3.1/DSMedic_TWL.nds
+size    = 711680
+sha1    = 2780629bec09d1a9aae6e6fcf614e647beb412d0
+[file]
+edition = flashcart
+file    = 1.3.1/DSMedic_Flashcart.nds
+size    = 711680
+sha1    = ec97550dcc5655c3baa97083bca4ff7f2377b6b5
+
+[update]
 version = 1.3.0
 date    = 2026-12-22
 notes   = DS Medic has its own server now: nothing to set up

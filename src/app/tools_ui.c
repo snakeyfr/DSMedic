@@ -107,7 +107,7 @@ static bool same_on_card(const dm_tool *t, const char *path)
     return file_sha1(full, sha, &sz) && sz == t->size && !memcmp(sha, t->sha1, 20);
 }
 
-static void install_log(const dm_tool *t, const char *path, const char *result)
+static void log_line(const char *id, const char *version, const char *path, const char *result)
 {
     char p[DM_PATH_MAX];
     if (!repair_path("install_log.txt", p, sizeof(p)))
@@ -117,8 +117,13 @@ static void install_log(const dm_tool *t, const char *path, const char *result)
         return;
     char when[24];
     app_now_string(when, sizeof(when));
-    fprintf(f, "%s  %s %s -> %s: %s\r\n", when, t->id, t->version[0] ? t->version : "-", path, result);
+    fprintf(f, "%s  %s %s -> %s: %s\r\n", when, id, version[0] ? version : "-", path, result);
     fclose(f);
+}
+
+static void install_log(const dm_tool *t, const char *path, const char *result)
+{
+    log_line(t->id, t->version, path, result);
 }
 
 // ---------------------------------------------------------------------------
@@ -212,6 +217,8 @@ static bool fetch_list(char *why, size_t wl)
         }
     }
     free(text);
+    if (ok)
+        update_tell_late();
     return ok;
 }
 
@@ -231,6 +238,65 @@ static void net_down(void)
 {
     plat_net_disconnect();
     work_end();
+}
+
+// ---------------------------------------------------------------------------
+// the download counter
+//
+// The DS Medic server counts the updates that were installed. DS Medic tells
+// it once the new version is on the card and was read back: the version and
+// the edition, nothing about the console. 1.3.0 cannot do that yet, so the
+// version it installed does, the first time it asks the server for something.
+// install_log.txt says what was told, so that nothing counts twice.
+
+#ifdef DM_EDITION_PICO
+#define EDITION_KEY "flashcart"
+#else
+#define EDITION_KEY "twl"
+#endif
+#define COUNTER "download counter"
+
+// Tells the server, with the network up. When that fails, the new version
+// tries again (update_tell_late), so nobody has to read about it.
+static void update_tell(const char *version)
+{
+    app_server_info s;
+    char body[32], why[160];
+    if (A.con.emulator[0] || !app_server(&s, why, sizeof(why)) || !s.sealed)
+        return; // an emulator is no DS, and a small server at home does not count
+    work_tick(-1, "Adding one to the download counter...");
+    snprintf(body, sizeof(body), "%s " EDITION_KEY, version);
+    size_t len;
+    int st;
+    free(app_server_call("updated", body, strlen(body), 512, &len, &st, why, sizeof(why)));
+    if (st == 200)
+        log_line("dsmedic", version, COUNTER, "told");
+    else if (st == 400 || st == 404) // a server that does not count this: it would say so every time
+        log_line("dsmedic", version, COUNTER, why);
+}
+
+void update_tell_late(void)
+{
+    char p[DM_PATH_MAX], line[400];
+    if (!repair_path("install_log.txt", p, sizeof(p)))
+        return;
+    FILE *f = fopen(p, "rb");
+    if (!f)
+        return;
+    bool untold = false;
+    while (fgets(line, sizeof(line), f))
+    {
+        const char *what = strstr(line, "  dsmedic " DM_VERSION_STR " -> ");
+        if (!what)
+            continue;
+        if (strstr(what, "-> " COUNTER ":"))
+            untold = false;
+        else if (strstr(what, ": installed\r\n"))
+            untold = true;
+    }
+    fclose(f);
+    if (untold)
+        update_tell(DM_VERSION_STR);
 }
 
 typedef enum
@@ -593,8 +659,8 @@ void tools_menu(void)
         top_tools();
         if (!ask_yes_no("Install Tools",
                         "DS Medic downloads the list of tools the DS Medic server offers, with your Wi-Fi settings. "
-                        "Only the app version is sent.\n\nEvery file is checked against the list before it goes on "
-                        "the card, and an older copy is kept as .bak.",
+                        "Only the app's version and edition are sent.\n\nEvery file is checked against the list "
+                        "before it goes on the card, and an older copy is kept as .bak.",
                         "Get the list", "Back"))
             return;
         if (!get_list())
@@ -742,11 +808,6 @@ int tools_fix_files(const char *const *lines, int nlines, int *failed, char *res
 // Check for Updates: update.txt on the same server
 
 #define UPDATE_LIST_MAX (16 * 1024)
-#ifdef DM_EDITION_PICO
-#define EDITION_KEY "flashcart"
-#else
-#define EDITION_KEY "twl"
-#endif
 
 static void top_update(void)
 {
@@ -808,6 +869,8 @@ static bool fetch_update(dm_update *up, char *why, size_t wl)
     {
         work_tick(-1, "Asking the DS Medic server...");
         text = app_server_call("get update.txt", NULL, 0, UPDATE_LIST_MAX, &len, &st, why, wl);
+        if (st == 200)
+            update_tell_late();
     }
     net_down();
     bool ok = st == 200;
@@ -837,7 +900,7 @@ void update_check(void)
     }
     if (!ask_yes_no("Check for Updates",
                     "DS Medic asks the DS Medic server for the newest version, with your Wi-Fi settings. Only the "
-                    "app version is sent.\n\nNothing changes until you say so.",
+                    "app's version and edition are sent.\n\nNothing changes until you say so.",
                     "Check now", "Back"))
         return;
     static dm_update up;
@@ -888,8 +951,8 @@ void update_check(void)
     if (self)
     {
         snprintf(q, sizeof(q),
-                 "DS Medic %s is out%s%s%s. You have %s; what changed is on the top screen.\n\nUpdate puts it over "
-                 "%s (%s, checked first; the old copy is kept as .bak).",
+                 "DS Medic %s is out%s%s%s. You have %s; what changed is above.\n\nUpdate puts it over %s (%s, "
+                 "checked first; the old copy is kept as .bak) and counts as one download.",
                  up.version, up.date[0] ? " (" : "", up.date, up.date[0] ? ")" : "", DM_VERSION_STR, path, sz);
         c = ask_choice3("Update available", q, "Update", "Save in DSMedic/Downloads", "Not now");
     }
@@ -929,10 +992,12 @@ void update_check(void)
         rc = strcmp(why, "Cancelled") ? INST_FAIL : INST_CANCEL;
         snprintf(msg, sizeof(msg), "%s.", why);
     }
-    net_down();
-    top_update();
     static const char *const k_log[] = { "installed", "already there", "FAILED", "cancelled" };
     install_log(&t, path, rc == INST_FAIL ? msg : k_log[rc]);
+    if (rc == INST_OK && c == 0)
+        update_tell(up.version);
+    net_down();
+    top_update();
     char out[600];
     switch (rc)
     {

@@ -410,22 +410,34 @@ def test_tools():
     return doc
 
 
-def test_updates():
-    text = "[update]\nversion = 9.9.0\ndate = 2027-01-15\nnotes = Faster checks on big cards\n"
+def test_updates(version="9.9.0"):
+    text = f"[update]\nversion = {version}\ndate = 2027-01-15\nnotes = Faster checks on big cards\n"
     for ed, name in (("twl", "DSMedic_TWL.nds"), ("flashcart", "DSMedic_Flashcart.nds")):
         s = sums(R.update_files()[ed])
-        text += f"[file]\nedition = {ed}\nfile = 9.9.0/{name}\nsize = {s['size']}\nsha1 = {s['sha1']}\n"
+        text += f"[file]\nedition = {ed}\nfile = {version}/{name}\nsize = {s['size']}\nsha1 = {s['sha1']}\n"
     return text
 
 
-def release(tools):
+def release(tools, version="9.9.0"):
     """What GitHub has: the pinned tools' downloads and DS Medic 9.9.0."""
     by = {t["id"]: t for t in tools["tools"]}
     out = {f"{GITHUB}{t['repo']}/releases/download/{t['tag']}/{t['asset']}": blob
            for t, blob in ((by["godmode9i"], GM9I), (by["nds-bootstrap-release"], ZIP))}
     for ed, name in (("twl", "DSMedic_TWL.nds"), ("flashcart", "DSMedic_Flashcart.nds")):
-        out[f"{GITHUB}snakeyfr/DSMedic/releases/download/v9.9.0/{name}"] = R.update_files()[ed]
+        out[f"{GITHUB}snakeyfr/DSMedic/releases/download/v{version}/{name}"] = R.update_files()[ed]
     return out
+
+
+def counted(c):
+    """The updates on a DS that the server's download counter has: {file: how many}."""
+    rows = c.r.ctx["server"].sql("SELECT file, n FROM downloads WHERE place = 'console'")
+    return {r["file"]: r["n"] for r in rows}
+
+
+def told(c):
+    """What install_log.txt says about updates of DS Medic, without the times."""
+    lines = [ln.split("  ", 1)[1] for ln in R.install_log(c).splitlines()]
+    return [ln[len("dsmedic "):] for ln in lines if ln.startswith("dsmedic ")]
 
 
 @scenario("server_downloads", "twl", "dsi", R.card_twl, args=REAL,
@@ -456,7 +468,90 @@ def _check(c):
     here = open(os.path.join(R.ROOT, "tools", "fixes.txt"), "rb").read()
     c.ok(R.card_bytes(c, "DSMedic/fixes.txt") == here, "the fixes list is tools/fixes.txt")
     check_wire(c, ["box", "/tools/nds-bootstrap-release-2.17.0.nds", "/tools/GodMode9i-3.10.0.nds", "box", "box",
-                   "/update/9.9.0/DSMedic_TWL.nds"])
+                   "/update/9.9.0/DSMedic_TWL.nds", "box"])
+    c.ok(counted(c) == {"9.9.0/DSMedic_TWL.nds": 1}, f"the download counter has one update on a DS ({counted(c)})")
+    c.ok(told(c) == ["9.9.0 -> /_nds/DSMedic.nds: installed", "9.9.0 -> download counter: told"], f"the log: {told(c)}")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+
+def damaged(ctx):
+    """prep: a file arrives damaged the first time."""
+    files = []
+
+    def change(n, request, answer):
+        if answer and request.startswith(b"GET /update/"):
+            files.append(n)
+            if len(files) == 1:
+                answer = flip(answer, len(answer) - 9)
+        return request, answer
+    ctx["wire"].change = change
+
+
+@scenario("server_not_counted", "twl", "dsi", R.card_twl, args=REAL,
+          prep=real(files=release(test_tools()), updates=test_updates(),
+                    more=lambda ctx: (put(ctx["card"], R.SELF_DSI, R.OLD_SELF), damaged(ctx))),
+          desc="What is no update on the download counter: looking for one, a download that arrived damaged, and "
+               "one that was only saved in DSMedic/Downloads")
+def _(s):
+    s.boot()
+    R.check_update(s).until("ask3 Update available", 20000).shot("update").press("B").until("DS Medic")
+    R.check_update(s).until("ask3 Update available", 20000).press("A")
+    s.until("msg Not updated", 40000).shot("damaged").press("A")
+    R.check_update(s).until("ask3 Update available", 20000).press("Y").until("msg Saved", 40000).press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("update", r"counts as one download")
+    c.shot_text("damaged", r"SHA-1 differs")
+    c.ok(R.card_bytes(c, R.SELF_DSI) == R.OLD_SELF, "the running copy is unchanged")
+    check_wire(c, ["box", "box", "/update/9.9.0/DSMedic_TWL.nds", "box", "/update/9.9.0/DSMedic_TWL.nds"])
+    c.ok(counted(c) == {}, f"no update counted ({counted(c)})")
+    c.ok(len(told(c)) == 2 and told(c)[0].startswith("9.9.0 -> /_nds/DSMedic.nds: The download does not match") and
+         told(c)[1] == "9.9.0 -> /DSMedic/Downloads/DSMedic_TWL.nds: installed", f"the log: {told(c)}")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+
+@scenario("server_counts_late", "pico", "dslite", R.card_pico, basic=True, args=REAL, args2=REAL,
+          prep=real(files=release(test_tools(), R.VERSION), updates=test_updates(R.VERSION), more=lambda ctx: put(
+              ctx["card"], "DSMedic/install_log.txt",
+              f"2026-12-20 09:00:00  dsmedic {R.VERSION} -> /DSMedic.nds: The server did not answer\r\n"
+              f"2026-12-20 09:05:00  dsmedic {R.VERSION} -> /DSMedic.nds: installed\r\n"
+              "2026-12-20 09:09:00  godmode9i 3.10.0 -> /GodMode9i.nds: installed\r\n".encode())),
+          desc="This version was installed by 1.3.0, which cannot say so yet: it says so itself, the first time it "
+               "asks the server for something, and only once")
+def _(s):
+    s.boot()
+    R.check_update(s).until("msg Up to date", 20000).press("A").until("DS Medic")
+    R.check_update(s).until("msg Up to date", 20000).press("A")
+    return s.exit()
+
+
+def _second(s):  # and not after a restart either
+    s.boot()
+    R.check_update(s).until("msg Up to date", 20000).press("A")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    check_wire(c, ["box", "box", "box", "box"])
+    c.ok(counted(c) == {f"{R.VERSION}/DSMedic_Flashcart.nds": 1}, f"one update on a DS counted ({counted(c)})")
+    c.ok(told(c)[-1] == f"{R.VERSION} -> download counter: told" and len(told(c)) == 3, f"the log: {told(c)}")
 
 
 SCENARIOS[-1]["check"] = _check
