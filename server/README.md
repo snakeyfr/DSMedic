@@ -127,9 +127,10 @@ numbers for the project's page on GitHub:
   does not either, and an emulator never does. Versions before 1.3.1 cannot say it. For those, the
   new version does, the first time it asks the server for something.
 
-The server reads GitHub's public list of releases, without a key and at most every ten minutes. When
-GitHub refuses, the last number stays. GitHub itself counts about ten minutes late, and keeps the
-picture for about five.
+The server reads GitHub's public list of releases, without a key and at most every ten minutes.
+GitHub often refuses that to Cloudflare, whose addresses many people share. Then the server asks
+[Shields.io](https://shields.io) for the sum of all downloads, and when that fails too, the last
+number stays. GitHub itself counts about ten minutes late, and keeps the picture for about five.
 
 **Tests must not count.** GitHub counts every request to a file on the releases page as a download,
 even one that only asks for its size. So do not download files from there to check something. This
@@ -140,7 +141,7 @@ gh api repos/snakeyfr/DSMedic/releases/latest --jq '.assets[] | "\(.digest)  \(.
 ```
 
 `test/live.mjs` changes nothing on the counter. If a test had to download from GitHub after all, add
-it to `TESTS` in `src/lists.js`, and it is taken off.
+it to `src/tests.js`, and it is taken off.
 
 ## Limits
 
@@ -203,6 +204,7 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `src/check.js` | What a report and a feedback message may hold |
 | `src/home.js`, `src/pages.js` | The home page, and the other public pages |
 | `src/counter.js` | The download counter, as a row of numbers and as a picture |
+| `src/tests.js` | Downloads that were tests, for the counter to leave out |
 | `src/admin.js` | The admin page |
 | `src/style.js`, `src/html.js` | What all pages look like, and how they are put together |
 | `src/limits.js`, `src/lists.js` | The limits, and the lists consoles get |

@@ -102,21 +102,6 @@ export const updateFile = (name) => updateFiles.get(name) || null;
 export const BUTTONS = { 'DSMedic_TWL.nds': 'twl', 'DSMedic_Flashcart.nds': 'flashcart' };
 export const latest = (name) => `${GITHUB}${PROJECT}/releases/latest/download/${name}`;
 
-// What GitHub counted and what was no download: tests of the releases and of
-// this server, and the server's own looks at the files, which it stopped on 22
-// December 2026. They are taken off the download counter.
-export const TESTS = {
-  '1.3.0/DSMedic_TWL.nds': 10,
-  '1.3.0/DSMedic_Flashcart.nds': 10,
-  '1.2.0/DSMedic_TWL.nds': 10,
-  '1.2.0/DSMedic_Flashcart.nds': 8,
-  '1.1.0/DSMedic_Pico.nds': 1,
-  '1.1.0/DSMedic_v1.1.0.zip': 3,
-  '1.0.0/DSMedic_Pico.nds': 1,
-  '1.0.0/DSMedic_v1.0.0.zip': 2,
-};
-export const TESTED = Object.values(TESTS).reduce((sum, n) => sum + n, 0);
-
 // What is on the project's releases page: tag -> { file name -> { size, count } }.
 // count is how often GitHub handed the file out. Null when GitHub does not say.
 export async function readReleases() {
@@ -139,8 +124,27 @@ export async function readReleases() {
   }
 }
 
-// For when GitHub does not give that list: the names of the files on one
-// version's page. Null when there is no such page.
+// GitHub often refuses that list to an address that many share, as Cloudflare's
+// are. Then this asks Shields.io, which draws such numbers for many projects'
+// pages: how often all files together were handed out. Null when it does not say.
+export async function readTotal() {
+  try {
+    const r = await fetch(`https://img.shields.io/github/downloads/${PROJECT}/total.json`, {
+      headers: AGENT,
+      signal: AbortSignal.timeout(8000),
+    });
+    const { message } = r.status === 200 ? await r.json() : {};
+    const [, n, unit] = /^(\d+(?:\.\d)?)([kM]?)$/.exec(message) || [];
+    if (!n) return null;
+    // from 1000 on it rounds, 1.2k or 12k: then the least that this can be
+    return unit ? Math.round((n - (n < 10 ? 0.05 : 0.5)) * { k: 1e3, M: 1e6 }[unit]) : Number(n);
+  } catch {
+    return null;
+  }
+}
+
+// And for which versions are out: the names of the files on one version's
+// page. Null when there is no such page.
 export async function filesOnPage(version) {
   try {
     const r = await fetch(`${GITHUB}${PROJECT}/releases/expanded_assets/v${version}`, {

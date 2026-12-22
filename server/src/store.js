@@ -10,8 +10,9 @@ import { admin } from './admin.js';
 import { concat, digest, fromUtf8, hex, unhex, utf8 } from './bytes.js';
 import { Refused, checkFeedback, checkReport, problemsOf } from './check.js';
 import { DAY, LIMITS, MINUTE, RateLimiter, addressKey, day } from './limits.js';
-import { AGENT, BUTTONS, TESTED, TESTS, filesOnPage, fixesList, readReleases, toolFile, toolsList, updates } from './lists.js';
+import { AGENT, BUTTONS, filesOnPage, fixesList, readReleases, readTotal, toolFile, toolsList, updates } from './lists.js';
 import { keysFromSeed, openBox, sealAnswer } from './seal.js';
+import { TESTED, TESTS } from './tests.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
@@ -370,7 +371,10 @@ export class Store extends DurableObject {
         this.setReleased(u, u.files.every((f) => there?.get(f.file.split('/')[1])?.size === f.size));
       }
       this.keepGitHubsCount(found);
-    } else await this.lookAtPages(now);
+    } else {
+      const [total] = await Promise.all([readTotal(), this.lookAtPages(now)]);
+      if (total !== null) this.keepGitHubsCount(new Map(), total);
+    }
     this.setMeta('releases.next', now + 10 * MINUTE);
   }
 
@@ -427,12 +431,14 @@ export class Store extends DurableObject {
     this.oneMore('passed', file);
   }
 
-  // A file's count never goes down, also not when an old release is deleted.
-  keepGitHubsCount(found) {
+  // Each file's count, or the sum of all. None ever goes down, also not when an
+  // old release is deleted.
+  keepGitHubsCount(found, total = 0) {
     for (const [tag, files] of found)
       for (const [name, { count }] of files)
         this.sql.exec(`INSERT INTO downloads VALUES ('github', ?, ?) ON CONFLICT (place, file)
           DO UPDATE SET n = excluded.n WHERE excluded.n > n`, `${tag.replace(/^v/, '')}/${name}`, count);
+    if (total > Number(this.meta('github.total'))) this.setMeta('github.total', total);
     const { github } = this.downloads();
     if (github !== null) this.setMeta('github', `${TESTED}:${github}`);
   }
@@ -445,9 +451,10 @@ export class Store extends DurableObject {
   downloads() {
     const [website, console] = [this.sum('website'), this.sum('console')];
     const files = this.all("SELECT file, n FROM downloads WHERE place = 'github'");
-    if (!files.length) return { github: null, website, console };
+    const total = this.meta('github.total');
+    if (!files.length && !total) return { github: null, website, console };
+    const all = Math.max(files.reduce((sum, { file, n }) => sum + Math.max(0, n - (TESTS[file] || 0)), 0), total - TESTED);
     const [tested, before] = (this.meta('github') || '').split(':').map(Number);
-    const all = files.reduce((sum, { file, n }) => sum + Math.max(0, n - (TESTS[file] || 0)), 0);
     return { github: Math.max(0, all - website - this.sum('passed'), tested === TESTED && before ? before : 0), website, console };
   }
 

@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { LIMITS, DAY } from '../src/limits.js';
+import { TESTED, TESTS } from '../src/tests.js';
 import { DOWNLOAD, RELEASES, ROOT, archive, deviceId, feedback, releases, report, sha1, start, token } from './harness.mjs';
 
 const TOOLS = JSON.parse(readFileSync(join(ROOT, 'server/content/tools.json')));
@@ -402,6 +403,9 @@ test('everything the home page points to is there', async () => {
 // The four numbers of the counter on a page or in its picture.
 const counter = (text) => [...text.matchAll(/<dd>([^<]*)<\/dd>|font-weight="700"[^>]*>([^<]*)</g)].map((m) => m[1] ?? m[2]);
 
+// How Shields.io writes a number.
+const shieldsText = (n) => (n < 1000 ? String(n) : n < 9950 ? `${(n / 1000).toFixed(1).replace('.0', '')}k` : `${Math.round(n / 1000)}k`);
+
 // A server whose version 9.0.0 is out. GitHub counts here as it does: each
 // request to a file, whatever it is for.
 async function countingServer(more = []) {
@@ -418,6 +422,11 @@ async function countingServer(more = []) {
       const page = /\/releases\/expanded_assets\/(v[\d.]+)$/.exec(url)?.[1];
       if (page && github.pages === 'up' && [...count.keys()].some((k) => k.startsWith(page + ' ')))
         return new Response([...count.keys()].filter((k) => k.startsWith(page + ' ')).map((k) => `<a href="/snakeyfr/DSMedic/releases/download/${k.replace(' ', '/')}" rel="nofollow">`).join('\n'));
+      if (url === 'https://img.shields.io/github/downloads/snakeyfr/DSMedic/total.json') {
+        const n = [...count.values()].reduce((a, b) => a + b, 0);
+        return github.shields === 'down' ? new Response('no', { status: 503 })
+          : Response.json({ label: 'downloads', message: github.shields === undefined ? shieldsText(n) : github.shields });
+      }
       if (!url.startsWith(DOWNLOAD)) return new Response('no', { status: 404 });
       up(...url.slice(DOWNLOAD.length).split('/'));
       return new Response(nds(5000, 1), { headers: { 'Content-Length': '5000' } });
@@ -521,11 +530,11 @@ test('an update on a console counts once it is installed, not before', async () 
 });
 
 test('downloads that were tests are not on the counter', async () => {
-  const { TESTS, TESTED } = await import('../src/lists.js').catch(() => ({}));
-  assert.ok(TESTED === undefined || TESTED === Object.values(TESTS).reduce((a, b) => a + b, 0));
-  const h = await countingServer([['v1.3.0 ' + FILES[0], 13], ['v1.0.0 DSMedic_v1.0.0.zip', 1]]);
+  const [twl, zip] = [TESTS['1.3.0/' + FILES[0]], TESTS['1.0.0/DSMedic_v1.0.0.zip']];
+  assert.ok(twl > 0 && zip > 1);
+  const h = await countingServer([['v1.3.0 ' + FILES[0], twl + 3], ['v1.0.0 DSMedic_v1.0.0.zip', zip - 1]]);
   try {
-    // 10 of the 13 were tests. Of the archive GitHub counted fewer than there were tests: none is left
+    // of the archive GitHub counted fewer than there were tests: none is left
     assert.deepEqual(await h.shown(), ['1,203', '1,203', '0', '0']);
     // with another list of tests it starts anew, so that it can go down
     await h.store.setMeta('github', '12:4000');
@@ -536,10 +545,41 @@ test('downloads that were tests are not on the counter', async () => {
   }
 });
 
+test('without GitHub\'s list the counter gets the sum from Shields.io', async () => {
+  const h = await countingServer([['v1.3.0 ' + FILES[0], 13], ['v1.2.0 ' + FILES[0], 100]]);
+  const sum = () => [...h.count.values()].reduce((a, b) => a + b, 0);
+  try {
+    h.github.api = 'busy';
+    for (const name of FILES) h.count.set('v9.0.0 ' + name, 300); // Shields.io gives less than 1000 as it is
+    const first = sum() - TESTED;
+    assert.deepEqual((await h.shown()).slice(1), [first.toLocaleString('en-US'), '0', '0']);
+    // a click and an update are still kept apart
+    await h.click(FILES[0]);
+    await h.fetchUpdate(FILES[1]);
+    assert.equal((await h.ask('updated', '9.0.0 flashcart', { ip: '192.0.2.205' })).status, 200);
+    assert.deepEqual(await h.shown(true), [first + 2, first, 1, 1].map((n) => n.toLocaleString('en-US')));
+    // rounded numbers: the least they can be, and never less than it was
+    for (const [message, least] of [['1.2k', 1150], ['2k', 1950], ['12k', 11500], ['1.5M', 1450000], ['3k', 1450000]]) {
+      h.github.shields = message;
+      const [, github] = await h.shown(true);
+      assert.equal(github, Math.max(first, least - TESTED - 2).toLocaleString('en-US'), message);
+    }
+    // what is no number changes nothing
+    const before = await h.shown();
+    for (const message of ['invalid', 'repo not found', 'rate limited by upstream service', '-5', '1e9', '', 7, null]) {
+      h.github.shields = message;
+      assert.deepEqual(await h.shown(true), before, String(message));
+    }
+  } finally {
+    await h.stop();
+  }
+});
+
 test('without GitHub\'s list the server looks at the pages of the versions', async () => {
   const h = await countingServer();
   try {
     h.github.api = 'busy';
+    h.github.shields = 'down';
     h.github.pages = 'down';
     assert.equal((await h.ask('get update.txt')).status, 404);
     assert.ok(!/Version \d/.test(await (await h.get('/')).text()));
