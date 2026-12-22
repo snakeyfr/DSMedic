@@ -1,0 +1,186 @@
+// DS Medic server - what a report, a feedback message and a password may be.
+//
+// Nothing that arrives is stored as it is. Both are built anew here from the
+// fields DS Medic is known to send: anything else is left out, every text is
+// cut to its length and cleaned a second time (the console already did it),
+// so that no address or e-mail gets stored even if somebody sends one.
+// SPDX-License-Identifier: MIT
+
+export class Refused extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const STATUS = ['PASS', 'INFO', 'WARN', 'FAIL', 'SKIP'];
+const HIDDEN = '(hidden)';
+
+// Takes out what looks like a MAC address, an IP address, an e-mail address
+// or a long hardware ID.
+export function scrub(s) {
+  if (s.includes('@')) s = s.replace(/[^\s@"'<>()]+@[^\s@"'<>()]+\.[^\s@"'<>()]+/g, HIDDEN);
+  return s
+    .replace(/(?<![0-9a-z])[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}(?![0-9a-z])/gi, HIDDEN)
+    .replace(/(?<![0-9.])\d{1,3}(?:\.\d{1,3}){3}(?![0-9.]*\d)/g, HIDDEN)
+    .replace(/(?<![0-9a-z:])(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}(?![0-9a-z:])/gi, HIDDEN)
+    .replace(/(?<![0-9a-z])[0-9a-f]{12,}(?![0-9a-z])/gi, HIDDEN);
+}
+
+// One line of plain characters, cleaned and not longer than max; null when
+// there is nothing.
+function text(v, max) {
+  if (typeof v !== 'string') return null;
+  const s = v.slice(0, max + 64).replace(/[\t\r\n]+/g, ' ').replace(/[^\x20-\x7e]/g, '');
+  return scrub(s).slice(0, max).trim() || null;
+}
+// A text that has to look a certain way, or null.
+const like = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
+const oneOf = (v, list) => (list.includes(v) ? v : null);
+const int = (v, min, max) => (Number.isInteger(v) && v >= min && v <= max ? v : null);
+const bool = (v) => (typeof v === 'boolean' ? v : null);
+const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
+const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+const VERSION = /^\d{1,4}(\.\d{1,4}){1,3}$/;
+const NAME = /^[A-Za-z0-9][A-Za-z0-9 _.:\-]{0,31}$/;
+const SECTION = /^[a-z0-9_]{1,15}$/;
+export const DEVICE_ID = /^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/;
+export const SERIAL = /^[A-Z]{1,3}[0-9]{6,12}$/;
+
+function app(v) {
+  const a = obj(v);
+  const out = { version: like(a.version, VERSION), edition: like(a.edition, NAME) };
+  if (!out.version) throw new Refused(400, 'This is not from DS Medic.');
+  return out;
+}
+
+const statusLine = (v) =>
+  Array.isArray(v) && typeof v[1] === 'string' ? [oneOf(v[0], STATUS) || '', text(v[1], 200) || ''] : null;
+
+function parse(json, schema) {
+  let doc;
+  try {
+    doc = JSON.parse(json);
+  } catch {
+    throw new Refused(400, 'The message is damaged.');
+  }
+  if (obj(doc).schema !== schema) throw new Refused(400, 'This DS Medic version is not supported here.');
+  return doc;
+}
+
+export function checkReport(json) {
+  const doc = parse(json, 'dsmedic-diag/1');
+  const up = obj(doc.upload);
+  const d = obj(doc.device);
+  const all = obj(doc.overall);
+  const id = like(d.id, DEVICE_ID);
+  const model = text(d.model, 40);
+  if (!id || !model) throw new Refused(400, 'The report is not complete.');
+  const out = {
+    schema: 'dsmedic-diag/1',
+    app: app(doc.app),
+    upload: {
+      trigger: like(up.trigger, NAME),
+      session: like(up.session, /^[0-9A-F]{8}$/),
+      seq: int(up.seq, 0, 1e6),
+      uptime_s: int(up.uptime_s, 0, 1e9),
+      console_time: like(up.console_time, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/),
+    },
+    device: {
+      id,
+      serial: like(d.serial, SERIAL),
+      model,
+      model_no: like(d.model_no, /^[A-Z]{3}-\d{3}$/),
+      board: text(d.board, 40),
+      board_sure: text(d.board_sure, 16),
+      mode: oneOf(d.mode, ['DSi', 'DS']),
+      basic: bool(d.basic),
+      unit: text(d.unit, 16),
+      emulator: text(d.emulator, 24),
+      region: text(d.region, 24),
+      language: text(d.language, 24),
+      system_version: like(d.system_version, /^\d\.\d(\.\d)?[A-Z]?$/),
+      firmware: text(d.firmware, 40),
+      console_type: like(d.console_type, /^[0-9A-F]{2}$/),
+      ram_mb: int(d.ram_mb, 0, 256),
+      storage: text(d.storage, 40),
+      flashcart: text(d.flashcart, 48),
+      battery_pct: int(d.battery_pct, 0, 100),
+      charging: bool(d.charging),
+      heap_free_kb: int(d.heap_free_kb, 0, 1e6),
+      fifo_errors: int(d.fifo_errors, 0, 0xffffffff),
+    },
+    overall: {
+      score: int(all.score, 0, 100),
+      verdict: text(all.verdict, 16),
+      fails: int(all.fails, 0, 1000),
+    },
+    results: [],
+    repairs: list(doc.repairs, 40).map(statusLine).filter(Boolean),
+    errors: list(doc.errors, 32).map((x) => text(x, 200)).filter(Boolean),
+  };
+  for (const r of list(doc.results, 40)) {
+    const sec = like(obj(r).id, SECTION);
+    if (!sec) continue;
+    out.results.push({
+      id: sec,
+      title: text(r.title, 40),
+      status: oneOf(r.status, STATUS),
+      score: int(r.score, 0, 100),
+      ms: int(r.ms, 0, 1e9),
+      pass: int(r.pass, 0, 1000),
+      warn: int(r.warn, 0, 1000),
+      fail: int(r.fail, 0, 1000),
+      summary: text(r.summary, 64),
+      lines: list(r.lines, 60).map(statusLine).filter(Boolean),
+      cut: int(r.cut, 0, 10000),
+    });
+  }
+  return out;
+}
+
+// The problems in a report, [section, status, text], with every number as #
+// so that the same problem on two consoles counts as one.
+export function problemsOf(report) {
+  const out = [];
+  for (const r of report.results)
+    for (const [status, line] of r.lines)
+      if ((status === 'WARN' || status === 'FAIL') && out.length < 60)
+        out.push([r.id, status, line.replace(/\d+(?:[.,:]\d+)*/g, '#')]);
+  return out;
+}
+
+export function checkFeedback(json) {
+  const doc = parse(json, 'dsmedic-feedback/1');
+  const f = obj(doc.feedback);
+  const d = obj(doc.device);
+  const kind = oneOf(f.kind, ['problem', 'idea', 'confusing', 'praise']);
+  if (!kind) throw new Refused(400, 'The feedback is not complete.');
+  const out = {
+    schema: 'dsmedic-feedback/1',
+    app: app(doc.app),
+    feedback: { kind, rating: int(f.rating, 1, 5), text: text(f.text, 280) },
+    device: {
+      model: text(d.model, 40),
+      system_version: like(d.system_version, /^\d\.\d(\.\d)?[A-Z]?$/),
+      mode: oneOf(d.mode, ['DSi', 'DS']),
+      flashcart: text(d.flashcart, 48),
+    },
+    results: null,
+  };
+  if (Array.isArray(doc.results))
+    out.results = list(doc.results, 40)
+      .map((r) => ({ id: like(obj(r).id, SECTION), status: oneOf(obj(r).status, STATUS), score: int(obj(r).score, 0, 100) }))
+      .filter((r) => r.id);
+  if (!out.feedback.text && !out.feedback.rating) throw new Refused(400, 'The feedback is empty.');
+  return out;
+}
+
+// Why a password is not good enough for the admin page, or null.
+export function passwordProblem(pw) {
+  if (!pw) return 'There is no ADMIN_PASSWORD yet.';
+  if (pw.length < 12) return 'ADMIN_PASSWORD is too short: it needs at least 12 characters.';
+  if (new Set(pw).size < 6 || /^(password|dsmedic|qwerty|12345)/i.test(pw)) return 'ADMIN_PASSWORD is too easy to guess.';
+  return null;
+}

@@ -1,0 +1,21 @@
+# DS Medic versions the public server offers, the newest first.
+# tools/make_dist.py adds a block for each release it builds; the server only
+# offers a version once its files are on the project's releases page.
+
+[update]
+version = 1.2.0
+date    = 2026-12-21
+notes   = Diagnostics (only if you agree) and Send Feedback
+notes   = Check for Updates and Install Tools
+notes   = Battery Health Test and More Tests
+notes   = Motherboard revision, colours and the simple view
+[file]
+edition = twl
+file    = 1.2.0/DSMedic_TWL.nds
+size    = 661504
+sha1    = d873cfff61dbc55bf0118bc2da7f20d212eecbbc
+[file]
+edition = flashcart
+file    = 1.2.0/DSMedic_Flashcart.nds
+size    = 661504
+sha1    = b623210b5c67929cbf60587ce3e2b439a56df46a

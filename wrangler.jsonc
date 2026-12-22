@@ -1,0 +1,16 @@
+// DS Medic public server on Cloudflare Workers. How to set it up: server/README.md
+// There are no keys or passwords here: the server makes its own key pair when
+// it first starts, and ADMIN_PASSWORD is a secret in the Cloudflare dashboard.
+{
+  "name": "dsmedic",
+  "main": "server/src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "STORE", "class_name": "Store" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
+  // no request logs: DS Medic promises not to keep addresses
+  "observability": { "enabled": false }
+}

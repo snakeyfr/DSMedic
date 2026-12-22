@@ -1,0 +1,109 @@
+{
+  "updated": "2026-12-22",
+  "tools": [
+    {
+      "id": "nds-bootstrap-release",
+      "name": "nds-bootstrap (release)",
+      "install": "/_nds/nds-bootstrap-release.nds",
+      "fixes": "nds-bootstrap not found | nds-bootstrap release",
+      "about": "The loader TWiLight Menu++ uses to start DS games from the card.",
+      "license": "GPL-3.0",
+      "repo": "DS-Homebrew/nds-bootstrap",
+      "asset": "nds-bootstrap.zip",
+      "entry": "nds-bootstrap-release.nds",
+      "tag": "v2.17.0",
+      "version": "2.17.0",
+      "at": 168736,
+      "packed": 1043548,
+      "size": 1712128,
+      "sha1": "3e0d75c71c69de57b9015a3f2d2f807707b48da9"
+    },
+    {
+      "id": "nds-bootstrap-hb",
+      "name": "nds-bootstrap (homebrew)",
+      "install": "/_nds/nds-bootstrap-hb-release.nds",
+      "fixes": "nds-bootstrap-hb",
+      "about": "The loader TWiLight Menu++ uses to start homebrew from the card.",
+      "license": "GPL-3.0",
+      "repo": "DS-Homebrew/nds-bootstrap",
+      "asset": "nds-bootstrap.zip",
+      "entry": "nds-bootstrap-hb-release.nds",
+      "tag": "v2.17.0",
+      "version": "2.17.0",
+      "at": 58,
+      "packed": 168623,
+      "size": 516608,
+      "sha1": "ce6a33f007a17b2f0204d3606aa853b151a7298a"
+    },
+    {
+      "id": "godmode9i",
+      "name": "GodMode9i",
+      "install": "/GodMode9i.nds",
+      "about": "A file manager for the card. On a DSi it can also back up the NAND, and on any DS it can dump game cards and their saves.",
+      "license": "GPL-3.0",
+      "repo": "DS-Homebrew/GodMode9i",
+      "asset": "GodMode9i.nds",
+      "tag": "v3.10.0",
+      "version": "3.10.0",
+      "size": 1043456,
+      "sha1": "dbf3033ece46af39adde62843caa01dee22ebff5"
+    },
+    {
+      "id": "safe-nand-manager",
+      "name": "Safe NAND Manager",
+      "install": "/SafeNANDManager.nds",
+      "console": "dsi",
+      "kind": "installer",
+      "nand": "yes",
+      "about": "Backs up the DSi's NAND to the card and can put a backup back.",
+      "note": "Start SafeNANDManager.nds from TWiLight Menu++. Making a backup only reads the NAND. Restoring one writes to it: only do that when the console needs it, with a charged battery.",
+      "license": "MIT",
+      "repo": "DS-Homebrew/SafeNANDManager",
+      "asset": "SafeNANDManager.nds",
+      "tag": "v1.1.1",
+      "version": "1.1.1",
+      "size": 236032,
+      "sha1": "2c9712b40bd71beef6f59cb7167feddb559db065"
+    }
+  ],
+  "links": [
+    {
+      "id": "twilight",
+      "name": "TWiLight Menu++",
+      "url": "https://github.com/DS-Homebrew/TWiLightMenu/releases/latest",
+      "fixes": "TWiLight main menu | BOOT.NDS",
+      "about": "The menu that starts games and homebrew. It comes as an archive that a PC has to unpack onto the card."
+    },
+    {
+      "id": "unlaunch",
+      "name": "Unlaunch (the official guide)",
+      "url": "https://dsi.cfw.guide/installing-unlaunch.html",
+      "console": "dsi",
+      "nand": "yes",
+      "about": "Starts homebrew when the DSi turns on and protects it from many bricks. Follow the guide step by step, and make a NAND backup first."
+    },
+    {
+      "id": "memory-pit",
+      "name": "Memory Pit (the official guide)",
+      "url": "https://dsi.cfw.guide/launching-the-exploit.html",
+      "console": "dsi",
+      "about": "Starts homebrew through the DSi Camera app. The guide shows which of its two files your console needs."
+    },
+    {
+      "id": "pico-launcher",
+      "name": "Pico Launcher",
+      "url": "https://github.com/LNH-team/pico-launcher/releases/latest",
+      "card": "DSpico",
+      "fixes": "Pico Launcher",
+      "about": "The DSpico's menu, _picoboot.nds on its card."
+    },
+    {
+      "id": "pico-loader",
+      "name": "Pico Loader",
+      "url": "https://github.com/LNH-team/pico-loader/releases/latest",
+      "card": "DSpico",
+      "fixes": "Pico Loader",
+      "about": "Starts games on the DSpico: its files go into the _pico folder of the card."
+    }
+  ]
+}

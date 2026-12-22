@@ -1,0 +1,230 @@
+// The private pages: who gets in, and what a hostile report can do (nothing).
+// SPDX-License-Identifier: MIT
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { DAY } from '../src/limits.js';
+import { passwordProblem } from '../src/check.js';
+import { PASSWORD, browser, deviceId, feedback, report, start, token } from './harness.mjs';
+
+const EVIL = `<script>alert(1)</script><img src=x onerror=alert(2)>"'&`;
+let s;
+
+before(async () => {
+  s = await start();
+});
+after(() => s?.stop());
+
+test('nobody gets in without the password', async () => {
+  const b = browser(s, '203.0.113.1');
+  for (const p of ['/admin', '/admin/reports', '/admin/feedback', '/admin/settings', '/admin/reports/DM-2222-2222', '/admin/anything']) {
+    const r = await b.get(p);
+    assert.deepEqual([r.status, r.where], [303, '/admin/login'], p);
+  }
+  assert.equal((await b.post('/admin/do', { act: 'delete-all', sure: 'DELETE' })).status, 403);
+  assert.equal((await b.post('/admin/do', { act: 'key', password: PASSWORD })).status, 403);
+  const wrong = await b.login('correct horse battery staple');
+  assert.equal(wrong.status, 403);
+  assert.equal(b.cookie, '');
+  for (const c of ['__Host-dsmedic=1', `__Host-dsmedic=${Date.now()}.${'0'.repeat(32)}.${'0'.repeat(64)}`]) {
+    b.cookie = c;
+    assert.equal((await b.get('/admin')).status, 303, c);
+  }
+});
+
+test('guessing the password stops after a few tries', async () => {
+  const b = browser(s, '203.0.113.2');
+  const got = [];
+  for (let i = 0; i < 10; i++) got.push((await b.login('guess number ' + i)).status);
+  assert.deepEqual(got.slice(0, 2), [403, 403]);
+  assert.deepEqual(got.slice(-2), [429, 429]);
+  assert.equal((await b.login()).status, 429, 'not even the right one, for a while');
+  assert.equal((await browser(s, '203.0.113.3').login()).status, 303, 'but from elsewhere');
+});
+
+test('the cookie is kept from scripts, other sites and plain http', async () => {
+  const b = browser(s);
+  const r = await b.login();
+  assert.deepEqual([r.status, r.where], [303, '/admin']);
+  assert.match(r.set, /^__Host-dsmedic=/);
+  for (const flag of ['Secure', 'HttpOnly', 'SameSite=Strict', 'Path=/;', 'Max-Age=43200']) assert.ok(r.set.includes(flag), flag);
+  const page = await b.get('/admin');
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('Cache-Control'), 'no-store');
+  assert.match(page.headers.get('Content-Security-Policy'), /default-src 'none'.*frame-ancestors 'none'/);
+  assert.match(page.headers.get('X-Robots-Tag'), /noindex/);
+  assert.equal(page.headers.get('Referrer-Policy'), 'same-origin', 'or browsers send Origin: null with the forms');
+});
+
+test('another site cannot act for you', async () => {
+  const b = browser(s);
+  await b.login();
+  const t = await b.token();
+  const fields = { token: t, act: 'switch', name: 'reports', to: '0' };
+  assert.equal((await b.post('/admin/do', fields, { Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await b.post('/admin/do', fields, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+  assert.equal((await b.post('/admin/do', { ...fields, token: '0'.repeat(64) })).status, 403);
+  assert.equal((await b.post('/admin/do', { ...fields, token: '' })).status, 403);
+  assert.equal((await b.get('/admin/do?act=delete-all&sure=DELETE&token=' + t)).status, 404, 'nor with a link');
+  const other = browser(s);
+  await other.login();
+  assert.equal((await other.post('/admin/do', fields)).status, 403, "another session's token");
+  assert.match((await b.get('/admin/settings')).text, /ON<\/span> Take diagnostics reports/);
+});
+
+test('a hostile report is shown as text, wherever it shows up', async () => {
+  const doc = report(await deviceId(token()), {
+    model: EVIL.slice(0, 40), errors: [EVIL], repairs: [['FAIL', EVIL]],
+    results: [{ id: 'nand', title: EVIL, status: 'FAIL', score: 1, warn: 0, fail: 1, summary: EVIL, lines: [['FAIL', EVIL]] }],
+  });
+  Object.assign(doc.device, { board: EVIL, flashcart: EVIL, firmware: EVIL, region: EVIL, storage: EVIL, unit: EVIL });
+  const r = await s.ask('upload', doc);
+  assert.equal(r.status, 200, r.text);
+  assert.equal((await s.ask('feedback', feedback(EVIL))).status, 200);
+  const b = browser(s);
+  await b.login();
+  const list = await b.get('/admin/reports');
+  const problem = /href="(\/admin\/reports\?problem=[^"]+)"/.exec((await b.get('/admin')).text)[1]
+    .replaceAll('&#39;', "'").replaceAll('&amp;', '&'); // as a browser reads it
+  for (const p of ['/admin', '/admin/reports', `/admin/reports/${r.json.id}`, '/admin/feedback', problem,
+    `/admin/reports?q=${encodeURIComponent(EVIL)}`, `/admin/reports?problem=${encodeURIComponent('x ' + EVIL)}`,
+    `/admin/reports/${encodeURIComponent(EVIL)}`, `/admin/feedback?kind=${encodeURIComponent(EVIL)}`]) {
+    const { text } = await b.get(p);
+    assert.ok(!/<script|<img src=x|onerror=alert\(2\)>/.test(text), p);
+  }
+  assert.ok(list.text.includes('&lt;script&gt;'));
+  assert.ok((await b.get(problem)).text.includes(r.json.id), 'a common problem leads to its reports');
+});
+
+test('reports can be found and deleted', async () => {
+  const id = await deviceId(token());
+  const ip = '198.51.100.40';
+  const a = (await s.ask('upload', report(id, { serial: 'TW7654321098', lines: [['FAIL', 'Card has 12 bad sectors']] }), { ip })).json.id;
+  const c = (await s.ask('upload', report(id, { serial: 'TW7654321098', lines: [['FAIL', 'Card has 99 bad sectors']] }), { ip })).json.id;
+  const other = (await s.ask('upload', report(await deviceId(token()), { serial: null, model: 'Nintendo DS Lite', lines: [['PASS', 'Fine']] }), { ip })).json.id;
+  const b = browser(s);
+  await b.login();
+  const found = async (q) => {
+    const { text } = await b.get('/admin/reports?' + q);
+    return [a, c, other].map((x) => text.includes(`/admin/reports/${x}"`));
+  };
+  assert.deepEqual(await found('q=' + a.toLowerCase()), [true, false, false]);
+  assert.deepEqual(await found('q=' + id), [true, true, false]);
+  assert.deepEqual(await found('q=tw7654321098'), [true, true, false]);
+  assert.deepEqual(await found('q=ds+lite'), [false, false, true]);
+  assert.deepEqual(await found('q=100%25'), [false, false, false]);
+  assert.deepEqual(await found('only=problems'), [true, true, false]);
+  assert.deepEqual(await found('problem=' + encodeURIComponent('storage Card has # bad sectors')), [true, true, false]);
+  assert.match((await b.get('/admin')).text, /<td>1<\/td><td>storage<\/td><td><span class="badge fail">FAIL<\/span><\/td>\s*<td><a [^>]+>Card has # bad sectors/,
+    'one console counts once');
+  const page = await b.get('/admin/reports/' + a);
+  assert.match(page.text, /TW7654321098/);
+  assert.match(page.text, /Card has 12 bad sectors/);
+  await b.act({ act: 'delete-report', id: a });
+  assert.deepEqual(await found('q=' + id), [false, true, false]);
+  await b.act({ act: 'delete-console', device: id });
+  assert.deepEqual(await found(''), [false, false, true]);
+  assert.equal((await b.get('/admin/reports/' + a)).status, 404);
+});
+
+test('the switches do what they say', async () => {
+  const b = browser(s);
+  await b.login();
+  const ip = '198.51.100.50';
+  const ask = async () => [
+    (await s.ask('upload', report(await deviceId(token())), { ip })).status,
+    (await s.ask('feedback', feedback('x'), { ip })).status,
+    (await s.ask('get tools.txt', '', { ip })).status,
+  ];
+  assert.deepEqual(await ask(), [200, 200, 200]);
+  for (const name of ['reports', 'feedback', 'tools', 'updates']) await b.act({ act: 'switch', name, to: '0' });
+  assert.deepEqual(await ask(), [503, 503, 404]);
+  assert.equal((await s.get('/tools/SafeNANDManager-1.1.1.nds', { headers: { 'CF-Connecting-IP': ip } })).status, 503);
+  assert.match((await b.get('/admin')).text, /Turned off in Settings/);
+  assert.equal((await b.act({ act: 'switch', name: 'constructor', to: '1' })).status, 400);
+  for (const name of ['reports', 'feedback', 'tools', 'updates']) await b.act({ act: 'switch', name, to: '1' });
+  assert.deepEqual(await ask(), [200, 200, 200]);
+});
+
+test('copies hold everything, one on each line', async () => {
+  const b = browser(s);
+  await b.login();
+  const store = await s.store();
+  for (const what of ['reports', 'feedback']) {
+    const r = await b.act({ act: 'export', what });
+    assert.match(r.headers.get('Content-Disposition'), new RegExp(`^attachment; filename="dsmedic-${what}-\\d{4}-\\d\\d-\\d\\d\\.jsonl"$`));
+    const rows = r.text.trim().split('\n').map((x) => JSON.parse(x));
+    assert.equal(rows.length, (await store.all(`SELECT count(*) AS n FROM ${what}`))[0].n);
+    assert.match(rows[0].id, /^DM-/);
+    assert.match(rows[0].schema, /^dsmedic-/);
+  }
+  assert.equal((await b.act({ act: 'export', what: 'meta' })).status, 400, 'nothing else, such as the key');
+});
+
+test('the key is only given out for the password, and brings the same server back', async () => {
+  const b = browser(s, '203.0.113.60');
+  await b.login();
+  const no = await b.act({ act: 'key', password: 'something else' });
+  assert.match(no.text, /not the password/);
+  const pages = (await Promise.all(['/admin', '/admin/settings', '/admin/reports'].map((p) => b.get(p)))).map((r) => r.text).join();
+  const yes = await b.act({ act: 'key', password: PASSWORD });
+  assert.match(yes.headers.get('Content-Disposition'), /attachment/);
+  const seed = /^([0-9a-f]{64})$/m.exec(yes.text)[1];
+  assert.ok(!pages.includes(seed), 'no page shows it');
+  const { keysFromSeed } = await import('../src/seal.js');
+  assert.equal(Buffer.from((await keysFromSeed(Buffer.from(seed, 'hex'))).pub).toString('hex'), Buffer.from(s.key).toString('hex'));
+});
+
+test('old data and everything can be deleted', async () => {
+  const b = browser(s);
+  await b.login();
+  const store = await s.store();
+  const count = async () => (await store.all('SELECT (SELECT count(*) FROM reports) AS r, (SELECT count(*) FROM feedback) AS f'))[0];
+  const ip = '198.51.100.60';
+  const old = (await s.ask('upload', report(await deviceId(token())), { ip })).json.id;
+  await store.all('UPDATE reports SET at = at - ? WHERE id = ?', 40 * DAY, old);
+  const all = await count();
+  assert.match((await b.act({ act: 'delete-old', days: '0' })).text, /not a number of days/);
+  assert.match((await b.act({ act: 'delete-old', days: '30' })).text, /Deleted 1 report/);
+  assert.equal((await count()).r, all.r - 1);
+  assert.match((await b.act({ act: 'delete-all', sure: 'delete' })).text, /Nothing was deleted/);
+  assert.equal((await count()).r, all.r - 1);
+  await b.act({ act: 'delete-all', sure: 'DELETE' });
+  assert.deepEqual(await count(), { r: 0, f: 0 });
+  assert.equal(await store.publicKey(), Buffer.from(s.key).toString('hex'), 'the key stays');
+});
+
+test('signing out, here and everywhere', async () => {
+  const [a, b] = [browser(s), browser(s)];
+  await a.login();
+  await b.login();
+  const kept = a.cookie;
+  await a.act({ act: 'sign-out' });
+  assert.equal(a.cookie, '');
+  assert.equal((await b.get('/admin')).status, 200);
+  a.cookie = kept;
+  assert.equal((await a.get('/admin')).status, 200, 'a copied cookie still works after "Sign out"');
+  await b.act({ act: 'sign-out-all' });
+  a.cookie = kept;
+  assert.equal((await a.get('/admin')).status, 303, 'but not after "Sign out everywhere"');
+});
+
+test('without a good password the admin page stays off', async () => {
+  assert.match(passwordProblem(undefined), /no ADMIN_PASSWORD/);
+  assert.match(passwordProblem('short'), /too short/);
+  for (const bad of ['aaaaaaaaaaaaaaaa', 'password123456', 'DSMedic2026!!', 'qwertyuiop[]']) assert.match(passwordProblem(bad), /easy/, bad);
+  assert.equal(passwordProblem(PASSWORD), null);
+  const off = await start({ vars: { ADMIN_PASSWORD: 'short' } });
+  try {
+    for (const p of ['/admin', '/admin/login', '/admin/settings']) {
+      const r = await off.get(p);
+      assert.equal(r.status, 503);
+      assert.match(await r.text(), /ADMIN_PASSWORD/);
+    }
+    const r = await off.get('/admin/login', { method: 'POST', body: new URLSearchParams({ password: 'short' }) });
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get('Set-Cookie'), null);
+    assert.equal((await off.ask('upload', report(await deviceId(token())))).status, 200, 'consoles do not notice');
+  } finally {
+    await off.stop();
+  }
+});

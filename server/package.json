@@ -1,0 +1,14 @@
+{
+  "name": "dsmedic-server",
+  "private": true,
+  "type": "module",
+  "description": "DS Medic's public server. Only the tests need packages: the server itself deploys without any.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test --test-timeout=30000 \"test/*.test.mjs\""
+  },
+  "devDependencies": {
+    "miniflare": "5.20261217.1",
+    "wrangler": "4.176.2"
+  }
+}
