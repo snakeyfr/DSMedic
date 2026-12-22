@@ -57,6 +57,13 @@ You need a GitHub account and a [Cloudflare account](https://dash.cloudflare.com
    curl http://dsmedic.<name>.workers.dev/key
    ```
 
+   This checks all the rest the way a console uses it. The reports that it sends are made up, and it
+   deletes them again:
+
+   ```bash
+   node server/test/live.mjs http://dsmedic.<name>.workers.dev/
+   ```
+
 7. Build DS Medic with the address and that public key. For your own copy of DS Medic you can also
    put both into the `Makefile` (`SERVER` and `SERVER_KEY`). Neither of them is a secret.
 
@@ -146,6 +153,8 @@ cd server && npm ci && npm test
 
 `make server-test` runs them too, and then lets the app's real code send reports to the real server
 code, with somebody in between who listens and changes things (`tests/sim/run_server.py`).
+
+`test/live.mjs` is for a server that is already online (step 6 above). `npm test` does not run it.
 
 ## Files
 
