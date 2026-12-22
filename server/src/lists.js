@@ -9,12 +9,13 @@
 import FIXES from '../../tools/fixes.txt';
 import TOOLS from '../content/tools.json';
 import UPDATES from '../content/update.txt';
+import { digest, hex, readBytes } from './bytes.js';
 
 const GITHUB = 'https://github.com/';
 const PROJECT = 'snakeyfr/DSMedic';
 
 // What this server says about itself when it fetches an official file.
-export const AGENT = { 'User-Agent': 'homebrew-file-server/1.0' };
+const AGENT = { 'User-Agent': 'homebrew-file-server/1.0' };
 
 export const fixesList = () => FIXES;
 
@@ -23,12 +24,12 @@ export const fixesList = () => FIXES;
 const download = (repo, tag, asset) => `${GITHUB}${repo}/releases/download/${tag}/${asset}`;
 const toolName = (t) => (t.entry || t.asset).replace(/(\.[a-z0-9]+)$/i, `-${t.version}$1`);
 
-// name in /tools/<name> -> { url, size, sha1, zip }
+// name in /tools/<name> -> { name, url, size, sha1, zip }
 const toolFiles = new Map(
   TOOLS.tools.map((t) => [
     toolName(t),
     {
-      id: t.id,
+      name: toolName(t),
       url: download(t.repo, t.tag, t.asset),
       size: t.size,
       sha1: t.sha1,
@@ -37,14 +38,17 @@ const toolFiles = new Map(
   ]),
 );
 export const toolFile = (name) => toolFiles.get(name) || null;
+export const tools = [...toolFiles.values()];
 
-// The text form the console reads (src/core/tools.h).
-export function toolsList() {
+// The text form the console reads (src/core/tools.h), with the tools that
+// has(file) is true for.
+export function toolsList(has) {
   const out = ['[tools]', `updated = ${TOOLS.updated}`];
   const put = (t, keys) => {
     for (const k of keys) if (t[k] !== undefined) out.push(`${k} = ${t[k]}`);
   };
   for (const t of TOOLS.tools) {
+    if (!has(toolFile(toolName(t)))) continue;
     out.push('', '[tool]');
     put(t, ['id', 'name', 'version']);
     out.push(`file = ${toolName(t)}`);
@@ -77,7 +81,7 @@ function readUpdates(text) {
       const file = get('file'); // "1.3.0/DSMedic_TWL.nds"
       files.push({
         edition: get('edition'),
-        file,
+        name: file,
         url: download(PROJECT, 'v' + version[1], file.split('/').pop()),
         size: Number(get('size')),
         sha1: get('sha1'),
@@ -91,8 +95,24 @@ function readUpdates(text) {
 }
 
 export const updates = readUpdates(UPDATES);
-const updateFiles = new Map(updates.flatMap((u) => u.files.map((f) => [f.file, f])));
+const updateFiles = new Map(updates.flatMap((u) => u.files.map((f) => [f.name, f])));
 export const updateFile = (name) => updateFiles.get(name) || null;
+
+// ---- files -------------------------------------------------------------------------------------
+
+// Gets a tool or an update from its project and checks it, byte for byte. Null
+// when it is not the one on the list. counted() is called when GitHub counted
+// this as a download.
+export async function getFile({ url, size, sha1, zip }, counted = () => {}) {
+  const part = zip && { Range: `bytes=${zip.at}-${zip.at + zip.packed - 1}` };
+  const r = await fetch(url, { headers: { ...AGENT, ...part }, signal: AbortSignal.timeout(60_000) });
+  if (r.ok) counted();
+  let data = r.status === (zip ? 206 : 200) ? await readBytes(r, zip ? zip.packed : size) : null;
+  if (!data) await r.body?.cancel().catch(() => {});
+  // a tool that its project only publishes inside a zip: this is its part of it
+  if (data && zip) data = await readBytes(new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))), size);
+  return data?.length === size && hex(await digest('SHA-1', data)) === sha1 ? data : null;
+}
 
 // ---- releases ----------------------------------------------------------------------------------
 //
@@ -145,7 +165,8 @@ export async function readTotal() {
 }
 
 // And for which versions are out: the names of the files on one version's
-// page. Null when there is no such page.
+// page. Null when there is no such page, or another one in its place: the real
+// one always has a link to the version's source code.
 export async function filesOnPage(version) {
   try {
     const r = await fetch(`${GITHUB}${PROJECT}/releases/expanded_assets/v${version}`, {
@@ -153,7 +174,8 @@ export async function filesOnPage(version) {
       signal: AbortSignal.timeout(8000),
     });
     const page = await r.text();
-    return r.status === 200 ? [...page.matchAll(/\/releases\/download\/v[\d.]+\/([\w.-]+)"/g)].map((m) => m[1]) : null;
+    if (r.status !== 200 || !page.includes(`/${PROJECT}/archive/refs/tags/v${version}.zip"`)) return null;
+    return [...page.matchAll(/\/releases\/download\/v[\d.]+\/([\w.-]+)"/g)].map((m) => m[1]);
   } catch {
     return null;
   }

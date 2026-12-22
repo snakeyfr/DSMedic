@@ -1,16 +1,17 @@
 // DS Medic server - the one place where anything is stored (a Durable Object
 // with its own SQLite database). It holds the server's private key, opens
-// the sealed requests, and keeps the reports and the feedback.
+// the sealed requests, and keeps the reports, the feedback and the files that
+// consoles download.
 //
 // What is never stored: IP addresses, the console's console ID, MAC address
 // or Wi-Fi names, and anything else check.js does not know.
 // SPDX-License-Identifier: MIT
 import { DurableObject } from 'cloudflare:workers';
 import { admin } from './admin.js';
-import { concat, digest, fromUtf8, hex, readBytes, unhex, utf8 } from './bytes.js';
+import { concat, digest, fromUtf8, hex, unhex, utf8 } from './bytes.js';
 import { Refused, checkFeedback, checkReport, problemsOf } from './check.js';
 import { DAY, LIMITS, MINUTE, RateLimiter, addressKey, day } from './limits.js';
-import { AGENT, BUTTONS, filesOnPage, fixesList, readReleases, readTotal, toolFile, toolsList, updateFile, updates } from './lists.js';
+import { BUTTONS, filesOnPage, fixesList, getFile, readReleases, readTotal, toolFile, tools, toolsList, updateFile, updates } from './lists.js';
 import { keysFromSeed, openBox, sealAnswer } from './seal.js';
 import { TESTED, TESTS } from './tests.js';
 
@@ -58,10 +59,30 @@ CREATE TABLE IF NOT EXISTS counts (day TEXT NOT NULL, what TEXT NOT NULL, n INTE
 CREATE TABLE IF NOT EXISTS used (e TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS downloads (place TEXT NOT NULL, file TEXT NOT NULL, n INTEGER NOT NULL,
   PRIMARY KEY (place, file)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS files (sha1 TEXT PRIMARY KEY, data BLOB NOT NULL);
--- until 22 December 2026, and higher than what GitHub had counted:
+CREATE TABLE IF NOT EXISTS kept (sha1 TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL,
+  PRIMARY KEY (sha1, part));
+-- until 22 December 2026: this was higher than what GitHub had counted,
 DELETE FROM downloads WHERE place = 'passed';
+-- and this held whole files, of updates only
+DROP TABLE IF EXISTS files;
 `;
+
+const PART = 1_000_000; // bytes of a file in one row, which can hold 2 MB at most
+
+// How long the answer to a console may wait for GitHub, in ms. The console
+// gives up when it hears nothing for 20 seconds.
+const WAIT_KNOWN = 1000; // when there is something to answer already
+const WAIT_NEW = 12_000; // when there is not
+const NOT_YET = 'The server is still getting its files. Try again in a few minutes.';
+
+// Waits until the work is done, but not longer than ms.
+function within(work, ms) {
+  let timer;
+  const late = new Promise((done) => {
+    timer = setTimeout(done, ms, null);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 const LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // none that look alike
 
@@ -84,9 +105,9 @@ export class Store extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.limiter = new RateLimiter();
-    this.unpackedFiles = new Map();
-    this.coming = new Map(); // releases' files on their way from GitHub
+    this.coming = new Map(); // files on their way from GitHub
     this.looking = null; // while GitHub is being asked
+    this.stocked = false; // whether it was checked that all files are here
     this.tally = new Map(); // counts not written yet
     this.tallyAt = 0;
     ctx.blockConcurrencyWhile(() => this.start());
@@ -148,6 +169,15 @@ export class Store extends DurableObject {
     for (const [what, n] of this.tally) this.count(what, now, n);
     this.tally.clear();
   }
+  // Something went wrong here. The admin page says how often: nothing else is
+  // kept, because this server keeps no logs.
+  wrong(what) {
+    try {
+      this.count('wrong ' + what, Date.now());
+    } catch {
+      // the storage itself
+    }
+  }
 
   // ---- called by the Worker ------------------------------------------------------------------------
 
@@ -169,72 +199,23 @@ export class Store extends DurableObject {
     try {
       body = await this.run(got, address, now);
     } catch (e) {
+      if (!(e instanceof Refused)) this.wrong('box');
       status = e instanceof Refused ? e.status : 503;
       body = { ok: false, error: e instanceof Refused ? e.message : 'The server has a problem. Try again later.' };
     }
     return { sealed: sealAnswer(got.answer, status, utf8(typeof body === 'string' ? body : JSON.stringify(body))) };
   }
 
-  // Whether an address may download now, and whether that is offered.
-  allowFile(kind, name, ip) {
+  // A tool or an update for a console: { bytes }, or { status, text }.
+  async download(kind, name, ip) {
     const now = Date.now();
+    const f = kind === 'tools' ? toolFile(name) : updateFile(name);
     if (!this.on(kind)) return { status: 503, text: 'Not offered right now.' };
-    if (kind === 'updates' && this.meta('released.' + name.split('/')[0]) !== '1') return { status: 404, text: 'No such file.' };
+    if (!f || (kind === 'updates' && !this.isReleased({ version: name.split('/')[0] }))) return { status: 404, text: 'No such file.' };
     if (!this.limiter.take('file', addressKey(ip), now)) return { status: 429, text: 'Too many downloads. Wait a few minutes.' };
     this.countLater('file.' + kind, now);
-    return { status: 200 };
-  }
-
-  // A tool that its project only publishes inside a zip, taken out of it and
-  // checked. Kept in memory for the next console.
-  async unpacked(name) {
-    const t = toolFile(name);
-    if (!t?.zip) return null;
-    const kept = this.unpackedFiles.get(name);
-    if (kept) return kept;
-    const { at, packed } = t.zip;
-    const r = await fetch(t.url, { headers: { ...AGENT, Range: `bytes=${at}-${at + packed - 1}` } });
-    if (r.status !== 206) {
-      await r.body?.cancel();
-      return null;
-    }
-    const raw = await r.arrayBuffer();
-    if (raw.byteLength !== packed) return null;
-    let out;
-    try {
-      const unpacking = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-      out = new Uint8Array(await new Response(unpacking).arrayBuffer());
-    } catch {
-      return null;
-    }
-    if (out.length !== t.size || hex(await digest('SHA-1', out)) !== t.sha1) return null;
-    this.unpackedFiles.set(name, out);
-    return out;
-  }
-
-  // An update's file. GitHub counts a download each time it hands one out. So
-  // this server gets each file there only once, checks it, and keeps it for
-  // all consoles.
-  async release(name) {
-    const f = updateFile(name);
-    const kept = this.one('SELECT data FROM files WHERE sha1 = ?', f.sha1);
-    if (kept) return new Uint8Array(kept.data);
-    if (!this.coming.has(name)) {
-      const coming = this.fromGitHub(f).catch(() => null).finally(() => this.coming.delete(name));
-      this.coming.set(name, coming);
-      this.ctx.waitUntil(coming);
-    }
-    return this.coming.get(name);
-  }
-
-  async fromGitHub(f) {
-    const r = await fetch(f.url, { headers: AGENT, signal: AbortSignal.timeout(30000) });
-    if (r.status === 200) this.notGitHubs(f.file);
-    const data = r.status === 200 ? await readBytes(r, f.size) : null;
-    if (!data) await r.body?.cancel().catch(() => {});
-    if (data?.length !== f.size || hex(await digest('SHA-1', data)) !== f.sha1) return null;
-    if (data.length < 2e6) this.sql.exec('INSERT OR REPLACE INTO files VALUES (?, ?)', f.sha1, data); // a row takes no more
-    return data;
+    const bytes = this.kept(f) || (await within(this.fetchFile(f), WAIT_NEW));
+    return bytes ? { bytes } : { status: 502, text: "The project's download page did not answer. Try again later." };
   }
 
   // The admin pages.
@@ -256,9 +237,8 @@ export class Store extends DurableObject {
         this.countLater('get.fixes', now);
         return fixesList();
       case 'get tools.txt':
-        if (!this.on('tools')) throw new Refused(404, 'The server offers no tools right now.');
         this.countLater('get.tools', now);
-        return toolsList();
+        return this.toolsList(now);
       case 'get update.txt':
         this.countLater('get.update', now);
         return this.updateList(now);
@@ -346,7 +326,7 @@ export class Store extends DurableObject {
     const u = updates.find((x) => x.version === version && this.isReleased(x));
     const f = u?.files.find((x) => x.edition === edition);
     if (!f) throw new Refused(400, 'There is no such version.');
-    if (this.firstTime(e, now)) this.countDownload('console', f.file, address, now);
+    if (this.firstTime(e, now)) this.countDownload('console', f.name, address, now);
     return { ok: true };
   }
 
@@ -364,47 +344,138 @@ export class Store extends DurableObject {
     return n;
   }
 
-  // ---- updates -------------------------------------------------------------------------------------------
+  // ---- files -----------------------------------------------------------------------------------------------
+  //
+  // The tools, and the updates of DS Medic. This server gets each file from its
+  // project once, checks it, and keeps it for all consoles. Consoles are only
+  // told about files that are here, so what they are offered is there for them,
+  // also when GitHub is slow or down.
+
+  has(f) {
+    return this.one('SELECT sum(length(data)) AS n FROM kept WHERE sha1 = ?', f.sha1).n === f.size;
+  }
+
+  kept(f) {
+    return this.has(f)
+      ? concat(...this.all('SELECT data FROM kept WHERE sha1 = ? ORDER BY part', f.sha1).map((x) => new Uint8Array(x.data)))
+      : null;
+  }
+
+  keep(f, data) {
+    this.sql.exec('DELETE FROM kept WHERE sha1 = ?', f.sha1);
+    for (let i = 0; i * PART < data.length; i++)
+      this.sql.exec('INSERT INTO kept VALUES (?, ?, ?)', f.sha1, i, data.slice(i * PART, (i + 1) * PART));
+  }
+
+  // Gets a file from its project: once, however many ask for it meanwhile. Its
+  // bytes, or null when that did not work.
+  fetchFile(f) {
+    if (!this.coming.has(f.sha1)) {
+      const own = updateFile(f.name) === f; // GitHub's number of downloads is shown for DS Medic's own files only
+      const coming = getFile(f, own ? () => this.notGitHubs(f.name) : undefined)
+        .then((data) => {
+          if (data) this.keep(f, data);
+          return data;
+        })
+        .catch(() => null)
+        .then((data) => {
+          this.coming.delete(f.sha1);
+          if (!data) this.wrong('file ' + f.name);
+          return data;
+        });
+      this.coming.set(f.sha1, coming);
+      this.ctx.waitUntil(coming);
+    }
+    return this.coming.get(f.sha1);
+  }
+
+  // Gets what consoles may ask for and what is not here yet.
+  async stock() {
+    this.stocked = true;
+    const newest = this.on('updates') && updates.find((u) => this.isReleased(u));
+    const files = [...(newest ? newest.files : []), ...(this.on('tools') ? tools : [])];
+    await Promise.all(files.filter((f) => !this.has(f)).map((f) => this.fetchFile(f)));
+  }
+
+  // Forgets files that are on no list any more.
+  clearOut() {
+    const listed = new Set([...tools, ...updates.flatMap((u) => u.files)].map((f) => f.sha1));
+    for (const { sha1 } of this.all('SELECT DISTINCT sha1 FROM kept'))
+      if (!listed.has(sha1)) this.sql.exec('DELETE FROM kept WHERE sha1 = ?', sha1);
+  }
+
+  // ---- what consoles are offered ---------------------------------------------------------------------------
 
   isReleased(u) {
     return this.meta('released.' + u.version) === '1';
   }
 
-  // The newest version whose files are on the project's releases page.
-  async newest(now) {
-    await this.look(now);
-    return updates.find((u) => this.isReleased(u)) || null;
+  // The newest version that a console can have: it is out, and its files are
+  // here.
+  offered() {
+    return updates.find((u) => this.isReleased(u) && u.files.every((f) => this.has(f))) || null;
+  }
+
+  // Before a list for a console: new versions and files. There may be none, so
+  // with something to answer already, the console waits for that only a moment.
+  async freshen(now, there) {
+    await within(this.look(now), there ? WAIT_KNOWN : WAIT_NEW);
   }
 
   async updateList(now) {
-    const u = this.on('updates') ? await this.newest(now) : null;
-    if (!u) throw new Refused(404, 'The server has no update to offer.');
-    return u.text;
+    if (this.on('updates')) {
+      await this.freshen(now, this.offered());
+      const u = this.offered();
+      if (u) return u.text;
+      if (this.looking || updates.some((x) => this.isReleased(x))) throw new Refused(503, NOT_YET);
+    }
+    throw new Refused(404, 'The server has no update to offer.');
   }
 
+  async toolsList(now) {
+    if (!this.on('tools')) throw new Refused(404, 'The server offers no tools right now.');
+    const some = () => tools.some((f) => this.has(f));
+    await this.freshen(now, some());
+    if (!some()) throw new Refused(503, NOT_YET);
+    return toolsList((f) => this.has(f));
+  }
+
+  // ---- looking for releases ----------------------------------------------------------------------------------
+
   // Looks at the releases page, at most every 10 minutes: which versions are
-  // out, and how often GitHub handed out each file.
-  async look(now) {
-    if (now < Number(this.meta('releases.next'))) return;
-    this.looking ??= this.askGitHub(now).finally(() => {
-      this.looking = null;
-    });
-    await this.looking;
+  // out, and how often GitHub handed out each file. Then it gets the files
+  // that are not here yet. (The lists of files change with a new version of
+  // this server, so it also does that each time the server starts.) GitHub can
+  // take long, so nobody has to wait for this: what it returns ends with the
+  // look and never fails, and is null when there is nothing to do now.
+  look(now) {
+    const due = now >= Number(this.meta('releases.next'));
+    if (!this.looking && (due || !this.stocked)) {
+      this.looking = Promise.resolve(due && this.askGitHub(now))
+        .then(() => this.stock())
+        .catch(() => this.wrong('look'))
+        .finally(() => {
+          this.looking = null;
+        });
+      this.ctx.waitUntil(this.looking);
+    }
+    return this.looking;
   }
 
   async askGitHub(now) {
+    this.setMeta('releases.next', now + 10 * MINUTE); // first, so that a mistake here cannot make it ask all the time
     const found = await readReleases();
     if (found) {
       for (const u of updates) {
         const there = found.get('v' + u.version);
-        this.setReleased(u, u.files.every((f) => there?.get(f.file.split('/')[1])?.size === f.size));
+        this.setReleased(u, u.files.every((f) => there?.get(f.name.split('/')[1])?.size === f.size));
       }
       this.keepGitHubsCount(found);
     } else {
       const [total] = await Promise.all([readTotal(), this.lookAtPages(now)]);
       if (total !== null) this.keepGitHubsCount(new Map(), total);
+      else this.wrong('github');
     }
-    this.setMeta('releases.next', now + 10 * MINUTE);
   }
 
   // GitHub's list is not to be had, so this looks at the pages of the
@@ -412,11 +483,10 @@ export class Store extends DurableObject {
   async lookAtPages(now) {
     const all = now >= Number(this.meta('releases.all'));
     if (all) this.setMeta('releases.all', now + DAY);
-    for (const u of updates) {
-      if (!all && this.isReleased(u)) continue;
+    await Promise.all(updates.filter((u) => all || !this.isReleased(u)).map(async (u) => {
       const names = await filesOnPage(u.version);
-      if (names) this.setReleased(u, u.files.every((f) => names.includes(f.file.split('/')[1]))); // else: as it was
-    }
+      if (names) this.setReleased(u, u.files.every((f) => names.includes(f.name.split('/')[1]))); // else: as it was
+    }));
   }
 
   setReleased(u, ok) {
@@ -424,7 +494,8 @@ export class Store extends DurableObject {
   }
 
   // Looks at the releases page again the next time somebody asks.
-  forgetReleases() {
+  async forgetReleases() {
+    await this.looking;
     this.setMeta('releases.next', 0);
     this.setMeta('releases.all', 0);
   }
@@ -490,9 +561,7 @@ export class Store extends DurableObject {
   // For the home page and the picture of the counter. When GitHub is slow,
   // people see what it said the last time.
   async front() {
-    const looking = this.look(Date.now());
-    this.ctx.waitUntil(looking);
-    await Promise.race([looking, new Promise((done) => setTimeout(done, 1200))]);
+    await within(this.look(Date.now()), WAIT_KNOWN);
     const u = updates.find((x) => this.isReleased(x));
     return { version: u?.version || null, downloads: this.downloads() };
   }
@@ -502,7 +571,7 @@ export class Store extends DurableObject {
   button(name, ip, person, goes) {
     const u = updates.find((x) => this.isReleased(x));
     const f = u?.files.find((x) => x.edition === BUTTONS[name]);
-    const file = f ? f.file : 'latest/' + name;
+    const file = f ? f.name : 'latest/' + name;
     if (goes && !(person && this.countDownload('website', file, addressKey(ip), Date.now()))) this.notGitHubs(file);
     return f?.url || null;
   }
@@ -528,5 +597,6 @@ export class Store extends DurableObject {
     this.sql.exec('DELETE FROM counts WHERE day < ?', day(now - 2 * 365 * DAY));
     const over = this.one('SELECT count(*) AS n FROM used').n - LIMITS.usedForgets;
     if (over > 0) this.sql.exec('DELETE FROM used WHERE e IN (SELECT e FROM used ORDER BY at LIMIT ?)', over);
+    this.clearOut();
   }
 }

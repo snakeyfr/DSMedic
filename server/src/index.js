@@ -14,11 +14,12 @@
 // This part only passes things on: the keys and the data live in one Durable
 // Object (store.js). It logs nothing.
 // SPDX-License-Identifier: MIT
+import { ask } from './ask.js';
 import { readBytes } from './bytes.js';
 import { counterPicture } from './counter.js';
 import { home } from './home.js';
 import { LIMITS } from './limits.js';
-import { AGENT, BUTTONS, latest, toolFile, updateFile, updates } from './lists.js';
+import { BUTTONS, latest, toolFile, updateFile, updates } from './lists.js';
 import { icon, notFound, privacy, robots, style } from './pages.js';
 import { looksSealed } from './seal.js';
 import { Store } from './store.js';
@@ -32,12 +33,14 @@ const text = (status, message, headers = {}) =>
 const PAGES = { '/privacy': privacy, '/style.css': style, '/icon.svg': icon, '/robots.txt': robots };
 const OLD = ['/upload', '/feedback', '/fixes.txt', '/tools.txt', '/update.txt'];
 
-async function box(request, store) {
+const theStore = (env) => env.STORE.get(env.STORE.idFromName('main'));
+
+async function box(request, env) {
   if (request.method !== 'POST') return text(405, 'DS Medic sends its messages here.', { Allow: 'POST' });
   const bytes = await readBytes(request, LIMITS.box);
   if (!bytes) return text(413, 'Too large.');
   if (!looksSealed(bytes)) return text(421, 'This was not sealed for this server.'); // the store need not see it
-  const r = await store.box(bytes, request.headers.get('CF-Connecting-IP'));
+  const r = await ask(() => theStore(env), (store) => store.box(bytes, request.headers.get('CF-Connecting-IP')));
   if (!r.sealed) return text(r.status, r.text);
   return new Response(r.sealed, { headers: { 'Content-Type': 'application/octet-stream', ...NO_STORE } });
 }
@@ -51,29 +54,12 @@ const fileHeaders = (size) => ({
 
 // A tool or an update. Only names from the lists in this repository work, so
 // this cannot be used to fetch anything else.
-async function download(request, store, kind, name, ctx) {
+async function download(request, env, kind, name) {
   const f = kind === 'tools' ? toolFile(name) : updateFile(name);
   if (!f) return text(404, 'No such file.');
   if (request.method === 'HEAD') return new Response(null, { headers: fileHeaders(f.size) });
-  const gate = await store.allowFile(kind, name, request.headers.get('CF-Connecting-IP'));
-  if (gate.status !== 200) return text(gate.status, gate.text);
-  const gone = () => text(502, "The project's download page did not answer. Try again later.");
-  if (f.zip || kind === 'updates') {
-    const bytes = await (f.zip ? store.unpacked(name) : store.release(name));
-    return bytes ? new Response(bytes, { headers: fileHeaders(f.size) }) : gone();
-  }
-  const from = await fetch(f.url, {
-    headers: AGENT,
-    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 86400, '300-599': 0 } },
-  }).catch(() => null);
-  const size = from?.headers.get('Content-Length');
-  if (from?.status !== 200 || !from.body || (size !== null && Number(size) !== f.size)) {
-    await from?.body?.cancel();
-    return gone();
-  }
-  const { readable, writable } = new FixedLengthStream(f.size);
-  ctx.waitUntil(from.body.pipeTo(writable).catch(() => {}));
-  return new Response(readable, { headers: fileHeaders(f.size) });
+  const r = await ask(() => theStore(env), (store) => store.download(kind, name, request.headers.get('CF-Connecting-IP')));
+  return r.bytes ? new Response(r.bytes, { headers: fileHeaders(f.size) }) : text(r.status, r.text);
 }
 
 // What the store says, or null when it takes too long. The pages for people
@@ -83,8 +69,8 @@ const soon = (answer) => Promise.race([answer, new Promise((done) => setTimeout(
 // The newest release and the download counter. When the store does not answer:
 // what it said last.
 let last = { version: null, downloads: null };
-async function front(store) {
-  last = (await soon(store.front())) || last;
+async function front(env) {
+  last = (await soon(ask(() => theStore(env), (store) => store.front()))) || last;
   return { release: updates.find((u) => u.version === last.version) || null, downloads: last.downloads };
 }
 
@@ -101,22 +87,22 @@ function isDownload(request) {
 }
 
 // A download button of the website. It works even when the counting does not.
-async function button(request, store, name) {
-  const url = await soon(store.button(name, request.headers.get('CF-Connecting-IP'), isDownload(request), request.method === 'GET'));
+async function button(request, env, name) {
+  const url = await soon(
+    theStore(env).button(name, request.headers.get('CF-Connecting-IP'), isDownload(request), request.method === 'GET'));
   return new Response(null, { status: 302, headers: { Location: url || latest(name), ...NO_STORE } });
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
     const get = request.method === 'GET' || request.method === 'HEAD';
-    const store = env.STORE.get(env.STORE.idFromName('main'));
     try {
-      if (path === '/box') return await box(request, store);
+      if (path === '/box') return await box(request, env);
       const file = /^\/(tools|update)\/([A-Za-z0-9][A-Za-z0-9._+\-/]{0,80})$/.exec(path);
-      if (file && get) return await download(request, store, file[1] === 'tools' ? 'tools' : 'updates', file[2], ctx);
-      if (path === '/key' && get) return text(200, await store.publicKey());
+      if (file && get) return await download(request, env, file[1] === 'tools' ? 'tools' : 'updates', file[2]);
+      if (path === '/key' && get) return text(200, await ask(() => theStore(env), (store) => store.publicKey()));
       if (OLD.includes(path))
         return Response.json({ ok: false, error: 'This server only takes encrypted messages. Please update DS Medic.' },
           { status: 426, headers: NO_STORE });
@@ -126,10 +112,10 @@ export default {
         url.protocol = 'https:';
         return Response.redirect(url.toString(), get ? 301 : 303);
       }
-      if (path === '/admin' || path.startsWith('/admin/')) return await store.fetch(request);
-      if (get && path === '/') return home(url.origin, await front(store));
-      if (get && path === '/downloads.svg') return counterPicture((await front(store)).downloads);
-      if (get && path.startsWith('/get/') && Object.hasOwn(BUTTONS, path.slice(5))) return await button(request, store, path.slice(5));
+      if (path === '/admin' || path.startsWith('/admin/')) return await theStore(env).fetch(request);
+      if (get && path === '/') return home(url.origin, await front(env));
+      if (get && path === '/downloads.svg') return counterPicture((await front(env)).downloads);
+      if (get && path.startsWith('/get/') && Object.hasOwn(BUTTONS, path.slice(5))) return await button(request, env, path.slice(5));
       if (get && Object.hasOwn(PAGES, path)) return PAGES[path]();
       return notFound();
     } catch {

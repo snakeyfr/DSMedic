@@ -121,9 +121,9 @@ class Wire:
         self.listen.close()
 
 
-def serve(out, files=None, tools=None, updates=None):
-    """Starts the server. files: {address: bytes}, what the internet has."""
-    setup = dict(files={})
+def serve(out, files=None, tools=None, updates=None, made_up=False):
+    """Starts the server. files: {address: bytes}, what the internet has. made_up: a made-up file for every tool."""
+    setup = dict(files={}, made_up=made_up)
     for i, (url, blob) in enumerate((files or {}).items()):
         put(out, f"internet/{i}", blob)
         setup["files"][url] = os.path.join(out, "internet", str(i))
@@ -134,10 +134,10 @@ def serve(out, files=None, tools=None, updates=None):
     return Server(out, setup)
 
 
-def real(files=None, tools=None, updates=None, more=None):
+def real(files=None, tools=None, updates=None, more=None, made_up=False):
     """prep: starts the server and the wire to it. more: another prep to call."""
     def prep(ctx):
-        ctx["server"] = serve(ctx["out"], files, tools, updates)
+        ctx["server"] = serve(ctx["out"], files, tools, updates, made_up)
         ctx["wire"] = Wire(ctx["server"].port)
         ctx["key"], ctx["port"] = ctx["server"].key, ctx["wire"].port
 
@@ -444,11 +444,11 @@ def told(c):
           prep=real(files=release(test_tools()), tools=test_tools(), updates=test_updates(),
                     more=lambda ctx: put(ctx["card"], R.SELF_DSI, R.OLD_SELF)),
           desc="From the real server: a tool, one that its project packs in an archive, the fixes list and an "
-               "update, each fetched from GitHub's place and installed")
+               "update, each fetched from GitHub's place and installed. Tools without a file are not on the list")
 def _(s):
     s.boot().menu("tools").until("ask Install Tools").press("A").until("Install Tools", 20000).shot("list")
     s.press("A").until("ask Install?").shot("bootstrap").press("A")
-    s.until("msg Installed", 40000).press("A").until("Install Tools").press("DOWN").press("DOWN").press("A")
+    s.until("msg Installed", 40000).press("A").until("Install Tools").press("DOWN").press("A")
     s.until("ask Install?").shot("gm9i").press("A").until("msg Installed", 40000).press("A")
     s.until("Install Tools").press("B")
     R.repair_from_menu(s)
@@ -463,6 +463,7 @@ def _check(c):
     c.exit_ok()
     c.ok(R.card_bytes(c, "_nds/nds-bootstrap-release.nds") == BOOTSTRAP, "nds-bootstrap, out of its archive")
     c.ok(R.card_bytes(c, "GodMode9i.nds") == GM9I, "GodMode9i")
+    c.shot_text("list", r"nds-bootstrap \(release\)(?!.*(homebrew|Safe NAND)).*GodMode9i")
     c.ok(R.card_bytes(c, R.SELF_DSI) == R.update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
     c.shot_text("update", r"DS Medic 9\.9\.0 is out")
     here = open(os.path.join(R.ROOT, "tools", "fixes.txt"), "rb").read()
@@ -565,9 +566,18 @@ def entries():
     return doc["tools"] + doc["links"]
 
 
-@scenario("server_public_lists", "twl", "dsi", R.card_twl, prep=real(), args=REAL,
-          desc="The lists as the public server has them: every tool and page can be read on the console; GitHub "
-               "has nothing here, so a download says so and changes nothing, and there is no newer version")
+def tools_off(ctx):
+    """prep: the tools are switched off on the admin page when a console wants one that it was just offered."""
+    def change(n, request, answer):
+        if answer is None and request.startswith(b"GET /tools/"):
+            ctx["server"].sql("INSERT INTO meta VALUES ('on.tools', '0')")
+        return request, answer
+    ctx["wire"].change = change
+
+
+@scenario("server_public_lists", "twl", "dsi", R.card_twl, prep=real(made_up=True, more=tools_off), args=REAL,
+          desc="The lists as the public server has them: every tool and page can be read on the console. A download "
+               "that is refused says so and changes nothing, and there is no newer version")
 def _(s):
     s.boot().menu("tools").until("ask Install Tools").press("A").until("Install Tools", 20000)
     for t in entries():

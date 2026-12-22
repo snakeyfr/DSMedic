@@ -283,7 +283,10 @@ def is_itself(c, rel, name):
 def _(s):
     s.boot().menu("tools").until("ask Install Tools").press("A").until("Install Tools", 20000).shot("list")
     s.press("A").until("ask Install?").press("A").until("msg Installed", 60000).shot("bootstrap").press("A")
-    s.until("Install Tools").press("DOWN").press("DOWN").press("A").until("ask Install?").press("A")
+    s.until("Install Tools").press("DOWN")
+    if LIVE:  # here only these two have a file, and a tool without one is not on the list
+        s.press("DOWN")
+    s.press("A").until("ask Install?").press("A")
     s.until("msg Installed", 60000).shot("gm9i").press("A").until("Install Tools").press("B")
     R.repair_from_menu(s)
     R.online_check(s, "fixes", "Fixes list updated", "fixes_updated")

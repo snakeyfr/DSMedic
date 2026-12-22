@@ -4,13 +4,17 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { DAY } from '../src/limits.js';
 import { passwordProblem } from '../src/check.js';
-import { PASSWORD, browser, deviceId, feedback, report, start, token } from './harness.mjs';
+import { PASSWORD, browser, deviceId, feedback, give, madeUp, report, start, token } from './harness.mjs';
 
 const EVIL = `<script>alert(1)</script><img src=x onerror=alert(2)>"'&`;
 let s;
 
 before(async () => {
-  s = await start();
+  let files;
+  s = await start({
+    changeTools: (doc) => ((files = madeUp(doc)), doc),
+    github: (url, request) => (files.has(url) ? give(files.get(url), request) : new Response('no', { status: 404 })),
+  });
 });
 after(() => s?.stop());
 
@@ -166,6 +170,40 @@ test('the switches do what they say', async () => {
   assert.equal((await b.act({ act: 'switch', name: 'constructor', to: '1' })).status, 400);
   for (const name of ['reports', 'feedback', 'tools', 'updates']) await b.act({ act: 'switch', name, to: '1' });
   assert.deepEqual(await ask(), [200, 200, 200]);
+});
+
+test('a form that is too big is not read', async () => {
+  const b = browser(s);
+  await b.login();
+  const big = 'x'.repeat(5000);
+  assert.equal((await b.post('/admin/login', { password: big })).status, 413);
+  assert.equal((await b.act({ act: big })).status, 413);
+  // without saying how much it is
+  const stream = () => new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode('password=' + big)), c.close()) });
+  const r = await s.get('/admin/login', { method: 'POST', duplex: 'half', body: stream(),
+    headers: { 'CF-Connecting-IP': '203.0.113.77', 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'https://ds.example' } });
+  assert.equal(r.status, 413);
+  await r.arrayBuffer();
+  // what is no form at all is just a wrong password
+  const odd = await s.get('/admin/login', { method: 'POST', body: '{"password":7}', headers: { 'CF-Connecting-IP': '203.0.113.78', 'Content-Type': 'application/json' } });
+  assert.equal(odd.status, 403);
+  await odd.arrayBuffer();
+});
+
+test('the overview tells when something went wrong on the server', async () => {
+  const b = browser(s);
+  await b.login();
+  const store = await s.store();
+  await store.all("DELETE FROM counts WHERE what LIKE 'wrong %'"); // of the tests before this one
+  assert.match((await b.get('/admin')).text, /Nothing went wrong in the last 30 days\./);
+  await store.count('wrong box', Date.now() - 2 * DAY, 3);
+  await store.count('wrong box', Date.now());
+  await store.count('wrong file <b>.nds', Date.now());
+  await store.count('wrong look', Date.now() - 40 * DAY);
+  const page = (await b.get('/admin')).text;
+  assert.match(page, new RegExp(`<td>A message from a console could not be handled</td><td>4</td><td>${new Date().toISOString().slice(0, 10)}</td>`));
+  assert.match(page, /<td>&lt;b&gt;\.nds could not be fetched from its project, or was not the right file<\/td><td>1<\/td>/);
+  assert.ok(!page.includes('The look for new versions failed'), 'that is too long ago');
 });
 
 test('copies hold everything, one on each line', async () => {

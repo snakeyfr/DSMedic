@@ -30,8 +30,9 @@ wants to run a copy.
   console deletes that console's reports at once.
 * **Private.** Reports can only be read on the admin page. It needs a password, works only over
   `https://`, and is off until you set the password.
-* **Exact files.** The server only hands out the tools and updates listed in this repository. They
-  come from official GitHub releases, and DS Medic checks the size and SHA-1 of each file.
+* **Exact files.** The server only hands out the tools and updates listed in this repository. It gets
+  each one from its official GitHub release once, checks its size and SHA-1, and keeps it. DS Medic
+  checks both again.
 * **No secrets in this repository.** The server makes its own key when it first starts, and the
   password is a secret in the Cloudflare dashboard.
 
@@ -82,7 +83,8 @@ for that domain, because a DS cannot follow to `https://`, and use the domain as
 Open `https://<the server>/admin` in a browser.
 
 * **Overview**: how many reports came in, the most common problems, and which models, motherboards,
-  system versions, flashcarts and DS Medic versions people have.
+  system versions, flashcarts and DS Medic versions people have. Under **The server itself** it says
+  what went wrong on the server and how often, for example a file that it could not get.
 * **Reports**: every report. Search for an ID (`DM-7K3F-9QXC`), a device ID, a serial number or a
   word such as a model.
 * **Feedback**: what people wrote. You can search here too, for an ID or a word.
@@ -109,8 +111,15 @@ you did not create the Worker from GitHub, connect it now: open the Worker, then
 | The home page | Edit `src/home.js`. It always offers the newest release that is out and lists what is new in it, so a new version needs no change here. Its pictures are the ones in `docs/`, made by `tools/make_doc_shots.py` |
 | The update that consoles get | Write its notes into `content/update.txt`. DS Medic shows them before the update, and the home page as "New in" that version. `make dist` then adds the files' sizes and SHA-1s. Publish the release with exactly the files from `dist/` |
 
-The server offers a new version of DS Medic only once its files are on the releases page. It looks
-again after ten minutes.
+The server offers a new version of DS Medic once its files are on the releases page and the server has
+its own copy of them. It looks about every ten minutes, whenever somebody opens the home page or a
+console asks for something. **Settings** says which version consoles are offered, and whether a newer
+one is out whose files the server does not have yet. That can mean that other files than the ones from
+`dist/` were published.
+
+Consoles never wait for GitHub. The server answers them from what it has, and looks for news in the
+background. When GitHub is slow or down, consoles still get the lists, the tools and the newest version
+that the server knows.
 
 ## The download counter
 
@@ -183,8 +192,8 @@ Worker, put it online again so that it makes a new key, and publish a new DS Med
 
 ## Tests
 
-They run the server in Cloudflare's own runtime on your computer, with a stand-in for GitHub. Nothing
-goes online. They need Node.js 22 or later.
+They run the server in Cloudflare's own runtime on your computer, with a stand-in for GitHub that can
+also be slow, silent or wrong. Nothing goes online. They need Node.js 22 or later.
 
 ```bash
 cd server && npm ci && npm test
@@ -199,8 +208,9 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 
 | File | What it does |
 |---|---|
-| `src/index.js` | Takes the requests, and hands out files from the releases pages |
-| `src/store.js` | The database: opens the messages, keeps reports and feedback, deletes them in time |
+| `src/index.js` | Takes the requests and gives out the answers and files |
+| `src/ask.js` | Asks the database once more when it has just started anew |
+| `src/store.js` | The database: opens the messages, keeps reports and feedback, deletes them in time, and keeps the files that consoles download |
 | `src/seal.js` | The encryption ([PROTOCOL.md](PROTOCOL.md)) |
 | `src/check.js` | What a report and a feedback message may hold |
 | `src/home.js`, `src/pages.js` | The home page, and the other public pages |
@@ -208,7 +218,7 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `src/tests.js` | Downloads that were tests, for the counter to leave out |
 | `src/admin.js` | The admin page |
 | `src/style.js`, `src/html.js` | What all pages look like, and how they are put together |
-| `src/limits.js`, `src/lists.js` | The limits, and the lists consoles get |
+| `src/limits.js`, `src/lists.js` | The limits, and the lists consoles get, with where each file comes from |
 | `content/` | The tools and updates |
 | `vendor/` | One cipher that Cloudflare does not have built in (unchanged from npm) |
 | `../docs/` | The pictures of the home page, and in `_headers` how Cloudflare hands them out |

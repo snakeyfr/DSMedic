@@ -6,7 +6,7 @@
 // and the pages run no scripts. Every change needs a POST with the form's
 // token, from this site itself.
 // SPDX-License-Identifier: MIT
-import { concat, digest, hex, same, utf8 } from './bytes.js';
+import { concat, digest, fromUtf8, hex, readBytes, same, utf8 } from './bytes.js';
 import { DEVICE_ID, SERIAL, passwordProblem } from './check.js';
 import { html, page } from './html.js';
 import { DAY, HOUR, LIMITS, SWITCHES, addressKey, day } from './limits.js';
@@ -55,11 +55,18 @@ function fromHere(request, url) {
   return (!site || site === 'same-origin') && (!origin || origin === url.origin);
 }
 
+// A form's fields, or null when it is too big to be from here.
+async function fields(request) {
+  const bytes = await readBytes(request, 4096);
+  return bytes && new URLSearchParams(fromUtf8(bytes));
+}
+
 async function samePassword(given, wanted) {
   return same(await digest('SHA-256', utf8(given)), await digest('SHA-256', utf8(wanted)));
 }
 
 const go = (where, headers = {}) => new Response(null, { status: 303, headers: { Location: where, ...PRIVATE, ...headers } });
+const tooBig = () => new Response(null, { status: 413, headers: PRIVATE });
 
 // ---- pieces of pages -------------------------------------------------------------------------------
 
@@ -133,6 +140,14 @@ ${token && button(token, 'delete-feedback', 'Delete', { id: f.id }, 'small bad')
   });
 }
 
+// What went wrong on the server itself, as store.js counts it.
+const WRONG = {
+  box: 'A message from a console could not be handled',
+  look: 'The look for new versions failed',
+  github: 'Neither GitHub nor Shields.io told the number of downloads',
+};
+const wrongText = (what) => WRONG[what] || `${what.replace(/^file /, '')} could not be fetched from its project, or was not the right file`;
+
 function overview(store, token, now) {
   const since = now - 30 * DAY;
   const total = store.one('SELECT count(*) AS n, count(DISTINCT device) AS c FROM reports');
@@ -140,6 +155,9 @@ function overview(store, token, now) {
   const words = store.one('SELECT count(*) AS n FROM feedback').n;
   const used = store.sql.databaseSize;
   const got = store.downloads();
+  const wrong = store.all(
+    `SELECT substr(what, 7) AS what, sum(n) AS n, max(day) AS last FROM counts WHERE what LIKE 'wrong %' AND day >= ?
+     GROUP BY what ORDER BY last DESC, what LIMIT 25`, day(since));
   const problems = store.all(
     `SELECT json_extract(p.value, '$[0]') AS sec, json_extract(p.value, '$[1]') AS st, json_extract(p.value, '$[2]') AS line,
        count(DISTINCT r.device) AS c
@@ -171,6 +189,9 @@ ${table(['Consoles', 'Check', '', 'Problem'], problems.map((p) => html`<tr><td>$
 <h2>Consoles</h2>
 <div class="tiles">${share('Models', by('model'))}${share('Motherboards', by('board'))}${share('System versions', by('sysver'))}${
     share('Flashcarts', by('flashcart'))}${share('DS Medic versions', by('version'))}</div>
+<h2>The server itself</h2>
+${table(['What went wrong', 'Times', 'Last'], wrong.map((w) => html`<tr><td>${wrongText(w.what)}</td><td>${num(w.n)}</td><td>${w.last}</td></tr>`),
+    'Nothing went wrong in the last 30 days.')}
 <h2>Newest reports</h2>
 ${table(REPORT_HEAD, reportRows(store.all(`SELECT ${REPORT_COLUMNS} FROM reports ORDER BY n DESC LIMIT 10`)), 'No reports yet.')}
 <h2>Newest feedback</h2>
@@ -291,13 +312,16 @@ ${more ? html`<p><a class="button" href="${to({ q, kind, before: rows[rows.lengt
 
 function settingsPage(store, token, message = null) {
   const field = html`<input type="hidden" name="token" value="${token}">`;
-  const version = updates.find((u) => store.isReleased(u))?.version;
+  const version = store.offered()?.version;
+  const out = updates.find((u) => store.isReleased(u))?.version;
   return show('Settings', html`<h1>Settings</h1>
 ${message && html`<p class="note">${message}</p>`}
 <h2>What the server does</h2>
 <div class="card switches">${Object.entries(SWITCHES).map(([k, name]) => html`<p><span class="badge ${store.on(k) ? 'pass' : 'none'}">${
     store.on(k) ? 'ON' : 'OFF'}</span> ${name} ${button(token, 'switch', store.on(k) ? 'Turn off' : 'Turn on', { name: k, to: store.on(k) ? '0' : '1' }, 'small')}</p>`)}
-<p class="quiet">Newest version offered to consoles: ${version || 'none yet'}. While reports are off they wait on the consoles' cards.</p></div>
+<p class="quiet">Newest version offered to consoles: ${version || 'none yet'}.${
+    out && out !== version ? ` ${out} is out, but the server does not have its files yet.` : ''} While reports are off they wait on
+the consoles' cards.</p></div>
 <h2>Old data</h2>
 <div class="card"><p>Reports and feedback are deleted by themselves after ${LIMITS.keepDays} days.</p>
 <form method="post" action="/admin/do" class="row">${field}<input type="hidden" name="act" value="delete-old">
@@ -362,6 +386,7 @@ async function act(store, form, token, address, now) {
     case 'switch':
       if (!Object.hasOwn(SWITCHES, get('name'))) break;
       store.setMeta('on.' + get('name'), get('to') === '1' ? '1' : '0');
+      store.stocked = false; // files are only fetched for what is on
       return go('/admin/settings');
     case 'delete-report':
       store.deleteReports('id = ?', get('id'));
@@ -417,12 +442,12 @@ export async function admin(store, request) {
   if (problem) return setupPage(problem);
   const post = request.method === 'POST';
   if (!post && request.method !== 'GET') return new Response(null, { status: 405, headers: { Allow: 'GET, POST', ...PRIVATE } });
-  if (post && (Number(request.headers.get('Content-Length')) || 0) > 4096) return new Response(null, { status: 413, headers: PRIVATE });
   if (post && !fromHere(request, url)) return show('Refused', html`<h1>Refused</h1><p>This came from another site.</p>`, { status: 403 });
 
   if (path === '/admin/login' && post) {
     if (!store.limiter.take('login', address, now)) return loginPage('Too many tries. Wait 15 minutes.', 429);
-    const form = await request.formData();
+    const form = await fields(request);
+    if (!form) return tooBig();
     if (!(await samePassword(String(form.get('password') || ''), store.env.ADMIN_PASSWORD))) return loginPage('That is not the password.', 403);
     return go('/admin', { 'Set-Cookie': cookie(await makeSession(store, now), SESSION / 1000) });
   }
@@ -432,7 +457,8 @@ export async function admin(store, request) {
 
   if (post) {
     if (path !== '/admin/do') return new Response(null, { status: 405, headers: PRIVATE });
-    const form = await request.formData();
+    const form = await fields(request);
+    if (!form) return tooBig();
     if (!same(utf8(String(form.get('token') || '')), utf8(token))) return show('Refused', html`<h1>Refused</h1><p>Open the page again and retry.</p>`, { token, status: 403 });
     return act(store, form, token, address, now);
   }

@@ -7,13 +7,15 @@
 //   files    { "<address on github.com>": "<path>" }: what the internet has
 //   tools    a tools list to use in place of server/content/tools.json
 //   updates  the same for server/content/update.txt
+//   made_up  true: every tool on the list has a file, with made-up bytes. (A
+//            tool without a file is not offered)
 // Prints { base, key } when the server runs. Then each line it reads, a query
 // { sql, args }, is answered with one line, the rows or { error }. Ends with
 // its input.
 // SPDX-License-Identifier: MIT
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { DOWNLOAD, RELEASES, releases, start } from './harness.mjs';
+import { DOWNLOAD, RELEASES, give, madeUp, releases, start } from './harness.mjs';
 
 const setup = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const files = new Map(Object.entries(setup.files || {}).map(([url, path]) => [url, readFileSync(path)]));
@@ -22,19 +24,16 @@ function github(url, request) {
   if (url === RELEASES)
     return releases([...files].filter(([at]) => at.startsWith(DOWNLOAD)).map(([at, all]) => [...at.slice(DOWNLOAD.length).split('/'), all.length]));
   const all = files.get(url);
-  if (!all) return new Response('not there', { status: 404 });
-  const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('Range') || '');
-  if (!range) return new Response(all, { headers: { 'Content-Length': String(all.length) } });
-  const [from, to] = [Number(range[1]), Number(range[2])];
-  return new Response(all.subarray(from, to + 1), {
-    status: 206,
-    headers: { 'Content-Range': `bytes ${from}-${to}/${all.length}` },
-  });
+  return all ? give(all, request) : new Response('not there', { status: 404 });
 }
 
 const server = await start({
   github,
-  changeTools: setup.tools ? () => setup.tools : undefined,
+  changeTools: (doc) => {
+    if (setup.tools) doc = setup.tools;
+    if (setup.made_up) for (const [url, bytes] of madeUp(doc)) files.set(url, bytes);
+    return doc;
+  },
   updates: setup.updates,
 });
 const store = await server.store();

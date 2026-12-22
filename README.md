@@ -381,9 +381,9 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
   Wi-Fi, a captive portal, a worn battery, a blocked or silent server, damaged downloads...)
   and checks the verdicts, the saved reports, what is sent, privacy masking, and text that does
   not fit. 108 scenarios, 1653 checks.
-* `make server-test`: the **server's own tests** in Cloudflare's runtime (59 tests), and then the
+* `make server-test`: the **server's own tests** in Cloudflare's runtime (64 tests), and then the
   app's real code with the real server code. Something in between listens, changes messages and sends
-  them again. 11 scenarios, 198 checks. Needs Node.js 22 or later.
+  them again. 11 scenarios, 199 checks. Needs Node.js 22 or later.
 * `make emu`: the **emulator tests** boot the real `.nds` files in
   [melonDS](https://melonds.kuribo64.net/) (DS mode on an emulated DS Lite, with a DLDI SD card)
   and drive them with the same scripted user. They check the screens reached, the files the ROM

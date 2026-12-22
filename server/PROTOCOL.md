@@ -87,7 +87,7 @@ Medic never uses anything else from an answer that is not encrypted.
 | 404 | There is no such list, or no such operation |
 | 413 | The report is too large (48 KB) |
 | 429 | Enough from this console or address for now |
-| 503 | Turned off on the admin page, or enough for today |
+| 503 | Turned off on the admin page, enough for today, or the server is still getting its files |
 | 507 | The server's storage is full |
 
 `server/src/check.js` lists the fields of a report and of feedback, and `src/core/diag.c` and
@@ -108,7 +108,11 @@ GET <server>update/<version>/<file>
 ```
 
 DS Medic takes the name, size and SHA-1 of a file from the encrypted list, and refuses a file that
-does not match. Only files in this repository's lists can be downloaded.
+does not match. Only files in this repository's lists can be downloaded. The server keeps a copy of
+each one, and its lists only name files that it has.
+
+DS Medic gives up when it hears nothing for 20 seconds. The server answers from what it has, as a rule
+at once and always within about 12 seconds, whatever GitHub does.
 
 `GET <server>key` shows the server's public key as 64 hex digits, for whoever sets the server up. DS
 Medic never asks for it: a key that comes over the same connection would prove nothing.

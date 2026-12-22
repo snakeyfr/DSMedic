@@ -44,6 +44,7 @@ async function bundle(changeTools, updates) {
 // gives it. files: [tag, name, size, count] each.
 export const RELEASES = 'https://api.github.com/repos/snakeyfr/DSMedic/releases?per_page=100';
 export const DOWNLOAD = 'https://github.com/snakeyfr/DSMedic/releases/download/';
+export const FILES = ['DSMedic_TWL.nds', 'DSMedic_Flashcart.nds'];
 export function releases(files) {
   const all = new Map();
   for (const [tag, name, size, count = 0] of files) {
@@ -53,13 +54,42 @@ export function releases(files) {
   return Response.json([...all.values()]);
 }
 
-// github(url, request) -> Response stands in for the internet.
-export async function start({ github = () => new Response('nothing', { status: 404 }), vars = {}, port = 0, changeTools, updates } = {}) {
+// Made-up files for every tool on the list, as its project would have them:
+// address -> bytes. Changes the list so that it fits them.
+export function madeUp(doc) {
+  const files = new Map();
+  for (const t of doc.tools) {
+    const data = Buffer.alloc(t.size, `${t.id} ${t.version} `);
+    t.sha1 = sha1(data);
+    const url = `https://github.com/${t.repo}/releases/download/${t.tag}/${t.asset}`;
+    if (!t.entry) {
+      files.set(url, data);
+      continue;
+    }
+    const before = files.get(url) || Buffer.alloc(58, 0x50); // more than one tool can be in one archive
+    const packed = deflateRawSync(data);
+    Object.assign(t, { at: before.length, packed: packed.length });
+    files.set(url, Buffer.concat([before, packed, Buffer.alloc(77, 0x51)]));
+  }
+  return files;
+}
+
+// All of a file, or the part of it that was asked for.
+export function give(bytes, request) {
+  const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('Range') || '');
+  if (!range) return new Response(bytes, { headers: { 'Content-Length': String(bytes.length) } });
+  const [from, to] = [Number(range[1]), Number(range[2])];
+  return new Response(bytes.subarray(from, to + 1), { status: 206, headers: { 'Content-Range': `bytes ${from}-${to}/${bytes.length}` } });
+}
+
+// github(url, request) -> Response stands in for the internet. keep: a folder
+// where the storage stays, for a server that is stopped and started again.
+export async function start({ github = () => new Response('nothing', { status: 404 }), vars = {}, port = 0, changeTools, updates, keep } = {}) {
   const temp = await bundle(changeTools, updates);
   const dir = join(temp, 'out');
   const modules = [{ type: 'ESModule', path: join(dir, 'index.js') }];
   for (const f of await readdir(dir)) if (f.endsWith('.txt')) modules.push({ type: 'Text', path: join(dir, f) });
-  const mf = new Miniflare(convertV4MiniflareOptions({
+  const mf = new Miniflare({ ...convertV4MiniflareOptions({
     modules,
     modulesRoot: dir,
     compatibilityDate: '2026-12-01',
@@ -70,7 +100,7 @@ export async function start({ github = () => new Response('nothing', { status: 4
     outboundService: async (request) => github(request.url, request),
     host: '127.0.0.1',
     port,
-  }));
+  }), ...(keep && { resourcePersistencePath: keep }) });
   const base = await mf.ready;
   const store = async () => {
     const ns = await mf.getDurableObjectNamespace('STORE');

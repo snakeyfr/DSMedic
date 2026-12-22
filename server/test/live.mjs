@@ -4,14 +4,16 @@
 //
 // It reads the key, the lists and the pages, downloads every file that the
 // lists offer, and sends two made-up reports, which it deletes again. None of
-// that changes the download counter. Give it the public key that DS Medic was
-// built with to be sure that the server still has that key. Node.js 22 or later
-// is enough, there is nothing to install.
+// that changes the download counter. What takes more than 10 seconds is a
+// problem too, because a console gives up after 20. Give it the public key that
+// DS Medic was built with to be sure that the server still has that key.
+// Node.js 22 or later is enough, there is nothing to install.
 //
 // Use the http:// address, because that is what a console uses. Behind a proxy
 // that only lets https:// through, the https:// address checks all the rest.
 // SPDX-License-Identifier: MIT
 import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { openAnswer, sealBox } from '../src/seal.js';
 
 const [given, wanted] = process.argv.slice(2);
@@ -58,7 +60,9 @@ async function ask(op, body = '') {
   const r = await get(base + 'box', { method: 'POST', body: box, headers: { 'Content-Type': 'application/octet-stream' } });
   const bytes = new Uint8Array(await r.arrayBuffer());
   const got = openAnswer(answer, bytes);
-  const what = `${Math.round(performance.now() - from)} ms`;
+  const ms = Math.round(performance.now() - from);
+  const what = `${ms} ms`;
+  if (ms > 10_000) say(false, `${op}: that took too long, ${what}`);
   if (!got) return { status: 0, text: `HTTP ${r.status}, not sealed: ${Buffer.from(bytes).toString().slice(0, 200)}`, what };
   return { status: got.status, text: got.body, what };
 }
@@ -72,6 +76,11 @@ for (const [name, block] of [['fixes', 'fix'], ['tools', 'tool'], ['update', 'up
   lists[name] = r.status === 200 ? r.text : '';
   say((r.status === 200 && n > 0) || none, none ? `${name}.txt: ${r.text}` : `${name}.txt: ${r.status}, ${n} x [${block}], ${r.text.length} bytes, ${r.what}`);
 }
+
+// a tool is only on the list when the server has its file
+const all = JSON.parse(readFileSync(new URL('../content/tools.json', import.meta.url))).tools;
+const missing = all.filter((t) => !lists.tools.includes(`\nid = ${t.id}\n`) || !lists.tools.includes(`\nsha1 = ${t.sha1}\n`));
+say(!missing.length, missing.length ? `tools that it does not offer: ${missing.map((t) => t.id).join(', ')}` : `all ${all.length} tools of this repository are on the list`);
 
 const token = randomBytes(32);
 const id = createHash('sha512').update('DSMedic device v2').update(token).digest('hex').slice(0, 16).toUpperCase().match(/.{4}/g).join('-');
@@ -111,7 +120,8 @@ async function file(dir, block) {
   const r = await get(base + dir + '/' + of('file'));
   const data = Buffer.from(await r.arrayBuffer());
   const same = data.length === Number(of('size')) && createHash('sha1').update(data).digest('hex') === of('sha1');
-  say(r.status === 200 && same, `${dir}/${of('file')}: ${r.status}, ${data.length} bytes, ${same ? 'exactly as listed' : 'NOT AS LISTED'}, ${Math.round(performance.now() - from)} ms`);
+  const ms = Math.round(performance.now() - from);
+  say(r.status === 200 && same && ms < 10_000, `${dir}/${of('file')}: ${r.status}, ${data.length} bytes, ${same ? 'exactly as listed' : 'NOT AS LISTED'}, ${ms} ms`);
 }
 for (const block of lists.tools.split('[tool]').slice(1)) await file('tools', block.split('[link]')[0]);
 for (const block of lists.update.split('[file]').slice(1)) await file('update', block.split('[update]')[0]);
