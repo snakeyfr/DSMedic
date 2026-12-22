@@ -76,6 +76,7 @@ const head = (origin) => html`<meta name="description" content="${ABOUT}">
 // (lists.js). downloads: the counter (store.js). Both are null when not known.
 export function home(origin, { release, downloads }) {
   const [twl, cart] = files(release);
+  const news = release?.notes.length > 0; // the same words that DS Medic shows before it updates itself
   return page('DS Medic: health check and repair for Nintendo DSi and DS', html`<div class="hero">
 <div>
 <h1>Health check and repair for your DSi and DS</h1>
@@ -84,8 +85,8 @@ memory, storage, screens, buttons, sound, cameras and Wi-Fi, gives you a score o
 problems it finds.</p>
 <p class="get"><a class="button" href="${twl.url}" rel="nofollow">Download for TWiLight Menu++ <span>DSi, DSi XL, 3DS and 2DS</span></a>
 <a class="button" href="${cart.url}" rel="nofollow">Download for flashcarts <span>DS, DS Lite and others</span></a></p>
-<p class="quiet">${release && html`<a href="${PROJECT}/releases/tag/v${release.version}">Version ${release.version}</a>, ${day(release.date)}. `}<a
-href="#download">Which file do I need?</a></p>
+<p class="quiet under">${release && html`<a href="${PROJECT}/releases/tag/v${release.version}">Version ${release.version}</a>, ${day(release.date)}. `}${news
+&& html`<a href="#new">What's new?</a> `}<a href="#download">Which file do I need?</a></p>
 ${counterRow(downloads)}
 </div>
 <div class="ds">
@@ -130,7 +131,13 @@ follow the <a href="https://dsi.cfw.guide/">DSi guide</a> first, or get a flashc
 DS Medic 1.3.0 or newer? <b>Check for Updates</b> in the app gets the next one.
 <a href="${PROJECT}/releases">All versions</a> are on GitHub.</p>
 
-<h2 id="checks">Everything it checks</h2>
+${news && html`<h2 id="new">New in ${release.version}</h2>
+<ul class="news">
+${release.notes.map((what) => html`<li>${what}</li>
+`)}</ul>
+<p class="quiet">The <a href="${PROJECT}/releases/tag/v${release.version}">release notes</a> have the details.</p>
+
+`}<h2 id="checks">Everything it checks</h2>
 <ul class="checks">
 ${CHECKS.map(([what, more]) => html`<li><b>${what}</b> <span class="quiet">${more}</span></li>
 `)}</ul>

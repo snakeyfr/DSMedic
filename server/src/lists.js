@@ -84,7 +84,8 @@ function readUpdates(text) {
       });
     }
     const date = (/^date\s*=\s*(\S+)/m.exec(block) || [])[1] || '';
-    if (files.length) all.push({ version: version[1], date, text: block.trimEnd() + '\n', files });
+    const notes = [...block.matchAll(/^notes\s*=\s*(\S.*)$/gm)].map((m) => m[1].trim());
+    if (files.length) all.push({ version: version[1], date, notes, text: block.trimEnd() + '\n', files });
   }
   return all;
 }

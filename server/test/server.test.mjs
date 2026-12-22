@@ -322,7 +322,8 @@ test('the home page offers the newest release that is out', async () => {
   const block = (version, date) => `[update]
 version = ${version}
 date    = ${date}
-notes   = Better
+notes   = Better than before ${version}
+notes   = Fixed: "A" & <b>
 [file]
 edition = twl
 file    = ${version}/DSMedic_TWL.nds
@@ -346,6 +347,9 @@ sha1    = ${'b'.repeat(40)}
     const page = await (await h.get('/')).text();
     assert.match(page, />Version 9\.0\.0<\/a>, 9 January 2027\./);
     assert.ok(!page.includes('9.1.0'), 'a release that is not out yet is not on the page');
+    const news = /<h2 id="new">New in 9\.0\.0<\/h2>\s*<ul class="news">(.*?)<\/ul>/s.exec(page)[1];
+    assert.deepEqual([...news.matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1]), ['Better than before 9.0.0', 'Fixed: &quot;A&quot; &amp; &lt;b&gt;']);
+    assert.ok(values(page, 'href').includes('#new') && values(page, 'href').includes(`${PROJECT}/releases/tag/v9.0.0`));
     for (const file of FILES) {
       assert.ok(values(page, 'href').includes(`/get/${file}`), file);
       const r = await h.get(`/get/${file}`);
@@ -365,7 +369,7 @@ sha1    = ${'b'.repeat(40)}
     const page = await r.text();
     assert.equal(r.status, 200);
     assert.ok(!/Version \d/.test(page) && !page.includes('undefined') && !page.includes('null'));
-    assert.ok(!page.includes('NaN'));
+    assert.ok(!page.includes('NaN') && !page.includes('#new') && !page.includes('New in'));
     for (const file of FILES) assert.equal((await b.get(`/get/${file}`)).headers.get('Location'), `${PROJECT}/releases/latest/download/${file}`);
   } finally {
     await b.stop();

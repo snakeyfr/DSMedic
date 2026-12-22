@@ -78,6 +78,7 @@ footer a { margin-right: 18px; }
 .get { display: grid; justify-content: start; gap: 10px; margin: 24px 0 16px; }
 .get .button { font-size: 17px; line-height: 1.35; padding: 11px 20px 12px; margin: 0; }
 .get span { display: block; font-size: 14px; font-weight: 400; color: #dbe8ff; }
+.under a[href^="#"] { white-space: nowrap; margin-right: 12px; }
 
 /* the download counter: the number above, what it counts below */
 .count { display: flex; flex-wrap: wrap; gap: 14px 0; margin: 24px 0 0; }
@@ -114,6 +115,8 @@ footer a { margin-right: 18px; }
 .two h3 { font-size: 18px; }
 .two ol, .two ul { padding-left: 22px; }
 .two li { margin-bottom: 8px; }
+.news { max-width: 740px; padding-left: 22px; }
+.news li { margin-bottom: 6px; }
 .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 28px; }
 .checks span { display: block; font-size: 15px; line-height: 1.45; }
 .checks li { position: relative; padding-left: 28px; }

@@ -106,8 +106,8 @@ you did not create the Worker from GitHub, connect it now: open the Worker, then
 |---|---|
 | Repair Mode's tips | Edit `tools/fixes.txt` and run `make fixes` |
 | The tools | Run `python3 tools/pin_server_tools.py --latest`, which moves each tool to its newest release, and look at the changes. New tools and links go into `content/tools.json` |
-| The home page | Edit `src/home.js`. It always offers the newest release that is out, so a new version needs no change here. Its pictures are the ones in `docs/`, made by `tools/make_doc_shots.py` |
-| The update that consoles get | Write its notes into `content/update.txt`. `make dist` then adds the files' sizes and SHA-1s. Publish the release with exactly the files from `dist/` |
+| The home page | Edit `src/home.js`. It always offers the newest release that is out and lists what is new in it, so a new version needs no change here. Its pictures are the ones in `docs/`, made by `tools/make_doc_shots.py` |
+| The update that consoles get | Write its notes into `content/update.txt`. DS Medic shows them before the update, and the home page as "New in" that version. `make dist` then adds the files' sizes and SHA-1s. Publish the release with exactly the files from `dist/` |
 
 The server offers a new version of DS Medic only once its files are on the releases page. It looks
 again after ten minutes.
