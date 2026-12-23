@@ -2,7 +2,7 @@
 //
 // The SDK works out how a DSi's NAND is encrypted with a function of the boot ROM (SWI 27h, SHA-1). melonDS comes with
 // a free boot ROM, so that no copy of a real one is needed, but this function is missing in it. The emulator tests add
-// it: emu_harness.cpp copies this code into an empty part of the free ROM (0x2100) and enters it into the ROM's list
+// it: harness/console.cpp copies this code into an empty part of the free ROM (0x2100) and enters it into the ROM's list
 // of functions.
 //
 //     r0: where the 20 bytes of the hash go    r1: the data    r2: its length in bytes

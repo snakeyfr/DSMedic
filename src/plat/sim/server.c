@@ -28,7 +28,7 @@ static int g_nreq;   // requests so far
 static int g_nhello; // and questions about unlocked features, which come along with them
 static bool g_hello; // it is one now
 
-// The pretend server's secret; its public key is in tests/sim/run_scenarios.py.
+// The pretend server's secret; its public key is in tests/sim/pretend_server.py.
 static const uint8_t *server_seed(void)
 {
     static uint8_t seed[32];

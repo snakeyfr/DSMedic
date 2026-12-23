@@ -1,4 +1,4 @@
-; DS Medic simulator: the test server's tools list. run_scenarios.py makes
+; DS Medic simulator: the test server's tools list. pretend_server.py makes
 ; the files and runs tools/make_tools_list.py on this template, the way a
 ; real server is set up.
 

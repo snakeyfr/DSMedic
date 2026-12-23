@@ -14,21 +14,23 @@ import os
 import re
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import run_emu as E  # noqa: E402
+from emulator import FW_MAC, FW_NICK, card_dsi, check, main, scenario, second_start  # first: it knows where the others are
+import nandcrypt
+from cards import card_pico, card_r4
+from harness import SETTINGS_GAMECARD
+from images import nand_image, photo_fs
+from screens import INFO_PAGES
+from steps import (SETTINGS_NAND, card_bytes, check_twlcfg_fixed, check_twlm_settings_kept, enter_from_offer,
+                   repair_open)
 
-R = E.sim
-SCENARIOS = E.SCENARIOS
-SCENARIOS.clear()
 # what the made-up console must not give away: its serial number, console ID, NAND chip's ID and Wi-Fi address
-SECRETS = ["TW1234567890", "%016X" % E.nandcrypt.MADE_UP[1], E.nandcrypt.MADE_UP[1].to_bytes(8, "little").hex().upper(),
-           E.nandcrypt.MADE_UP[0].hex().upper(), E.nandcrypt.MADE_UP[0][::-1].hex().upper(), E.FW_MAC]
+SECRETS = ["TW1234567890", "%016X" % nandcrypt.MADE_UP[1], nandcrypt.MADE_UP[1].to_bytes(8, "little").hex().upper(),
+           nandcrypt.MADE_UP[0].hex().upper(), nandcrypt.MADE_UP[0][::-1].hex().upper(), FW_MAC]
 
 
-TWL = ("DSMedic_TWL.nds", E.card_dsi)
-PICO = ("DSMedic_DSpico.nds", R.card_pico)
-FLASH = ("DSMedic_Flashcart.nds", R.card_r4)
+TWL = ("DSMedic_TWL.nds", card_dsi)
+PICO = ("DSMedic_DSpico.nds", card_pico)
+FLASH = ("DSMedic_Flashcart.nds", card_r4)
 
 
 def common(c, build, root="sd:/"):
@@ -42,22 +44,23 @@ def common(c, build, root="sd:/"):
     c.durations_sane()
     text = re.sub(r"[ :-]", "", c.r.report or "").upper()
     c.ok(not [x for x in SECRETS if x.replace(":", "") in text], "no serial number, ID or address in the report")
-    c.text(r"Nickname \.+ \(hidden, %d chars\)" % len(E.FW_NICK))
+    c.text(r"Nickname \.+ \(hidden, %d chars\)" % len(FW_NICK))
 
 
 # ---------------------------------------------------------------------------
 
-@E.scenario("dsi_health_check", *TWL, dsi="dsinand.img",
-            desc="Quick Health Check of a DSi with a good NAND, its report, and every page of System Info")
+@scenario("dsi_health_check", *TWL, dsi="dsinand.img",
+          desc="Quick Health Check of a DSi with a good NAND, its report, and every page of System Info")
 def _(s):
     s.boot().add("charger off", "battery 11").quick_check().save_report()
     s.press("B").sysinfo().exit()
 
 
-def _check(c):
+@check
+def _(c):
     common(c, r"TWiLight Menu\+\+ build")
     c.nand_unchanged()
-    c.reached("results", "msg Report saved", *R.INFO_PAGES, "ask Exit")
+    c.reached("results", "msg Report saved", *INFO_PAGES, "ask Exit")
     c.overall(90)
     c.section("NAND Health", "PASS", min_score=100)
     c.section("Firmware & Settings", "PASS", min_score=100)
@@ -80,11 +83,8 @@ def _check(c):
     c.text(r"BPTWL version \.+ 33")
 
 
-SCENARIOS[-1]["check"] = _check
-
-
-@E.scenario("dsi_tests", *TWL, dsi="dsinand.img",
-            desc="The tests that need the user: cameras, touch screen, buttons, display, sound, Wi-Fi, then the Full Report")
+@scenario("dsi_tests", *TWL, dsi="dsinand.img",
+          desc="The tests that need the user: cameras, touch screen, buttons, display, sound, Wi-Fi, then the Full Report")
 def _(s):
     s.boot()
     s.cameras()
@@ -98,7 +98,8 @@ def _(s):
     s.exit()
 
 
-def _check(c):
+@check
+def _(c):
     common(c, r"TWiLight Menu\+\+ build")
     c.nand_unchanged()
     c.reached("camera", "touch_paint", "touch", "buttons", "display", "audio", "wifi", "msg Report saved", "ask Exit")
@@ -113,11 +114,8 @@ def _check(c):
     c.text(r"Wi-Fi radio works: 1 network found")
 
 
-SCENARIOS[-1]["check"] = _check
-
-
-@E.scenario("dsi_tools", *TWL, dsi="dsinand.img", settings=R.SETTINGS_GAMECARD,
-            desc="Card speed, the fake card test, the game card test, and Save your photos; then the Full Report")
+@scenario("dsi_tools", *TWL, dsi="dsinand.img", settings=SETTINGS_GAMECARD,
+          desc="Card speed, the fake card test, the game card test, and Save your photos; then the Full Report")
 def _(s):
     s.boot()
     s.simple("speed", "speed", "speed")
@@ -132,25 +130,23 @@ def _(s):
     s.exit()
 
 
-def _check(c):
+@check
+def _(c):
     common(c, r"TWiLight Menu\+\+ build")
     c.nand_unchanged()
     c.text(r"\[PASS\] The first 64\.0 MB are real: \d+ places in it kept their data")
     c.text(r"The card says it has 1022\.8 GB\. The rest is not in use")
     c.text(r"\[PASS\] Game card test: all \d+ reads were right")
-    photo = R.photo_fs(R.nand_image("dsinand.img"))[2]
+    photo = photo_fs(nand_image("dsinand.img"))[2]
     for i in (1, 2, 3):
         name = f"HNI_{i:04d}.JPG"
-        c.ok(R.card_bytes(c, "DSMedic/Photos/100NIN02/" + name) == photo(name)[1], f"{name} is on the card, whole")
-
-
-SCENARIOS[-1]["check"] = _check
+        c.ok(card_bytes(c, "DSMedic/Photos/100NIN02/" + name) == photo(name)[1], f"{name} is on the card, whole")
 
 
 # ---------------------------------------------------------------------------
 # Repairs that write to the NAND
 
-REPAIR = dict(dsi="dsinand_unl.img", settings=R.SETTINGS_NAND, args=["--sd-size", "512"])
+REPAIR = dict(dsi="dsinand_unl.img", settings=SETTINGS_NAND, args=["--sd-size", "512"])
 
 
 def good_backup(ctx):
@@ -163,20 +159,20 @@ def check_repaired(c):
     n = c.nand_changes()
     c.ok(len(n) == 32 and n[-1] - n[0] == 31, f"only the 32 sectors of the damaged file changed ({len(n)} did)")
     c.decrypt_nand()
-    R.check_twlcfg_fixed(c)
+    check_twlcfg_fixed(c)
     c.log_text(r"Boot protection: TWiLight Menu\+\+ autorun on for sd:/DSMedic_TWL\.nds", count=1)
     c.log_text(r"PASS  NAND: TWLCFG1\.dat blank: repaired and verified \(32 sectors changed\)", count=1)
     c.log_text(r"Boot protection: TWiLight Menu\+\+'s settings put back", count=1)
-    R.check_twlm_settings_kept(c)
+    check_twlm_settings_kept(c)
 
 
-@E.scenario("dsi_repair_nand", *TWL, **REPAIR,
-            desc="A damaged file on the NAND: refused while the battery is low, then a NAND backup is made and checked, "
-                 "then the file is rebuilt from its twin")
+@scenario("dsi_repair_nand", *TWL, **REPAIR,
+          desc="A damaged file on the NAND: refused while the battery is low, then a NAND backup is made and checked, "
+               "then the file is rebuilt from its twin")
 def _(s):
     s.boot().add("charger off", "battery 3").quick_check(offer="A")
-    R.enter_from_offer(s)
-    R.repair_open(s)
+    enter_from_offer(s)
+    repair_open(s)
     s.until("ask Battery too low").shot("too_low").add("charger on").press("A")
     s.until("ask NAND backup needed", 200000).shot("needed").press("A")
     s.until("msg NAND backup saved", 390000).shot("saved").press("A")
@@ -185,7 +181,8 @@ def _(s):
     s.until("repair list").press("B").until("results").save_report().press("B").exit()
 
 
-def _check(c):
+@check
+def _(c):
     common(c, r"TWiLight Menu\+\+ build")
     check_repaired(c)
     c.log_text(r"PASS  NAND backup saved and verified \(240 MB, with no\$gba footer\)", count=1)
@@ -194,24 +191,23 @@ def _check(c):
     c.sec_text("NAND Health", r"Blank/erased: /shared1/TWLCFG1\.dat", present=False)
 
 
-SCENARIOS[-1]["check"] = _check
-
-
-@E.scenario("dsi_repair_power_button", *TWL, **REPAIR, prep=good_backup, again=["--sd-size", "512"],
-            desc="The POWER button is pressed while a repair writes to the NAND: the repair is finished first, then the "
-                 "console restarts. At the next start all is well")
+@scenario("dsi_repair_power_button", *TWL, **REPAIR, prep=good_backup, again=["--sd-size", "512"],
+          desc="The POWER button is pressed while a repair writes to the NAND: the repair is finished first, then the "
+               "console restarts. At the next start all is well")
 def _(s):
     s.boot().quick_check(offer="A")
-    R.enter_from_offer(s)
-    R.repair_open(s)
+    enter_from_offer(s)
+    repair_open(s)
     s.until("warning strong", 200000).press("L+R+A").until("work repair").add("power 10").wait(3000)
 
 
-def _then(s):
+@second_start
+def _(s):
     s.boot().quick_check().save_report().press("B").exit()
 
 
-def _check(c):
+@check
+def _(c):
     c.ok("restarted" in c.r.first.result.get("reason", ""), "the POWER button restarted the console")
     common(c, r"TWiLight Menu\+\+ build")
     c.ok(not any("Interrupted" in x or "Boot protection" in x for x in c.r.snaps), "nothing had to be undone")
@@ -219,52 +215,47 @@ def _check(c):
     c.sec_text("NAND Health", r"Blank/erased: /shared1/TWLCFG1\.dat", present=False)
 
 
-SCENARIOS[-1]["then"] = _then
-SCENARIOS[-1]["check"] = _check
-
-
-@E.scenario("dsi_repair_power_cut", *TWL, dsi=REPAIR["dsi"], settings=REPAIR["settings"], prep=good_backup,
-            args=REPAIR["args"] + ["--cut-nand-write", "17"], again=REPAIR["args"],
-            desc="The power fails in the middle of writing to the NAND. The next start notices it and puts everything back")
+@scenario("dsi_repair_power_cut", *TWL, dsi=REPAIR["dsi"], settings=REPAIR["settings"], prep=good_backup,
+          args=REPAIR["args"] + ["--cut-nand-write", "17"], again=REPAIR["args"],
+          desc="The power fails in the middle of writing to the NAND. The next start notices it and puts everything back")
 def _(s):
     s.boot().quick_check(offer="A")
-    R.enter_from_offer(s)
-    R.repair_open(s)
+    enter_from_offer(s)
+    repair_open(s)
     s.until("warning strong", 200000).press("L+R+A").wait(3000)
 
 
-def _then(s):
+@second_start
+def _(s):
     s.until("ask Interrupted repair").shot("interrupted").press("A")
     s.until("msg Repair undone", 20000).shot("undone").press("A")
     s.until("msg Boot protection").shot("settings_back").press("A")
     s.boot().quick_check(offer="B").save_report().press("B").exit()
 
 
-def _check(c):
+@check
+def _(c):
     c.ok("power cut" in c.r.first.result.get("reason", ""), "the first run ends with the power cut")
     common(c, r"TWiLight Menu\+\+ build")
     c.nand_unchanged()
     c.log_text(r"Interrupted repair undone", count=1)
     c.log_text(r"settings put back at start-up", count=1)
-    R.check_twlm_settings_kept(c)
-
-
-SCENARIOS[-1]["then"] = _then
-SCENARIOS[-1]["check"] = _check
+    check_twlm_settings_kept(c)
 
 
 # ---------------------------------------------------------------------------
 # The other builds, started from a flashcart
 
-@E.scenario("dsi_pico", *PICO, dsi="dsinand.img", dldi=True,
-            desc="DSpico build in DSi mode: it checks the NAND and the cameras, too")
+@scenario("dsi_pico", *PICO, dsi="dsinand.img", dldi=True,
+          desc="DSpico build in DSi mode: it checks the NAND and the cameras, too")
 def _(s):
     s.boot().quick_check().save_report().press("B")
     s.cameras()
     s.exit()
 
 
-def _check(c):
+@check
+def _(c):
     common(c, "DSpico build", "fat:/")
     c.nand_unchanged()
     c.reached("results", "camera", "ask Exit")
@@ -273,16 +264,14 @@ def _check(c):
     c.text(r"\[PASS\] Pico Launcher \(_picoboot\.nds\) OK")
 
 
-SCENARIOS[-1]["check"] = _check
-
-
-@E.scenario("dsi_flash", *FLASH, dsi="dsinand.img", dldi=True,
-            desc="Flashcart build in DSi mode: it says that another build does more here, and checks what a DS has")
+@scenario("dsi_flash", *FLASH, dsi="dsinand.img", dldi=True,
+          desc="Flashcart build in DSi mode: it says that another build does more here, and checks what a DS has")
 def _(s):
     s.boot().quick_check().save_report().press("B").exit()
 
 
-def _check(c):
+@check
+def _(c):
     common(c, "Flashcart build", "fat:/")
     c.nand_unchanged()
     c.reached("ask3 DSi mode detected", "DS Medic", "results", "ask Exit")
@@ -290,8 +279,5 @@ def _check(c):
     c.section("Firmware & Settings", "PASS", min_score=100)
 
 
-SCENARIOS[-1]["check"] = _check
-
-
 if __name__ == "__main__":
-    sys.exit(E.main())
+    sys.exit(main(__doc__))

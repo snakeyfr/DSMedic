@@ -269,9 +269,17 @@ build/emu/bios_sha1.h: tests/emu/bios_sha1.c
 	$(ARM_NONE_EABI_PATH)arm-none-eabi-objcopy -O binary $(@:.h=.elf) $(@:.h=.bin)
 	$(PYTHON) -c "d = open('$(@:.h=.bin)', 'rb').read(); print('{', ', '.join(map(str, d)), '}')" > $@
 
-build/emu/emu_harness: tests/emu/emu_harness.cpp build/emu/Net_Slirp.o $(MELONDS_LIB) build/emu/bios_sha1.h
+HARNESS_OBJ := $(patsubst tests/emu/harness/%.cpp,build/emu/harness/%.o,$(sort $(wildcard tests/emu/harness/*.cpp)))
+
+build/emu/harness/%.o: tests/emu/harness/%.cpp $(MELONDS_LIB) build/emu/bios_sha1.h
+	@mkdir -p $(@D)
 	$(HOSTCXX) -std=gnu++17 -O2 -fwrapv -Wall -Wextra -Wno-unused-parameter $(MELONDS_DEF) $(MELONDS_INC) -Ibuild/emu \
-		$(filter-out %.h,$^) $(EMU_LIBS) -o $@
+		-MMD -MP -c $< -o $@
+
+build/emu/emu_harness: $(HARNESS_OBJ) build/emu/Net_Slirp.o $(MELONDS_LIB)
+	$(HOSTCXX) $^ $(EMU_LIBS) -o $@
+
+-include $(HARNESS_OBJ:.o=.d)
 
 emu: build/emu/emu_harness all testimg
 	$(PYTHON) tests/emu/run_emu.py build/emu/emu_harness build build/emu/out

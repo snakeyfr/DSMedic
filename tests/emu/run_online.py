@@ -25,21 +25,18 @@ import sys
 import threading
 import urllib.parse
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import run_emu as E  # noqa: E402
-sys.path.insert(0, os.path.join(E.ROOT, "tests", "sim"))
-import run_server as RS  # noqa: E402  (the server, and the files it hands out in the tests)
+from emulator import ROOT, SERVER, card_dsi, check, main, scenario  # first: it knows where the others are
+from cards import card_pico, card_r4, card_twl
+from pretend_server import SERIAL, SETTINGS_ON, check_update, update_files
+from real_server import CONTENT, WORDS, release, serve, test_tools, test_updates
+from steps import KB_DONE, diag_settings, kb_tap, kb_type, online_check, repair_from_menu
 
-R = RS.R
 LIVE = "--live" in sys.argv
 if LIVE:
     sys.argv.remove("--live")
-SCENARIOS = E.SCENARIOS
-SCENARIOS.clear()
-TWL = ("DSMedic_TWL.nds", R.card_twl)
-PICO = ("DSMedic_DSpico.nds", R.card_pico)
-FLASH = ("DSMedic_Flashcart.nds", R.card_r4)
+TWL = ("DSMedic_TWL.nds", card_twl)
+PICO = ("DSMedic_DSpico.nds", card_pico)
+FLASH = ("DSMedic_Flashcart.nds", card_r4)
 
 
 def to_live(host):
@@ -163,16 +160,16 @@ def half(net, conn, request):
 
 
 def online(trouble=(), home=False, **server):
-    """prep: the internet with the DS Medic server in it (server: what RS.serve takes). On this PC the server has
+    """prep: the internet with the DS Medic server in it (server: what serve takes). On this PC the server has
     a key of its own, which settings.ini on the card names. home: behind a router like many at home, with IPv6,
     and slower to give the DS an address than the DS is to ask for something."""
     def prep(ctx):
         if LIVE:
-            host = urllib.parse.urlsplit(E.SERVER.split()[0]).hostname
+            host = urllib.parse.urlsplit(SERVER.split()[0]).hostname
             net = Internet(host, lambda: to_live(host))
             ctx["stop"] = net.stop
         else:
-            srv = ctx["server"] = RS.serve(ctx["out"], **server)
+            srv = ctx["server"] = serve(ctx["out"], **server)
             net = Internet("dsmedic.test", lambda: socket.create_connection(("127.0.0.1", srv.port), 20), trouble)
 
             def stop():
@@ -212,14 +209,15 @@ def check_online(c, want, bad=(), end="powered off"):
 # ---------------------------------------------------------------------------
 
 if not LIVE:
-    @E.scenario("online_network", *PICO, prep=online(),
-                desc="Network Test: joins the access point, gets an address, and finds the whole internet there")
+    @scenario("online_network", *PICO, prep=online(),
+              desc="Network Test: joins the access point, gets an address, and finds the whole internet there")
     def _(s):
         s.boot().network()
         s.full_report()
         s.exit()
 
-    def _check(c):
+    @check
+    def _(c):
         check_online(c, [])
         c.reached("ask Network Test", "network", "msg Report saved", "ask Exit")
         c.report_saved()
@@ -231,32 +229,29 @@ if not LIVE:
         c.number(r"Download \.+ (\d+) KB/s", 20, 2000)
         c.privacy()
 
-    SCENARIOS[-1]["check"] = _check
-
 
 # ---------------------------------------------------------------------------
 
 def reports(name, build):
-    @E.scenario(name, *build, settings=None, prep=online(),
-                desc="First start, a test and a full report, both sent, then Delete my data")
+    @scenario(name, *build, settings=None, prep=online(),
+              desc="First start, a test and a full report, both sent, then Delete my data")
     def _(s):
         s.until("msg Basic Health Check").press("A").consent("A").until("DS Medic")
         s.simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 20000).shot("sent_test")
         s.press("A").menu("report").until("ask Generate Full Report").press("B").until("msg Report saved", 400000)
         s.press("A").until("results").press("B").upload_prompt("A")
         s.until("msg Diagnostics sent", 20000).shot("sent_full").press("A")
-        R.diag_settings(s, 4).until("ask Delete my data").press("A").until("msg Deleted", 20000).shot("deleted")
+        diag_settings(s, 4).until("ask Delete my data").press("A").until("msg Deleted", 20000).shot("deleted")
         s.press("A").until("Diagnostics").press("B").until("Settings").press("B")
         s.exit()
 
-    def _check(c):
+    @check
+    def _(c):
         check_online(c, ["box", "box"] * 2 + ["box"])  # each report, then: is anything unlocked?
         full = max((len(q) for q, _ in c.r.ctx["net"].seen), default=0)
         c.ok(full > 3000, f"the full report went out whole ({full} bytes)")
         if not LIVE:
             c.ok(c.r.ctx["server"].reports() == [], "the server deleted both reports")
-
-    SCENARIOS[-1]["check"] = _check
 
 
 reports("online_reports_twl", TWL)
@@ -266,40 +261,39 @@ reports("online_reports_flash", FLASH)
 
 # ---------------------------------------------------------------------------
 
-TOOLS = RS.test_tools()
-UPDATES = RS.test_updates()
+TOOLS = test_tools()
+UPDATES = test_updates()
 
 if not LIVE:
     def tester(ctx):
         """prep: whoever runs the server has this DSi on the list of testers, by its serial number."""
-        online(files=RS.release(TOOLS), tools=TOOLS, updates=UPDATES)(ctx)
-        ctx["said"] = ctx["server"].admin("tester-add", who=R.SERIAL, name="Sam")
+        online(files=release(TOOLS), tools=TOOLS, updates=UPDATES)(ctx)
+        ctx["said"] = ctx["server"].admin("tester-add", who=SERIAL, name="Sam")
 
-    @E.scenario("online_dsi", "DSMedic_TWL.nds", E.card_dsi, dsi="dsinand.img", settings=None, prep=tester,
-                desc="A DSi in DSi mode with the DSi's own Wi-Fi chip: first start, a report. The server knows its serial "
-                     "number, so features are unlocked. Then the Network Test and the update")
+    @scenario("online_dsi", "DSMedic_TWL.nds", card_dsi, dsi="dsinand.img", settings=None, prep=tester,
+              desc="A DSi in DSi mode with the DSi's own Wi-Fi chip: first start, a report. The server knows its serial "
+                   "number, so features are unlocked. Then the Network Test and the update")
     def _(s):
         s.consent("A").until("DS Medic").simple("firmware", "firmware").upload_prompt("A")
         s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
         s.until("msg Features unlocked", 20000).shot("unlocked").press("A")
         s.network().upload_prompt("B")
-        R.check_update(s).until("ask3 Update available", 20000).press("A")
+        check_update(s).until("ask3 Update available", 20000).press("A")
         s.until("msg Updated", 60000).shot("updated").press("A")
         s.exit()
 
-    def _check(c):
+    @check
+    def _(c):
         # the report, "is anything unlocked?", then the same question along with the one for an update
         check_online(c, ["box"] * 4 + ["/update/9.9.0/DSMedic_TWL.nds"], end="console restarted")
         c.nand_unchanged()
         got = c.r.ctx["server"].reports()
-        c.ok(len(got) == 1 and got[0][1]["device"]["serial"] == R.SERIAL, "the report arrived, with the serial number")
+        c.ok(len(got) == 1 and got[0][1]["device"]["serial"] == SERIAL, "the report arrived, with the serial number")
         c.ok("unlocked=" in (c.r.settings or "") and "files" in c.r.settings, f"the features are unlocked ({c.r.settings})")
-        c.ok(R.SERIAL not in (c.r.settings or ""), "the serial number is not written to the card")
-        c.ok(on_card(c, TWL[0]) == R.update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
+        c.ok(SERIAL not in (c.r.settings or ""), "the serial number is not written to the card")
+        c.ok(on_card(c, TWL[0]) == update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
         rows = c.r.ctx["server"].sql("SELECT * FROM downloads WHERE place = 'console'")
         c.ok(rows == [], f"the download counter has no update on a DS from an emulator ({rows})")
-
-    SCENARIOS[-1]["check"] = _check
 
 
 def on_card(c, rel):
@@ -316,9 +310,9 @@ def is_itself(c, rel, name):
     return blob[:at] == rom[:at] and blob[end:len(rom)] == rom[end:] and not any(blob[len(rom):])
 
 
-@E.scenario("online_downloads", *TWL, prep=online(files=RS.release(TOOLS), tools=TOOLS, updates=UPDATES),
-            desc="Two tools, the fixes list and the update, one after the other" if not LIVE else
-                 "Two tools, the fixes list, and that there is no newer version")
+@scenario("online_downloads", *TWL, prep=online(files=release(TOOLS), tools=TOOLS, updates=UPDATES),
+          desc="Two tools, the fixes list and the update, one after the other" if not LIVE else
+               "Two tools, the fixes list, and that there is no newer version")
 def _(s):
     s.boot().menu("tools").until("ask Install Tools").press("A").until("Install Tools", 20000).shot("list")
     s.press("A").until("ask Install?").press("A").until("msg Installed", 60000).shot("bootstrap").press("A")
@@ -327,10 +321,10 @@ def _(s):
         s.press("DOWN")
     s.press("A").until("ask Install?").press("A")
     s.until("msg Installed", 60000).shot("gm9i").press("A").until("Install Tools").press("B")
-    R.repair_from_menu(s)
-    R.online_check(s, "fixes", "Fixes list updated", "fixes_updated")
+    repair_from_menu(s)
+    online_check(s, "fixes", "Fixes list updated", "fixes_updated")
     s.until("repair list").press("B")
-    R.check_update(s)
+    check_update(s)
     if LIVE:
         s.until("msg Up to date", 20000).shot("up_to_date").press("A")
     else:
@@ -339,66 +333,63 @@ def _(s):
     s.exit()
 
 
-def _check(c):
+@check
+def _(c):
     check_online(c, ["box", "/tools/nds-bootstrap-release-2.17.0.nds", "/tools/GodMode9i-3.10.0.nds", "box", "box"] +
                  ([] if LIVE else ["/update/9.9.0/DSMedic_TWL.nds"]))  # and no "box" after it: an emulator is no DS
-    listed = json.load(open(os.path.join(RS.CONTENT, "tools.json"))) if LIVE else TOOLS
+    listed = json.load(open(os.path.join(CONTENT, "tools.json"))) if LIVE else TOOLS
     by = {t["id"]: t for t in listed["tools"]}
     for tool in ("nds-bootstrap-release", "godmode9i"):
         t = by[tool]
         blob = on_card(c, t["install"].lstrip("/"))
         c.ok(len(blob) == t["size"] and hashlib.sha1(blob).hexdigest() == t["sha1"],
              f"{t['name']} is on the card, whole ({len(blob)} bytes)")
-    c.ok(on_card(c, "DSMedic/fixes.txt") == open(os.path.join(E.ROOT, "tools", "fixes.txt"), "rb").read(),
+    c.ok(on_card(c, "DSMedic/fixes.txt") == open(os.path.join(ROOT, "tools", "fixes.txt"), "rb").read(),
          "the fixes list is tools/fixes.txt")
     if LIVE:
         c.ok(is_itself(c, TWL[0], TWL[0]), "this copy of DS Medic stays as it is")
     else:
-        c.ok(on_card(c, TWL[0]) == R.update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
+        c.ok(on_card(c, TWL[0]) == update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
         c.ok(is_itself(c, TWL[0] + ".bak", TWL[0]), "the old copy is kept")
         rows = c.r.ctx["server"].sql("SELECT * FROM downloads WHERE place = 'console'")
         c.ok(rows == [], f"the download counter has no update on a DS from an emulator ({rows})")
 
 
-SCENARIOS[-1]["check"] = _check
-
-
 # ---------------------------------------------------------------------------
 
 if not LIVE:
-    @E.scenario("online_feedback", *FLASH, prep=online(files=RS.release(TOOLS), updates=UPDATES),
-                desc="Feedback typed on the touch screen arrives as it was typed; then the Flashcart build's update")
+    @scenario("online_feedback", *FLASH, prep=online(files=release(TOOLS), updates=UPDATES),
+              desc="Feedback typed on the touch screen arrives as it was typed; then the Flashcart build's update")
     def _(s):
         s.boot().simple("firmware", "firmware")
         s.menu("feedback").until("Send Feedback").press("A").until("How is DS Medic?").press("DOWN").press("A")
         s.until("keyboard")
-        R.kb_type(s, RS.WORDS)
-        R.kb_tap(s, R.KB_DONE)
+        kb_type(s, WORDS)
+        kb_tap(s, KB_DONE)
         s.until("ask Add test results?").press("A").until("ask3 Send Feedback").shot("review").press("A")
         s.until("msg Thank you", 20000).shot("thanks").press("A")
-        R.check_update(s).until("ask3 Update available", 20000).press("A")
+        check_update(s).until("ask3 Update available", 20000).press("A")
         s.until("msg Updated", 60000).shot("updated").press("A")
         s.exit()
 
-    def _check(c):
+    @check
+    def _(c):
         check_online(c, ["box", "box", "/update/9.9.0/DSMedic_Flashcart.nds"])
         rows = c.r.ctx["server"].sql("SELECT kind, rating, text, body FROM feedback")
-        c.ok(len(rows) == 1 and rows[0]["text"] == RS.WORDS, f"the words as typed ({[r['text'] for r in rows]})")
+        c.ok(len(rows) == 1 and rows[0]["text"] == WORDS, f"the words as typed ({[r['text'] for r in rows]})")
         if rows:
             c.ok((rows[0]["kind"], rows[0]["rating"]) == ("problem", 4), "kind and rating")
             c.ok([r["id"] for r in json.loads(rows[0]["body"])["results"]] == ["firmware"], "with the test's result")
-        c.ok(on_card(c, FLASH[0]) == R.update_files()["flashcart"], "DS Medic 9.9.0 took this copy's place")
+        c.ok(on_card(c, FLASH[0]) == update_files()["flashcart"], "DS Medic 9.9.0 took this copy's place")
         c.ok(is_itself(c, FLASH[0] + ".bak", FLASH[0]), "the old copy is kept")
-
-    SCENARIOS[-1]["check"] = _check
 
     # -----------------------------------------------------------------------
 
     TROUBLE = [cut_off, silence, blocked, half]
 
-    @E.scenario("online_trouble", *FLASH, settings=R.SETTINGS_ON, prep=online(TROUBLE),
-                desc="The connection breaks, nobody answers, a filter blocks it, half an answer is lost: each time "
-                     "the report waits on the card. Then all of them arrive, each once")
+    @scenario("online_trouble", *FLASH, settings=SETTINGS_ON, prep=online(TROUBLE),
+              desc="The connection breaks, nobody answers, a filter blocks it, half an answer is lost: each time "
+                   "the report waits on the card. Then all of them arrive, each once")
     def _(s):
         s.boot()
         for how in TROUBLE:
@@ -407,7 +398,8 @@ if not LIVE:
         s.simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 40000).shot("sent")
         s.press("A").exit()
 
-    def _check(c):
+    @check
+    def _(c):
         n = len(TROUBLE)
         check_online(c, ["box"] * (n + n + 2), bad=range(n))  # the last one: is anything unlocked?
         why = re.findall(r"not sent: (.*)", on_card(c, "DSMedic/diag_log.txt").decode().replace("\r", ""))
@@ -419,8 +411,6 @@ if not LIVE:
         left = os.path.join(c.r.sd, "DSMedic", "outbox")
         c.ok(not os.path.isdir(left) or not os.listdir(left), "nothing waits on the card any more")
 
-    SCENARIOS[-1]["check"] = _check
-
     # -----------------------------------------------------------------------
 
     def server_down(ctx):
@@ -428,81 +418,77 @@ if not LIVE:
         online()(ctx)
         ctx["net"].stop()
 
-    @E.scenario("online_down", *TWL, settings=R.SETTINGS_ON, prep=server_down,
-                desc="The server's computer is there, but not the server: DS Medic says so and the report waits")
+    @scenario("online_down", *TWL, settings=SETTINGS_ON, prep=server_down,
+              desc="The server's computer is there, but not the server: DS Medic says so and the report waits")
     def _(s):
         s.boot().simple("firmware", "firmware").upload_prompt("A").until("msg Not sent", 40000).shot("down").press("A")
         s.exit()
 
-    def _check(c):
+    @check
+    def _(c):
         check_online(c, [])
         c.ok(os.listdir(os.path.join(c.r.sd, "DSMedic", "outbox")) != [], "the report waits on the card")
         c.ok("not sent: The DS Medic server could not be reached" in on_card(c, "DSMedic/diag_log.txt").decode(),
              "it says why")
 
-    SCENARIOS[-1]["check"] = _check
-
     # -----------------------------------------------------------------------
 
-    @E.scenario("online_again", *TWL, prep=online([cut_off, silence, None, half], files=RS.release(TOOLS),
-                                                  tools=TOOLS, updates=UPDATES),
-                desc="Check for Updates: the connection breaks, then nobody answers, then half of the download is lost. "
-                     "Each time it is tried again, and the update is installed")
+    @scenario("online_again", *TWL, prep=online([cut_off, silence, None, half], files=release(TOOLS),
+                                                tools=TOOLS, updates=UPDATES),
+              desc="Check for Updates: the connection breaks, then nobody answers, then half of the download is lost. "
+                   "Each time it is tried again, and the update is installed")
     def _(s):
         s.boot()
-        R.check_update(s).until("ask3 Update available", 40000).press("A")
+        check_update(s).until("ask3 Update available", 40000).press("A")
         s.until("msg Updated", 60000).shot("updated").press("A")
         s.exit()
 
-    def _check(c):
+    @check
+    def _(c):
         update = "/update/9.9.0/DSMedic_TWL.nds"
         check_online(c, ["box"] * 3 + [update] * 2, bad=(0, 1, 3))
-        c.ok(on_card(c, TWL[0]) == R.update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
+        c.ok(on_card(c, TWL[0]) == update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
         c.ok(is_itself(c, TWL[0] + ".bak", TWL[0]), "the old copy is kept")
-
-    SCENARIOS[-1]["check"] = _check
 
     # -----------------------------------------------------------------------
     # DSWiFi keeps its IPv6 address from one connection to the next, and calls itself connected as soon as it has
     # one. In 1.3.0 and 1.3.1 everything but the first online action of a run failed there.
 
-    @E.scenario("online_home_twl", *TWL, prep=online(home=True, files=RS.release(TOOLS), tools=TOOLS, updates=UPDATES),
-                desc="At home, with IPv6 and a slow router: Check for Updates, Update, checked once more, and a tool")
+    @scenario("online_home_twl", *TWL, prep=online(home=True, files=release(TOOLS), tools=TOOLS, updates=UPDATES),
+              desc="At home, with IPv6 and a slow router: Check for Updates, Update, checked once more, and a tool")
     def _(s):
         s.boot()
-        R.check_update(s).until("ask3 Update available", 20000).press("A")
+        check_update(s).until("ask3 Update available", 20000).press("A")
         s.until("msg Updated", 60000).shot("updated").press("A")
-        R.check_update(s).until("ask3 Update available", 20000).press("B")
+        check_update(s).until("ask3 Update available", 20000).press("B")
         s.menu("tools").until("ask Install Tools").press("A").until("Install Tools", 20000).shot("list")
         s.press("DOWN").press("A").until("ask Install?").press("A").until("msg Installed", 60000).press("A")
         s.until("Install Tools").press("B")
         s.exit()
 
-    def _check(c):
+    @check
+    def _(c):
         check_online(c, ["box", "/update/9.9.0/DSMedic_TWL.nds", "box", "box", "/tools/GodMode9i-3.10.0.nds"])
-        c.ok(on_card(c, TWL[0]) == R.update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
+        c.ok(on_card(c, TWL[0]) == update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
 
-    SCENARIOS[-1]["check"] = _check
-
-    @E.scenario("online_home_pico", *PICO, settings=R.SETTINGS_ON,
-                prep=online(home=True, files=RS.release(TOOLS), updates=UPDATES),
-                desc="At home, with IPv6 and a slow router: a report, the Network Test, another report, and the update")
+    @scenario("online_home_pico", *PICO, settings=SETTINGS_ON,
+              prep=online(home=True, files=release(TOOLS), updates=UPDATES),
+              desc="At home, with IPv6 and a slow router: a report, the Network Test, another report, and the update")
     def _(s):
         s.boot().simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
         s.network().upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
-        R.check_update(s).until("ask3 Update available", 20000).press("A")
+        check_update(s).until("ask3 Update available", 20000).press("A")
         s.until("msg Updated", 60000).shot("updated").press("A")
         s.exit()
 
-    def _check(c):
+    @check
+    def _(c):
         check_online(c, ["box", "box"] * 3 + ["/update/9.9.0/DSMedic_DSpico.nds"])
         net = [r for _, d in c.r.ctx["server"].reports() for r in d["results"] if r["id"] in ("net", "network")]
         text = json.dumps(net)
         c.ok("Internet: FULL" in text and "No IP address" not in text, "the Network Test found the whole internet")
-        c.ok(on_card(c, PICO[0]) == R.update_files()["dspico"], "DS Medic 9.9.0 took this copy's place")
-
-    SCENARIOS[-1]["check"] = _check
+        c.ok(on_card(c, PICO[0]) == update_files()["dspico"], "DS Medic 9.9.0 took this copy's place")
 
 
 if __name__ == "__main__":
-    sys.exit(E.main())
+    sys.exit(main(__doc__))

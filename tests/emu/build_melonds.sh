@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fetches melonDS and builds only its emulator core (no Qt/SDL front-end) and
-# its network library, libslirp; tests/emu/emu_harness.cpp links against them.
+# its network library, libslirp; tests/emu/harness/ links against them.
 #
 #   tests/emu/build_melonds.sh [DIR]      (default: deps/melonDS)
 #
