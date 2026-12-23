@@ -216,6 +216,15 @@ sha1    = ${'b'.repeat(40)}
     }
     assert.deepEqual([...page.matchAll(/<h3>([^<]+)<\/h3>\s*<p class="quiet">[^<]*<\/p>\s*<ol>\s*<li><a class="button" href="\/get\/([^"]+)" rel="nofollow">Download <span>\2, 646 KB<\/span><\/a>/g)].map((m) => [m[1], m[2]]),
       [['DSi or DSi XL', FILES[0]], ['DS or DS Lite', FILES[1]], ['3DS or 2DS', FILES[0]]], 'each console with the file that fits');
+    // on the others, the file for flashcarts is for the DSpico only, and the page says so next to it
+    const ways = page.slice(page.indexOf('id="download"'), page.indexOf('id="features"'));
+    const cards = [...ways.matchAll(/<section class="card">\s*<h3>([^<]+)<\/h3>(.*?)<\/section>/gs)].map((m) => [m[1], m[2]]);
+    for (const [console, card] of cards) {
+      const also = /<h4>On a flashcart<\/h4>\s*<p class="quiet">Only compatible with the <b>DSpico<\/b>\..*?<a class="button plain" href="\/get\/([^"]+)"/s.exec(card)?.[1];
+      assert.equal(also, console === 'DS or DS Lite' ? undefined : FILES[1], console);
+    }
+    assert.equal(cards.length, 3);
+    assert.match(page, /<summary>Which flashcarts work\?<\/summary>\s*<p>[^<]*On a DSi, DSi XL, 3DS or 2DS, the file for\s+flashcarts is only compatible with the <b>DSpico<\/b>/);
     const before = looked;
     for (let i = 0; i < 5; i++) await (await h.get('/')).text();
     assert.equal(looked, before, 'not every visitor makes the server ask GitHub');

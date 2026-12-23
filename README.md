@@ -24,8 +24,9 @@ fails.
 </p>
 
 **[Download DS Medic](https://github.com/snakeyfr/DSMedic/releases/latest)**: get
-`DSMedic_TWL.nds` for TWiLight Menu++ or Unlaunch on a DSi or 3DS, or `DSMedic_Flashcart.nds` for
-a flashcart (R4, Acekard, DSTT, DSpico, SuperCard and 40 more). The
+`DSMedic_TWL.nds` for TWiLight Menu++ or Unlaunch on a DSi, 3DS or 2DS, or `DSMedic_Flashcart.nds`
+for a flashcart. On a DS or DS Lite that can be an R4, Acekard, DSTT, DSpico, SuperCard or one of 40
+more. On a DSi, 3DS or 2DS it is only compatible with the DSpico. The
 [website](https://dsmedic.excellent-lavender.workers.dev) shows which one you need and how to start it.
 
 <p align="center">
@@ -91,20 +92,20 @@ Built with BlocksDS (libnds, DSWiFi). MIT licence.
 
 ## Which file do I need?
 
-| File | Start it from | Notes |
+| Your console | From TWiLight Menu++ or Unlaunch | On a flashcart |
 |---|---|---|
-| `DSMedic_TWL.nds` | TWiLight Menu++ or Unlaunch on a DSi, DSi XL, 3DS or 2DS | Starts in DSi mode for the full check: NAND, SD card, cameras, WPA2 Wi-Fi and everything else |
-| `DSMedic_Flashcart.nds` | Any flashcart's menu: R4, R4i, Acekard 2i, DSTT, SuperCard, EZ-Flash, DSpico... | On a DS or DS Lite you get the Basic Health Check plus every test that applies. Setup Check looks at your card |
+| **DSi, DSi XL** | `DSMedic_TWL.nds`: the full check with NAND, SD card, cameras and WPA2 Wi-Fi | `DSMedic_Flashcart.nds`: only compatible with the **DSpico** |
+| **3DS, 2DS** | `DSMedic_TWL.nds` from TWiLight Menu++: everything but the NAND | `DSMedic_Flashcart.nds`: only compatible with the **DSpico** |
+| **DS, DS Lite** | | `DSMedic_Flashcart.nds`: R4, R4i, Acekard 2i, DSTT, SuperCard, EZ-Flash, DSpico and 40 more. You get the Basic Health Check plus every test that applies |
 
-Both files work on every model. The edition only changes the Setup Check and the wording.
-DS Medic detects the console and picks the right checks:
+The two files differ in the Setup Check and the wording. DS Medic detects the console and picks the
+right checks:
 
 * **DSi or DSi XL in DSi mode**: the full check.
 * **3DS or 2DS in DSi mode** (TWiLight Menu++): the full check except the NAND, which has a
   different layout on the 3DS. DS Medic only identifies it.
 * **DS or DS Lite** (and the iQue models): the Basic Health Check.
-* **DSi or 3DS in DS mode** (most flashcarts): the Basic Health Check, with a note on what DS mode
-  cannot reach.
+* **DSi or 3DS in DS mode**: the Basic Health Check, with a note on what DS mode cannot reach.
 
 ## Installing
 
@@ -114,7 +115,7 @@ notice on a DSi, open DS Medic's game settings in TWiLight Menu++ and set it to 
 also start it from Unlaunch.
 
 **Flashcart.** Copy `DSMedic_Flashcart.nds` to the flashcart's microSD card and start it from the
-card's menu.
+card's menu. On a DSi, DSi XL, 3DS or 2DS it is only compatible with the DSpico.
 
 DS Medic keeps everything it writes in a `DSMedic/` folder on the card: reports
 (`DSMedic/DSMedic_Report.txt`), settings, logs and Repair Mode's backups.
@@ -326,8 +327,13 @@ firmware need a backup, a charged battery and your L+R+A confirmation, and they 
 anything fails. Still, writing to the NAND always carries some risk. That is why DS Medic warns
 you and why its repairs are optional.
 
-**Why does my DSi get the Basic Health Check?** It is running in DS mode. Most flashcarts start
-homebrew in DS mode. Use `DSMedic_TWL.nds` from TWiLight Menu++ or Unlaunch for DSi mode.
+**Why does my DSi get the Basic Health Check?** It is running in DS mode, where no app can reach the
+NAND, the SD card slot or the cameras. Start `DSMedic_TWL.nds` from TWiLight Menu++ or Unlaunch for
+the full check.
+
+**Which flashcarts work?** On a DS or DS Lite, more than 40: R4, Acekard, DSTT, DSpico, SuperCard,
+EZ-Flash and others. On a DSi, DSi XL, 3DS or 2DS, `DSMedic_Flashcart.nds` is only compatible with
+the DSpico. With any other card, use TWiLight Menu++ on the SD card of the console.
 
 **Does it work on a 3DS?** Yes, in DSi mode from TWiLight Menu++. The NAND check is skipped
 because the 3DS NAND is different.

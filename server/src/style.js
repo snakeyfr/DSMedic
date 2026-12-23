@@ -184,8 +184,11 @@ section.card { display: flex; flex-direction: column; }
 .ways ol { margin: 14px 0; counter-reset: list-item 0; }
 .ways li:first-child { counter-increment: list-item 0; }
 @supports (grid-template-rows: subgrid) {
-  .ways section { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; }
+  .ways section { display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 0; }
 }
+.also { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.also h4 { font-size: 16px; margin: 0 0 4px; }
+.also p { font-size: 15px; margin: 0 0 12px; }
 details.card { padding: 0; }
 details.card > summary { padding: 13px 18px; font-weight: 600; }
 details.card > p { margin: 0; padding: 0 18px 16px; }
