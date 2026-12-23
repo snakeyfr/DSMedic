@@ -216,8 +216,8 @@ static void refused(const char *op, int status, const char *text, char *why, siz
 
 // One request and its answer. *again: it was a question, and asking it once
 // more may help.
-static char *call(const char *op, const void *body, size_t n, size_t max, size_t *len, int *status, bool *again,
-                  char *why, size_t wl)
+static char *call(const char *op, const void *body, size_t n, size_t max, app_again tries, size_t *len, int *status,
+                  bool *again, char *why, size_t wl)
 {
     *len = 0;
     *status = 0;
@@ -233,14 +233,14 @@ static char *call(const char *op, const void *body, size_t n, size_t max, size_t
     }
 
     // The request: sealed, or as it is to a server of the user's own.
-    bool get = !strncmp(op, "get ", 4);
+    bool get = !strncmp(op, "get ", 4), question = get || !strcmp(op, "hello");
     const char *name = s.sealed ? "box" : get ? op + 4 : op;
     const char *type = s.sealed ? "application/octet-stream" : get ? NULL : "application/json";
     uint8_t key[32], open_key[32], seed[32], *box = NULL;
     char head[480];
     dm_url u;
-    // a list can be cancelled; what is being sent may have arrived already
-    answer a = { .cap = max + DM_SEAL_ANSWER_HEAD + 4, .can_cancel = get, .sealed = s.sealed };
+    // a question can be cancelled; what is being sent may have arrived already
+    answer a = { .cap = max + DM_SEAL_ANSWER_HEAD + 4, .can_cancel = question, .sealed = s.sealed };
     a.buf = malloc(a.cap + 1);
     size_t blen = n;
     if (s.sealed)
@@ -265,29 +265,27 @@ static char *call(const char *op, const void *body, size_t n, size_t max, size_t
         return NULL;
     }
 
-    // the download counter is not worth waiting for
-    app_again tries = get ? AGAIN_ALWAYS : !strcmp(op, "updated") ? AGAIN_NEVER : AGAIN_UNSENT;
     dm_http_in_init(&g_in);
     int32_t got = app_exchange(&u, head, s.sealed ? box : body, (uint32_t)(type ? blen : 0), tries, sink, &a, why, wl);
     free(box);
     char *text = NULL;
     size_t tl = 0;
     a.buf[a.n] = 0;
-    if (a.cancelled || (got < 0 && get && !work_tick(-1, NULL)))
+    if (a.cancelled || (got < 0 && question && !work_tick(-1, NULL)))
         snprintf(why, wl, "Cancelled");
     else if (got < 0)
         ; // why says it
     else if (a.other || (a.too_big && (g_in.status < 200 || g_in.status > 299)))
     {
         unsealed(g_in.status, why, wl);
-        *again = get && g_in.status >= 500;
+        *again = question && g_in.status >= 500;
     }
     else if (a.too_big)
         snprintf(why, wl, "The server's answer is too big for the DS");
     else if (!dm_http_in_finish(&g_in))
     {
         snprintf(why, wl, "%s", g_in.error);
-        *again = get;
+        *again = question;
     }
     else if (!s.sealed)
     {
@@ -318,23 +316,34 @@ static char *call(const char *op, const void *body, size_t n, size_t max, size_t
     text = (char *)a.buf;
     if (*status < 200 || *status > 299)
         refused(op, *status, text, why, wl);
-    *again = get && *status >= 500;
+    *again = question && *status >= 500;
     *len = tl;
     return text;
+}
+
+char *app_server_ask(const char *op, const void *body, size_t n, size_t max, app_again tries, size_t *len,
+                     int *status, char *why, size_t wl)
+{
+    bool again;
+    char *text = call(op, body, n, max, tries, len, status, &again, why, wl);
+    if (!again || tries == AGAIN_NEVER)
+        return text;
+    free(text);
+    if (app_try_again())
+        return call(op, body, n, max, tries, len, status, &again, why, wl);
+    *len = 0;
+    *status = 0;
+    snprintf(why, wl, "Cancelled");
+    return NULL;
 }
 
 char *app_server_call(const char *op, const void *body, size_t n, size_t max, size_t *len, int *status, char *why,
                       size_t wl)
 {
-    bool again;
-    char *text = call(op, body, n, max, len, status, &again, why, wl);
-    if (!again)
-        return text;
-    free(text);
-    if (app_try_again())
-        return call(op, body, n, max, len, status, &again, why, wl);
-    *len = 0;
-    *status = 0;
-    snprintf(why, wl, "Cancelled");
-    return NULL;
+    // the download counter is not worth waiting for
+    app_again tries = !strncmp(op, "get ", 4) ? AGAIN_ALWAYS : !strcmp(op, "updated") ? AGAIN_NEVER : AGAIN_UNSENT;
+    char *text = app_server_ask(op, body, n, max, tries, len, status, why, wl);
+    if (*status == 200)
+        unlock_along(op); // the server is there: what may this console use now?
+    return text;
 }

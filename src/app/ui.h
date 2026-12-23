@@ -82,8 +82,9 @@ extern uint16_t ui_pal[P_COUNT];
 #define C_ACC_D (ui_pal[P_ACC_D])
 #define C_SEL (ui_pal[P_SEL])
 // Recolours the palette and the logo images: hue in degrees (the built-in
-// pink is 331), saturation in percent (100 = as built). Returns the hue used.
-void ui_theme(int hue_deg, int sat_pct);
+// pink is 331), saturation in percent (100 = as built). accent_deg: the hue of
+// the accent colours and the logo.
+void ui_theme(int hue_deg, int sat_pct, int accent_deg);
 // A colour with its hue turned to hue_deg (for previews).
 uint16_t ui_hue_color(uint16_t c, int hue_deg, int sat_pct);
 #define UI_BASE_HUE 331
@@ -113,6 +114,45 @@ void ui_circle(int scr, int cx, int cy, int r, uint16_t c, bool fill);
 void ui_gradient_v(int scr, int x, int y, int w, int h, uint16_t top, uint16_t bottom);
 void ui_image_draw(int scr, const ui_image *im, int x, int y);
 uint16_t ui_mix(uint16_t a, uint16_t b, int t256); // t=0 -> a, 256 -> b
+
+// The icons of the tiles (icons.c), UI_ICON pixels wide and high. bg: the
+// colour behind it, for the parts of it that are darker.
+#define UI_ICON 16
+typedef enum
+{
+    ICO_HEART, // Quick Health Check
+    ICO_BATTERY,
+    ICO_TESTS,
+    ICO_WRENCH, // Repair Mode
+    ICO_DOWNLOAD,
+    ICO_CONSOLE,
+    ICO_REPORT,
+    ICO_UPDATE,
+    ICO_GEAR,
+    ICO_ABOUT,
+    ICO_EXIT,
+    ICO_NAND,
+    ICO_SD,
+    ICO_SPEED,
+    ICO_CHIP, // the firmware
+    ICO_POWER,
+    ICO_CLOCK,
+    ICO_MEMORY,
+    ICO_TOUCH,
+    ICO_BUTTONS,
+    ICO_DISPLAY,
+    ICO_AUDIO,
+    ICO_CAMERA,
+    ICO_WIFI,
+    ICO_NETWORK,
+    ICO_SETUP,
+    ICO_SLOTS,
+    ICO_MORE,
+    ICO_FILE,
+    ICO_HISTORY,
+    ICO_COUNT
+} ui_icon_id;
+void ui_icon(int scr, ui_icon_id id, int x, int y, uint16_t c, uint16_t bg);
 
 int ui_text(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s);
 int ui_textn(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s, int maxchars);

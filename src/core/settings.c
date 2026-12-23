@@ -1,6 +1,7 @@
 // DS Medic - settings file and INI editor.
 // SPDX-License-Identifier: MIT
 #include "settings.h"
+#include "unlock.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@ void dm_settings_defaults(dm_settings *s)
     memset(s, 0, sizeof(*s));
     s->diag_consent = DM_CONSENT_UNSET;
     s->ask_after_tests = true;
+    s->unlock = DM_CONSENT_UNSET;
     dm_strlcpy(s->theme, "console", sizeof(s->theme));
 }
 
@@ -96,6 +98,14 @@ void dm_settings_parse(dm_settings *s, const char *text)
                     s->uploads = (uint32_t)strtoul(v, NULL, 10);
                 else if (!strcmp(k, "reports"))
                     s->reports = (uint32_t)strtoul(v, NULL, 10);
+                else if (!strcmp(k, "unlocked_features") && parse_bool(v, &b))
+                    s->unlock = b ? DM_CONSENT_IN : DM_CONSENT_OUT;
+                else if (!strcmp(k, "tester") && parse_bool(v, &b))
+                    s->tester = b;
+                else if (!strcmp(k, "unlocked"))
+                    s->features = dm_features_read(v);
+                else if (!strcmp(k, "last_message"))
+                    s->last_message = (uint32_t)strtoul(v, NULL, 10);
                 else if (!strcmp(k, "device_secret") && strlen(v) == 32)
                 {
                     uint8_t sec[16];
@@ -118,9 +128,15 @@ void dm_settings_parse(dm_settings *s, const char *text)
     }
 }
 
+static const char *consent_word(int c)
+{
+    return c == DM_CONSENT_IN ? "on" : c == DM_CONSENT_OUT ? "off" : "unset";
+}
+
 size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
 {
-    char sec[33] = "";
+    char sec[33] = "", features[48];
+    dm_features_text(s->features, features, sizeof(features));
     if (s->have_secret)
         for (int i = 0; i < 16; i++)
             snprintf(sec + i * 2, 3, "%02x", s->secret[i]);
@@ -135,13 +151,17 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      "uploads=%lu\r\n"
                      "reports=%lu\r\n"
                      "told_server=%s\r\n"
+                     "unlocked_features=%s\r\n"
+                     "tester=%s\r\n"
+                     "unlocked=%s\r\n"
+                     "last_message=%lu\r\n"
                      "%s%s%s"
                      "%s%s%s"
                      "%s%s%s",
-                     s->diag_consent == DM_CONSENT_IN ? "on" : s->diag_consent == DM_CONSENT_OUT ? "off" : "unset",
-                     s->ask_after_tests ? "on" : "off", s->simple ? "on" : "off", s->theme, s->last_version,
-                     (unsigned long)s->uploads,
-                     (unsigned long)s->reports, s->told_server ? "yes" : "no",
+                     consent_word(s->diag_consent), s->ask_after_tests ? "on" : "off", s->simple ? "on" : "off",
+                     s->theme, s->last_version, (unsigned long)s->uploads, (unsigned long)s->reports,
+                     s->told_server ? "yes" : "no", consent_word(s->unlock), s->tester ? "yes" : "no", features,
+                     (unsigned long)s->last_message,
                      s->have_secret ? "device_secret=" : "", sec, s->have_secret ? "\r\n" : "",
                      s->server[0] ? "server=" : "", s->server, s->server[0] ? "\r\n" : "",
                      s->server_key[0] ? "server_key=" : "", s->server_key, s->server_key[0] ? "\r\n" : "");

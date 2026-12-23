@@ -70,7 +70,7 @@ bool app_settings_save(void)
         app_random(A.set.secret, sizeof(A.set.secret));
         A.set.have_secret = true;
     }
-    char path[DM_PATH_MAX], tmp[DM_PATH_MAX], buf[1024];
+    char path[DM_PATH_MAX], tmp[DM_PATH_MAX], buf[1400]; // the longest server address leaves room to spare
     if (!repair_path("settings.ini", path, sizeof(path)) || !repair_path("settings.tmp", tmp, sizeof(tmp)))
         return false;
     size_t n = dm_settings_format(&A.set, buf, sizeof(buf));
@@ -195,7 +195,7 @@ static void add_secrets(dm_secrets *k)
 
 // What the device ID comes from (seal.h). Makes the card's secret when it has
 // none yet.
-static void device_token(uint8_t token[32], char old_id[20])
+void app_device_token(uint8_t token[32], char old_id[20])
 {
     if (!A.set.have_secret)
         app_settings_save();
@@ -231,7 +231,7 @@ static void diag_fill(const char *trigger)
         in->console_time = g_dc.when;
     }
     uint8_t token[32];
-    device_token(token, NULL);
+    app_device_token(token, NULL);
     dm_device_id(token, g_dc.devid);
     in->device_id = g_dc.devid;
     in->serial = A.ident_serial[0] ? A.ident_serial : NULL;
@@ -457,10 +457,11 @@ void diag_startup(void)
     {
         top_diag_info();
         bool ok = ask_yes_no("Diagnostics",
-                             pub ? "This app will collect basic diagnostic data to help improve our app.\n\n"
-                                   "Nothing is sent until you say so. It then goes encrypted to the DS Medic server, "
-                                   "which deletes it after 180 days. It is never shared or used against you.\n\n"
-                                   "You can change this any time in Settings."
+                             pub ? "This app will collect basic diagnostic data to help improve our app. It is "
+                                   "never shared or used against you.\n\n"
+                                   "Nothing is sent until you say so. It goes encrypted to the DS Medic server, "
+                                   "which deletes it after 180 days.\n\n"
+                                   "Online, it also looks for features unlocked for this console. See Settings."
                                  : "This app will collect basic diagnostic data to help improve our app.\n\n"
                                    "Nothing is sent until you say so, and the data is never shared or used against "
                                    "you.\n\nYou can change this any time in Settings.",
@@ -731,7 +732,7 @@ static bool diag_send(const char *trigger, bool once)
             int nl = outbox_list(l, OUTBOX_MAX + 4);
             char old_id[20];
             uint8_t token[32];
-            device_token(token, old_id);
+            app_device_token(token, old_id);
             file = malloc(FILE_MAX);
             for (int i = 0; i < nl && file && rc != POST_FAILED; i++)
             {
@@ -872,7 +873,7 @@ void diag_after_test(const char *key)
         A.set.ask_after_tests = false;
         app_settings_save();
         msg_box("Upload info?", "DS Medic will not ask after tests any more.\n\nYou can still send a report with "
-                                "Send Device Diagnostics Info in the main menu, and turn the question back on in "
+                                "Send Device Diagnostics Info in Reports, and turn the question back on in "
                                 "Settings.");
     }
 }
@@ -1075,7 +1076,7 @@ static void delete_my_data(void)
         work_tick(50, "Asking the server...");
         uint8_t token[32];
         char hex[65];
-        device_token(token, NULL);
+        app_device_token(token, NULL);
         for (int i = 0; i < 32; i++)
             snprintf(hex + 2 * i, 3, "%02x", token[i]);
         size_t len;
@@ -1138,7 +1139,7 @@ void diag_settings_menu(void)
               "ON: DS Medic may ask to upload results after a test, to help improve the app. Nothing is sent "
               "without your OK, and the data is never shared or used against you.",
               -1, false, NULL },
-            { l1, "ON: after a test, DS Medic asks \"Upload info?\". OFF: send reports yourself from the main menu.",
+            { l1, "ON: after a test, DS Medic asks \"Upload info?\". OFF: send them yourself, from Reports.",
               -1, !on, "Turn Diagnostics on first." },
             { "Where your data goes",
               "The server, your device ID, how many reports were sent and how many wait on the card.", -1,

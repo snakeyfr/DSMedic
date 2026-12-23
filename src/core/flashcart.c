@@ -109,17 +109,16 @@ static bool name_has(const char *lower, const char *parts)
     return false;
 }
 
-void dm_flashcart_identify(const dm_dldi_info *d, dm_flashcart *fc)
+void dm_flashcart_identify(const dm_dldi_info *d, bool from_sd, dm_flashcart *fc)
 {
     memset(fc, 0, sizeof(*fc));
-    if (!d || !d->present)
+    if (!d || !d->present || from_sd)
         return;
     fc->present = true;
     dm_strlcpy(fc->driver, d->name, sizeof(fc->driver));
     memcpy(fc->io, d->io_type, 4);
     fc->io[4] = 0;
-    // the empty driver of an unpatched program reads and writes nothing
-    fc->patched = d->features != 0 && memcmp(fc->io, "DLDI", 4) != 0;
+    fc->patched = dm_dldi_patched(d);
     fc->can_read = fc->patched && (d->features & 0x01);
     fc->can_write = fc->patched && (d->features & 0x02);
     char lower[48];
@@ -217,7 +216,7 @@ void dm_flashcart_check(const dm_flashcart *fc, const dm_vfs *fs, bool dsi, bool
     sec_head(s, "Your flashcart");
     if (!fc->present)
     {
-        sec_kv(s, ST_NONE, "Flashcart", "none (DS Medic runs from the console's own SD card)");
+        sec_kv(s, ST_NONE, "Flashcart", "not used (DS Medic runs from the console's own SD card)");
         return;
     }
     sec_kv(s, ST_NONE, "Card", "%s%s", fc->name, fc->model ? "" : " (not in DS Medic's list)");

@@ -10,15 +10,19 @@ typedef struct
 {
     const char *id, *name;
     int hue, sat; // hue in degrees, saturation in percent; hue -1 = the console's colour
+    int accent;   // the hue of the accent colours, 0 = the same
+    bool tester;  // only while DM_FEAT_THEME is unlocked
 } theme_def;
 
 static const theme_def k_themes[] = {
-    { "console", "Console colour", -1, 100 }, { "pink", "Pink (classic)", 331, 100 },
-    { "red", "Red", 355, 100 },               { "orange", "Orange", 28, 100 },
-    { "gold", "Gold", 47, 100 },              { "green", "Green", 135, 90 },
-    { "teal", "Teal", 175, 100 },             { "blue", "Blue", 212, 100 },
-    { "purple", "Purple", 275, 100 },         { "graphite", "Graphite", 210, 15 },
+    { "console", "Console colour", -1, 100, 0, false }, { "pink", "Pink (classic)", 331, 100, 0, false },
+    { "red", "Red", 355, 100, 0, false },               { "orange", "Orange", 28, 100, 0, false },
+    { "gold", "Gold", 47, 100, 0, false },              { "green", "Green", 135, 90, 0, false },
+    { "teal", "Teal", 175, 100, 0, false },             { "blue", "Blue", 212, 100, 0, false },
+    { "purple", "Purple", 275, 100, 0, false },         { "graphite", "Graphite", 210, 15, 0, false },
+    { "aurora", "Aurora", 190, 100, 318, true },        { "sunset", "Sunset", 275, 100, 28, true },
 };
+#define NTHEMES ((int)DM_ARRAY_LEN(k_themes))
 
 // The 16 favourite colours of the DS firmware settings, as hue and saturation.
 static const struct
@@ -45,10 +49,10 @@ static const struct
 
 static int theme_index(void)
 {
-    for (size_t i = 0; i < DM_ARRAY_LEN(k_themes); i++)
-        if (!strcmp(A.set.theme, k_themes[i].id))
-            return (int)i;
-    return 0; // unknown names: the default
+    for (int i = 0; i < NTHEMES; i++)
+        if (!strcmp(A.set.theme, k_themes[i].id) && (!k_themes[i].tester || unlocked(DM_FEAT_THEME)))
+            return i;
+    return 0; // unknown names, and those not unlocked (any more): the default
 }
 
 // The console's favourite colour, -1 if the firmware settings were not read.
@@ -75,14 +79,14 @@ void theme_apply(void)
     const theme_def *t = &k_themes[theme_index()];
     if (t->hue >= 0)
     {
-        ui_theme(t->hue, t->sat);
+        ui_theme(t->hue, t->sat, t->accent ? t->accent : t->hue);
         return;
     }
     int c = A.identified ? fav_color() : early_color();
     if (c >= 0)
-        ui_theme(k_fav[c].hue, k_fav[c].sat);
+        ui_theme(k_fav[c].hue, k_fav[c].sat, k_fav[c].hue);
     else
-        ui_theme(212, 100); // no settings to follow: blue
+        ui_theme(212, 100, 212); // no settings to follow: blue
 }
 
 void theme_label(char *out, size_t len)
@@ -95,10 +99,45 @@ void theme_label(char *out, size_t len)
         snprintf(out, len, "%s", t->name);
 }
 
-void theme_next(void)
+// ---------------------------------------------------------------------------
+// Settings > Colours
+
+static char g_name0[40]; // "Console colour (Blue)"
+static menu_item g_items[DM_ARRAY_LEN(k_themes)];
+
+// The theme under the cursor is in use while the list is open.
+static void show_theme(int idx)
 {
-    int i = (theme_index() + 1) % (int)DM_ARRAY_LEN(k_themes);
-    dm_strlcpy(A.set.theme, k_themes[i].id, sizeof(A.set.theme));
+    dm_strlcpy(A.set.theme, k_themes[idx].id, sizeof(A.set.theme));
     theme_apply();
-    app_settings_save();
+    top_header();
+    top_identity(58);
+    ui_round_rect(SCR_TOP, 6, 88, SCR_W - 12, 98, C_PANEL);
+    ui_text(SCR_TOP, &font_bold, 14, 93, C_ACC_L, g_items[idx].label);
+    ui_text(SCR_TOP, &font_small, 14, 110, C_TEXT, "This is how DS Medic looks with it.");
+    for (int i = 0; i < 6; i++)
+    {
+        static const uint8_t k_ico[] = { ICO_HEART, ICO_BATTERY, ICO_CHIP, ICO_SD, ICO_WIFI, ICO_GEAR };
+        ui_round_rect(SCR_TOP, 14 + i * 38, 126, 32, 26, i ? C_PANEL2 : C_ACC_D);
+        ui_icon(SCR_TOP, k_ico[i], 22 + i * 38, 131, i ? C_ACC_L : C_WHITE, i ? C_PANEL2 : C_ACC_D);
+    }
+    ui_bar(SCR_TOP, 14, 158, SCR_W - 28, 8, 70, C_ACC, C_PANEL2);
+    ui_text(SCR_TOP, &font_small, 14, 171, C_DIM, "A: keep it  B: back to the old one");
+}
+
+void theme_menu(void)
+{
+    char old[sizeof(A.set.theme)];
+    dm_strlcpy(old, A.set.theme, sizeof(old));
+    int sel = theme_index(), n = 0;
+    int c = fav_color();
+    snprintf(g_name0, sizeof(g_name0), c >= 0 ? "%s (%s)" : "%s", k_themes[0].name, c >= 0 ? dm_color_name((uint8_t)c) : "");
+    for (int i = 0; i < NTHEMES; i++) // the tester colours are the last ones
+        if (!k_themes[i].tester || unlocked(DM_FEAT_THEME))
+            g_items[n++] = (menu_item){ i ? k_themes[i].name : g_name0, NULL, -1, false, NULL };
+    if (menu_pick("Colours", g_items, n, &sel, show_theme) >= 0)
+        app_settings_save();
+    else
+        dm_strlcpy(A.set.theme, old, sizeof(A.set.theme));
+    theme_apply();
 }

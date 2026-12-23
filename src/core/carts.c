@@ -79,9 +79,15 @@ bool dm_gba_header_parse(const uint8_t *h, dm_gba_header *o)
     return o->present;
 }
 
+bool dm_dldi_patched(const dm_dldi_info *d)
+{
+    // the empty one calls itself "Default (No interface)", type "DLDI", and can neither read nor write
+    return d->present && d->features && memcmp(d->io_type, "DLDI", 4) != 0;
+}
+
 void dm_dldi_describe(const dm_dldi_info *d, dm_section *s)
 {
-    if (!d->present)
+    if (!dm_dldi_patched(d))
     {
         sec_kv(s, ST_NONE, "DLDI driver", "none (not needed here)");
         return;

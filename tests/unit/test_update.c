@@ -55,6 +55,7 @@ static void test_update_parse(void)
     CHECK(dm_update_parse(&u, k_list, sizeof(k_list) - 1));
     CHECK_STR(u.version, "1.3.0");
     CHECK_STR(u.date, "2027-01-15");
+    CHECK(!u.test);
     CHECK_EQ(u.nnotes, 2);
     CHECK_STR(u.notes[0], "Faster checks on big cards");
     CHECK_STR(u.notes[1], "More flashcarts known"); // control characters are left out
@@ -73,6 +74,15 @@ static void test_update_parse(void)
     CHECK(f != NULL && f->size == 640000u && f->sha1[0] == 0xFF);
     CHECK(dm_update_file_for(&u, "other") == NULL);
     CHECK_STR(u.error, "");
+
+    // a version for testers, whose files nobody can guess
+    static const char tests_only[] = "[update]\nversion = 1.4.0\ndate    = 2027-02-01\ntest    = yes\n"
+                                     "[file]\nedition = twl\nfile    = 1.4.0/0123456789abcdef/DSMedic_TWL.nds\n"
+                                     "size    = 10\nsha1    = 00112233445566778899aabbccddeeff00112233\n";
+    CHECK(dm_update_parse(&u, tests_only, sizeof(tests_only) - 1));
+    CHECK(u.test);
+    f = dm_update_file_for(&u, "twl");
+    CHECK(f != NULL && !strcmp(f->file, "1.4.0/0123456789abcdef/DSMedic_TWL.nds"));
 
     // a broken [file] block is left out, and said why; the good one stays
     static const char one_bad[] = "[update]\nversion=1.3.0\n"

@@ -28,17 +28,23 @@
 #include "storage.h"
 #include "touch.h"
 #include "ui.h"
+#include "unlock.h"
 
 // Paths on the card ("sd:/DSMedic/..." on the console, longer in the simulator).
 #define DM_PATH_MAX 256
 #define DM_ERRORS_MAX 16
+// How many automatic checks run before a version comes out, at the least:
+// also on the website and the GitHub page.
+#define DM_CHECKS_TEXT "11,000"
 
 #ifdef DM_EDITION_PICO
 #define DM_EDITION_NAME "Flashcart Edition"
 #define DM_EDITION_SHORT "Flashcart"
+#define DM_EDITION_KEY "flashcart" // as the DS Medic server knows it
 #else
 #define DM_EDITION_NAME "TWiLight Menu++ Edition"
 #define DM_EDITION_SHORT "TWiLight"
+#define DM_EDITION_KEY "twl"
 #endif
 
 #ifndef DM_SDK_VERSION
@@ -216,11 +222,32 @@ typedef struct
 #define MENU_FOOTER (-2)
 int menu_pick_ex(const char *title, const menu_item *items, int n, int *sel, void (*draw_top)(int idx),
                  const menu_footer *footer);
+
+// Tiles with an icon, all on one screen: one tap opens one.
+typedef struct
+{
+    const char *label;
+    const char *name;  // in full, for the top screen (NULL: as the label)
+    const char *desc;  // top screen text
+    const char *note;  // on the wide tile, below the label
+    uint8_t icon;      // ui_icon_id
+    int8_t sec;        // the icon takes the colour of this section's last result, -1 = none
+    bool beta;         // not everybody has it yet
+    const char *why;   // not NULL: not possible here. Shown dimmed; choosing it shows why
+} app_tile;
+// Returns the chosen index, -1 (B) or MENU_FOOTER. wide: the first tile goes
+// across the screen, above the others in cols columns.
+int tiles_pick(const char *title, const app_tile *tiles, int n, int cols, bool wide, int *sel,
+               void (*draw_top)(int idx), const menu_footer *footer);
 void top_describe(const char *label, const char *desc, int sec);
 const char *sec_short_status(const dm_section *s, char *buf, size_t len);
 bool app_on_dsi_sd(void); // running from the DSi's own SD card slot
 // Why the card or this start can't do something ("... Use a supported card: ..."); false when it can.
 bool app_cannot(dm_fc_need need, char *why, size_t len);
+
+// ---- home.c: the start screen --------------------------------------------------------
+void home_menu(void);     // returns when the user leaves DS Medic
+void settings_menu(void); // app.c
 
 // ---- view.c: result viewer -------------------------------------------------------
 // Shows one or more sections (L/R switch tabs). Returns when B is pressed.
@@ -261,7 +288,10 @@ void quick_check(void);
 int quick_check_run(int *ids); // runs the Quick Check modules; returns how many ran (A.quick_stopped: not all)
 void full_report(void);
 bool write_report(bool interactive);
-void results_screen(const int *ids, int n, const char *title);
+// The list of results. deep: how thorough their checks were, for "Run again".
+void results_screen(const int *ids, int n, const char *title, bool deep);
+// Shows the result of a check, with "Run again" for those that need nobody.
+void view_check(int sec);
 
 // ---- tests_io.c / tests_touch.c: interactive tests ----------------------------------
 void test_buttons(void);
@@ -270,7 +300,7 @@ void test_display(void);
 void test_audio(void);
 void test_cameras(void);
 void battery_runtime_test(void);
-void battery_health_test(void); // guided test with a verdict (main menu)
+void battery_health_test(void); // guided test with a verdict (start screen)
 void battery_load_log(void);
 void power_menu(void);
 
@@ -337,10 +367,13 @@ void app_board_update(void); // refines the model name from the serial and board
 void diag_startup(void);
 // After a menu action that added results: "Upload info?". key names the action.
 void diag_after_test(const char *key);
-// "Send Device Diagnostics Info" (menu item and the button below the menu).
+// "Send Device Diagnostics Info" (in Reports, and the button on the start screen).
 void diag_menu(void);
 // Settings > Diagnostics: on or off, where the data goes, "Delete my data".
 void diag_settings_menu(void);
+// What proves to the server that something is from this console and card
+// (seal.h). old_id: the device ID that DS Medic 1.2.0 used, or NULL.
+void app_device_token(uint8_t token[32], char old_id[20]);
 // Summary of the results as a QR code on the top screen.
 void diag_share_qr(void);
 // The user's own text with private parts hidden (names, network names,
@@ -358,6 +391,7 @@ void app_wifi_off(void);
 // waits, ends it after a minute or when the lid is closed.
 void app_wifi_keep(void);
 void app_wifi_idle(void);
+uint32_t app_wifi_nth(void); // how many connections were made since the start
 typedef enum
 {
     AGAIN_NEVER,    // one try has to do
@@ -393,6 +427,9 @@ bool app_server_where(char *out, size_t len);
 // the status is 200, why says what went wrong, without a final period.
 char *app_server_call(const char *op, const void *body, size_t n, size_t max, size_t *len, int *status, char *why,
                       size_t wl);
+// The same, trying again as the caller wants it to, and with nothing asked along.
+char *app_server_ask(const char *op, const void *body, size_t n, size_t max, app_again tries, size_t *len,
+                     int *status, char *why, size_t wl);
 // The address of a file on it ("tools/x.nds"), which DS Medic checks against
 // a list from app_server_call().
 bool app_server_url(const char *name, dm_url *u);
@@ -400,6 +437,20 @@ bool app_server_url(const char *name, dm_url *u);
 // by itself) to the pool that random numbers come from.
 void app_entropy(const void *p, size_t n);
 void app_random(void *out, size_t n);
+
+// ---- unlock_ui.c: features that are unlocked for this console --------------------------
+// Whether the user can use a feature that not everybody has yet.
+bool unlocked(dm_feature f);
+void unlock_startup(void); // after the questions of the first start
+// Who this console is, for what the server answers to it alone ("hello" and
+// "get update.txt"). Returns the length, 0 when that is not to be said.
+size_t unlock_hello(char *out, size_t len);
+// The server has answered op: asks it what is unlocked, once in each connection.
+void unlock_along(const char *op);
+// Says what was unlocked or taken away, and shows the server's message. False:
+// there was nothing to say.
+bool unlock_tell(void);
+void unlock_menu(void); // Settings > Unlocked features
 
 // ---- keyboard.c / feedback_ui.c: Send Feedback ------------------------------------
 // On-screen keyboard: edits buf (at most cap-1 characters, 300 at most) with
@@ -423,6 +474,16 @@ void update_tell_late(void);
 // res says what happened to each.
 int tools_fix_files(const char *const *lines, int nlines, int *failed, char *res, size_t rl);
 
+// ---- history_ui.c: Health History, history.csv on the card (an unlocked feature) -----
+void history_add(const char *check); // after a complete check: keeps its scores
+void history_screen(void);
+
+// ---- filecheck_ui.c: File Check, the checksums of a file (an unlocked feature) --------
+void file_check(void);
+// Whether a folder entry is a folder; full is its whole path.
+struct dirent;
+bool app_entry_is_dir(const char *full, const struct dirent *e);
+
 // ---- fixes_ui.c: the fixes list behind the Repair Mode tips -------------------------
 // The best tip for a result line of check sec (-1 = any), NULL if none.
 const dm_fix *fixes_for(int sec, dm_status st, const char *line);
@@ -436,8 +497,8 @@ bool fixes_online(void);
 void theme_apply(void);
 // "Console colour (Blue)", "Green", ...
 void theme_label(char *out, size_t len);
-// Settings: the next theme, applied and saved.
-void theme_next(void);
+// Settings > Colours: the themes, each shown at once.
+void theme_menu(void);
 
 // ---- changelog.c --------------------------------------------------------------------
 void changelog_screen(void);

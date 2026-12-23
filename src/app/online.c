@@ -18,6 +18,7 @@
 #define PAUSE_US 1000000ull  // before the second try
 
 static bool g_on;       // connected
+static uint32_t g_nth;  // connections made since the start
 static uint64_t g_kept; // since when the connection waits for the user; 0: it does not
 
 int app_wifi_connect(char *err, size_t len)
@@ -53,6 +54,7 @@ int app_wifi_connect(char *err, size_t len)
         if (rc > 0)
         {
             g_on = true;
+            g_nth++;
             return 0;
         }
         if (rc < 0)
@@ -86,6 +88,11 @@ void app_wifi_off(void)
     plat_sleep_allowed(true);
     g_on = false;
     g_kept = 0;
+}
+
+uint32_t app_wifi_nth(void)
+{
+    return g_nth;
 }
 
 void app_wifi_keep(void)

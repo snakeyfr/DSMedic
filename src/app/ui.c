@@ -123,12 +123,15 @@ uint16_t ui_hue_color(uint16_t c, int hue_deg, int sat_pct)
     return recolor(c, hue_delta(hue_deg), sat_pct);
 }
 
-void ui_theme(int hue_deg, int sat_pct)
+void ui_theme(int hue_deg, int sat_pct, int accent_deg)
 {
-    int dh = hue_delta(hue_deg);
-    bool same = dh == 0 && sat_pct == 100;
+    int dh = hue_delta(hue_deg), da = hue_delta(accent_deg);
+    bool same = dh == 0 && da == 0 && sat_pct == 100;
     for (int i = 0; i < P_COUNT; i++)
-        ui_pal[i] = same ? k_base_pal[i] : recolor(k_base_pal[i], dh, sat_pct);
+    {
+        bool accent = i == P_ACC || i == P_ACC_L || i == P_ACC_D;
+        ui_pal[i] = same ? k_base_pal[i] : recolor(k_base_pal[i], accent ? da : dh, sat_pct);
+    }
     g_themed = !same;
     if (same)
         return;
@@ -144,7 +147,7 @@ void ui_theme(int hue_deg, int sat_pct)
             return;
         }
         for (size_t i = 0; i < n; i++)
-            g_themed_px[k][i] = (im->px[i] & 0x8000) ? recolor(im->px[i], dh, sat_pct) : 0;
+            g_themed_px[k][i] = (im->px[i] & 0x8000) ? recolor(im->px[i], da, sat_pct) : 0;
     }
 }
 

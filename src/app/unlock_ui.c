@@ -1,0 +1,322 @@
+// DS Medic - unlocked features: asking the DS Medic server what this console
+// may use before everybody else, saying what changed, and Settings > Unlocked
+// features.
+//
+// The server is asked when DS Medic is online anyway, once in each connection,
+// right after it answered what the user wanted from it. Its answer is kept in
+// DSMedic/settings.ini, so a feature stays unlocked without a connection, and
+// is gone after the first answer that does not name it any more. With the
+// setting off nothing is asked, and nothing that was unlocked is shown.
+// SPDX-License-Identifier: MIT
+#include "app.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "seal.h"
+
+#define ANSWER_MAX 4096
+#define ASKING "Looking for unlocked features..."
+
+static uint32_t g_asked;    // the connection that needs no question (any more)
+static uint8_t g_shown;     // the features that the user knows of
+static dm_unlock g_message; // from the server, not shown yet (msg_id 0: none)
+
+static uint8_t usable(void)
+{
+    return A.set.unlock == DM_CONSENT_IN ? A.set.features : 0;
+}
+
+bool unlocked(dm_feature f)
+{
+    return usable() >> f & 1;
+}
+
+void unlock_startup(void)
+{
+    if (A.set.unlock == DM_CONSENT_UNSET && A.set.diag_consent != DM_CONSENT_UNSET)
+    {
+        // whoever opted out of diagnostics is not asked about by default either
+        A.set.unlock = A.set.diag_consent;
+        app_settings_save();
+    }
+    g_shown = usable();
+}
+
+// ---------------------------------------------------------------------------
+// asking
+
+size_t unlock_hello(char *out, size_t len)
+{
+    app_server_info s;
+    char why[200];
+    if (A.set.unlock != DM_CONSENT_IN || !app_server(&s, why, sizeof(why)) || !s.sealed)
+        return 0; // who this is only ever goes out encrypted
+    uint8_t token[32];
+    app_identity();
+    app_device_token(token, NULL);
+    return dm_hello(out, len, DM_EDITION_KEY, token, A.ident_serial);
+}
+
+// Asks the server, with the network up. False: why says why there is no
+// answer, and everything stays as it was.
+static bool ask(app_again tries, char *why, size_t wl)
+{
+    char body[300];
+    size_t n = unlock_hello(body, sizeof(body)), len = 0;
+    int st = 0;
+    if (!n)
+    {
+        snprintf(why, wl, "There is no server to ask");
+        return false;
+    }
+    char *text = app_server_ask("hello", body, n, ANSWER_MAX, tries, &len, &st, why, wl);
+    static dm_unlock u;
+    bool ok = st == 200 && dm_unlock_parse(&u, text, len);
+    free(text);
+    if (st == 404)
+        snprintf(why, wl, "This server does not unlock features");
+    else if (st == 200 && !ok)
+        snprintf(why, wl, "The server's answer could not be read");
+    if (!ok)
+        return false;
+    if (A.set.features != u.features || A.set.tester != u.tester)
+    {
+        A.set.features = u.features;
+        A.set.tester = u.tester;
+        app_settings_save();
+    }
+    if (u.msg_id > A.set.last_message)
+        g_message = u;
+    return true;
+}
+
+void unlock_along(const char *op)
+{
+    if (g_asked == app_wifi_nth())
+        return;
+    g_asked = app_wifi_nth(); // also when it does not work: the user is waiting for something else
+    // Feedback has no name on it, and gets none by what follows it. After
+    // "Delete my data", nothing about this console goes to the server again.
+    if (!strcmp(op, "feedback") || !strcmp(op, "forget"))
+        return;
+    char what[80], why[200];
+    dm_strlcpy(what, work_what(), sizeof(what));
+    if (A.set.unlock == DM_CONSENT_IN && work_tick(-1, ASKING))
+        ask(AGAIN_NEVER, why, sizeof(why));
+    work_tick(-1, what);
+}
+
+// ---------------------------------------------------------------------------
+// saying what changed
+
+static void top_unlocked(const char *title)
+{
+    top_header();
+    top_identity(58);
+    ui_round_rect(SCR_TOP, 6, 92, SCR_W - 12, 62, C_PANEL);
+    ui_text(SCR_TOP, &font_bold, 14, 96, C_ACC_L, title);
+    int y = 112;
+    for (int i = 0; i < DM_FEAT_COUNT; i++)
+        if (unlocked(i))
+        {
+            ui_text(SCR_TOP, &font_small, 14, y, C_PASS, G_CHECK);
+            ui_text(SCR_TOP, &font_small, 24, y, C_TEXT, dm_feature_name(i));
+            ui_text_right(SCR_TOP, &font_small, SCR_W - 14, y, C_DIM, dm_feature_where(i));
+            y += 10;
+        }
+    if (y == 112)
+        ui_text(SCR_TOP, &font_small, 14, y, C_DIM,
+                A.set.unlock != DM_CONSENT_IN ? "Off: nothing is asked or shown."
+                : A.set.tester                ? "Nothing new at the moment."
+                                              : "Nothing at the moment.");
+}
+
+static void list_features(char *t, size_t len, uint8_t which, bool where)
+{
+    size_t w = strlen(t);
+    for (int i = 0; i < DM_FEAT_COUNT && w < len; i++)
+        if (which >> i & 1)
+            w += (size_t)snprintf(t + w, len - w, G_BULLET " %s%s%s\n", dm_feature_name(i), where ? ", " : "",
+                                  where ? dm_feature_where(i) : "");
+}
+
+bool unlock_tell(void)
+{
+    uint8_t now = usable(), come = now & ~g_shown, gone = g_shown & ~now;
+    bool said = come || gone || g_message.msg_id;
+    char t[480];
+    g_shown = now;
+    if ((come | gone) >> DM_FEAT_THEME & 1)
+        theme_apply();
+    if (gone)
+    {
+        snprintf(t, sizeof(t), "Not unlocked for this console any more:\n\n");
+        list_features(t, sizeof(t), gone, false);
+        size_t w = strlen(t);
+        snprintf(t + w, sizeof(t) - w, "\nFiles that they made stay on the card.");
+        top_unlocked("Unlocked on this console");
+        msg_box("Unlocked features", t);
+    }
+    if (come)
+    {
+        snprintf(t, sizeof(t), "New for this console:\n\n");
+        list_features(t, sizeof(t), come, true);
+        size_t w = strlen(t);
+        snprintf(t + w, sizeof(t) - w, "\nNot everybody has them yet, so they may still change. You can turn them "
+                                       "off in Settings.");
+        top_unlocked("Unlocked on this console");
+        msg_box("Features unlocked", t);
+    }
+    if (g_message.msg_id)
+    {
+        A.set.last_message = g_message.msg_id;
+        app_settings_save();
+        top_header();
+        top_identity(62);
+        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 110, C_ACC_L, "A message from the makers");
+        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 126, C_DIM, "of DS Medic");
+        g_message.msg_id = 0;
+        msg_box(g_message.msg_title, g_message.msg);
+    }
+    return said;
+}
+
+// ---------------------------------------------------------------------------
+// Settings > Unlocked features
+
+static void check_now(void)
+{
+    char why[200] = "", t[480];
+    app_server_info s;
+    if (!app_server(&s, why, sizeof(why)) || !s.sealed)
+    {
+        snprintf(t, sizeof(t), "%s\n\nSo there is nobody to ask what is unlocked for this console.",
+                 why[0] ? why
+                        : "Your own server in DSMedic/settings.ini has no server_key, and DS Medic only says encrypted "
+                          "which console it is.");
+        msg_box("Unlocked features", t);
+        return;
+    }
+    bool ok = false;
+    work_begin_net("Unlocked features", "Starting Wi-Fi...");
+    int cr = app_wifi_connect(why, sizeof(why));
+    if (cr == 0)
+    {
+        g_asked = app_wifi_nth();
+        work_tick(-1, "Asking the DS Medic server...");
+        ok = ask(AGAIN_ALWAYS, why, sizeof(why));
+        if (ok)
+            update_tell_late();
+    }
+    app_wifi_off();
+    work_end();
+    if (ok)
+    {
+        if (unlock_tell())
+            return;
+        top_unlocked("Unlocked on this console");
+        msg_box("Checked", usable() ? "Nothing has changed since the last time."
+                           : A.set.tester
+                               ? "This console is on the list of testers. There is nothing new to try at the moment."
+                               : "Nothing is unlocked for this console at the moment.\n\nWhoever runs the DS Medic "
+                                 "server can unlock features for it. They need the number under \"Serial number and "
+                                 "ID\".");
+        return;
+    }
+    top_unlocked("Unlocked on this console");
+    if (cr == -2 || !strcmp(why, "Cancelled"))
+    {
+        msg_box("Cancelled", "What is unlocked stays as it was.");
+        return;
+    }
+    app_error("Unlocked features: %s", why);
+    snprintf(t, sizeof(t), "%s.\n\nWhat is unlocked stays as it was.", why);
+    msg_box("Not checked", t);
+}
+
+// The number that whoever runs the server needs, to read out or to copy.
+static void who_screen(void)
+{
+    uint8_t token[32];
+    char id[20], t[480], qr[120];
+    app_identity();
+    app_device_token(token, NULL);
+    dm_device_id(token, id);
+    if (A.ident_serial[0])
+    {
+        snprintf(qr, sizeof(qr), "DS Medic\nSerial number: %s\nDS Medic ID: %s", A.ident_serial, id);
+        snprintf(t, sizeof(t),
+                 "Serial number: %s\nDS Medic ID: %s\n\nFeatures are unlocked for this serial number. DS Medic only "
+                 "sends a code made from it.\n\nThe QR code holds both, to copy them on your phone.",
+                 A.ident_serial, id);
+    }
+    else
+    {
+        snprintf(qr, sizeof(qr), "DS Medic\nDS Medic ID: %s", id);
+        snprintf(t, sizeof(t), "DS Medic ID: %s\n\n%s\n\nThe QR code holds it, to copy it on your phone.", id,
+                 A.hw.dsi_mode ? "The serial number could not be read from the NAND, so features are unlocked for this "
+                                 "ID. With another card it is another one."
+                 : A.con.dsi_family
+                     ? "In DS mode, DS Medic cannot read the serial number. Start it in DSi mode to see it. Without "
+                       "it, features are unlocked for this ID."
+                     : "This console has its serial number on the label only, where no program can read it. So features "
+                       "are unlocked for this ID. With another card it is another one.");
+    }
+    top_unlocked("Unlocked on this console");
+    if (ask_yes_no("Serial number and ID", t, "QR code", "Back"))
+        qr_screen("Serial number and ID", qr,
+                  "Point your phone's camera at the top screen, then copy the text.\n\nWhoever runs the DS Medic server "
+                  "can unlock features for this console with it. Give it only to them.",
+                  "");
+}
+
+static const char *g_labels[3], *g_descs[3];
+
+static void draw_top(int idx)
+{
+    top_unlocked("Unlocked on this console");
+    char lines[3][64];
+    int n = ui_wrap(g_descs[idx], 40, lines, 3);
+    for (int i = 0; i < n; i++)
+        ui_text(SCR_TOP, &font_small, 8, 158 + i * 11, C_DIM, lines[i]);
+}
+
+void unlock_menu(void)
+{
+    static int sel;
+    for (;;)
+    {
+        bool on = A.set.unlock == DM_CONSENT_IN;
+        g_labels[0] = on ? "Unlocked features: ON" : "Unlocked features: OFF";
+        g_descs[0] = "ON: when it is online anyway, DS Medic asks its server if new features are unlocked for this "
+                     "console.";
+        g_labels[1] = "Check now";
+        g_descs[1] = "Goes online and asks the DS Medic server what is unlocked for this console.";
+        g_labels[2] = "Serial number and ID";
+        g_descs[2] = "What features are unlocked for. Whoever runs the DS Medic server needs it.";
+        menu_item items[3];
+        for (int i = 0; i < 3; i++)
+            items[i] = (menu_item){ g_labels[i], g_descs[i], -1, false, NULL };
+        items[1].disabled = !on;
+        items[1].why = "Turn Unlocked features on first.";
+        switch (menu_pick("Unlocked features", items, 3, &sel, draw_top))
+        {
+        case 0:
+            A.set.unlock = on ? DM_CONSENT_OUT : DM_CONSENT_IN;
+            app_settings_save();
+            g_shown = usable(); // the top screen says what that changes
+            theme_apply();
+            break;
+        case 1:
+            check_now();
+            break;
+        case 2:
+            who_screen();
+            break;
+        default:
+            return;
+        }
+    }
+}

@@ -134,21 +134,36 @@ def card_r4(root):
 # ---------------------------------------------------------------------------
 # scripted user
 
-FULL_MENU = ["quick", "repair", "tools", "battery", "nand", "storage", "speed", "firmware", "power", "clock", "memory", "touch", "buttons",
-             "display", "audio", "cameras", "wifi", "network", "setup", "slots", "more", "sysinfo", "report", "diag",
-             "feedback", "settings", "about", "changelog", "updates", "exit"]
-BASIC_MENU = [m for m in FULL_MENU if m not in ("nand", "cameras")]
+# The start screen: the first tile goes across it, the others stand in two columns. The other screens open from it.
+HOME = ["quick", "battery", "tests", "repair", "tools", "sysinfo", "reports", "updates", "settings", "about", "exit"]
+TESTS = ["nand", "storage", "speed", "firmware", "power", "clock", "memory", "touch", "buttons", "display", "audio",
+         "cameras", "wifi", "network", "setup", "slots", "more", "files"]  # three columns of tiles
+LISTS = {"reports": ["report", "diag", "share", "feedback", "history"],
+         "about": ["about_app", "changelog", "website", "github"]}
+TITLES = {"tests": "All Tests", "reports": "Reports", "about": "About"}
+
+
+def home_tile(name):
+    """Where to tap: the middle of a tile of the start screen."""
+    i = HOME.index(name)
+    return (128, 34) if i == 0 else (4 + (i - 1) % 2 * 125 + 61, 50 + (i - 1) // 2 * 24 + 11)
+
+
 TARGETS = [(x, y) for y in (24, 96, 167) for x in (24, 128, 231)]
 INFO_PAGES = ["i_console", "i_cpu", "i_fw", "i_wifi", "i_power", "i_clock", "i_storage", "i_nand", "i_slots",
               "i_regs", "i_soft"]
 
 
 class Script:
-    def __init__(self, basic, dsi_dsmode=False):
+    def __init__(self, basic, dsi_dsmode=False, unlocked=""):
         self.lines = []
-        # a DSi in DS mode lists NAND Health and Cameras too, dimmed: A says why they can't run
-        self.menu_names = BASIC_MENU if basic and not dsi_dsmode else FULL_MENU
+        # a DSi in DS mode shows NAND and Cameras too, dimmed: they say why they can't run
+        self.tests = [t for t in TESTS if not (t in ("nand", "cameras") and basic and not dsi_dsmode) and
+                      (t != "files" or "files" in unlocked)]
+        self.group = None  # the screen between the start screen and what runs: "tests", "reports" or "about"
         self.basic = basic
+        self.dpad = False  # True: the tiles are chosen with the + Control Pad, not tapped
+        self.at = {"home": 0, "tests": 0}  # the tile the cursor is on
 
     def add(self, *lines):
         self.lines.extend(lines)
@@ -163,7 +178,16 @@ class Script:
     def tap(self, x, y, n=3):
         return self.add(f"tap {x} {y} {n}")
 
+    def home(self):
+        """Back to the start screen, from the screen behind one of its tiles."""
+        if self.group:
+            self.add(f"until {TITLES[self.group]}", "press B 2")
+            self.group = None
+        return self
+
     def until(self, name, limit=None):
+        if name == "DS Medic":
+            self.home()
         if limit:
             self.add(f"limit {limit}")
         self.add(f"until {name}")
@@ -180,12 +204,38 @@ class Script:
             self.until("msg Basic Health Check").shot("basic_notice").press("A")
         return self.until("DS Medic").shot("main_menu")
 
+    def tile(self, screen, name):
+        """Opens a tile of the start screen ("home") or of All Tests ("tests")."""
+        names = HOME if screen == "home" else self.tests
+        i = names.index(name)
+        if self.dpad:
+            for _ in range((i - self.at[screen]) % len(names)):
+                self.press("RIGHT")
+            self.press("A")
+        else:
+            self.tap(*(home_tile(name) if screen == "home" else self.test_tile(name)))
+        self.at[screen] = i
+        return self
+
+    def test_tile(self, name):
+        """Where to tap in All Tests."""
+        i, rows = self.tests.index(name), (len(self.tests) + 2) // 3
+        h = min(158 // rows, 34)
+        return 4 + i % 3 * 83 + 40, 21 + i // 3 * h + (h - 2) // 2
+
     def menu(self, name):
-        idx = self.menu_names.index(name)
-        self.until("DS Medic")
-        for _ in range(3):
-            self.press("LEFT")
-        for _ in range(idx):
+        """Opens something, through the screen it is on."""
+        group = "tests" if name in self.tests else next((g for g in LISTS if name in LISTS[g]), None)
+        if group is None:
+            return self.until("DS Medic").tile("home", name)
+        if self.group != group:
+            self.until("DS Medic").tile("home", group)
+            self.group = group
+        self.until(TITLES[group])
+        if group == "tests":
+            return self.tile("tests", name)
+        self.press("LEFT")
+        for _ in range(LISTS[group].index(name)):
             self.press("DOWN")
         return self.press("A")
 
@@ -458,9 +508,8 @@ class Checker:
         found = any(re.search(r"^\d+_" + re.escape(name) + r"\.png$", s) for s in self.r.screens)
         return self.ok(found, f"screenshot {name}")
 
-    def shot_text(self, name, pattern, present=True, run=None):
-        """The text on the screens when shot `name` was taken (NNN_name.txt, lines joined).
-        run: the run to look in (default the last; c.r.first for the first start)."""
+    def shot_body(self, name, run=None):
+        """The pictures of shot `name`, and the text on them."""
         r = run or self.r
         shots = [s for s in r.screens if re.search(r"^\d+_" + re.escape(name) + r"\.png$", s)]
         body = ""
@@ -470,7 +519,13 @@ class Checker:
                 body += " ".join(re.sub(r"^\s*-?\d+,\s*-?\d+ ", "", line)
                                  for line in open(p, encoding="utf-8", errors="replace")
                                  if not line.startswith("[")) + "\n"
-        found = re.search(pattern, re.sub(r"\s+", " ", body), re.I) is not None
+        return shots, re.sub(r"\s+", " ", body)
+
+    def shot_text(self, name, pattern, present=True, run=None):
+        """The text on the screens when shot `name` was taken (NNN_name.txt, lines joined).
+        run: the run to look in (default the last; c.r.first for the first start)."""
+        shots, body = self.shot_body(name, run)
+        found = re.search(pattern, body, re.I) is not None
         return self.ok(bool(shots) and found == present,
                        f"shot {name} {'shows' if present else 'lacks'} /{pattern}/" + ("" if shots else " (no shot)"))
 
@@ -614,12 +669,13 @@ def check_privacy(c, masked=True):
           desc="DSi in DSi mode from TWiLight Menu++: Quick Health Check, report, System Info, Full Report")
 def _(s):
     s.boot().quick_check().save_report()
-    s.press("A").until("firmware").shot("result_firmware").press("B")  # open the first result
+    s.press("A").until("firmware").shot("result_firmware")             # open the first result
+    s.press("X").until("firmware").shot("result_again").press("B")     # and run its check again
     s.until("results").press("B")
-    s.until("DS Medic").press("DOWN").press("DOWN").press("DOWN").press("DOWN").shot("menu_nand")
+    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("menu_nand").press("B")
     s.sysinfo()
     s.full_report(exists="A")
-    s.simple("about", "msg About DS Medic", "about")
+    s.simple("about_app", "about", "about")
     return s.exit()
 
 
@@ -654,7 +710,9 @@ def _check(c):
         c.screen(n)
     c.shot_text("full_report_saved", r"Report saved")
     c.shot_text("full_report_saved", r"Running diagnostics", present=False)     # the checks are done
-    c.shot_text("menu_nand", r"NAND Health Reads the whole .* PASS 100/100 EXCELLENT DS Medic 5/")   # the score once
+    c.shot_text("result_firmware", r"Run again")
+    c.shot_text("result_again", r"checked again at 10:0\d:\d\d")
+    c.shot_text("menu_nand", r"NAND Health Reads the whole .* PASS 100/100 EXCELLENT All Tests")   # the score once
     c.shot_text("sysinfo_cpu", r"R: Firmware & User ")
     c.shot_text("sysinfo_wifi", r"L: Firmware & User ")
 
@@ -808,6 +866,7 @@ SCENARIOS[-1]["check"] = _check
 @scenario("twl_dsi_touch_dead", "twl", "dsi", card_twl, args=["--touch-dead", "96", "64", "160", "128"],
           desc="Digitizer with a dead 64x64 px area in the middle")
 def _(s):
+    s.dpad = True  # everything can be reached without the touch screen
     s.boot().menu("touch").until("Touch Screen")
     s.press("DOWN").press("DOWN").press("DOWN").press("A")  # Straight lines
     s.until("touch_hline").add("drag 16 96 240 96 40").press("A")
@@ -2217,9 +2276,10 @@ SCENARIOS[-1]["check"] = _check
           desc="Updated from 1.1.0: \"What's new\" once at the start, then the changelog from the menu")
 def _(s):
     s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
+    s.until("msg What goes online").shot("goes_online").press("A")
     s.until("DS Medic").menu("changelog")
     s.until("changelog").shot("changelog")
-    for _ in range(14):  # to the last page (paging stops there)
+    for _ in range(18):  # to the last page (paging stops there)
         s.press("RIGHT")
     s.shot("changelog_2").press("B")
     return s.exit()
@@ -2227,10 +2287,13 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"DS Medic has its own server now")
-    c.shot_text("whats_new", r"What's New / Changelog in the menu")
+    c.shot_text("whats_new", r"Fixed: Setup Check took 40 points off")
+    c.shot_text("whats_new", r"The full list: About > What's New / Changelog")
+    c.shot_text("goes_online", r"DS Medic has its own server now\. What you send goes to it encrypted")
+    c.shot_text("goes_online", r"An installed update is counted")
+    c.shot_text("goes_online", r"unlocked", present=False)     # opted out of diagnostics: it does not look for any
     c.shot_text("changelog", r"Version " + re.escape(VERSION) + r", this one")
-    c.shot_text("changelog", r"Fixed: after the first online action, the next ones could fail")
+    c.shot_text("changelog", r"Setup Check said that there was no card driver")
     c.shot_text("changelog_2", r"Version 1\.0\.0 \(December 2026\)")
     st = settings_of(c)
     c.ok("last_version=" + VERSION in st, f"settings.ini: last_version={VERSION}")
@@ -2246,15 +2309,18 @@ SCENARIOS[-1]["check"] = _check
           desc="Updated from 1.3.0, which had the server already: \"What's new\" says only what is new since then")
 def _(s):
     s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
+    s.until("msg What goes online").shot("goes_online").press("A")
     s.until("DS Medic")
     return s.exit()
 
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"Updates, tools and reports no longer fail on home networks with IPv6")
-    c.shot_text("whats_new", r"An installed update is counted: only its version and edition are sent")
-    c.shot_text("whats_new", r"What's New / Changelog in the menu")
+    c.shot_text("whats_new", r"The full list: About > What's New / Changelog")
+    c.shot_text("goes_online", r"looks for features unlocked for this console\. Settings > Unlocked features turns that off")
+    c.shot_text("goes_online", r"An installed update is counted: only its version and edition are sent")
+    c.shot_text("goes_online", r"own server", present=False)
+    c.ok("unlocked_features=on" in settings_of(c), "unlocked features: on, as diagnostics are")
     c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
 
 
@@ -2267,15 +2333,16 @@ SCENARIOS[-1]["check"] = _check
           desc="Updated from 1.3.1, on a DS Lite: \"What's new\" does not repeat what 1.3.1 said")
 def _(s):
     s.until("msg Basic Health Check").press("A")
-    s.until("msg What's new in " + VERSION).shot("whats_new").press("A").until("DS Medic")
+    s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
+    s.until("msg What goes online").shot("goes_online").press("A").until("DS Medic")
     return s.exit()
 
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"DS Medic tries again by itself")
-    c.shot_text("whats_new", r"What's New / Changelog in the menu")
-    c.shot_text("whats_new", r"is counted", present=False)
+    c.shot_text("whats_new", r"The full list: About > What's New / Changelog")
+    c.shot_text("goes_online", r"looks for features unlocked for this console")
+    c.shot_text("goes_online", r"is counted", present=False)
     c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
 
 
@@ -2291,6 +2358,7 @@ def _(s):
     s.until("msg Basic Health Check").press("A")
     s.until("ask Diagnostics").press("B")
     s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
+    s.until("msg What goes online").press("A")
     s.until("DS Medic").shot("main_menu")
     return s.exit()
 
@@ -2321,17 +2389,20 @@ SCENARIOS[-1]["check"] = _check
 
 # T1 ------------------------------------------------------------------------
 @scenario("twl_themes", "twl", "dsi", card_twl, args=("--snap-all",),
-          desc="Colours: the console's favourite colour (blue) from the first frame, then Settings > Colours to "
-               "pink and on to green; the next start is green from the first frame")
+          desc="Colours: the console's favourite colour (blue) from the first frame, then Settings > Colours: each "
+               "one is shown as the cursor goes over it, B goes back to the one before, A takes it; the next start "
+               "is green from the first frame")
 def _(s):
     s.boot()
     s.menu("settings").until("Settings")
-    for _ in range(4):
+    for _ in range(5):
         s.press("DOWN")
-    s.shot("colours_console").press("A").until("Settings").shot("colours_pink")
-    for _ in range(4):
-        s.press("A").until("Settings")
-    s.shot("colours_green").press("B")
+    s.shot("colours_console").press("A").until("Colours").shot("list")
+    s.press("DOWN").until("Colours").shot("colours_pink").press("B").until("Settings").shot("colours_kept")
+    s.press("A").until("Colours")
+    for _ in range(5):
+        s.press("DOWN")
+    s.press("A").until("Settings").shot("colours_green").press("B")
     return s.exit()
 
 
@@ -2352,8 +2423,10 @@ def _check(c):
     c.accent("splash", 218, run=first)
     c.accent("main_menu", 218, run=first)
     c.shot_text("colours_console", r"Colours: Console colour \(Blue\)", run=first)
+    c.shot_text("list", r"Aurora|Sunset", present=False, run=first)      # for testers
     c.accent("colours_pink", 331, run=first)
-    c.shot_text("colours_pink", r"Colours: Pink \(classic\)", run=first)
+    c.accent("colours_kept", 218, run=first)
+    c.shot_text("colours_kept", r"Colours: Console colour \(Blue\)", run=first)
     c.accent("colours_green", 135, run=first)
     c.shot_text("colours_green", r"Colours: Green", run=first)
     c.ok("theme=green" in settings_of(c), "settings.ini: theme=green")
@@ -2687,7 +2760,7 @@ def _(s):
     s.until("extra").shot("more_results").press("B")
     more_open(s, 1).until("extra").shot("results_item").press("B")
     s.until("More Tests").press("B")
-    s.until("DS Medic").shot("main_after")
+    s.until("All Tests").shot("main_after")
     return s.exit()
 
 
@@ -2983,7 +3056,7 @@ def _check(c):
     log = open(mtl).read() if os.path.exists(mtl) else ""
     c.ok("7 tool(s)" in log and "left out not-there: no file missing.nds" in log,
          "make_tools_list.py lists 7 tools and leaves out the one the server does not have")
-    c.shot_text("tools_intro", r"downloads the list of tools the DS Medic server offers")
+    c.shot_text("tools_intro", r"downloads the list of tools from its server.* Only the app's version and edition are sent")
     c.shot_text("tools_list", r"GodMode9i")
     c.shot_text("tools_list", r"96 KB\. Not on the card yet")
     c.shot_text("ask_install", r"GodMode9i 3\.6\.0")
@@ -3901,9 +3974,10 @@ def _(s):
 def _check(c):
     c.exit_ok()
     c.shot_text("consent", r"This app will collect basic diagnostic data to help improve our app")
-    c.shot_text("consent", r"Nothing is sent until you say so\. It then goes encrypted to the DS Medic server, which "
-                           r"deletes it after 180 days\. It is never shared or used against you")
-    c.shot_text("consent", r"You can change this any time in Settings\.")
+    c.shot_text("consent", r"It is never shared or used against you\.")
+    c.shot_text("consent", r"Nothing is sent until you say so\. It goes encrypted to the DS Medic server, which "
+                           r"deletes it after 180 days\.")
+    c.shot_text("consent", r"Online, it also looks for features unlocked for this console\. See Settings\.")
     c.shot_text("consent", r"Model, system version, serial number")
     c.shot_text("consent", r"Encrypted\. Deleted after 180 days")
     c.shot_text("send_confirm", r"go encrypted to the DS Medic server over your saved Wi-Fi")
@@ -3971,7 +4045,7 @@ def waiting_reports(profile, n):
                "go now; they are sent with the next one, all under the new device ID; the next start does not ask")
 def _(s):
     s.until("ask3 Diagnostics").shot("notice").press("A")
-    s.until("msg What's new in " + VERSION).press("A")
+    s.until("msg What's new in " + VERSION).press("A").until("msg What goes online").press("A")
     s.simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).shot("sent_all").press("A")
     return s.exit()
@@ -4014,7 +4088,7 @@ SCENARIOS[-1]["check"] = _check
 def _(s):
     s.until("msg Basic Health Check").press("A")
     s.until("ask3 Diagnostics").shot("notice").press("Y")
-    s.until("msg What's new in " + VERSION).press("A").until("DS Medic")
+    s.until("msg What's new in " + VERSION).press("A").until("msg What goes online").press("A").until("DS Medic")
     return s.exit()
 
 
@@ -4043,7 +4117,7 @@ SCENARIOS[-1]["check"] = _check
           desc="The same with nothing waiting: Opt out")
 def _(s):
     s.until("ask Diagnostics").shot("notice").press("B")
-    s.until("msg What's new in " + VERSION).press("A")
+    s.until("msg What's new in " + VERSION).press("A").until("msg What goes online").press("A")
     s.simple("firmware", "firmware")  # no "Upload info?"
     return s.exit()
 
@@ -4519,7 +4593,10 @@ def _(s):
     s.add("charger on").wait(70).shot("menu_charging")
     s.press("DOWN").until("DS Medic").press("UP").until("DS Medic").shot("menu_drawn_again")
     s.add("charger off").wait(70).shot("menu_unplugged")
-    s.menu("about").until("msg About DS Medic").shot("msg_start").wait(3700).shot("msg_later").press("A")
+    s.menu("settings").until("Settings").press("DOWN").press("DOWN").press("DOWN").press("A").until("Diagnostics")
+    s.press("DOWN").press("DOWN").press("DOWN").press("DOWN").press("A").until("ask Delete my data")
+    s.shot("msg_start").wait(3700).shot("msg_later").press("B").until("Diagnostics").press("B").until("Settings")
+    s.press("B")
     s.menu("exit").until("ask Exit").shot("ask_start").wait(3700).shot("ask_later").press("B")
     return s.exit()
 
@@ -4618,8 +4695,8 @@ SCENARIOS[-1]["check"] = _check
 def _(s):
     s.boot().menu("storage").until("storage", 200000).shot("storage_first").press("X").until("work").press("B")
     s.until("storage", 200000).shot("storage_stopped").press("B")
-    s.menu("speed").until("work").press("B").until("DS Medic", 200000).shot("menu_speed")   # straight back to the menu
-    s.menu("memory").until("work").press("B").until("DS Medic", 200000)
+    s.menu("speed").until("work").press("B").until("All Tests", 200000).shot("menu_speed")   # straight back to it
+    s.menu("memory").until("work").press("B").until("All Tests", 200000)
     s.sysinfo()
     return s.exit()
 
@@ -4636,6 +4713,58 @@ def _check(c):
     c.sec_text("CPU & Memory", r"Last RAM test", present=False)
     c.shot_text("sysinfo_storage", r"Run Storage / SD Card for partition")
     c.file("DSMedic/speedtest.tmp", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# F4d -----------------------------------------------------------------------
+def _no_backup(ctx):
+    os.remove(os.path.join(ctx["card"], "nand.bin"))
+
+
+@scenario("twl_setup_ak2i_inserted", "twl", "dsi", card_twl, prep=_no_backup,
+          args=["--dldi", "Acekard AK2 (v2)", "RPGS", "0x23"],
+          desc="Reported from a real DSi: Setup Check stuck at 55. DS Medic runs from the DSi's own SD card, so "
+               "neither the empty card driver nor the one of an inserted AK2i costs points; Run again shows that it "
+               "ran, and that the backup made meanwhile is seen")
+def _(s):
+    s.boot().menu("setup").until("setup").shot("setup").press("X").until("setup").shot("again")
+    s.wait(120).tap(156, 155).until("setup").shot("later").press("B")
+    s.menu("slots").until("slots").shot("slots").press("B")
+    s.sysinfo()
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.status("setup", "WARN", min_score=95, max_score=95)     # only the backup is missing
+    c.shot_text("setup", r"Flashcart not used \(DS Medic runs from the console's own SD card\)")
+    c.shot_text("setup", r"took|No card driver", present=False)
+    c.shot_text("again", r"checked again at 10:0\d:\d\d")
+    later = [re.search(r"checked again at ([\d:]+)", c.shot_body(n)[1]) for n in ("again", "later")]
+    c.ok(all(later) and later[0].group(1) != later[1].group(1), "the time changes each time")
+    c.sec_text("Storage", r"Flashcart \.+ not used")
+    c.sec_text("Storage", r"DLDI driver \.+ Acekard AK2")
+    c.text(r"No card driver", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@scenario("pico_dslite_no_driver", "pico", "dslite", card_pico, basic=True, args=["--dldi", "Default (No interface)", "DLDI", "0"],
+          desc="A flashcart that gave DS Medic no driver: there is no card then, and Setup Check says why and what "
+               "to do")
+def _(s):
+    s.until("msg Basic Health Check").press("A").consent("B")     # nothing to keep the answer on: it asks each time
+    s.until("DS Medic").menu("setup").until("setup").shot("setup").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.status("setup", "FAIL", min_score=60, max_score=60)
+    c.shot_text("setup", r"No card driver in DS Medic .*Start DS Medic from your card's menu")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -4782,7 +4911,7 @@ def _check(c):
     c.exit_ok()
     c.shot_text("unplug_wait", r"Waiting for the charger to be unplugged")
     c.shot_text("unplug_wait", r"B: stop")
-    c.shot_text("stopped", r"DS Medic 4/")                 # back in the menu, no verdict
+    c.shot_text("stopped", r"Battery Health Test .* DS Medic " + re.escape(VERSION))    # back in the menu, no verdict
     c.shot_text("bh_verdict", r"Battery health")
     c.text(r"charger was not|did not see the charger|charger is not seen", present=False)
 
@@ -5130,6 +5259,615 @@ def seed_card(root, seed):
 # PNG recompression (the simulator writes uncompressed PNGs)
 
 
+# ---------------------------------------------------------------------------
+# unlocked features: what the DS Medic server lets single consoles use before
+# everybody else. DS Medic asks when it is online anyway; a feature is gone
+# after the first answer that does not name it any more.
+
+SETTINGS_ASKS = (f"diagnostics=on\r\nask_after_tests=off\r\nlast_version={VERSION}\r\ntold_server=yes\r\n"
+                 f"unlocked_features=on\r\ndevice_secret={SECRET}\r\n")
+SETTINGS_TESTER = SETTINGS_ASKS + "tester=yes\r\nunlocked=updates history files theme\r\n"
+ALL_UNLOCKED = "updates history files theme"
+SERIAL = "TW1234567890"  # of the test NAND
+
+
+def hellos(c, n, run=None):
+    """The questions about unlocked features: [{name: value}], in order. Checks that there were n, that each was
+    encrypted, and that they say who the console is without its serial number."""
+    run_dir = (run or c.r).dir
+    names = sorted((x for x in os.listdir(run_dir) if re.match(r"hello_\d+\.txt$", x)),
+                   key=lambda x: int(re.findall(r"\d+", x)[0])) if os.path.isdir(run_dir) else []
+    out = []
+    for i, name in enumerate(names):
+        raw = open(os.path.join(run_dir, name), "rb").read()
+        head, _, body = raw.partition(b"\r\n\r\n")
+        p = os.path.join(run_dir, name[:-4] + ".bin")
+        box = open(p, "rb").read() if os.path.exists(p) else b""
+        op, _, text = body.partition(b"\n")
+        c.ok(op == b"hello" and head.startswith(b"POST /box HTTP/1.1\r\n"), f"question {i + 1}: POST /box, op hello")
+        shown = [body[k:k + 6] for k in range(0, len(body) - 5) if body[k:k + 6] in box]
+        c.ok(box[:4] == b"DSM1" and not shown, f"question {i + 1}: sealed, nothing of it can be read ({shown[:3]})")
+        c.ok(SERIAL.encode() not in raw, f"question {i + 1}: a code made from the serial number, not the number")
+        out.append(dict(line.split(" = ", 1) for line in text.decode().splitlines() if " = " in line))
+    c.ok(len(out) == n, f"{len(out)} question(s) about unlocked features == {n}")
+    return out
+
+
+def serial_code(serial):
+    import hashlib
+    return hashlib.sha512(b"DSMedic serial v1" + serial.encode()).hexdigest()[:32]
+
+
+def to_unlock(s):
+    """Settings > Unlocked features."""
+    s.menu("settings").until("Settings").press("LEFT")
+    for _ in range(4):
+        s.press("DOWN")
+    return s.press("A").until("Unlocked features")
+
+
+def check_now(s):
+    """To "Check now" there, and A."""
+    return to_unlock(s).press("DOWN").press("A")
+
+
+# N1 ------------------------------------------------------------------------
+@scenario("twl_unlock_check_now", "twl", "dsi", card_twl, settings=SETTINGS_ASKS,
+          args=BUILTIN + ["--unlock", ALL_UNLOCKED, "--says", "12|Thank you for testing|Shown once.\\nReally."],
+          desc="Settings > Unlocked features > Check now: the server has unlocked all of them for this console; "
+               "DS Medic says which and where they are, shows the message once, and has them from then on, also "
+               "after the next start without a connection")
+def _(s):
+    s.boot().menu("reports").until("Reports").shot("reports_before").press("B")
+    s.menu("setup").until("setup").press("B").until("All Tests").shot("tests_before")
+    check_now(s).until("msg Features unlocked", 20000).shot("come").press("A")
+    s.until("msg Thank you for testing").shot("message").press("A").until("Unlocked features").shot("list")
+    s.press("A").until("msg Checked", 20000).shot("same").press("A").until("Unlocked features").press("B")
+    s.until("Settings").press("B")
+    s.until("DS Medic").tile("home", "reports").until("Reports").shot("reports_after").press("B")
+    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests_after").press("B")
+    return s.exit()
+
+
+def _second(s):
+    s.boot().tile("home", "tests").until("All Tests").shot("tests_later").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    first = c.r.first
+    c.shot_text("reports_before", r"Health History", present=False, run=first)
+    c.shot_text("tests_before", r"\bFiles\b.* beta\b", present=False, run=first)
+    for what in (r"Test versions, in Check for Updates", r"Health History, in Reports", r"File Check, in All Tests",
+                 r"Tester colours, in Settings > Colours", r"You can turn them off in Settings"):
+        c.shot_text("come", what, run=first)
+    c.shot_text("message", r"A message from the makers of DS Medic .*Shown once\. Really\.", run=first)
+    c.shot_text("same", r"Nothing has changed since the last time", run=first)
+    c.shot_text("reports_after", r"Health History \(beta\)", run=first)
+    c.shot_text("tests_after", r"\bFiles\b.* beta\b", run=first)
+    q = hellos(c, 2, run=first)
+    for h in q:
+        c.ok(h.get("version") == VERSION and h.get("edition") == "twl", "it says the version and the edition")
+        c.ok(re.fullmatch(r"[0-9a-f]{64}", h.get("token", "")) is not None, "its token")
+        c.ok(h.get("serial") == serial_code(SERIAL), "and the code of its serial number, as the server makes it")
+        c.ok(sorted(h) == ["edition", "serial", "token", "version"], f"and nothing else ({sorted(h)})")
+    c.wifi(["on", "hello", "off", "on", "hello", "off"], run=first)
+    sealed(c, run=first, want=[])
+    c.shot_text("tests_later", r"\bFiles\b.* beta\b")
+    hellos(c, 0)      # nothing was online in the second start
+    c.wifi([])
+    st = settings_of(c)
+    c.ok("tester=yes" in st and "unlocked=updates history files theme" in st and "last_message=12" in st,
+         "settings.ini: tester, the features and the message that was shown")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N2 ------------------------------------------------------------------------
+@scenario("twl_unlock_along", "twl", "dsi", card_twl, settings=None, args=BUILTIN + ["--unlock", "history"],
+          desc="First start, OK, one test, Upload: the question goes along in the same connection, right after the "
+               "report, and what came is said after the report's result")
+def _(s):
+    s.consent("A").until("DS Medic").simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).press("A").until("msg Features unlocked").shot("come").press("A")
+    s.menu("history").until("msg Health History").shot("empty").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("come", r"Health History, in Reports")
+    c.shot_text("come", r"File Check|Tester colours|Test versions", present=False)
+    sealed(c, want=["upload"])
+    q = hellos(c, 1)
+    c.ok(q and q[0].get("serial") == serial_code(SERIAL), "the code of its serial number")
+    c.wifi(["on", "upload", "hello", "off"])
+    st = settings_of(c)
+    c.ok("unlocked_features=on" in st and "unlocked=history\r" in st.replace("\n", "\r"), "settings.ini: on, history")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N3 ------------------------------------------------------------------------
+@scenario("twl_unlock_revoked", "twl", "dsi", card_twl, settings=SETTINGS_TESTER + "theme=sunset\r\n",
+          args=BUILTIN + ["--unlock", "none", "--tools", "{out}/server"], prep=update_server(SELF_DSI, version=VERSION),
+          desc="Taken back on the server: at the next check (here Check for Updates) they are gone from the menus "
+               "and the colours are the console's again; the next start does not have them either")
+def _(s):
+    s.boot().tile("home", "tests").until("All Tests").shot("tests_before").press("B")
+    check_update(s).until("msg Up to date", 20000).press("A")
+    s.until("msg Unlocked features").shot("gone").press("A")
+    s.until("DS Medic").shot("home_after").tile("home", "tests").until("All Tests").shot("tests_after").press("B")
+    s.tile("home", "reports").until("Reports").shot("reports_after").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["unlocked"] = "files"
+
+
+def _second(s):
+    s.boot().tile("home", "tests").until("All Tests").shot("tests_later").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    first = c.r.first
+    c.accent("main_menu", 28, run=first)                       # sunset, a colour for testers
+    c.shot_text("tests_before", r"\bFiles\b.* beta\b", run=first)
+    for what in (r"Not unlocked for this console any more", r"Test versions", r"Health History", r"File Check",
+                 r"Tester colours", r"Files that they made stay on the card"):
+        c.shot_text("gone", what, run=first)
+    c.shot_text("tests_after", r"\bFiles\b.* beta\b", present=False, run=first)
+    c.shot_text("reports_after", r"Health History", present=False, run=first)
+    c.accent("home_after", 218, run=first)
+    c.wifi(["on", "get update.txt", "hello", "off"], run=first)
+    hellos(c, 1, run=first)
+    c.shot_text("tests_later", r"\bFiles\b.* beta\b", present=False)
+    c.accent("main_menu", 218)
+    st = settings_of(c)
+    c.ok("tester=no" in st and re.search(r"^unlocked=\s*$", st, re.M), "settings.ini: no tester, nothing unlocked")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N4 ------------------------------------------------------------------------
+@scenario("twl_unlock_off", "twl", "dsi", card_twl, settings=SETTINGS_TESTER.replace("ask_after_tests=off",
+                                                                                     "ask_after_tests=on"),
+          args=BUILTIN + ["--unlock", ALL_UNLOCKED],
+          desc="The setting: off, and the features are gone at once, nothing is asked while something else is sent, "
+               "and Check now is dimmed; on again, and they are back")
+def _(s):
+    to_unlock(s.boot()).shot("on").press("A").until("Unlocked features").shot("off")
+    s.press("DOWN").press("A").until("msg Check now").shot("dimmed").press("A").until("Unlocked features").press("B")
+    s.until("Settings").press("B")
+    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests_off").press("B")
+    s.tests.remove("files")
+    s.simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).press("A")
+    s.tests.append("files")
+    to_unlock(s).press("UP").press("A").until("Unlocked features").shot("on_again").press("B")
+    s.until("Settings").press("B")
+    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests_on").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["unlocked"] = "files"
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("on", r"Test versions .*Unlocked features: ON")
+    c.shot_text("off", r"Off: nothing is asked or shown.*Unlocked features: OFF")
+    c.shot_text("dimmed", r"Turn Unlocked features on first")
+    c.shot_text("tests_off", r"\bFiles\b.* beta\b", present=False)
+    c.shot_text("on_again", r"Test versions .*Unlocked features: ON")
+    c.shot_text("tests_on", r"\bFiles\b.* beta\b")
+    sealed(c, want=["upload"])
+    hellos(c, 0)
+    c.wifi(["on", "upload", "off"])
+    c.ok("unlocked_features=on" in settings_of(c), "settings.ini: on again")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N5 ------------------------------------------------------------------------
+@scenario("twl_unlock_opted_out", "twl", "dsi", card_twl, settings=None, args=BUILTIN + ["--unlock", ALL_UNLOCKED],
+          desc="Whoever opts out of diagnostics at the first start is not asked about on the server either; it can "
+               "be turned on on its own")
+def _(s):
+    s.consent("B")
+    to_unlock(s.until("DS Medic")).shot("off").press("A").until("Unlocked features").shot("on").press("DOWN")
+    s.press("A").until("msg Features unlocked", 20000).press("A").until("Unlocked features").press("B")
+    s.until("Settings").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("off", r"Unlocked features: OFF")
+    c.shot_text("on", r"Unlocked features: ON")
+    hellos(c, 1)
+    sealed(c, want=[])
+    st = settings_of(c)
+    c.ok("diagnostics=off" in st and "unlocked_features=on" in st, "settings.ini: diagnostics off, the other on")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N6 ------------------------------------------------------------------------
+@scenario("twl_unlock_old_server", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, args=BUILTIN + ["--unlock", ""],
+          desc="A server that does not know the question: Check now says so, and everything stays as it was")
+def _(s):
+    check_now(s.boot()).until("msg Not checked", 20000).shot("not_checked").press("A").until("Unlocked features")
+    s.press("B").until("Settings").press("B")
+    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["unlocked"] = "files"
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("not_checked", r"This server does not unlock features\. What is unlocked stays as it was")
+    c.shot_text("tests", r"\bFiles\b.* beta\b")
+    c.ok("unlocked=updates history files theme" in settings_of(c), "settings.ini: as before")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N7 ------------------------------------------------------------------------
+@scenario("twl_unlock_no_answer", "twl", "dsi", card_twl,
+          settings=SETTINGS_TESTER.replace("ask_after_tests=off", "ask_after_tests=on"),
+          args=BUILTIN + ["--unlock", "none", "--hello-trouble", "silent"],
+          desc="The report arrives, and then the server is silent: the report counts as sent, nobody hears of the "
+               "question, and what is unlocked stays")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 40000).shot("sent").press("A")
+    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["unlocked"] = "files"
+
+
+def _check(c):
+    c.exit_ok()
+    sealed(c, want=["upload"])
+    hellos(c, 1)
+    c.shot_text("sent", r"unlocked|did not answer", present=False)
+    c.shot_text("tests", r"\bFiles\b.* beta\b")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N8 ------------------------------------------------------------------------
+@scenario("pico_dslite_unlock", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_ASKS,
+          args=BUILTIN + ["--unlock", "files"],
+          desc="A DS Lite: no program can read its serial number, so it goes by its DS Medic ID, and DS Medic says so")
+def _(s):
+    to_unlock(s.boot()).press("DOWN").press("DOWN").press("A").until("ask Serial number and ID").shot("who")
+    s.press("A").wait(5).shot("qr").press("B").until("Unlocked features").press("UP").press("A")
+    s.until("msg Features unlocked", 20000).shot("come").press("A").until("Unlocked features").press("B")
+    s.until("Settings").press("B")
+    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("who", r"DS Medic ID: [0-9A-F]{4}(-[0-9A-F]{4}){3} .*on the label only")
+    c.shot_text("who", r"Serial number: ", present=False)
+    c.shot_text("come", r"File Check, in All Tests")
+    c.shot_text("tests", r"\bFiles\b.* beta\b")
+    q = hellos(c, 1)
+    c.ok(q and sorted(q[0]) == ["edition", "token", "version"] and q[0]["edition"] == "flashcart",
+         "no serial number, and the flashcart edition")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N9 ------------------------------------------------------------------------
+@scenario("twl_unlock_message", "twl", "dsi", card_twl,
+          settings=SETTINGS_ASKS.replace("ask_after_tests=off", "ask_after_tests=on"),
+          args=BUILTIN + ["--unlock", "none", "--says", "12|Hello|One."],
+          args2=BUILTIN + ["--unlock", "none", "--says", "12|Hello|One."],
+          desc="A message from the admin page is shown once, also after the next start; the next one has a higher "
+               "number, and is shown")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).press("A").until("msg Hello").shot("first").press("A")
+    s.simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).press("A").until("All Tests").shot("quiet")
+    return s.exit()
+
+
+def _second(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).press("A").until("All Tests").shot("quiet")
+    s.add("says 13|News|Two.")
+    s.menu("firmware").until("firmware").press("B").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).press("A").until("msg News").shot("second").press("A")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    first = c.r.first
+    c.shot_text("first", r"One\.", run=first)
+    c.shot_text("quiet", r"Hello", present=False, run=first)
+    c.shot_text("quiet", r"Hello", present=False)
+    c.shot_text("second", r"News Two\.")
+    hellos(c, 2, run=first)
+    hellos(c, 2)
+    c.ok("last_message=13" in settings_of(c), "settings.ini: the newest message that was shown")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N10 -----------------------------------------------------------------------
+def test_version_server(ctx):
+    """The server has this version for everyone, and a test version for testers."""
+    update_server(SELF_DSI, version=VERSION)(ctx)
+    p = os.path.join(ctx["out"], "server", "update.txt")
+    text = open(p, encoding="utf-8").read()
+    put(ctx["out"], "server/update_test.txt",
+        text.replace(f"version = {VERSION}", f"version = {NEW_VERSION}").replace("\ndate =", "\ntest = yes\ndate =")
+        .encode())
+
+
+@scenario("twl_test_version", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, prep=test_version_server,
+          args=BUILTIN + ["--unlock", "updates", "--tools", "{out}/server"],
+          desc="A tester's Check for Updates offers the test version, says that it is one, and installs it; the "
+               "server is told the edition and version, as for every update")
+def _(s):
+    s.boot()
+    check_update(s).until("ask3 Test version available", 20000).shot("offer").press("A")
+    s.until("msg Updated", 20000).shot("updated").press("A").until("msg Unlocked features").press("A")
+    return s.exit()
+
+
+SCENARIOS[-1]["unlocked"] = "files"
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("offer", r"DS Medic 9\.9\.0 is a test version, only for testers so far\. You have " + re.escape(VERSION))
+    c.shot_text("updated", r"is installed at /_nds/DSMedic\.nds and checked")
+    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is the test version")
+    c.ok(card_bytes(c, SELF_DSI + ".bak") == OLD_SELF, "the old copy is kept as DSMedic.nds.bak")
+    log = install_log(c)
+    c.ok(re.search(r"dsmedic 9\.9\.0 -> /_nds/DSMedic\.nds: installed", log), "install_log.txt: installed")
+    c.ok("dsmedic 9.9.0 -> test version: only for testers so far" in log, "install_log.txt: a test version")
+    req = sealed(c, want=["get update.txt", "GET /update/DSMedic_TWL.nds", "updated"])
+    c.ok(req and b"token = " in req[0][1] and serial_code(SERIAL).encode() in req[0][1] and
+         SERIAL.encode() not in req[0][1], "the question for the list says who asks, with the code of the number")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N11 -----------------------------------------------------------------------
+def _is_test_version(ctx):
+    update_server(SELF_DSI, version="1.0.9")(ctx)
+    put(ctx["card"], "DSMedic/install_log.txt",
+        f"2026-12-22 10:00  dsmedic {VERSION} -> /_nds/DSMedic.nds: installed\r\n"
+        f"2026-12-22 10:00  dsmedic {VERSION} -> download counter: told\r\n"
+        f"2026-12-22 10:00  dsmedic {VERSION} -> test version: only for testers so far\r\n".encode())
+
+
+@scenario("twl_test_version_back", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, prep=_is_test_version,
+          args=BUILTIN + ["--unlock", "none", "--tools", "{out}/server"],
+          desc="This copy is a test version that was taken back: Check for Updates puts the newest one for everyone "
+               "back, and that does not count as an update")
+def _(s):
+    s.boot()
+    check_update(s).until("ask3 Test version", 20000).shot("offer").press("A")
+    s.until("msg Updated", 20000).shot("back").press("A").until("msg Unlocked features").press("A")
+    return s.exit()
+
+
+SCENARIOS[-1]["unlocked"] = "files"
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("offer", r"You have DS Medic " + re.escape(VERSION) + r", a test version\. The newest one for "
+                         r"everyone is 1\.0\.9")
+    c.shot_text("offer", r"A: Go back")
+    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is the one for everyone")
+    c.ok(card_bytes(c, SELF_DSI + ".bak") == OLD_SELF, "the test version is kept as DSMedic.nds.bak")
+    c.ok(re.search(r"dsmedic 1\.0\.9 -> /_nds/DSMedic\.nds: put back", install_log(c)), "install_log.txt: put back")
+    sealed(c, want=["get update.txt", "GET /update/DSMedic_TWL.nds"])      # not counted
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N12 -----------------------------------------------------------------------
+@scenario("twl_history", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, args=["--battery", "0x05"],
+          prep=lambda ctx: put(ctx["card"], "DSMedic/history.csv",
+                               b"date,check,score,parts\r\n"
+                               b"2026-11-02 09:30,Quick,99,nand=100 power=100\r\n"
+                               b"edited by hand, broken\r\n"
+                               b"2026-12-01 18:15,Full,71,nand=40 power=100 battery=3\r\n"),
+          desc="Health History: a stopped check adds nothing, a complete one adds its scores; the graph, one entry "
+               "with the check before it, and deleting it all")
+def _(s):
+    s.boot().menu("history").until("Health History").shot("before").press("B")
+    s.menu("quick").until("work").press("B").until("results", 200000).shot("stopped").press("B")
+    s.menu("history").until("Health History").shot("not_stopped").press("B")
+    s.quick_check().press("B")
+    s.menu("history").until("Health History").shot("after").press("A").until("history").shot("entry").press("B")
+    s.until("Health History").press("DOWN").shot("older").press("Y").until("ask Delete the history").press("B")
+    s.until("Health History").press("Y").until("ask Delete the history").shot("sure").press("A")
+    s.until("msg Health History").shot("empty").press("A")
+    return s.exit()
+
+
+SCENARIOS[-1]["unlocked"] = "files"
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("before", r"2 checks .*2026-12-01 18:15 +Full +71.*2026-11-02 09:30 +Quick +99")
+    c.shot_text("not_stopped", r"2 checks")
+    c.shot_text("after", r"3 checks .*2026-12-20 10:0\d +Quick")
+    c.shot_text("entry", r"Each part \S+ NAND Health: 100 \(it was 40 before\)")
+    c.shot_text("empty", r"There is nothing here yet")
+    c.file("DSMedic/history.csv", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N13 -----------------------------------------------------------------------
+def _files_to_check(ctx):
+    whole = nds_image("DSMEDICNEW", "DSMN", 0x02, 0x20000)
+    put(ctx["card"], "whole.nds", whole)
+    put(ctx["card"], "copy/whole.nds", whole)
+    put(ctx["card"], "copy/cut.nds", whole[:0x15000])
+    put(ctx["card"], "notes.txt", b"hello\n")
+
+
+@scenario("twl_file_check", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, prep=_files_to_check,
+          desc="File Check: the checksums of a file, the same as on a PC; the same file in another folder is "
+               "recognised, one that was cut off too; B goes one folder up, to where the cursor was")
+def _(s):
+    s.boot().menu("files").until("File Check").shot("root").press("DOWN")
+    s.press("A").until("File Check").shot("folder").press("A").until("file").shot("cut").press("B")
+    s.until("File Check").press("DOWN").press("A").until("file").shot("copy").press("B")
+    s.until("File Check").press("B").until("File Check").shot("up")
+    for _ in range(5):  # past the other folders, BOOT.NDS and nand.bin
+        s.press("DOWN")
+    s.shot("notes_chosen").press("A").until("file").shot("notes").press("Y").wait(5).shot("qr").press("B")
+    s.until("file").press("B").until("File Check").press("DOWN").press("A").until("file").shot("whole").press("B")
+    s.until("File Check").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["unlocked"] = "files"
+
+
+def _check(c):
+    c.exit_ok()
+    import hashlib
+    whole = nds_image("DSMEDICNEW", "DSMN", 0x02, 0x20000)
+    c.shot_text("cut", r"Name\S* cut\.nds")
+    c.shot_text("cut", r"Cut off: 45,056 bytes are missing at the end")
+    c.shot_text("cut", r"Nothing is missing", present=False)
+    c.shot_text("copy", r"Nothing is missing at the end")
+    c.shot_text("whole", r"The same, byte for byte, as /copy/whole\.nds, which you checked before")
+    c.shot_text("notes", r"Size\S* 6 bytes")
+    sha1 = hashlib.sha1(b"hello\n").hexdigest()
+    c.shot_text("notes", sha1[:20] + " " + sha1[20:])
+    c.shot_text("notes", "%08x" % (zlib.crc32(b"hello\n") & 0xFFFFFFFF))
+    qr = decode_qr(c, "qr")
+    if qr is not None:
+        c.ok(hashlib.sha256(b"hello\n").hexdigest() in qr, "the QR code holds the SHA-256")
+    c.shot_text("up", r"copy A: open this folder .* 2/8 ")
+    c.ok(len(whole) == 0x20000, "the test file is whole")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N14 -----------------------------------------------------------------------
+@scenario("twl_tester_colours", "twl", "dsi", card_twl, settings=SETTINGS_TESTER,
+          desc="The two tester colours are at the end of the list of colours; the next start has the one chosen from "
+               "the first frame")
+def _(s):
+    s.boot().menu("settings").until("Settings")
+    for _ in range(5):
+        s.press("DOWN")
+    s.press("A").until("Colours").press("UP").until("Colours").shot("last").press("UP").until("Colours").shot("aurora")
+    s.press("A").until("Settings").shot("chosen").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["unlocked"] = "files"
+
+
+def _second(s):
+    s.until("splash").shot("splash")
+    s.boot()
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("last", r"Aurora Sunset|Sunset", run=c.r.first)
+    c.accent("last", 28, run=c.r.first)
+    c.accent("aurora", 318, run=c.r.first)
+    c.shot_text("chosen", r"Colours: Aurora", run=c.r.first)
+    c.accent("splash", 318)
+    c.accent("main_menu", 318)
+    c.ok("theme=aurora" in settings_of(c), "settings.ini: theme=aurora")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N15 -----------------------------------------------------------------------
+@scenario("twl_menus_dpad", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, args=BUILTIN,
+          desc="Every tile and every menu line once with the + Control Pad: the names and descriptions fit")
+def _(s):
+    s.boot()
+    for i in range(len(HOME)):
+        s.press("RIGHT").shot(f"home_{i}")
+    s.press("DOWN").shot("home_down").press("UP").shot("home_up").press("UP").shot("home_wrap").press("DOWN")
+    s.shot("home_back").tile("home", "tests").until("All Tests")
+    for i in range(len(s.tests)):
+        s.shot(f"tests_{i}").press("RIGHT")
+    s.shot("tests_wrap").press("B")
+    for group, tile in (("Reports", "reports"), ("About", "about"), ("Settings", "settings")):
+        s.until("DS Medic").tile("home", tile).until(group)
+        for i in range(8):
+            s.shot(f"{tile}_{i}").press("DOWN")
+        s.press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["unlocked"] = "files"
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("home_0", r"Battery Health Test A guided")
+    c.shot_text("home_10", r"Quick Health Check Checks the whole console")      # once around
+    c.shot_text("home_down", r"Battery Health Test A guided")
+    c.shot_text("home_up", r"Quick Health Check Checks the whole console")
+    c.shot_text("home_wrap", r"Exit Back to the loader")
+    c.shot_text("tests_wrap", r"NAND Health Reads the whole")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
 def recompress_png(path):
     data = open(path, "rb").read()
     if data[:8] != b"\x89PNG\r\n\x1a\n":
@@ -5199,7 +5937,7 @@ def run_one(sc, bindir, outroot):
 
     def sim(run_out, script_fn, args):
         os.makedirs(run_out, exist_ok=True)
-        script = script_fn(Script(sc["basic"], sc["profile"] == "dsi-dsmode"))
+        script = script_fn(Script(sc["basic"], sc["profile"] == "dsi-dsmode", sc.get("unlocked", "")))
         with open(os.path.join(run_out, "script.txt"), "w") as f:
             f.write(script.text())
         cmd = [exe, "--profile", sc["profile"], "--out", run_out, "--root", card, "--script",

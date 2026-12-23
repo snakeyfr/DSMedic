@@ -383,7 +383,7 @@ void plat_hwinfo(dm_hwinfo *hw)
     dm_strlcpy(hw->argv0, g_argv0, sizeof(hw->argv0));
     dm_dldi_info d;
     plat_dldi(&d);
-    hw->dldi_present = d.present;
+    hw->dldi_present = dm_dldi_patched(&d);
     dm_strlcpy(hw->dldi_name, d.name, sizeof(hw->dldi_name));
     memcpy(hw->dldi_iotype, d.io_type, 5);
     hw->dldi_features = d.features;
@@ -770,8 +770,7 @@ void plat_dldi(dm_dldi_info *d)
     d->driver_size_log2 = io->driverSize;
     d->alloc_size_log2 = io->allocatedSize;
     d->features = (uint32_t)io->ioInterface.features;
-    // The default BlocksDS stub (no driver patched in) is not a device.
-    d->present = !(strstr(d->name, "Default") && t == 0);
+    d->present = true;
 }
 
 bool plat_slot2_present(void)

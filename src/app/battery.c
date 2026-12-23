@@ -300,7 +300,7 @@ void power_menu(void)
               false, NULL },
             { "Battery runtime test", desc, -1, false, NULL },
             { "Power LED test", "Blinks the power LED so you can check it works.", -1, false, NULL },
-            { "Battery Health Test", "The guided battery check with a verdict (also in the main menu).", -1, false,
+            { "Battery Health Test", "The guided battery check with a verdict (also on the start screen).", -1, false,
               NULL },
         };
         int c = menu_pick("Battery & Power", items, (int)DM_ARRAY_LEN(items), &sel, NULL);

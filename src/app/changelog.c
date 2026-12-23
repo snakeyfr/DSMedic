@@ -13,6 +13,27 @@ typedef struct
     const char *const *items;
 } cl_version;
 
+static const char *const k_v133[] = {
+    "Fixed: on a DSi that runs DS Medic from its own SD card, Setup Check said that there was no card driver, and "
+    "took 40 points off. It took DS Medic's own empty driver for the one of a flashcart.",
+    "Run again works in the results of a health check too, and says when a check ran again, also when the result is "
+    "the same as before.",
+    "A new start screen with icons to tap or to choose with the + Control Pad. Every test on its own is behind "
+    "All Tests, and everything you can save, send or share is behind Reports.",
+    "The start screen shows which parts of the console have been checked, and how each one did.",
+    "Unlocked features: whoever runs the DS Medic server can let a console try new things before everybody else. "
+    "While DS Medic is online anyway, it asks if some are unlocked for this one. If they are taken back, they go "
+    "away at the next check.",
+    "Settings > Unlocked features turns all of that off, checks at once, and shows this console's serial number "
+    "and its DS Medic ID, to become a tester.",
+    "New to try for testers: test versions in Check for Updates, Health History (the scores over time, as a graph), "
+    "File Check (checksums of a file, and whether it was cut off) and two more colours.",
+    "Settings > Colours has a list now, and shows each colour as you go through it.",
+    "About says how DS Medic was made: some of it with AI, all of it tested. It also opens the website and the "
+    "GitHub page on your phone.",
+    NULL,
+};
+
 static const char *const k_v132[] = {
     "Fixed: after the first online action, the next ones could fail with \"The DS Medic server did not answer\". "
     "Check for Updates found a new version, for example, but Update could not get it. This happened on home networks "
@@ -130,6 +151,7 @@ static const char *const k_v100[] = {
 };
 
 static const cl_version k_versions[] = {
+    { "1.3.3", "December 2026", k_v133 },
     { "1.3.2", "December 2026", k_v132 },
     { "1.3.1", "December 2026", k_v131 },
     { "1.3.0", "December 2026", k_v130 },
@@ -177,31 +199,35 @@ static bool used_before(void)
     return false;
 }
 
-#define ONLINE_FIXED \
-    G_BULLET " Updates, tools and reports no longer fail on home networks with IPv6.\n" G_BULLET \
-             " A rare crash while online is fixed.\n" G_BULLET \
-             " If the connection hiccups, DS Medic tries again by itself.\n" G_BULLET \
-             " Messages say what went wrong online.\n"
-
 void whats_new_startup(void)
 {
     if (!strcmp(A.set.last_version, DM_VERSION_STR))
         return;
     // after an update only: a first start has nothing "new"
     bool updated = A.set.last_version[0] != 0 || used_before();
-    bool had_server = A.set.last_version[0] && dm_version_cmp(A.set.last_version, "1.3.0") >= 0;
-    bool counted = had_server && dm_version_cmp(A.set.last_version, "1.3.1") >= 0;
+    const char *from = A.set.last_version[0] ? A.set.last_version : "1.1.0"; // it left no version before 1.2.0
+    bool server_new = dm_version_cmp(from, "1.3.0") < 0, count_new = dm_version_cmp(from, "1.3.1") < 0;
     dm_strlcpy(A.set.last_version, DM_VERSION_STR, sizeof(A.set.last_version));
     app_settings_save();
     if (!updated)
         return;
     msg_box("What's new in " DM_VERSION_STR,
-            counted      ? ONLINE_FIXED "\nThe full list is in What's New / Changelog in the menu."
-            : had_server ? ONLINE_FIXED G_BULLET " An installed update is counted: only its version and edition are "
-                                                 "sent.\n\nThe full list is in What's New / Changelog in the menu."
-                         : G_BULLET " DS Medic has its own server now: updates, tools, fixes and feedback just work.\n"
-                         G_BULLET " What you send is encrypted, and only sent when you say so.\n" G_BULLET
-                         " Settings > Diagnostics: where your data goes, and Delete my data.\n" G_BULLET
-                         " The DSi's two motherboards told apart.\n\nThe full list is in What's New / Changelog in "
-                         "the menu.");
+            G_BULLET " A new start screen. Every test on its own is behind All Tests.\n" G_BULLET
+                     " Fixed: Setup Check took 40 points off when a DSi runs DS Medic from its own SD card.\n\n"
+                     "The full list: About > What's New / Changelog.");
+    // and what goes online that did not before
+    char t[600] = "";
+    size_t w = 0;
+    if (A.set.unlock == DM_CONSENT_IN)
+        w += (size_t)snprintf(t + w, sizeof(t) - w, "%s\n",
+                              G_BULLET " While it is online, DS Medic looks for features unlocked for this console. "
+                                       "Settings > Unlocked features turns that off.");
+    if (server_new)
+        w += (size_t)snprintf(t + w, sizeof(t) - w, "%s\n",
+                              G_BULLET " DS Medic has its own server now. What you send goes to it encrypted.");
+    if (count_new)
+        w += (size_t)snprintf(t + w, sizeof(t) - w, "%s\n",
+                              G_BULLET " An installed update is counted: only its version and edition are sent.");
+    if (w)
+        msg_box("What goes online", t);
 }

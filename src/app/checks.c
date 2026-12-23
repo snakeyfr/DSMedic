@@ -59,7 +59,8 @@ void app_identify(void)
     plat_hwinfo(&A.hw);
     dm_dldi_info dl;
     plat_dldi(&dl);
-    dm_flashcart_identify(&dl, &A.fc);
+    // in DSi mode with no card at all, the empty driver is not a flashcart's fault either
+    dm_flashcart_identify(&dl, app_on_dsi_sd() || (A.hw.dsi_mode && !plat_root()[0] && !dm_dldi_patched(&dl)), &A.fc);
 
     uint32_t size = 256 * 1024;
     if (A.hw.arm7_ok && A.hw.a7.fw_ok)
@@ -496,7 +497,7 @@ bool run_memory(bool thorough)
     }
     sec_kv(s, ST_NONE, "Total RAM", "%d MB (%s)", A.con.ram_mb, A.hw.dsi_mode ? "DSi mode" : "DS mode");
     if (!thorough)
-        sec_note(s, "Quick test of 1 MB. Choose Memory Test from the menu for the full test.");
+        sec_note(s, "Quick test of 1 MB. All Tests > Memory does the full test.");
     sec_end(s);
     return true;
 }
@@ -597,9 +598,13 @@ static bool vfs_list(void *ctx, const char *dir, int idx, char *name, size_t nam
 void run_setup(void)
 {
     dm_section *s = sec_begin(SEC_SETUP);
+    bool dsi = A.con.dsi_family && !A.con.is_3ds;
     if (!plat_root()[0])
     {
-        sec_fail(s, 40, "No file system available");
+        if (A.fc.present && !A.fc.patched)
+            dm_flashcart_check(&A.fc, NULL, dsi, A.hw.dsi_mode, s); // says why there is none
+        else
+            sec_fail(s, 40, "No file system available");
         sec_end(s);
         return;
     }
@@ -620,7 +625,6 @@ void run_setup(void)
     o.unlaunch_installed = A.nand_done && A.nand->unl.installed;
     o.dldi_name = A.hw.dldi_present ? A.hw.dldi_name : NULL;
     sec_kv(s, ST_NONE, "Running from", "%s", plat_root_name());
-    bool dsi = A.con.dsi_family && !A.con.is_3ds;
     dm_flashcart_check(&A.fc, &fs, dsi, A.hw.dsi_mode, s);
     // the DSpico's own files: on a DSpico, or an unlisted card with Pico Launcher on it
     uint32_t psz;
@@ -658,7 +662,7 @@ void run_slots(void)
     }
     dm_dldi_info d;
     plat_dldi(&d);
-    if (d.present)
+    if (dm_dldi_patched(&d))
     {
         sec_head(s, "DLDI driver");
         dm_dldi_describe(&d, s);
@@ -937,7 +941,71 @@ static void draw_scores(const int *ids, int n, int sel, const char *title, res_l
     plat_snapshot("results");
 }
 
-void results_screen(const int *ids, int n, const char *title)
+// "Run again" on the page of a result. From the list of a health check, a check
+// goes as deep as it went for that list; on its own, as All Tests runs it.
+static bool g_listed, g_listed_deep;
+
+static bool again_deep(bool alone)
+{
+    return g_listed ? g_listed_deep : alone;
+}
+static void rr_nand(int i)
+{
+    (void)i;
+    run_nand(again_deep(A.thorough));
+}
+static void rr_storage(int i)
+{
+    (void)i;
+    run_storage(again_deep(A.thorough));
+}
+static void rr_memory(int i)
+{
+    (void)i;
+    run_memory(again_deep(true));
+}
+static void rr_speed(int i)
+{
+    (void)i;
+    run_speed();
+}
+static void rr_firmware(int i)
+{
+    (void)i;
+    run_firmware();
+}
+static void rr_power(int i)
+{
+    (void)i;
+    run_power();
+}
+static void rr_clock(int i)
+{
+    (void)i;
+    run_clock();
+}
+static void rr_setup(int i)
+{
+    (void)i;
+    run_setup();
+}
+static void rr_slots(int i)
+{
+    (void)i;
+    run_slots();
+}
+
+void view_check(int sec)
+{
+    static void (*const k_again[SEC_COUNT])(int) = {
+        [SEC_NAND] = rr_nand,       [SEC_STORAGE] = rr_storage, [SEC_MEMORY] = rr_memory,
+        [SEC_SPEED] = rr_speed,     [SEC_FIRMWARE] = rr_firmware, [SEC_POWER] = rr_power,
+        [SEC_CLOCK] = rr_clock,     [SEC_SETUP] = rr_setup,     [SEC_SLOTS] = rr_slots,
+    };
+    view_section(&A.sec[sec], k_again[sec]);
+}
+
+void results_screen(const int *ids, int n, const char *title, bool deep)
 {
     int sel = 0;
     bool redraw = true;
@@ -995,7 +1063,10 @@ void results_screen(const int *ids, int n, const char *title)
             redraw = true;
         if (open)
         {
-            view_section(&A.sec[ids[sel]], NULL);
+            g_listed = true;
+            g_listed_deep = deep;
+            view_check(ids[sel]);
+            g_listed = false;
             redraw = true;
             continue;
         }
@@ -1053,8 +1124,10 @@ void quick_check(void)
 {
     int ids[SEC_COUNT];
     int n = quick_check_run(ids);
+    if (!A.quick_stopped)
+        history_add(A.basic ? "Basic" : "Quick");
     repair_offer(); // problems that can be repaired: offer Repair Mode first
-    results_screen(ids, n, A.basic ? "Basic Health Check" : "Quick Health Check");
+    results_screen(ids, n, A.basic ? "Basic Health Check" : "Quick Health Check", false);
 }
 
 void full_report(void)
@@ -1083,6 +1156,7 @@ void full_report(void)
     run_setup();
     run_slots();
     build_sysinfo();
+    history_add("Full");
     if (write_report(true))
     {
         int ids[SEC_COUNT];
@@ -1091,7 +1165,7 @@ void full_report(void)
             if (A.sec[i].ran)
                 ids[n++] = i;
         repair_offer();
-        results_screen(ids, n, "Full Report");
+        results_screen(ids, n, "Full Report", thorough);
     }
 }
 

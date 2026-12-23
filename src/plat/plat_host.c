@@ -116,6 +116,10 @@ static struct
     bool server_forged;      // somebody else answers in its place
     bool server_chunked;     // answers come in chunks
     bool server_cut;         // answers stop halfway
+    const char *hello_trouble; // --hello-trouble WORD: as --net-trouble, for the questions about unlocked features
+    char unlock[100];        // --unlock "history files": what this console may use, "none" = it is not on the
+                             // server's list, "" = a server that does not know the question
+    char says[400];          // --says "12|Title|Text": a message that comes with it
     char fixes[512];    // file served as .../fixes.txt ("" = 404)
     bool fixes_cut;     // the fixes.txt download stops halfway
     char tools[512];    // data folder: <dir>/tools.txt and <dir>/tools/<file>, as diag_server.py
@@ -704,6 +708,15 @@ static void next_action(void)
             g_charger = strcmp(l->a[0], "on") == 0;
         else if (strcmp(l->cmd, "bounce") == 0)
             g_bounce_key = parse_keys(l->a[0]);
+        else if (strcmp(l->cmd, "unlock") == 0 || strcmp(l->cmd, "says") == 0)
+        {
+            // the server's side changes: as --unlock and --says
+            char *t = l->cmd[0] == 'u' ? O.unlock : O.says;
+            size_t len = l->cmd[0] == 'u' ? sizeof(O.unlock) : sizeof(O.says);
+            t[0] = 0;
+            for (int i = 0; i < l->n; i++)
+                snprintf(t + strlen(t), len - strlen(t), "%s%s", i ? " " : "", l->a[i]);
+        }
         else if (strcmp(l->cmd, "shot") == 0)
             save_shot(l->n ? l->a[0] : "shot");
         else if (strcmp(l->cmd, "quit") == 0)
@@ -982,6 +995,12 @@ void plat_init(int argc, char **argv)
             O.server_chunked = true;
         else if (strcmp(a, "--server-cut") == 0)
             O.server_cut = true;
+        else if (strcmp(a, "--hello-trouble") == 0)
+            O.hello_trouble = NEXT();
+        else if (strcmp(a, "--unlock") == 0)
+            snprintf(O.unlock, sizeof(O.unlock), "%s", NEXT());
+        else if (strcmp(a, "--says") == 0)
+            snprintf(O.says, sizeof(O.says), "%s", NEXT());
         else if (strcmp(a, "--builtin-server") == 0)
             O.builtin_server = NEXT();
         else if (strcmp(a, "--builtin-key") == 0)
@@ -1411,7 +1430,7 @@ void plat_hwinfo(dm_hwinfo *hw)
     dm_strlcpy(hw->argv0, hw->dsi_mode ? "sd:/_nds/DSMedic.nds" : "fat:/DSMedic.nds", sizeof(hw->argv0));
     dm_dldi_info d;
     plat_dldi(&d);
-    hw->dldi_present = d.present;
+    hw->dldi_present = dm_dldi_patched(&d);
     dm_strlcpy(hw->dldi_name, d.name, sizeof(hw->dldi_name));
     memcpy(hw->dldi_iotype, d.io_type, sizeof(hw->dldi_iotype));
     hw->dldi_features = d.features;
@@ -1503,6 +1522,7 @@ typedef struct
 static img_t g_sd, g_nand;
 static dm_blockdev g_bd_sd, g_bd_nand;
 static char g_root[520];
+static bool twl_sd(void);
 
 static bool img_read(void *ctx, uint32_t sector, uint32_t count, void *buf)
 {
@@ -1613,7 +1633,9 @@ static void open_images(void)
         img_open(&g_sd, &g_bd_sd, O.sd);
     if (O.nand[0] && prof_dsi_mode())
         img_open(&g_nand, &g_bd_nand, O.nand);
-    if (O.root[0])
+    dm_dldi_info d;
+    plat_dldi(&d);
+    if (O.root[0] && (twl_sd() || dm_dldi_patched(&d))) // no driver, no card
     {
         mkdir(O.root, 0777);
         snprintf(g_root, sizeof(g_root), "%s/", O.root);
@@ -1787,18 +1809,24 @@ bool plat_nand_footer(uint8_t out[64])
 void plat_dldi(dm_dldi_info *d)
 {
     memset(d, 0, sizeof(*d));
+    d->present = true;
     if (twl_sd())
-        return;
+    {
+        // the empty driver (libnds' dldi_stub.s), unless --dldi says that a flashcart is inserted too
+        dm_strlcpy(d->name, "Default (No interface)", sizeof(d->name));
+        memcpy(d->io_type, "DLDI", 4);
+    }
+    else
+    {
 #ifdef DM_EDITION_PICO
-    d->present = true;
-    dm_strlcpy(d->name, "DSpico", sizeof(d->name));
-    memcpy(d->io_type, "PICO", 4);
+        dm_strlcpy(d->name, "DSpico", sizeof(d->name));
+        memcpy(d->io_type, "PICO", 4);
 #else
-    d->present = true;
-    dm_strlcpy(d->name, "R4i-SDHC (r4isdhc.com)", sizeof(d->name));
-    memcpy(d->io_type, "R4IS", 4);
+        dm_strlcpy(d->name, "R4i-SDHC (r4isdhc.com)", sizeof(d->name));
+        memcpy(d->io_type, "R4IS", 4);
 #endif
-    d->features = 0x23;
+        d->features = 0x23;
+    }
     if (O.dldi_name[0])
     {
         dm_strlcpy(d->name, O.dldi_name, sizeof(d->name));
@@ -2274,7 +2302,9 @@ int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t bu
 // net_N.bin a sealed one exactly as others on the network would see it. With
 // --net-real the requests go to a real server on this PC instead.
 
-static int g_nreq; // requests so far
+static int g_nreq;   // requests so far
+static int g_nhello; // and questions about unlocked features, which come along with them
+static bool g_hello; // it is one now
 
 // The pretend server's secret; its public key is in tests/sim/run_scenarios.py.
 static const uint8_t *server_seed(void)
@@ -2292,7 +2322,7 @@ const char *plat_sim_server(bool key)
 static void save_request(const char *ext, const char *head, const void *body, size_t n)
 {
     char path[600];
-    snprintf(path, sizeof(path), "%s/net_%d.%s", O.out, g_nreq, ext);
+    snprintf(path, sizeof(path), "%s/%s_%d.%s", O.out, g_hello ? "hello" : "net", g_hello ? g_nhello : g_nreq, ext);
     FILE *f = fopen(path, "wb");
     if (!f)
         return;
@@ -2325,12 +2355,44 @@ static uint8_t *server_file(const char *rel, size_t *n)
     return b;
 }
 
-// The answer to op: its status, and what it says (malloc'ed).
-static int server_answer(const char *op, uint8_t **out, size_t *n)
+// What this console may use, as server/src/testers.js says it.
+static uint8_t *hello_answer(size_t *n)
 {
+    static char t[1000];
+    char list[sizeof(O.unlock)];
+    bool none = !strcmp(O.unlock, "none");
+    size_t w = (size_t)sprintf(t, "[unlocked]\ntester = %s\n", none ? "no" : "yes");
+    strcpy(list, none ? "" : O.unlock);
+    for (char *f = strtok(list, " "); f; f = strtok(NULL, " "))
+        w += (size_t)sprintf(t + w, "feature = %s\n", f);
+    char id[12], title[40], text[340];
+    if (sscanf(O.says, "%11[^|]|%39[^|]|%339[^\n]", id, title, text) == 3)
+        w += (size_t)sprintf(t + w, "\n[message]\nid = %s\ntitle = %s\ntext = %s\n", id, title, text);
+    *n = w;
+    return (uint8_t *)strdup(t);
+}
+
+// The answer to op: its status, and what it says (malloc'ed). text: what came with op.
+static int server_answer(const char *op, const char *text, uint8_t **out, size_t *n)
+{
+    if (!strcmp(op, "hello") && O.unlock[0])
+    {
+        *out = hello_answer(n);
+        return 200;
+    }
+    if (!strcmp(op, "hello"))
+    {
+        *out = (uint8_t *)strdup("{\"ok\":false,\"error\":\"There is nothing here.\"}");
+        *n = strlen((char *)*out);
+        return 404;
+    }
     if (!strncmp(op, "get ", 4))
     {
-        *out = server_file(op + 4, n);
+        // a tester's console is offered test versions too
+        if (!strcmp(op, "get update.txt") && text && strstr(text, "token = ") && strstr(O.unlock, "updates"))
+            *out = server_file("update_test.txt", n);
+        if (!*out)
+            *out = server_file(op + 4, n);
         if (*out)
             return 200;
     }
@@ -2462,6 +2524,18 @@ static int32_t net_real(const char *host, uint16_t port, const char *head, const
     return got > 0 ? got : PLAT_NET_NO_ANSWER;
 }
 
+// Whether a request is the question about unlocked features.
+static bool asks_hello(const void *body, uint32_t len)
+{
+    uint8_t *box = malloc(len + 1u), key[32];
+    char *op = NULL, *text;
+    size_t tl;
+    memcpy(box, body, len);
+    bool yes = dm_seal_open_request(server_seed(), box, len, &op, &text, &tl, key) && !strcmp(op, "hello");
+    free(box);
+    return yes;
+}
+
 int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
                         plat_sink_fn sink, void *ctx, uint32_t idle_ms)
 {
@@ -2469,7 +2543,11 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
         die("a request without a connection");
     bool local = strncmp(host, "192.168.", 8) == 0 || strncmp(host, "10.", 3) == 0;
     char trouble[16];
-    next_trouble(trouble, sizeof(trouble));
+    g_hello = !O.net_real && body_len && strstr(head, "/box HTTP/1.1\r\n") && asks_hello(body, body_len);
+    if (g_hello) // --net-trouble is about what the user asked for
+        snprintf(trouble, sizeof(trouble), "%s", O.hello_trouble ? O.hello_trouble : "");
+    else
+        next_trouble(trouble, sizeof(trouble));
     if ((O.net_local && !local) || !strcmp(trouble, "name"))
     {
         g_us += 7000000; // the lookup's tries; the screen stands still
@@ -2483,7 +2561,10 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
         wifi_log("no connection");
         return PLAT_NET_NO_CONNECTION;
     }
-    g_nreq++;
+    if (g_hello)
+        g_nhello++;
+    else
+        g_nreq++;
     if (O.net_real)
     {
         save_request("bin", head, body, body_len);
@@ -2491,7 +2572,7 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
     }
 
     // open the request
-    char op[120] = "", *text = NULL, *sealed_op = NULL;
+    char op[120] = "", *text = NULL, *sealed_op = NULL, *kept = NULL;
     uint8_t *box = NULL, answer_key[32];
     size_t tl = 0;
     const char *e = strstr(head, " HTTP/1.1\r\n");
@@ -2513,6 +2594,7 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
             memcpy(plain + ol, text, tl);
             save_request("txt", head, plain, ol + tl);
             free(plain);
+            kept = strndup(text, tl);
             snprintf(op, sizeof(op), "%s", sealed_op);
         }
     }
@@ -2527,6 +2609,7 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
     {
         if (trouble[0] == 's')
             quiet(sink, ctx, idle_ms);
+        free(kept);
         return PLAT_NET_NO_ANSWER;
     }
 
@@ -2534,7 +2617,8 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
     uint8_t *data = NULL;
     size_t n = 0;
     int outer = strcmp(trouble, "busy") ? O.server_outer : 503;
-    int st = outer ? outer : sealed && !sealed_op ? 421 : server_answer(op, &data, &n);
+    int st = outer ? outer : sealed && !sealed_op ? 421 : server_answer(op, sealed ? kept : NULL, &data, &n);
+    free(kept);
     if (outer)
     {
         // a page of something on the way, as big as such pages are

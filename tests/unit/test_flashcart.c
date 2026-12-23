@@ -14,7 +14,7 @@ static dm_flashcart fc_of(const char *name, const char *io, uint32_t features)
     memcpy(d.io_type, io, 4);
     d.features = features;
     dm_flashcart fc;
-    dm_flashcart_identify(&d, &fc);
+    dm_flashcart_identify(&d, false, &fc);
     return fc;
 }
 
@@ -73,10 +73,45 @@ static void test_fc_identify(void)
     dm_dldi_info none;
     memset(&none, 0, sizeof(none));
     dm_flashcart n;
-    dm_flashcart_identify(&none, &n);
+    dm_flashcart_identify(&none, false, &n);
     CHECK(!n.present);
-    dm_flashcart_identify(NULL, &n);
+    dm_flashcart_identify(NULL, false, &n);
     CHECK(!n.present);
+    // A DSi that runs DS Medic from its own SD card: the driver's place is still there, with the empty driver in it
+    // or, from TWiLight Menu++, the one of a flashcart that is inserted too. Neither is the card DS Medic runs from.
+    // (Up to 1.3.2 the first one cost the Setup Check 40 points.)
+    static const struct
+    {
+        const char *name, *io;
+        uint32_t feat;
+        bool patched;
+    } k_sd[] = { { "Default (No interface)", "DLDI", 0x00, false }, { "Acekard AK2 (v2)", "RPGS", 0x23, true } };
+    for (unsigned i = 0; i < DM_ARRAY_LEN(k_sd); i++)
+    {
+        memset(&none, 0, sizeof(none));
+        none.present = true;
+        dm_strlcpy(none.name, k_sd[i].name, sizeof(none.name));
+        memcpy(none.io_type, k_sd[i].io, 4);
+        none.features = k_sd[i].feat;
+        CHECK_EQ(dm_dldi_patched(&none), k_sd[i].patched);
+        dm_flashcart_identify(&none, true, &n);
+        CHECK(!n.present);
+        dm_section s;
+        sec_init(&s, "setup", "Setup Check", 10);
+        dm_flashcart_check(&n, NULL, true, true, &s);
+        sec_finish(&s);
+        CHECK_EQ(s.score, 100);
+        CHECK_EQ(s.n_fail + s.n_warn, 0);
+        sec_free(&s);
+    }
+    // the same empty driver without the SD card: started from a flashcart that gave DS Medic none
+    dm_section s;
+    sec_init(&s, "setup", "Setup Check", 10);
+    dm_flashcart_check(&e, NULL, false, false, &s);
+    sec_finish(&s);
+    CHECK_EQ(s.score, 60);
+    CHECK_EQ(s.n_fail, 1);
+    sec_free(&s);
     // every model has a name and an io type of 4 characters per entry
     int count;
     const dm_fc_model *m = dm_fc_models(&count);

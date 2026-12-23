@@ -246,11 +246,6 @@ static void net_down(void)
 // version it installed does, the first time it asks the server for something.
 // install_log.txt says what was told, so that nothing counts twice.
 
-#ifdef DM_EDITION_PICO
-#define EDITION_KEY "flashcart"
-#else
-#define EDITION_KEY "twl"
-#endif
 #define COUNTER "download counter"
 
 // Tells the server, with the network up. When that fails, the new version
@@ -262,7 +257,7 @@ static void update_tell(const char *version)
     if (A.con.emulator[0] || !app_server(&s, why, sizeof(why)) || !s.sealed)
         return; // an emulator is no DS, and a small server at home does not count
     work_tick(-1, "Adding one to the download counter...");
-    snprintf(body, sizeof(body), "%s " EDITION_KEY, version);
+    snprintf(body, sizeof(body), "%s " DM_EDITION_KEY, version);
     size_t len;
     int st;
     free(app_server_call("updated", body, strlen(body), 512, &len, &st, why, sizeof(why)));
@@ -682,9 +677,13 @@ void tools_menu(void)
     {
         top_tools();
         if (!ask_yes_no("Install Tools",
-                        "DS Medic downloads the list of tools the DS Medic server offers, with your Wi-Fi settings. "
-                        "Only the app's version and edition are sent.\n\nEvery file is checked against the list "
-                        "before it goes on the card, and an older copy is kept as .bak.",
+                        A.set.unlock == DM_CONSENT_IN
+                            ? "DS Medic downloads the list of tools from its server, with your Wi-Fi settings, and "
+                              "looks for features unlocked for this console.\n\nEvery file is checked against the "
+                              "list before it goes on the card, and an older copy is kept as .bak."
+                            : "DS Medic downloads the list of tools from its server, with your Wi-Fi settings. Only "
+                              "the app's version and edition are sent.\n\nEvery file is checked against the list "
+                              "before it goes on the card, and an older copy is kept as .bak.",
                         "Get the list", "Back"))
             return;
         if (!get_list())
@@ -839,6 +838,8 @@ static void top_update(void)
     ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 66, C_ACC_L, "Check for Updates");
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 90, C_TEXT, "This is DS Medic " DM_VERSION_STR ",");
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 102, C_TEXT, DM_EDITION_NAME ".");
+    if (unlocked(DM_FEAT_UPDATES))
+        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 122, C_ACC_L, "Test versions are unlocked.");
 }
 
 // What changed, on the top screen, while the bottom screen asks.
@@ -883,10 +884,28 @@ static bool self_path(char *out, size_t len)
     return n >= 6 && strcasecmp(out + n - 4, ".nds") == 0 && dm_tool_file_ok(out + 1);
 }
 
-// Whether this copy of DS Medic can become the version that the server has.
+#define TEST_VERSION "test version"
+
+// Whether this copy of DS Medic was installed as a test version.
+static bool is_test_copy(void)
+{
+    char p[DM_PATH_MAX], line[400];
+    FILE *f = repair_path("install_log.txt", p, sizeof(p)) ? fopen(p, "rb") : NULL;
+    if (!f)
+        return false;
+    bool test = false;
+    while (!test && fgets(line, sizeof(line), f))
+        test = strstr(line, "  dsmedic " DM_VERSION_STR " -> " TEST_VERSION ":") != NULL;
+    fclose(f);
+    return test;
+}
+
+// Whether this copy of DS Medic can become the version that the server has: a
+// newer one, or the one for everyone after a test version that was taken back.
 static bool can_update(const dm_update *up)
 {
-    return dm_version_cmp(up->version, DM_VERSION_STR) > 0 && dm_update_file_for(up, EDITION_KEY);
+    int cmp = dm_version_cmp(up->version, DM_VERSION_STR);
+    return (cmp > 0 || (cmp < 0 && is_test_copy())) && dm_update_file_for(up, DM_EDITION_KEY);
 }
 
 // Downloads update.txt and reads it. false: why says why. When there is an
@@ -895,11 +914,12 @@ static bool fetch_update(dm_update *up, char *why, size_t wl)
 {
     size_t len = 0;
     int st = 0;
-    char *text = NULL;
+    char *text = NULL, who[300];
     if (net_up("Check for Updates", why, wl))
     {
         work_tick(-1, "Asking the DS Medic server...");
-        text = app_server_call("get update.txt", NULL, 0, UPDATE_LIST_MAX, &len, &st, why, wl);
+        size_t n = unlock_hello(who, sizeof(who)); // a tester is offered test versions too
+        text = app_server_call("get update.txt", n ? who : NULL, n, UPDATE_LIST_MAX, &len, &st, why, wl);
         if (st == 200)
             update_tell_late();
     }
@@ -936,8 +956,11 @@ void update_check(void)
         return;
     }
     if (!ask_yes_no("Check for Updates",
-                    "DS Medic asks the DS Medic server for the newest version, with your Wi-Fi settings. Only the "
-                    "app's version and edition are sent.\n\nNothing changes until you say so.",
+                    A.set.unlock == DM_CONSENT_IN
+                        ? "DS Medic asks its server for the newest version, with your Wi-Fi settings, and looks for "
+                          "features unlocked for this console.\n\nNothing is installed until you say so."
+                        : "DS Medic asks its server for the newest version, with your Wi-Fi settings. Only the app's "
+                          "version and edition are sent.\n\nNothing is installed until you say so.",
                     "Check now", "Back"))
         return;
     static dm_update up;
@@ -959,7 +982,8 @@ void update_check(void)
         return;
     }
     int cmp = dm_version_cmp(up.version, DM_VERSION_STR);
-    if (cmp <= 0)
+    bool back = cmp < 0 && can_update(&up); // from a test version
+    if (cmp <= 0 && !back)
     {
         char t[200];
         if (cmp == 0)
@@ -970,7 +994,7 @@ void update_check(void)
         msg_box("Up to date", t);
         return;
     }
-    const dm_update_file *f = dm_update_file_for(&up, EDITION_KEY);
+    const dm_update_file *f = dm_update_file_for(&up, DM_EDITION_KEY);
     if (!f)
     {
         char t[240];
@@ -985,7 +1009,24 @@ void update_check(void)
     bool self = self_path(path, sizeof(path));
     int c;
     top_update_notes(&up);
-    if (self)
+    if (back && self)
+    {
+        snprintf(q, sizeof(q),
+                 "You have DS Medic %s, a test version. The newest one for everyone is %s.\n\nThis puts %s back over "
+                 "%s (%s, checked first; the test version is kept as .bak).",
+                 DM_VERSION_STR, up.version, up.version, path, sz);
+        c = ask_choice3("Test version", q, "Go back", "Save in DSMedic/Downloads", "Keep the test version");
+    }
+    else if (up.test && self)
+    {
+        snprintf(q, sizeof(q),
+                 "DS Medic %s is a test version, only for testers so far. You have %s; what changes is above.\n\n"
+                 "Update puts it over %s (%s, checked first; the old copy is kept as .bak) and counts as one "
+                 "download.",
+                 up.version, DM_VERSION_STR, path, sz);
+        c = ask_choice3("Test version available", q, "Update", "Save in DSMedic/Downloads", "Not now");
+    }
+    else if (self)
     {
         snprintf(q, sizeof(q),
                  "DS Medic %s is out%s%s%s. You have %s; what changed is above.\n\nUpdate puts it over %s (%s, "
@@ -996,10 +1037,11 @@ void update_check(void)
     else
     {
         snprintf(q, sizeof(q),
-                 "DS Medic %s is out. You have %s; what changed is on the top screen.\n\nDS Medic cannot tell which "
-                 "file it was started from, so it can save the new version (%s) in DSMedic/Downloads for you to "
+                 "DS Medic %s is %s. You have %s; what changed is on the top screen.\n\nDS Medic cannot tell which "
+                 "file it was started from, so it can save that version (%s) in DSMedic/Downloads for you to "
                  "copy over.",
-                 up.version, DM_VERSION_STR, sz);
+                 up.version, up.test ? "a test version" : back ? "the newest one for everyone" : "out", DM_VERSION_STR,
+                 sz);
         c = ask_yes_no("Update available", q, "Save it", "Not now") ? 1 : -1;
     }
     top_update();
@@ -1034,8 +1076,10 @@ void update_check(void)
         snprintf(msg, sizeof(msg), "%s.", why);
     }
     static const char *const k_log[] = { "installed", "already there", "FAILED", "cancelled" };
-    install_log(&t, path, rc == INST_FAIL ? msg : k_log[rc]);
-    if (rc == INST_OK && c == 0)
+    install_log(&t, path, rc == INST_FAIL ? msg : rc == INST_OK && back ? "put back" : k_log[rc]);
+    if (up.test && rc == INST_OK)
+        log_line(t.id, t.version, TEST_VERSION, "only for testers so far");
+    if (rc == INST_OK && c == 0 && !back) // going back is no update
         update_tell(up.version);
     net_down();
     top_update();

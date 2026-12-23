@@ -511,7 +511,9 @@ static void build_tools(bool pixel_problem)
     fixes_describe(d, sizeof(d));
     snprintf(it->plan, sizeof(it->plan),
              "Downloads the newest fixes list from the DS Medic server with your Wi-Fi settings, so the tips here "
-             "show the latest advice. Only the app's version and edition are sent.\n%s",
+             "show the latest advice. %s\n%s",
+             A.set.unlock == DM_CONSENT_IN ? "It also looks for features unlocked for this console."
+                                           : "Only the app's version and edition are sent.",
              d);
     it = fx_add(FX_TOOL_INSTALL, ST_NONE, -1, "Install tools");
     dm_strlcpy(it->plan,

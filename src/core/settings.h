@@ -27,6 +27,10 @@ typedef struct
     char theme[16];        // colour theme name ("console", "pink", ...)
     char last_version[16]; // version whose "What's new" was shown
     bool simple;           // results in plain words first (the simple view)
+    int unlock;            // unlocked features on or off (dm_consent); not chosen yet: as diagnostics
+    bool tester;           // what the DS Medic server said last: this console is on its list,
+    uint8_t features;      // and may use these (unlock.h)
+    uint32_t last_message; // the server's last message that was shown
 } dm_settings;
 
 void dm_settings_defaults(dm_settings *s);

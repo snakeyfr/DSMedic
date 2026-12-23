@@ -9,13 +9,15 @@
 //   updates  the same for server/content/update.txt
 //   made_up  true: every tool on the list has a file, with made-up bytes. (A
 //            tool without a file is not offered)
-// Prints { base, key } when the server runs. Then each line it reads, a query
-// { sql, args }, is answered with one line, the rows or { error }. Ends with
-// its input.
+// Prints { base, key } when the server runs. Then each line it reads is
+// answered with one line. Ends with its input.
+//   { sql, args }             a query: the rows, or { error }
+//   { admin: { act, ... } }   presses a button on the admin page: { said }
+//   { upload: { what, files: { name: path } } }   sends files there: { said }
 // SPDX-License-Identifier: MIT
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { DOWNLOAD, RELEASES, give, madeUp, releases, start } from './harness.mjs';
+import { DOWNLOAD, PASSWORD, RELEASES, browser, give, madeUp, releases, start } from './harness.mjs';
 
 const setup = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const files = new Map(Object.entries(setup.files || {}).map(([url, path]) => [url, readFileSync(path)]));
@@ -38,9 +40,16 @@ const server = await start({
 });
 const store = await server.store();
 console.log(JSON.stringify({ base: String(server.base), key: server.key.toString('hex') }));
+const person = browser(server); // who runs the server
+async function onAdminPage({ admin, upload }) {
+  if (!person.cookie) await person.login();
+  if (admin) return person.done(person.act({ password: PASSWORD, ...admin }));
+  const { what, files: paths, ...fields } = upload;
+  return person.done(person.upload(what, Object.fromEntries(Object.entries(paths).map(([name, path]) => [name, readFileSync(path)])), fields));
+}
 for await (const line of createInterface({ input: process.stdin })) {
-  const { sql, args = [] } = JSON.parse(line);
-  const rows = await store.all(sql, ...args).catch((e) => ({ error: String(e) }));
-  console.log(JSON.stringify(rows));
+  const todo = JSON.parse(line);
+  const answer = todo.sql ? store.all(todo.sql, ...(todo.args || [])) : onAdminPage(todo).then((said) => ({ said }));
+  console.log(JSON.stringify(await answer.catch((e) => ({ error: String(e) }))));
 }
 await server.stop();

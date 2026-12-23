@@ -249,7 +249,7 @@ def reports(name, edition):
         s.exit()
 
     def _check(c):
-        check_online(c, ["box"] * 3)
+        check_online(c, ["box", "box"] * 2 + ["box"])  # each report, then: is anything unlocked?
         full = max((len(q) for q, _ in c.r.ctx["net"].seen), default=0)
         c.ok(full > 4000, f"the full report went out whole ({full} bytes)")
         if not LIVE:
@@ -375,7 +375,7 @@ if not LIVE:
 
     def _check(c):
         n = len(TROUBLE)
-        check_online(c, ["box"] * (n + n + 1), bad=range(n))
+        check_online(c, ["box"] * (n + n + 2), bad=range(n))  # the last one: is anything unlocked?
         why = re.findall(r"not sent: (.*)", on_card(c, "DSMedic/diag_log.txt").decode().replace("\r", ""))
         c.ok(why == ["The DS Medic server did not answer"] * 2 +
              ["This Wi-Fi was blocked on the way to the server. Try another Wi-Fi, or try again later",
@@ -461,7 +461,7 @@ if not LIVE:
         s.exit()
 
     def _check(c):
-        check_online(c, ["box", "box", "box", "/update/9.9.0/DSMedic_Flashcart.nds"])
+        check_online(c, ["box", "box"] * 3 + ["/update/9.9.0/DSMedic_Flashcart.nds"])
         net = [r for _, d in c.r.ctx["server"].reports() for r in d["results"] if r["id"] in ("net", "network")]
         text = json.dumps(net)
         c.ok("Internet: FULL" in text and "No IP address" not in text, "the Network Test found the whole internet")

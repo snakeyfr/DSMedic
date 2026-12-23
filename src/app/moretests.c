@@ -419,7 +419,7 @@ static void root_base(char *out, size_t len)
         out[l - 1] = 0;
 }
 
-static bool entry_is_dir(const char *full, const struct dirent *e)
+bool app_entry_is_dir(const char *full, const struct dirent *e)
 {
 #ifdef DT_DIR
     if (e->d_type == DT_DIR)
@@ -484,7 +484,7 @@ void junk_scan(dm_section *s, uint32_t cluster_bytes)
             if (n < 0 || n >= (int)sizeof(erel))
                 continue;
             snprintf(efull, sizeof(efull), "%s%s", base, erel);
-            bool is_dir = entry_is_dir(efull, e);
+            bool is_dir = app_entry_is_dir(efull, e);
             dm_junk kind = DM_JUNK_NONE;
             uint32_t size = 0;
             if (is_dir)

@@ -208,10 +208,13 @@ static void page_storage(dm_section *s)
     sec_kv(s, ST_NONE, "Device", "%s", plat_root_name());
     dm_dldi_info d;
     plat_dldi(&d);
-    if (d.present)
+    if (A.fc.present || dm_dldi_patched(&d))
     {
         sec_head(s, "DLDI driver");
-        sec_kv(s, ST_NONE, "Flashcart", "%s%s", A.fc.name, A.fc.model ? "" : " (not in DS Medic's list)");
+        if (A.fc.present)
+            sec_kv(s, ST_NONE, "Flashcart", "%s%s", A.fc.name, A.fc.model ? "" : " (not in DS Medic's list)");
+        else
+            sec_kv(s, ST_NONE, "Flashcart", "not used (DS Medic runs from the SD card)");
         dm_dldi_describe(&d, s);
     }
     if (A.hw.a7.sd_cid_ok)

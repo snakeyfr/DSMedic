@@ -6,6 +6,7 @@
 //   [update]
 //   version = 1.3.0              the newest version the server offers
 //   date    = 2027-01-15         optional
+//   test    = yes                only for testers so far (unlock.h)
 //   notes   = What changed       one line each, up to 8 lines
 //   [file]
 //   edition = twl | flashcart    which DS Medic build it is
@@ -37,6 +38,7 @@ typedef struct
 {
     char version[16];
     char date[16];
+    bool test; // a test version: not out for everyone yet
     char notes[DM_UPDATE_NOTES][100];
     int nnotes;
     dm_update_file files[DM_UPDATE_FILES];

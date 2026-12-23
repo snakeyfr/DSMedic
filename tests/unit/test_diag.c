@@ -7,6 +7,7 @@
 #include "net.h"
 #include "dsinand.h"
 #include "settings.h"
+#include "unlock.h"
 #include "tt.h"
 
 static void test_settings_file(void)
@@ -16,12 +17,15 @@ static void test_settings_file(void)
     CHECK_EQ(s.diag_consent, DM_CONSENT_UNSET);
     CHECK(s.ask_after_tests);
     CHECK_STR(s.theme, "console");
+    CHECK_EQ(s.unlock, DM_CONSENT_UNSET);
+    CHECK(!s.tester && !s.features && !s.last_message);
 
     CHECK(!s.simple);
     dm_settings_parse(&s, "; comment\r\ndiagnostics = on\r\nask_after_tests=off\ntheme=mint\r\nsimple_view=on\r\n"
                           "device_secret=00112233445566778899aabbccddeeff\r\nuploads=7\r\nreports=12\r\n"
                           "server=http://example.com/dsm/\r\nlast_version=1.2.0\r\nbogus line\r\nunknown=1\r\n"
-                          "told_server=yes\r\n"
+                          "told_server=yes\r\nunlocked_features=on\r\ntester=yes\r\nlast_message=12\r\n"
+                          "unlocked=history later files\r\n"
                           "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d\r\n");
     CHECK_EQ(s.diag_consent, DM_CONSENT_IN);
     CHECK(!s.ask_after_tests);
@@ -36,9 +40,13 @@ static void test_settings_file(void)
     CHECK(s.told_server);
     CHECK_STR(s.last_version, "1.2.0");
     CHECK(s.simple);
+    CHECK_EQ(s.unlock, DM_CONSENT_IN);
+    CHECK(s.tester);
+    CHECK_EQ(s.features, 1u << DM_FEAT_HISTORY | 1u << DM_FEAT_FILES);
+    CHECK_EQ(s.last_message, 12);
 
     // round trip
-    char buf[600];
+    char buf[800];
     size_t n = dm_settings_format(&s, buf, sizeof(buf));
     CHECK(n > 0);
     dm_settings t;
@@ -53,6 +61,10 @@ static void test_settings_file(void)
     CHECK(!t.have_secret);
     CHECK_STR(t.theme, "console");
     CHECK(!t.told_server && !t.server_key[0]);
+    CHECK_EQ(t.unlock, DM_CONSENT_UNSET);
+    dm_settings_parse(&t, "unlocked_features=off\nunlocked=\n");
+    CHECK_EQ(t.unlock, DM_CONSENT_OUT);
+    CHECK_EQ(t.features, 0);
     // a server key that cannot be right is kept, so that DS Medic says so
     // instead of sending unsealed requests
     dm_settings_parse(&t, "server_key=a\x01" "b\n");

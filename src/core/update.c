@@ -199,6 +199,8 @@ bool dm_update_parse(dm_update *u, const char *text, size_t len)
         }
         else if (head && !strcmp(k, "date"))
             copy_shown(u->date, sizeof(u->date), v);
+        else if (head && !strcmp(k, "test"))
+            u->test = !strcmp(v, "yes");
         else if (head && !strcmp(k, "notes") && *v && u->nnotes < DM_UPDATE_NOTES)
             copy_shown(u->notes[u->nnotes++], sizeof(u->notes[0]), v);
     }

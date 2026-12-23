@@ -45,7 +45,7 @@ bool dm_gba_header_parse(const uint8_t *h, dm_gba_header *o); // h: 0xC0 bytes f
 
 typedef struct
 {
-    bool present;
+    bool present; // there is a place for a driver: every program has one, with an empty driver in it
     char name[48];
     char io_type[5];
     uint8_t version;
@@ -53,6 +53,8 @@ typedef struct
     uint32_t features;
 } dm_dldi_info;
 
+// Whether a flashcart's driver was put there, by the card's menu or by TWiLight Menu++.
+bool dm_dldi_patched(const dm_dldi_info *d);
 void dm_dldi_describe(const dm_dldi_info *d, dm_section *s);
 
 // Minimal file access used by the setup checks (stdio on the DS, FAT image

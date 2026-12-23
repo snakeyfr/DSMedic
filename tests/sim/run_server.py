@@ -47,14 +47,27 @@ class Server:
             raise RuntimeError("the server did not start: " + open(log, errors="replace").read()[-600:])
         self.key = json.loads(first)["key"]
         self.port = int(re.search(r":(\d+)/", json.loads(first)["base"]).group(1))
+        self.lock = threading.Lock()  # the wire's thread asks too
+
+    def ask(self, **what):
+        with self.lock:
+            self.p.stdin.write((json.dumps(what) + "\n").encode())
+            self.p.stdin.flush()
+            got = json.loads(self.p.stdout.readline())
+        if isinstance(got, dict) and "error" in got:
+            raise RuntimeError(got["error"])
+        return got
 
     def sql(self, query, *args):
-        self.p.stdin.write((json.dumps(dict(sql=query, args=args)) + "\n").encode())
-        self.p.stdin.flush()
-        rows = json.loads(self.p.stdout.readline())
-        if isinstance(rows, dict):
-            raise RuntimeError(rows["error"])
-        return rows
+        return self.ask(sql=query, args=args)
+
+    def admin(self, act, **fields):
+        """Presses a button on the admin page, signed in. Returns what the page says."""
+        return self.ask(admin=dict(fields, act=act)).get("said")
+
+    def upload(self, what, files):
+        """Sends files ({name: path}) on the admin page. Returns what the page says."""
+        return self.ask(upload=dict(what=what, files=files)).get("said")
 
     def reports(self):
         """[(id, report)], the oldest first."""
@@ -224,7 +237,7 @@ def _check(c):
     rows = c.r.ctx["server"].sql("SELECT serial, model, sysver, score FROM reports ORDER BY n LIMIT 1")
     c.ok(rows == [dict(serial="TW1234567890", model=full["device"]["model"], sysver="1.4.5U",
                        score=full["overall"]["score"])], f"its columns for the admin page ({rows})")
-    check_wire(c, ["box", "box"])
+    check_wire(c, ["box", "box"] * 2)  # each report, then: is anything unlocked?
 
 
 SCENARIOS[-1]["check"] = _check
@@ -249,7 +262,7 @@ def _check(c):
         d = got[0][1]["device"]
         R.check_payload(c, json.dumps(got[0][1]), "report", serial=None, mode="DS")
         c.ok(d["flashcart"] and "DSpico" in d["flashcart"] and d["basic"] is True, f"the flashcart ({d['flashcart']})")
-    check_wire(c, ["box"])
+    check_wire(c, ["box"] * 2)
 
 
 SCENARIOS[-1]["check"] = _check
@@ -281,6 +294,7 @@ def biggest(ctx):
                "one that is not complete is refused, deleted, and does not hold up the others")
 def _(s):
     s.until("ask3 Diagnostics").press("A").until("msg What's new in " + VERSION).press("A")
+    s.until("msg What goes online").press("A")
     s.simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
     return s.exit()
@@ -296,7 +310,7 @@ def _check(c):
              "both under this console's new device ID")
     c.card_text("DSMedic/diag_log.txt", r"the server refused report_00002\.json, deleted: The report is not complete")
     c.ok(not R.outbox_of(c), "nothing waits on the card any more")
-    check_wire(c, ["box"] * 3)
+    check_wire(c, ["box"] * 4)
 
 
 SCENARIOS[-1]["check"] = _check
@@ -341,7 +355,7 @@ def _check(c):
     c.shot_text("again", r"The server has no reports from this console and card")
     left = c.r.ctx["server"].sql("SELECT id FROM reports")
     c.ok(left == [{"id": "DM-2222-2222"}], f"only the other console's report is left ({left})")
-    check_wire(c, ["box"] * 4)
+    check_wire(c, ["box", "box"] * 2 + ["box"] * 2)  # after "Delete my data" it says nothing more about itself
 
 
 SCENARIOS[-1]["check"] = _check
@@ -637,7 +651,7 @@ def _check(c):
     c.shot_text("enough", r"Enough reports from this console for today\. The report is saved on the card")
     c.shot_text("no_tools", r"The server offers no tools right now")
     c.ok(len(R.outbox_of(c)) == 1 and len(c.r.ctx["server"].reports()) == 20, "it waits on the card, not on the server")
-    check_wire(c, ["box"] * 3)
+    check_wire(c, ["box"] * 4)
 
 
 SCENARIOS[-1]["check"] = _check
@@ -663,7 +677,8 @@ def tamper(ctx):
     ctx["wire"].change = change
 
 
-@scenario("server_tampered", "twl", "dsi", R.card_twl, settings=SETTINGS_ON, prep=real(more=tamper), args=REAL,
+@scenario("server_tampered", "twl", "dsi", R.card_twl, settings=SETTINGS_ON + "unlocked_features=off\r\n",
+          prep=real(more=tamper), args=REAL,
           desc="Somebody on the way changes an answer, then a request, then plays back an old answer: DS Medic "
                "believes none of it, and the report that did arrive is not counted twice when it is sent again")
 def _(s):
@@ -686,6 +701,154 @@ def _check(c):
     got = c.r.ctx["server"].reports()
     trig = sorted(d["upload"]["trigger"] for _, d in got)
     c.ok(trig == ["after-test:clock"] + ["after-test:firmware"] * 3, f"each is stored once ({trig})")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# unlocked features: the list on the admin page decides what this console has
+
+
+def taken_back(ctx):
+    """prep: the admin takes the console off the list right before its 6th request; the answer to the 5th is changed
+    on the way."""
+    def change(n, request, answer):
+        if n == 5 and answer:
+            answer = flip(answer, len(answer) - 5)
+        if n == 6 and answer is None:
+            ctx["removed"] = ctx["server"].admin("tester-remove", who=R.SERIAL)
+        return request, answer
+    ctx["wire"].change = change
+
+
+@scenario("server_testers", "twl", "dsi", R.card_twl, settings=None, prep=real(more=taken_back), args=REAL, args2=REAL,
+          desc="The whole way: a console sends a report, whoever runs the server makes it a tester from that report "
+               "and writes a message; at its next connection it has the features and shows the message. An answer "
+               "that was changed on the way changes nothing. Off the list, and the features are gone")
+def _(s):
+    s.consent("A").until("DS Medic").simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).press("A")
+    R.check_now(s).until("msg Checked", 20000).shot("nothing").press("A").until("Unlocked features").press("B")
+    s.until("Settings").press("B")
+    return s.exit()
+
+
+def _between(ctx):
+    sv = ctx["server"]
+    ctx["said"] = [sv.admin("tester-add", who=sv.reports()[0][0], name="Sam"),
+                   sv.admin("feature", id="theme", to="off"),
+                   sv.admin("news-save", title="Hello testers", text="Thank you.\nHave fun.", app="testers")]
+    ctx["list"] = sv.sql("SELECT who, name FROM testers")
+
+
+SCENARIOS[-1]["between"] = _between
+
+
+def _second(s):
+    R.check_now(s.boot()).until("msg Features unlocked", 20000).shot("come").press("A")
+    s.until("msg Hello testers").shot("message").press("A").until("Unlocked features")
+    s.press("A").until("msg Not checked", 20000).shot("changed").press("A").until("Unlocked features").shot("kept")
+    s.press("A").until("msg Unlocked features", 20000).shot("gone").press("A").until("Unlocked features").shot("after")
+    s.press("B").until("Settings").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    ctx = c.r.ctx
+    c.shot_text("nothing", r"Nothing is unlocked for this console at the moment", run=c.r.first)
+    c.ok(ctx["list"] == [dict(who=R.SERIAL, name="Sam")], f"the list has the report's serial number ({ctx['list']})")
+    c.ok(ctx["said"][0] == "Sam is a tester now. The console gets its features the next time it goes online.",
+         f"the admin page says so ({ctx['said']})")
+    c.shot_text("come", r"Test versions, .* Health History, .* File Check, ")
+    c.shot_text("come", r"Tester colours", present=False)      # switched off for everybody
+    c.shot_text("message", r"Thank you\. Have fun\.")
+    c.shot_text("changed", r"The answer did not come from the DS Medic server, so it was not used")
+    c.shot_text("kept", r"File Check")
+    c.shot_text("gone", r"Not unlocked for this console any more: .*File Check")
+    c.shot_text("after", r"Nothing at the moment")
+    c.ok("is off the list" in (ctx.get("removed") or ""), f"taken off the list ({ctx.get('removed')})")
+    c.ok(ctx["server"].sql("SELECT who FROM testers") == [] and ctx["server"].sql("SELECT code FROM codes") == [],
+         "the server keeps nothing about it")
+    check_wire(c, ["box"] * 6)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+
+def ds_medic(version, edition, key):
+    """A small file that says about itself what a DS Medic file does (as server/test/harness.mjs makes them)."""
+    b = bytearray(b"\x11" * 0x6000)
+    b[0x68:0x6C] = (0x5000).to_bytes(4, "little")  # the banner
+    b[0x80:0x84] = len(b).to_bytes(4, "little")
+    text = f"DSMedic/{version} (Nintendo DS)\0{key}\0".encode()
+    b[0x4100:0x4100 + len(text)] = text
+    b[0x5340:0x5440] = f"DS Medic\nSystem Diagnostic\n{edition} Edition".encode("utf-16-le").ljust(0x100, b"\0")
+    b[0x15E:0x160] = R.crc16(bytes(b[:0x15E])).to_bytes(2, "little")
+    return bytes(b)
+
+
+NEXT = "9.9.0.2"  # after 9.9.0, which everyone has
+
+
+def pushed(ctx):
+    """prep: two test versions' files are sent on the admin page and pushed to testers; this console is one."""
+    put(ctx["card"], R.SELF_DSI, R.OLD_SELF)
+    sv = ctx["server"]
+    paths = {}
+    for name, edition in (("DSMedic_TWL.nds", "TWiLight Menu++"), ("DSMedic_Flashcart.nds", "Flashcart")):
+        put(ctx["out"], "pushed/" + name, ds_medic(NEXT, edition, ctx["key"]))
+        paths[name] = os.path.join(ctx["out"], "pushed", name)
+    ctx["said"] = [sv.upload("version", paths),
+                   sv.admin("version", version=NEXT, to="testers", notes="A graph of the scores\nFaster checks"),
+                   sv.admin("tester-add", who=R.SERIAL)]
+
+
+@scenario("server_pushed_version", "twl", "dsi", R.card_twl, args=REAL, args2=REAL, settings=R.SETTINGS_ASKS,
+          prep=real(files=release(test_tools()), updates=test_updates(), more=pushed),
+          desc="A test version sent and pushed on the admin page: a tester's console is offered it and installs it. "
+               "Taken back there, the same console is offered the version for everyone")
+def _(s):
+    s.boot()
+    R.check_update(s).until("ask3 Test version available", 20000).shot("test").press("A")
+    s.until("msg Updated", 40000).press("A").until("msg Features unlocked").press("A")
+    return s.exit()
+
+
+SCENARIOS[-1]["between"] = lambda ctx: ctx["said"].append(ctx["server"].admin("version-back", version=NEXT))
+
+
+def _second(s):
+    s.boot()
+    R.check_update(s).until("ask3 Update available", 20000).shot("everyone").press("B")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    ctx = c.r.ctx
+    c.ok("for both editions" in (ctx["said"][0] or "") and "Testers are offered" in (ctx["said"][1] or "") and
+         "is taken back" in (ctx["said"][3] or ""), f"the admin page: {ctx['said']}")
+    c.shot_text("test", r"DS Medic 9\.9\.0\.2 is a test version, only for testers so far", run=c.r.first)
+    c.shot_text("test", r"A graph of the scores .*Faster checks", run=c.r.first)
+    c.shot_text("everyone", r"DS Medic 9\.9\.0 is out")
+    c.ok(R.card_bytes(c, R.SELF_DSI) == ds_medic(NEXT, "TWiLight Menu++", ctx["key"]), "the test version is on the card")
+    c.ok(f"{NEXT} -> test version: only for testers so far" in told(c), f"the log: {told(c)}")
+    c.shot_text("test", r"counts as one download", run=c.r.first)
+    c.ok(counted(c) == {f"{NEXT}/DSMedic_TWL.nds": 1}, f"it was really installed, so it counts ({counted(c)})")
+    lines = [q.split(b"\r\n", 1)[0].decode() for q, _ in ctx["wire"].seen]
+    c.ok(re.fullmatch(r"GET /update/9\.9\.0\.2/[0-9a-f]{16}/DSMedic_TWL\.nds HTTP/1\.1", lines[2]) is not None,
+         f"its file has an address that only testers are told ({lines})")
 
 
 SCENARIOS[-1]["check"] = _check

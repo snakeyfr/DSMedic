@@ -26,7 +26,7 @@ typedef struct
 
 typedef struct
 {
-    bool present;              // running from a flashcart (a DLDI driver is in use)
+    bool present;              // DS Medic runs from a flashcart
     const dm_fc_model *model;  // NULL: not in DS Medic's list
     char name[48];             // the model, or the driver's own name
     char driver[48];           // the driver's name
@@ -40,8 +40,10 @@ typedef struct
 // Known cards, in the order they are matched.
 const dm_fc_model *dm_fc_models(int *count);
 
-// Works out the card from its DLDI driver.
-void dm_flashcart_identify(const dm_dldi_info *d, dm_flashcart *fc);
+// The card DS Medic runs from, by its driver. from_sd: it runs from the DSi's
+// own SD slot, so from no flashcart, also when one is inserted and TWiLight
+// Menu++ gave DS Medic its driver.
+void dm_flashcart_identify(const dm_dldi_info *d, bool from_sd, dm_flashcart *fc);
 
 // What a feature needs from the card.
 typedef enum
