@@ -36,8 +36,10 @@ void __wrap_netif_create_ip6_linklocal_address(void *netif, unsigned char from_m
     (void)from_mac;
 }
 
-// DSWiFi 2.0.2 gives received packets to lwIP, and runs lwIP's timers, from a
-// thread of its own without taking lwIP's lock. Since libnds 2.0 any interrupt
+#ifdef DM_LWIP_NEEDS_LOCK
+// Up to BlocksDS 2.0.2 (the Makefile looks at the version), DSWiFi gives received
+// packets to lwIP, and runs lwIP's timers, from a thread of its own without
+// taking lwIP's lock. Since libnds 2.0 any interrupt
 // can bring that thread in, also while another one is in the middle of lwIP's
 // lists. Now and then a packet was freed twice that way, and DS Medic crashed
 // or the connection broke. These functions stand in for the ones DSWiFi calls:
@@ -89,3 +91,4 @@ void __wrap_sys_check_timeouts(void)
     if (!had)
         __wrap_sys_mutex_unlock(&lock_tcpip_core);
 }
+#endif

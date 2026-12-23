@@ -7,6 +7,37 @@
 #include <stdarg.h>
 #include <string.h>
 
+// ---- everything that this test connects to, besides your router ----------
+
+// to see whether the internet can be reached: it only connects, and sends nothing
+static const struct
+{
+    const char *name;
+    uint8_t ip[4];
+    uint16_t port;
+} k_probes[] = {
+    { "Google DNS", { 8, 8, 8, 8 }, 53 },
+    { "Cloudflare", { 1, 1, 1, 1 }, 80 },
+    { "Quad9 DNS", { 9, 9, 9, 9 }, 53 },
+};
+
+// to look up a name and load a page
+#define WEB_PAGE "example.com"
+
+// whether a login page is in between, as in hotels: this one always says "success"
+#define LOGIN_CHECK "detectportal.firefox.com"
+
+// for the speed: the second one if the first does not answer
+static const struct
+{
+    const char *host, *path;
+} k_speed[] = {
+    { "ipv4.download.thinkbroadband.com", "/5MB.zip" },
+    { "speedtest.tele2.net", "/10MB.zip" },
+};
+
+// ----------------------------------------------------------------------------
+
 enum
 {
     STEP_WAIT = 0,
@@ -112,25 +143,6 @@ static bool net_show(const char *status)
     plat_frame();
     return !(plat_in()->held & K_B);
 }
-
-static const struct
-{
-    const char *name;
-    uint8_t ip[4];
-    uint16_t port;
-} k_probes[] = {
-    { "Google DNS", { 8, 8, 8, 8 }, 53 },
-    { "Cloudflare", { 1, 1, 1, 1 }, 80 },
-    { "Quad9 DNS", { 9, 9, 9, 9 }, 53 },
-};
-
-static const struct
-{
-    const char *host, *path;
-} k_speed[] = {
-    { "ipv4.download.thinkbroadband.com", "/5MB.zip" },
-    { "speedtest.tele2.net", "/10MB.zip" },
-};
 
 static char g_http[2048];
 
@@ -319,7 +331,7 @@ static void net_run(void)
     }
     {
         uint8_t ip[4];
-        dm_strlcpy(r->dns_host, "example.com", sizeof(r->dns_host));
+        dm_strlcpy(r->dns_host, WEB_PAGE, sizeof(r->dns_host));
         r->dns_ok = plat_net_dns(r->dns_host, ip, &r->dns_ms);
         if (r->dns_ok)
             step(NS_DNS, STEP_OK, "%lu ms", (unsigned long)r->dns_ms);
@@ -357,7 +369,7 @@ static void net_run(void)
     }
     {
         uint32_t first = 0, total = 0;
-        dm_strlcpy(r->http_host, "example.com", sizeof(r->http_host));
+        dm_strlcpy(r->http_host, WEB_PAGE, sizeof(r->http_host));
         int32_t got = plat_net_http(r->http_host, "/", g_http, sizeof(g_http), 8000, &first, &total);
         uint64_t got_at = dm_time_us();
         if (got > 0)
@@ -391,7 +403,7 @@ static void net_run(void)
     }
     {
         uint32_t first = 0, total = 0;
-        dm_strlcpy(portal_host, "detectportal.firefox.com", sizeof(portal_host));
+        dm_strlcpy(portal_host, LOGIN_CHECK, sizeof(portal_host));
         int32_t got = plat_net_http(portal_host, "/success.txt", g_http, sizeof(g_http), 6000, &first, &total);
         if (got > 0)
         {

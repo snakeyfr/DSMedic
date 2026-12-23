@@ -449,7 +449,12 @@ int main(void)
 
     setPowerButtonCB(power_button_callback);
     rtc_first_look();
+#ifdef LIBNDS_DEFAULT_TIMER_RTC // libnds up to 2.0.2
     initClockIRQTimer(LIBNDS_DEFAULT_TIMER_RTC);
+#else
+    systemCounterSetup();
+    initClockIRQSystemTask();
+#endif
 
     irqSet(IRQ_VBLANK, vblank_handler);
     irqEnable(IRQ_VBLANK);

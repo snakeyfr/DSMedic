@@ -23,6 +23,9 @@
 # SPDX-License-Identifier: MIT
 
 VERSION      := 1.3.3
+# The day of this version. DS Medic shows it as the day it was built, instead of the real one: so whoever builds
+# the same source with the same BlocksDS gets the same files, byte for byte (BUILDING.md).
+VERSION_DATE := 2026-12-23
 
 # ---- toolchain -------------------------------------------------------------
 WONDERFUL_TOOLCHAIN ?= /opt/wonderful
@@ -38,6 +41,10 @@ NDSTOOL  := $(BLOCKSDS)/tools/ndstool/ndstool
 HOSTCC   ?= gcc
 HOSTCXX  ?= g++
 PYTHON   ?= python3
+
+# what the compiler takes for __DATE__
+export SOURCE_DATE_EPOCH := $(shell $(PYTHON) -c \
+    "import calendar, time; print(calendar.timegm(time.strptime('$(VERSION_DATE)', '%Y-%m-%d')))")
 
 SDK_VERSION := $(shell cat $(BLOCKSDS)/version.txt 2>/dev/null || echo unknown)
 
@@ -112,9 +119,12 @@ build/arm7/arm7.elf: $(ARM7_OBJ)
 
 # ---- ARM9 per build -----------------------------------------------------------------
 # and these through src/plat/ds/lwip_fixes.c: IPv6 stays off, and DSWiFi's own
-# thread takes lwIP's lock
-ARM9_WRAP := wifi_get_ip6 dhcp6_enable_stateless netif_create_ip6_linklocal_address \
-             ethernet_input sys_check_timeouts sys_mutex_lock sys_mutex_unlock
+# thread takes lwIP's lock, which it only does by itself since BlocksDS 2.1.0
+ARM9_WRAP := wifi_get_ip6 dhcp6_enable_stateless netif_create_ip6_linklocal_address
+ifneq ($(filter v2.0.%,$(SDK_VERSION)),)
+ARM9_WRAP += ethernet_input sys_check_timeouts sys_mutex_lock sys_mutex_unlock
+COMMON    += -DDM_LWIP_NEEDS_LOCK
+endif
 
 define EDITION
 $(1)_OBJ := $$(patsubst %.c,build/$(1)/obj/%.o,$$(ARM9_SRC))
@@ -205,6 +215,7 @@ test: build/host/unittest testimg
 	@ASAN_OPTIONS=detect_leaks=1 python3 tests/unit/run.py build/host/unittest > build/host/unittest.txt 2>&1; rc=$$?; \
 		cat build/host/unittest.txt; exit $$rc
 	@$(PYTHON) tests/tools/check_texts.py
+	@$(PYTHON) tests/tools/check_docs.py
 
 # UI simulator: the real application code on the PC with a scripted console
 SIM_SRC := $(CORE_SRC) $(LANG_SRC) $(MONO_SRC) $(APP_SRC) $(sort $(wildcard src/plat/sim/*.c))

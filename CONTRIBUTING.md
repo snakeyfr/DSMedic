@@ -30,7 +30,8 @@ Issues here are for things that can be fixed:
 
 ## Changing the code
 
-* `make check-all` runs all the tests. The [README](README.md#building) says what they need.
+* [src/README.md](src/README.md) is a map of the code, and [BUILDING.md](BUILDING.md) says how to build it.
+* `make check-all` runs all the tests. [tests/README.md](tests/README.md) says what they need.
 * A fix comes with a test that fails without it.
 * You can use AI too. Read what it wrote, test it, and say so.
 * No keys, passwords, serial numbers or other private details: everybody can read this.

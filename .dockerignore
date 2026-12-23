@@ -1,0 +1,8 @@
+# not needed for the .nds files
+.git
+.wrangler
+build
+deps
+dist
+docs
+server

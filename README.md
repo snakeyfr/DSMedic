@@ -385,60 +385,24 @@ your console, please [say so](CONTRIBUTING.md). The
 
 ## Building
 
-Needs the [BlocksDS](https://blocksds.skylyrac.net/) SDK (with the Wonderful toolchain) and
-Python 3.
+With [Docker](https://docs.docker.com/get-started/get-docker/) it is one command, in the folder with the source:
 
-    make            # both editions: build/DSMedic_TWL.nds and build/DSMedic_Flashcart.nds
-    make twl        # or one of them
-    make pico       # the Flashcart edition
-    make dist       # the release zip, with screenshots, sample reports and test results
+```bash
+docker build --output build .
+```
 
-A fork that publishes its own builds should change `DM_PROJECT_URL` in `src/core/common/dm_common.h`,
-because the QR codes for releases and feedback open that page. It should also use a
-[server of its own](server/README.md): set `SERVER` and `SERVER_KEY` at the top of the `Makefile`, or
-build with `make SERVER=http://.../ SERVER_KEY=...`.
+[BUILDING.md](BUILDING.md) has the other ways, and how to check that the files on the releases page were made
+from this source. [src/README.md](src/README.md) is a map of the code. It also says where to look if you want
+to know what can write to the NAND, or what is sent to the server.
 
 ## Testing
 
-`make check-all` runs all of these:
+`make check-all` runs all tests on a PC: unit tests, the whole app on simulated consoles, the server, and the
+real `.nds` files in the emulator [melonDS](https://melonds.kuribo64.net/), in DS mode, in DSi mode and online.
+[tests/README.md](tests/README.md) says what they look for and how to run one of them.
 
-* `make test`: **unit tests** of the core (NAND, FAT and exFAT parsing, firmware, scoring, the
-  report, battery, touch and button analysis, the repairs and their undo journal, diagnostics,
-  encryption, updates, feedback...) on disk images made by `tests/tools/`, built with AddressSanitizer
-  and UndefinedBehaviorSanitizer. The repair tests cut the power at every single write, make writes
-  fail or store wrong data, and check that the disk ends up either repaired or exactly as it was.
-  109 test cases, 5535 checks. It also checks that the DS font has every character in the app's texts.
-* `make sim`: the **UI simulator** runs the real app code on a PC against simulated consoles
-  (DSi, DSi XL, DSi in DS mode, DS Lite, original DS, 3DS) with a scripted user who presses
-  buttons, taps, drags, types on the keyboard, closes the lid and makes noise. It injects faults
-  (a stopped clock, bad firmware CRCs, a damaged NAND, a bad digitizer, a dead camera or mic, no
-  Wi-Fi, a captive portal, a worn battery, a blocked or silent server, damaged downloads...)
-  and checks the verdicts, the saved reports, what is sent, privacy masking, and text that does
-  not fit. 115 scenarios, 1758 checks.
-* `make server-test`: the **server's own tests** in Cloudflare's runtime (64 tests), and then the
-  app's real code with the real server code. Something in between listens, changes messages and sends
-  them again. 11 scenarios, 213 checks. Needs Node.js 22 or later.
-* `make emu`: the **emulator tests** boot the real `.nds` files in
-  [melonDS](https://melonds.kuribo64.net/) (DS mode on an emulated DS Lite, with a DLDI SD card)
-  and drive them with the same scripted user. They check the screens reached, the files the ROM
-  wrote, `fsck.fat` on the card afterwards, timings and privacy, including Repair Mode on
-  damaged cards, firmware and clock, and Send Feedback typed with the stylus.
-  `tests/emu/build_melonds.sh` fetches and builds the melonDS core. 11 scenarios, 336 checks.
-* `make emu-dsi`: the same **in DSi mode**, on a made-up DSi. No file of a real console is needed:
-  melonDS has free boot ROMs, and the NAND is made and encrypted by `tests/tools/`. The health check,
-  the cameras, the DSi's SD card and Wi-Fi, a NAND backup and a NAND repair, also with the POWER button
-  pressed and with the power failing in the middle of it. After each run the NAND is compared with the
-  one before, sector by sector. 8 scenarios, 175 checks.
-* `make emu-online`: the real `.nds` files **go online** in melonDS, through the DS's own Wi-Fi code
-  and an access point on the PC, to the real server code: reports, Delete my data, Install Tools,
-  the fixes list, updates and feedback, one after the other. The connection breaks, nobody
-  answers or a filter answers instead, and no report may get lost. One of the networks is a home
-  network with IPv6 and a slow router. 10 scenarios, 134 checks. Needs Node.js too.
-* `make armtest`: the unit tests that need no disk images, **on the DS's own processor** in melonDS,
-  with the time and memory that the encryption takes there. 57 test cases, 3609 checks.
-
-Screenshots on this page come from these test runs (`tools/make_doc_shots.py`). The serial
-numbers and addresses in them are made up.
+Screenshots on this page come from these test runs (`tools/make_doc_shots.py`). The serial numbers and
+addresses in them are made up.
 
 ## Licence
 

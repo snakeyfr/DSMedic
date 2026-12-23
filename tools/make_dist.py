@@ -20,8 +20,9 @@ missing ones are skipped with a warning.
 
 The three .nds files are also copied to dist/, and their sizes and SHA-1s go
 into the version's block in server/content/update.txt, from which the public
-server offers the update. No two builds are the same (System Info shows the
-build time), so publish exactly the files from dist/, and push update.txt.
+server offers the update. Publish exactly the files from dist/, and push
+update.txt. (VERSION_DATE in the Makefile makes the same source give the same
+files everywhere: BUILDING.md.)
 """
 import datetime
 import glob
