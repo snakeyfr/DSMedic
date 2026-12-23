@@ -640,7 +640,35 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
+@scenario("flash_dslite_clock_power", "DSMedic_Flashcart.nds", sim.card_r4, args=["--rtc-reset"], again=["--rtc-low"],
+          then=lambda s: s.boot().quick_check(offer="B").save_report(exists="A").press("B").exit(),
+          desc="A clock chip that had no power, and at the second start one whose power was only low: DS Medic sees both "
+               "signs although reading them clears them, and the date that is still right stays")
+def _(s):
+    s.boot().quick_check(offer="B").save_report().press("B").exit()
+
+
+def _check(c):
+    c.exit_ok("powered off")
+    c.no_emulator_errors()
+    c.report_saved()
+    first, now = c.r.first.report or "", c.r.report or ""
+    c.ok("Power-loss flag set" in first and "Clock is at its reset value (2000-01-01)" in first,
+         "first start: the clock had no power and shows its first day")
+    c.ok("Low-voltage flag" not in first, "first start: no other sign")
+    c.ok("Low-voltage flag set" in now and "Date/time valid: 2026-12-20" in now, "second start: low power, the date is still there")
+    c.ok("Power-loss flag" not in now, "second start: no other sign")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+def keep_firmware(ctx):
+    ctx["args"] += ["--save-firmware", os.path.join(ctx["out"], "firmware.bin")]
+
+
 @scenario("pico_dslite_repair_fw_clock", "DSMedic_DSpico.nds", sim.card_pico, args=["--fw-bad-copy", "--rtc-reset"],
+          prep=keep_firmware,
           desc="Repair Mode on the real firmware flash and clock chip (emulated): damaged settings copy rebuilt "
                "(after the L+R+A warning and a firmware backup), reset clock set, Stuck Pixel Fixer run")
 def _(s):
@@ -681,6 +709,12 @@ def _check(c):
     p = os.path.join(c.r.sd, "DSMedic", "firmware_backup.bin")
     size = os.path.getsize(p) if os.path.exists(p) else 0
     c.ok(size in (0x20000, 0x40000, 0x80000), f"SD card has DSMedic/firmware_backup.bin (got {size} bytes)")
+    if size:  # the backup is the chip as it was before (the emulated one repeats itself after its 128 KB)
+        chip, before = (open(f, "rb").read() for f in (os.path.join(c.r.dir, "firmware.bin"), p))
+        at = int.from_bytes(chip[0x20:0x22], "little") * 8
+        changed = [i for i in range(len(chip)) if chip[i] != before[i]]
+        c.ok(changed and at + 0x100 <= changed[0] and changed[-1] < at + 0x200, "only settings copy B was written")
+        c.ok(chip[at:at + 0x70] == chip[at + 0x100:at + 0x170], "both copies in the chip hold the same settings")
     c.privacy()
 
 

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22",
+  "updated": "2026-12-23",
   "tools": [
     {
       "id": "nds-bootstrap-release",
@@ -39,7 +39,7 @@
       "id": "godmode9i",
       "name": "GodMode9i",
       "install": "/GodMode9i.nds",
-      "about": "A file manager for the card. On a DSi it can also back up the NAND, and on any DS it can dump game cards and their saves.",
+      "about": "A file manager for the card. On a DSi it also shows the NAND's files, and from the DSi's SD card it can copy game cards.",
       "license": "GPL-3.0",
       "repo": "DS-Homebrew/GodMode9i",
       "asset": "GodMode9i.nds",

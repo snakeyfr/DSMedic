@@ -63,13 +63,9 @@ void app_identify(void)
     dm_flashcart_identify(&dl, app_on_dsi_sd() || (A.hw.dsi_mode && !plat_root()[0] && !dm_dldi_patched(&dl)), &A.fc);
     A.fc.ds_only = DM_DS_ONLY;
 
-    uint32_t size = 256 * 1024;
-    if (A.hw.arm7_ok && A.hw.a7.fw_ok)
-    {
-        int cap = (int)(A.hw.a7.jedec & 0xFF);
-        if (cap >= 0x10 && cap <= 0x14)
-            size = 1u << cap;
-    }
+    uint8_t hdr[0x40] = { 0 };
+    plat_firmware_read(0, hdr, sizeof(hdr));
+    uint32_t size = dm_fw_read_size(A.hw.arm7_ok && A.hw.a7.fw_ok ? A.hw.a7.jedec : 0, hdr);
     free(A.fw);
     A.fw = malloc(size);
     A.fw_size = size;
@@ -118,11 +114,13 @@ void run_firmware(void)
         if (A.hw.a7.fw_ok)
         {
             sec_head(s, "Flash chip");
-            uint32_t j = A.hw.a7.jedec;
-            sec_kv(s, ST_NONE, "JEDEC ID", "%06lX (%s)", (unsigned long)j, dm_jedec_vendor((uint8_t)(j >> 16)));
-            int cap = (int)(j & 0xFF);
-            if (cap >= 0x10 && cap <= 0x14)
-                sec_kv(s, ST_NONE, "Capacity", "%lu KB", (unsigned long)((1ul << cap) / 1024));
+            unsigned kb;
+            const char *chip = dm_fw_chip(A.hw.a7.jedec, &kb);
+            sec_kv(s, ST_NONE, "JEDEC ID", "%06lX (%s)", (unsigned long)A.hw.a7.jedec, chip);
+            if (kb && kb < 128)
+                sec_kv(s, ST_NONE, "Capacity", "%u KB (newer DSi and 3DS consoles)", kb);
+            else if (kb)
+                sec_kv(s, ST_NONE, "Capacity", "%u KB", kb);
             if (A.hw.a7.fw_status & 0x01)
                 sec_warn(s, 5, "Flash reports busy while idle (status %02X)", A.hw.a7.fw_status);
             else if (A.hw.a7.fw_status & 0x02)

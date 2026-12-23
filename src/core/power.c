@@ -1,4 +1,8 @@
 // DS Medic - battery and power checks.
+//
+// Where the facts come from: GBATEK, "DS Power Management Device" (DS and DS
+// Lite) and "DSi I2C Device 4Ah (BPTWL chip)" (the battery register of a
+// DSi), and Nintendo's support pages for how long a new battery lasts.
 // SPDX-License-Identifier: MIT
 #include "power.h"
 
@@ -20,7 +24,8 @@ void dm_battery_decode(uint8_t raw, bool dsi_mode, dm_battery *b)
         b->percent_approx = b->level >= 8 ? 75 : 10;
         return;
     }
-    // DSi power controller codes: F=4 bars, B=3, 7=2, 3=1, 1=critical
+    // DSi power controller codes: F = 4 bars, B = 3, 7 = 2, 3 = one bar and a
+    // red light, 1 = the red light blinks, 0 = the console turns itself off
     if (b->charging)
         b->bars = b->percent_approx = -1;
     else if (b->level >= 0xF)
@@ -102,28 +107,43 @@ bool dm_battlog_parse(const char *text, dm_battlog *log)
 
 uint32_t dm_nominal_runtime_min(const char *model, int bl, bool dsi_mode)
 {
-    // Nintendo's published battery life ranges (lowest .. highest brightness),
-    // interpolated per backlight level. Idle screens with Wi-Fi off sit near
-    // these gameplay figures.
-    if (strstr(model, "3DS"))
-        return 240;
+    // Nintendo's published hours of play: the middle of each range, in
+    // minutes. The 3DS family's are those for DS games.
+    static const struct
+    {
+        const char *name;
+        uint16_t min;
+    } k_3ds[] = {
+        { "New 3DS XL", 570 }, // 7 to 12 hours
+        { "New 2DS XL", 420 }, // 5 to 9
+        { "New 3DS", 510 },    // 6.5 to 10.5
+        { "3DS XL", 480 },     // 6 to 10
+        { "2DS", 420 },        // 5 to 9
+        { "3DS", 390 },        // 5 to 8
+    };
+    for (size_t i = 0; i < DM_ARRAY_LEN(k_3ds) && !strstr(model, "DSi"); i++) // not "DSi/3DS", which is probably a DSi
+        if (strstr(model, k_3ds[i].name))
+            return k_3ds[i].min;
+    // By brightness, from the lowest to the highest.
     if (strstr(model, "DSi XL") || strstr(model, "DSi LL"))
     {
-        // DSi XL: 13-17 hours at the lowest brightness, 4-5 at the highest
-        static const uint16_t t[6] = { 900, 900, 660, 510, 390, 270 }; // levels 1..5
+        // 13 to 17 hours, 11 to 14, 9 to 11, 6 to 8, 4 to 5
+        static const uint16_t t[6] = { 900, 900, 750, 600, 420, 270 }; // levels 1..5
         return t[DM_CLAMP(bl, 1, 5)];
     }
     if (strstr(model, "DSi") || dsi_mode)
     {
-        static const uint16_t t[6] = { 690, 690, 510, 390, 300, 210 }; // levels 1..5
+        // 9 to 14 hours, 8 to 12, 6 to 9, 4 to 6, 3 to 4
+        static const uint16_t t[6] = { 690, 690, 600, 450, 300, 210 }; // levels 1..5
         return t[DM_CLAMP(bl, 1, 5)];
     }
     if (strstr(model, "Lite"))
     {
-        static const uint16_t t[6] = { 1020, 1020, 1020, 720, 540, 390 }; // 2..5 = levels 1..4
+        // 15 to 19 hours, 10 to 15, 7 to 11, 5 to 8
+        static const uint16_t t[6] = { 1020, 1020, 1020, 750, 540, 390 }; // 2..5 = levels 1..4
         return t[DM_CLAMP(bl, 1, 5)];
     }
-    return 480; // original DS: 6-10 hours
+    return 480; // original DS: 6 to 10 hours
 }
 
 void dm_battlog_analyze(const dm_battlog *log, dm_batt_health *h)
@@ -133,10 +153,9 @@ void dm_battlog_analyze(const dm_battlog *log, dm_batt_health *h)
         return;
     // Start: first sample that is full and not charging
     int start = -1;
-    uint8_t full = log->dsi_mode ? 15 : 15;
     for (int i = 0; i < log->n; i++)
     {
-        if (!log->s[i].charging && log->s[i].level >= full)
+        if (!log->s[i].charging && log->s[i].level >= 15)
         {
             start = i;
             break;
@@ -179,7 +198,8 @@ void dm_battlog_analyze(const dm_battlog *log, dm_batt_health *h)
     }
     h->runtime_min = (uint32_t)(log->s[end].t_min10 - log->s[start].t_min10) / 10;
     h->nominal_min = dm_nominal_runtime_min(log->model, log->backlight, log->dsi_mode);
-    // The low-battery warning arrives with roughly 10-15% left.
+    // The low-battery warning arrives with some charge left; how much is not
+    // documented, about 15% is assumed here.
     uint32_t nominal = h->nominal_min;
     if (strcmp(h->basis, "full to low-battery warning") == 0)
         nominal = nominal * 85 / 100;
@@ -229,8 +249,8 @@ void dm_power_check(const dm_battery *b, const dm_batt_health *h, const dm_hwinf
         else
             sec_kv(s, ST_NONE, "Charger", "not connected");
     }
-    if (c->model == DM_MODEL_DS && !c->cpu20)
-        sec_note(s, "The original DS can only report high/low.");
+    if (b->valid && b->ds_style)
+        sec_note(s, "%s", c->dsi_family ? "In DS mode, only high or low can be read." : "A DS or DS Lite can only report high or low.");
 
     // Power management chip sanity (DS/DS Lite)
     if (hw->arm7_ok && hw->a7.pm_ok && !c->dsi_family)

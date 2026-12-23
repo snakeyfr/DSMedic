@@ -11,20 +11,21 @@
 #include <stdio.h>
 #include <string.h>
 
+// The first of the worst lines. A sentence says more than a value in a list,
+// and the advice in the help list goes with the sentences.
+static int badness(const dm_line *l)
+{
+    if (l->status != ST_FAIL && l->status != ST_WARN)
+        return 0;
+    return (l->status == ST_FAIL ? 3 : 1) + (l->kind == LN_TEXT);
+}
+
 bool problem_words(const dm_section *s, char *out, size_t len)
 {
     const dm_line *worst = NULL;
     for (int i = 0; i < s->nlines; i++)
-    {
-        const dm_line *l = &s->lines[i];
-        if (l->status == ST_FAIL)
-        {
-            worst = l;
-            break;
-        }
-        if (l->status == ST_WARN && !worst)
-            worst = l;
-    }
+        if (badness(&s->lines[i]) > (worst ? badness(worst) : 0))
+            worst = &s->lines[i];
     out[0] = 0;
     if (!worst)
         return false;

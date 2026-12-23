@@ -210,12 +210,12 @@ void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
             if (fs_exists(fs, "/_pico/biosnds7.rom", &bsz, &dir) && !dir)
             {
                 if (bsz == 0x4000)
-                    sec_pass(s, "biosnds7.rom present (DSiWare support)");
+                    sec_pass(s, "biosnds7.rom present");
                 else
                     sec_warn(s, 5, "biosnds7.rom has wrong size (%lu)", (unsigned long)bsz);
             }
             else
-                sec_kv(s, ST_NONE, "biosnds7.rom", "not found (needed for DSiWare)");
+                sec_kv(s, ST_NONE, "biosnds7.rom", "not found (for DSiWare and encrypted games)");
             if (fs_exists(fs, "/_pico/themes", NULL, &dir) && dir)
                 sec_kv(s, ST_NONE, "Themes", "installed");
             if (fs_exists(fs, "/_pico/settings.json", NULL, &dir))

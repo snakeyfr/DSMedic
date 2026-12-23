@@ -107,11 +107,33 @@ static uint8_t firmware_status(void)
     return st;
 }
 
+// The clock chip's signs that it was without power, or nearly. Reading them
+// clears them, so they are kept here until the clock is set.
+static uint8_t rtc_lost;
+
+// Before libnds looks at the clock: it reads the signs too, and resets the
+// clock for either of them. After a loss of power the chip needs that reset.
+// When the power was only low, the date is probably still right: it stays.
+static void rtc_first_look(void)
+{
+    uint8_t cmd[2] = { READ_STATUS_REG1, 0 }, st = 0;
+    rtcTransaction(cmd, 1, &st, 1);
+    rtc_lost = st & (STATUS_POC | STATUS_BLD);
+    if (st & STATUS_POC)
+    {
+        cmd[0] = WRITE_STATUS_REG1;
+        cmd[1] = (uint8_t)(st | STATUS_RESET);
+        rtcTransaction(cmd, 2, 0, 0);
+    }
+}
+
 static void read_rtc(dm_arm7_info *o)
 {
     uint8_t cmd;
     cmd = READ_STATUS_REG1;
     rtcTransaction(&cmd, 1, &o->rtc_stat1, 1);
+    rtc_lost |= o->rtc_stat1 & (STATUS_POC | STATUS_BLD);
+    o->rtc_stat1 |= rtc_lost;
     cmd = READ_STATUS_REG2;
     rtcTransaction(&cmd, 1, &o->rtc_stat2, 1);
     cmd = READ_TIME_AND_DATE;
@@ -271,6 +293,7 @@ static void rtc_write(dm_arm7_info *o, uint32_t arg, const uint8_t *d)
     memcpy(cmd + 1, d + 2, 7);
     rtcTransaction(cmd, 8, 0, 0);
     resyncClock(); // keep libnds' time() in step
+    rtc_lost = 0;
     read_rtc(o);
 }
 
@@ -425,6 +448,7 @@ int main(void)
     fifoSetDatamsgHandler(DM_FIFO, fifo_datamsg_handler, NULL);
 
     setPowerButtonCB(power_button_callback);
+    rtc_first_look();
     initClockIRQTimer(LIBNDS_DEFAULT_TIMER_RTC);
 
     irqSet(IRQ_VBLANK, vblank_handler);

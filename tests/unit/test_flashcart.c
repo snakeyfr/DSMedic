@@ -30,7 +30,7 @@ static void test_fc_identify(void)
         { "R4(DS) - Revolution for DS (v3)", "R4TF", 0x23, "Original R4 / M3 Simply" },
         { "Acekard AK2 (v2)", "RPGS", 0x23, "Acekard 2 / 2i (or a clone)" },
         { "Acekard RPG SD (v2)", "RPGS", 0x23, "Acekard RPG" },
-        { "Acekard RPG DISK", "RPGN", 0x23, "Acekard RPG" },
+        { "Acekard RPG DISK", "RPGN", 0x23, "Acekard RPG (built-in flash)" },
         { "TTCARD IO Library", "TTIO", 0x23, "DSTT (or a clone)" },
         { "R4iTT - Revolution for DS", "TTIO", 0x23, "R4iTT (DSTT clone)" },
         { "DSTWO(Slot-1)", "DSI2", 0x23, "SuperCard DSTWO" },

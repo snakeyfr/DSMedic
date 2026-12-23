@@ -1,7 +1,8 @@
 // DS Medic - flashcarts: which card DS Medic runs from, what it can do.
 //
 // The models come from the DLDI drivers in the DS-Homebrew DLDI collection
-// (io type and name of each driver). Several cards share a driver: those
+// (io type and name of each driver, https://github.com/DS-Homebrew/DLDI).
+// Several cards share a driver: those
 // are listed together. A card that is not listed still works: DS Medic then
 // goes by what its driver says it can do.
 // SPDX-License-Identifier: MIT
@@ -24,7 +25,7 @@ static const dm_fc_model k_models[] = {
     { "R4iDSN", "R4i |R4iG", NULL, "R4iDSN kernel", "/_DS_MENU.DAT", 0 },
     { "R4i (r4i.cn)", "R4iH", NULL, NULL, "/_DS_MENU.DAT", 0 },
     { "R4DS Pro", "R4DS", NULL, NULL, "/_DS_MENU.DAT", 0 },
-    { "Acekard RPG", "RPGS|RPGN", "rpg", "AKAIO or Wood RPG", "/__aio/|/__rpg/|/akmenu4.nds", 0 },
+    { "Acekard RPG", "RPGS", "rpg", "AKAIO or Wood RPG", "/__aio/|/__rpg/|/akmenu4.nds", 0 },
     { "Acekard 2 / 2i (or a clone)", "RPGS", NULL, "AKAIO or Wood R4", "/__aio/|/__rpg/|/akmenu4.nds|/_DS_MENU.DAT",
       0 },
     { "Acekard+", "ACEK", NULL, NULL, NULL, 0 },
@@ -55,7 +56,7 @@ static const dm_fc_model k_models[] = {
     { "Neoflash MK2 / MK3", "NMMC", NULL, NULL, NULL, 0 },
     { "Neoflash MK5", "MK5N", NULL, NULL, NULL, F_FL },
     { "Neoflash MK6", "NMK6", NULL, NULL, NULL, 0 },
-    { "Acekard RPG (built-in flash)", "RPGN", NULL, NULL, NULL, F_FL },
+    { "Acekard RPG (built-in flash)", "RPGN", NULL, "AKAIO or Wood RPG", "/__aio/|/__rpg/|/akmenu4.nds", F_FL },
     { "M-Kit / N-Card (built-in flash)", "NRIO", NULL, NULL, NULL, F_FL },
     { "DS-Xtreme", "DSX ", NULL, NULL, NULL, F_FL },
     // slot-2 (GBA slot) devices
@@ -189,9 +190,9 @@ bool dm_flashcart_cannot(const dm_flashcart *fc, dm_fc_need need, bool dsi, bool
                    fc->name);
         else
             phrase(why, len,
-                   "Not possible on your %s: it starts apps in DS mode only, where the DSi's NAND, cameras and SD "
-                   "slot are switched off. Use a supported card: a DSpico (starts apps in DSi mode), or DS "
-                   "Medic's TWiLight Menu++ build from the DSi's SD card.",
+                   "Not possible on your %s: DS Medic was started in DS mode, the only mode of most flashcarts, "
+                   "and there the DSi's NAND, cameras and SD slot are switched off. Use a supported card: a DSpico "
+                   "(starts apps in DSi mode), or DS Medic's TWiLight Menu++ build from the DSi's SD card.",
                    fc->name);
         return true;
     case DM_NEED_SLOT2:

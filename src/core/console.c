@@ -1,4 +1,8 @@
 // DS Medic - console identification and hardware register decoders.
+//
+// The registers and their bits are described in GBATEK: "DS Power Management
+// Device", "DSi SCFG", "DSi I2C Device 4Ah (BPTWL chip)" and "DS Real-Time
+// Clock"; the manufacturers of the NAND chips in "DSi eMMC CID".
 // SPDX-License-Identifier: MIT
 #include "console.h"
 #include "lang.h"
@@ -72,16 +76,12 @@ void dm_console_identify(const dm_hwinfo *hw, const dm_fw_info *fw, dm_console *
 
     if (family)
     {
-        bool is3ds = hw->nand_ncsd;
-        if (fw && fw->valid && fw->wifi_version != 15 && fw->wifi_version != 24 && !fw->generated_by_emulator)
-            is3ds = true;
-        if (fw && fw->valid && fw->dsi_family_fw && fw->wifi_board == 3)
-            is3ds = true;
+        bool is3ds = hw->nand_ncsd || (fw && dm_fw_is_3ds(fw));
         c->is_3ds = is3ds;
         if (is3ds)
             c->model = DM_MODEL_3DS;
-        else if (hw->dsi_mode)
-            c->model = DM_MODEL_DSI;
+        else if (hw->dsi_mode || (fw_ok && fw->dsi_family_fw && (fw->wifi_board == 1 || fw->wifi_board == 2)))
+            c->model = DM_MODEL_DSI; // in DS mode its Wi-Fi board tells: a 3DS has another one
         else
             c->model = DM_MODEL_DSI_FAMILY;
     }
@@ -104,10 +104,12 @@ void dm_console_identify(const dm_hwinfo *hw, const dm_fw_info *fw, dm_console *
         switch (fw->console_type)
         {
             case 0xFF:
+            case 0x00:
                 c->model = DM_MODEL_DS;
                 break;
             case 0x20:
             case 0x35:
+            case 0x01:
                 c->model = DM_MODEL_DS_LITE;
                 break;
             case 0x43:
@@ -242,7 +244,7 @@ const char *dm_mmc_vendor(uint8_t mid)
         case 0x90:
             return "SK Hynix";
         case 0xFE:
-            return "Micron (Numonyx)";
+            return "ST/Numonyx";
         default:
             return "Unknown";
     }
@@ -602,12 +604,16 @@ void dm_console_describe(const dm_hwinfo *hw, const dm_console *c, dm_section *s
     else
         sec_kv(s, ST_NONE, "ARM7 link", "no reply (limited info)");
     if (a7->fw_ok)
-        sec_kv(s, ST_NONE, "Flash JEDEC", "%06lX (%s, %lu KB)", (unsigned long)a7->jedec,
-               dm_jedec_vendor((uint8_t)(a7->jedec >> 16)),
-               ((a7->jedec & 0xFF) >= 0x10 && (a7->jedec & 0xFF) <= 0x18) ? (1ul << (a7->jedec & 0xFF)) / 1024ul : 0ul);
-    if (a7->fw_ok)
+    {
+        unsigned kb;
+        const char *chip = dm_fw_chip(a7->jedec, &kb);
+        if (kb)
+            sec_kv(s, ST_NONE, "Flash JEDEC", "%06lX (%s, %u KB)", (unsigned long)a7->jedec, chip, kb);
+        else
+            sec_kv(s, ST_NONE, "Flash JEDEC", "%06lX (%s)", (unsigned long)a7->jedec, chip);
         sec_kv(s, ST_NONE, "Flash status", "%02X (%s%s)", a7->fw_status, (a7->fw_status & 1) ? "busy" : "idle",
                (a7->fw_status & 2) ? ", write-enabled" : "");
+    }
     if (a7->consoleid_ok)
         sec_kv(s, ST_NONE, "Console ID", "present (hidden for privacy)");
     if (hw->emulator_id[0])

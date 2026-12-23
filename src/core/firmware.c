@@ -1,4 +1,13 @@
 // DS Medic - firmware flash parser and checks.
+//
+// The firmware chip of a DS holds its menu, the Wi-Fi calibration, the saved
+// internet connections and the user's settings (name, language, touch screen
+// calibration, twice). On a DSi and 3DS the menu is on the NAND, and the chip
+// has only the rest, for DS games.
+//
+// Sources: GBATEK ("DS Firmware Serial Flash Memory" to "DS Firmware User
+// Settings") for the layout and the chips, and DS-Homebrew's dsbf_dump for the
+// console types and for chips that do not state their size.
 // SPDX-License-Identifier: MIT
 #include "firmware.h"
 #include "lang.h"
@@ -42,6 +51,10 @@ const char *dm_fw_console_type_name(uint8_t t)
             return "iQue DS Lite";
         case 0x35:
             return "Nintendo DS Lite (Korea)";
+        case 0x00:
+            return "Nintendo DS (prototype)";
+        case 0x01:
+            return "Nintendo DS Lite (kiosk)";
         default:
             return "Unknown";
     }
@@ -73,6 +86,30 @@ const char *dm_wifi_board_name(uint8_t b)
             return "DWM-W024 (DSi)";
         case 3:
             return "DWM-W028 (3DS)";
+        default:
+            return "Unknown";
+    }
+}
+
+// The Wi-Fi configuration's version, which goes with the Wi-Fi module.
+const char *dm_wifi_cfg_name(uint8_t version)
+{
+    switch (version)
+    {
+        case 0:
+            return "DS, firmware v1 to v4";
+        case 3:
+            return "DS, firmware v5";
+        case 5:
+            return "DS Lite, firmware v6 and v7";
+        case 6:
+            return "DS Lite, DWM-W006";
+        case 15:
+            return "DSi, DWM-W015";
+        case 24:
+            return "DSi, DWM-W024";
+        case 34:
+            return "New 3DS";
         default:
             return "Unknown";
     }
@@ -112,6 +149,52 @@ const char *dm_jedec_vendor(uint8_t id)
     }
 }
 
+const char *dm_fw_chip(uint32_t jedec, unsigned *kb)
+{
+    static const struct
+    {
+        uint32_t id, mask;
+        uint16_t kb;
+        const char *name;
+    } k_chips[] = {
+        { 0x204012, 0xFFFFFF, 256, "ST M45PE20" },
+        { 0x205012, 0xFFFFFF, 256, "ST M35PE20" },
+        { 0x208013, 0xFFFFFF, 512, "ST M25PE40" },
+        { 0x204011, 0xFFFFFF, 128, "ST M45PE10" },
+        // the third byte of these two is not their size
+        { 0x621100, 0xFFFF00, 512, "Sanyo LE25FW403A" },
+        { 0x621600, 0xFFFF00, 256, "Sanyo LE25FW203T" },
+    };
+    for (size_t i = 0; i < DM_ARRAY_LEN(k_chips); i++)
+    {
+        if ((jedec & k_chips[i].mask) == k_chips[i].id)
+        {
+            *kb = k_chips[i].kb;
+            return k_chips[i].name;
+        }
+    }
+    // the third byte of most chips is their size as a power of two
+    unsigned cap = jedec & 0xFF;
+    *kb = cap >= 10 && cap <= 24 ? 1u << (cap - 10) : 0;
+    return dm_jedec_vendor((uint8_t)(jedec >> 16));
+}
+
+uint32_t dm_fw_read_size(uint32_t jedec, const uint8_t hdr[0x40])
+{
+    // The 4 KB chips of newer DSi and 3DS consoles answer like a 128 KB chip:
+    // the part between their two ends reads as FFh.
+    unsigned kb;
+    dm_fw_chip(jedec, &kb);
+    uint32_t size = kb >= 128 && kb <= 1024 ? kb * 1024 : 0x20000;
+    if (!kb && hdr[0x1D] != 0x57)
+        size = 0x40000;
+    // the settings are the last thing on the chip, so it is at least that big
+    uint32_t uoff = dm_fw_user_offset(hdr);
+    while (uoff && size < uoff + 0x200)
+        size *= 2;
+    return size;
+}
+
 static int abs_i(int v)
 {
     return v < 0 ? -v : v;
@@ -125,7 +208,7 @@ static bool all_bytes(const uint8_t *p, size_t n, uint8_t v)
     return true;
 }
 
-static void parse_us(const uint8_t *d, dm_user_settings *u)
+static void parse_us(const uint8_t *d, dm_user_settings *u, bool dsi)
 {
     memset(u, 0, sizeof(*u));
     u->version = dm_rd16le(d + 0x00);
@@ -138,7 +221,8 @@ static void parse_us(const uint8_t *d, dm_user_settings *u)
     dm_utf16_to_ascii(u->message, sizeof(u->message), d + 0x1C, mlen);
     u->alarm_hour = d[0x52];
     u->alarm_min = d[0x53];
-    u->alarm_flags = d[0x56];
+    // on a DS, bit 7 (with other bits below it); a DSi writes 0 or 1
+    u->alarm_on = (d[0x56] & 0x80) || (dsi && d[0x56] == 1);
     u->cal_adc_x1 = dm_rd16le(d + 0x58);
     u->cal_adc_y1 = dm_rd16le(d + 0x5A);
     u->cal_px1 = d[0x5C];
@@ -154,9 +238,9 @@ static void parse_us(const uint8_t *d, dm_user_settings *u)
     u->brightness = (u->flags >> 4) & 3;
     u->autoboot = (u->flags >> 6) & 1;
     u->settings_lost = (u->flags >> 9) & 1;
-    u->userinfo_ok = (u->flags >> 10) & 1;
-    u->datetime_ok = (u->flags >> 11) & 1;
-    u->language_ok = (u->flags >> 12) & 1;
+    // bits 10, 11, 14 and 15 mean the same; bit 12 has no meaning
+    u->userinfo_ok = (u->flags & 0xCC00) == 0xCC00;
+    u->language_ok = (u->flags >> 13) & 1;
     u->year = d[0x66];
     u->rtc_adjust = d[0x67];
     u->rtc_offset = (int32_t)dm_rd32le(d + 0x68);
@@ -200,7 +284,8 @@ static void parse_ap(const uint8_t *p, dm_ap_slot *ap, bool extended)
 }
 
 // Checks the two 256-byte user settings copies at d and picks the one in
-// use: the valid copy, or with both valid the one with the newer counter.
+// use: the valid copy, or with both valid the second one if its counter is the
+// next after the first one's, and else the first one, as a DS does it.
 // Returns 0, 1 or -1 when neither is valid.
 static int us_pick(const uint8_t *d, dm_us_copy copy[2])
 {
@@ -217,10 +302,7 @@ static int us_pick(const uint8_t *d, dm_us_copy copy[2])
         c->ext_crc_ok = !c->ext_present || dm_crc16(0xFFFF, u + 0x74, 0x8A) == dm_rd16le(u + 0xFE);
     }
     if (copy[0].crc_ok && copy[1].crc_ok)
-    {
-        unsigned diff = (unsigned)(copy[1].counter - copy[0].counter) & 0x7F;
-        return (diff != 0 && diff < 0x40) ? 1 : 0;
-    }
+        return copy[1].counter == ((copy[0].counter + 1) & 0x7F) ? 1 : 0;
     if (copy[0].crc_ok)
         return 0;
     if (copy[1].crc_ok)
@@ -251,7 +333,7 @@ int dm_fw_quick_language(const uint8_t us[0x200])
     if (a < 0)
         return -1;
     dm_user_settings u;
-    parse_us(us + a * 0x100, &u);
+    parse_us(us + a * 0x100, &u, false);
     return u.language < 8 ? u.language : -1;
 }
 
@@ -259,7 +341,7 @@ bool dm_fw_parse(const uint8_t *fw, uint32_t size, dm_fw_info *o)
 {
     memset(o, 0, sizeof(*o));
     o->active = -1;
-    if (fw == NULL || size < 0x200)
+    if (fw == NULL || size < 0x200 || all_bytes(fw, 0x200, 0xFF) || all_bytes(fw, 0x200, 0x00))
         return false;
 
     o->console_type = fw[0x1D];
@@ -346,7 +428,7 @@ bool dm_fw_parse(const uint8_t *fw, uint32_t size, dm_fw_info *o)
     if (uoff)
     {
         o->active = us_pick(fw + uoff, o->copy);
-        parse_us(fw + uoff + (o->active >= 0 ? o->active : 0) * 0x100, &o->us);
+        parse_us(fw + uoff + (o->active >= 0 ? o->active : 0) * 0x100, &o->us, o->dsi_family_fw);
 
         // Access point slots: 3 classic slots, plus 3 DSi extended slots.
         if (uoff >= 0x400)
@@ -363,6 +445,14 @@ bool dm_fw_parse(const uint8_t *fw, uint32_t size, dm_fw_info *o)
         }
     }
     return o->valid;
+}
+
+bool dm_fw_is_3ds(const dm_fw_info *fi)
+{
+    if (!fi->valid || fi->generated_by_emulator)
+        return false;
+    // the version only counts when its block is not damaged
+    return (fi->dsi_family_fw && fi->wifi_board == 3) || (fi->wifi_crc_ok && fi->wifi_version != 15 && fi->wifi_version != 24);
 }
 
 int dm_fw_calibration_quality(const dm_user_settings *u, char *why, size_t whylen)
@@ -434,7 +524,7 @@ static void fmt_ip(char *out, size_t n, const uint8_t ip[4], bool hide)
 
 static const char *wep_name(uint8_t m)
 {
-    switch (m)
+    switch (m > 4 ? m - 4 : m) // 5 to 7: the key was typed as text
     {
         case 0:
             return "Open";
@@ -449,12 +539,13 @@ static const char *wep_name(uint8_t m)
     }
 }
 
-static const char *wpa_name(uint8_t m)
+// How a saved connection is protected.
+static const char *security_name(const dm_ap_slot *a)
 {
-    switch (m)
+    if (!a->extended || a->security == 0)
+        return wep_name(a->wep_mode);
+    switch (a->security)
     {
-        case 0:
-            return "Open/WEP";
         case 4:
             return "WPA-PSK TKIP";
         case 5:
@@ -480,12 +571,17 @@ void dm_fw_check(const dm_fw_info *fi, dm_section *s)
            fi->console_type);
     sec_kv(s, ST_INFO, "Firmware", "%s", fi->version);
 
-    // User settings copies
+    // User settings copies. A DSi has its settings on the NAND. At each start
+    // of its own menu it writes them into this chip too, for DS games, over the
+    // older copy. A 3DS keeps only the color and the message for DS games here.
+    const bool dsi = fi->dsi_family_fw, is_3ds = dsi && dm_fw_is_3ds(fi);
     sec_head(s, "User settings (2 copies)");
     for (int k = 0; k < 2; k++)
     {
         const dm_us_copy *c = &fi->copy[k];
-        sec_kv(s, c->crc_ok ? ST_PASS : ST_FAIL, k == 0 ? "Copy A" : "Copy B", "%s, count %u, CRC %04X%s",
+        // with one good copy, or on a DSi, nothing is lost yet
+        const dm_status bad = fi->active >= 0 || dsi ? ST_WARN : ST_FAIL;
+        sec_kv(s, c->crc_ok ? ST_PASS : bad, k == 0 ? "Copy A" : "Copy B", "%s, count %u, CRC %04X%s",
                c->present ? (c->crc_ok ? "valid" : "CORRUPT") : "blank", c->counter & 0x7F, c->crc_stored,
                c->crc_ok ? "" : " (bad)");
     }
@@ -493,24 +589,38 @@ void dm_fw_check(const dm_fw_info *fi, dm_section *s)
         sec_pass(s, "Both settings copies are intact");
     else if (fi->active >= 0)
     {
-        sec_warn(s, 10, "One settings copy is damaged");
-        sec_note(s, "The console uses the good copy. Re-saving any setting in System Settings rewrites the bad one.");
+        sec_warn(s, dsi ? 4 : 10, "One settings copy is damaged");
+        if (is_3ds)
+            sec_note(s, "Only DS games use these settings, and they use the good copy.");
+        else if (dsi)
+            sec_note(s, "Only DS games use these settings. A DSi writes this copy anew when its own menu starts.");
+        else
+            sec_note(s, "The console uses the good copy. Saving any setting in the DS menu's System Settings rewrites the "
+                        "bad one.");
+    }
+    else if (dsi)
+    {
+        sec_warn(s, 15, "Both user settings copies are corrupt");
+        if (is_3ds)
+            sec_note(s, "Only DS games use these settings.");
+        else
+            sec_note(s, "Only DS games use these settings. A DSi writes them anew when its own menu starts: one copy at "
+                        "each start.");
     }
     else
     {
         sec_fail(s, 40, "Both user settings copies are corrupt");
-        sec_note(s, "The DS will ask for your name/date at every boot.");
+        sec_note(s, "The DS asks for its language, your name, the date and the touch calibration at its next start.");
     }
     if (fi->active >= 0)
     {
         const dm_us_copy *c = &fi->copy[fi->active];
         if (c->ext_present && !c->ext_crc_ok)
             sec_warn(s, 5, "Extended (language) settings checksum bad");
-        if (fi->us.settings_lost)
+        if (fi->us.settings_lost && !dsi)
             sec_warn(s, 5, "'Settings lost' flag is set (prompt at boot)");
-        if (!fi->us.userinfo_ok || !fi->us.datetime_ok || !fi->us.language_ok)
-            sec_info(s, "Some setup steps not confirmed (%s%s%s)", fi->us.userinfo_ok ? "" : "user ",
-                     fi->us.datetime_ok ? "" : "date ", fi->us.language_ok ? "" : "lang");
+        else if (!dsi && (!fi->us.userinfo_ok || !fi->us.language_ok))
+            sec_info(s, "First-time setup not finished: the DS asks for it when it starts");
     }
 
     // Wi-Fi calibration data
@@ -612,15 +722,14 @@ void dm_fw_describe(const dm_fw_info *fi, dm_section *s, bool privacy)
            u->language != u->base_language ? " (extended)" : "");
     if (u->lang_mask)
         sec_kv(s, ST_NONE, "Lang. mask", "0x%04X", u->lang_mask);
-    sec_kv(s, ST_NONE, "Alarm", "%02u:%02u (%s)", u->alarm_hour, u->alarm_min,
-           (u->alarm_flags & 0x01) ? "on" : "off");
+    sec_kv(s, ST_NONE, "Alarm", "%02u:%02u (%s)", u->alarm_hour, u->alarm_min, u->alarm_on ? "on" : "off");
     sec_kv(s, ST_NONE, "Boot mode", "%s", u->autoboot ? "auto-start cartridge" : "show menu");
     sec_kv(s, ST_NONE, "GBA screen", "%s", u->gba_bottom ? "bottom" : "top");
     sec_kv(s, ST_NONE, "Brightness", "level %u (DS Lite power-on)", u->brightness);
     sec_kv(s, ST_NONE, "Date set in", "20%02u", u->year);
     sec_kv(s, ST_NONE, "RTC offset", "%ld s", (long)u->rtc_offset);
-    sec_kv(s, ST_NONE, "Settings bits", "0x%04X (lost:%d ok:%d%d%d)", u->flags, u->settings_lost,
-           u->userinfo_ok, u->datetime_ok, u->language_ok);
+    sec_kv(s, ST_NONE, "Settings bits", "0x%04X (lost:%d user:%d language:%d)", u->flags, u->settings_lost,
+           u->userinfo_ok, u->language_ok);
     sec_kv(s, ST_NONE, "Profile ver.", "%u", u->version);
     for (int k = 0; k < 2; k++)
         sec_kv(s, ST_NONE, k == 0 ? "Copy A" : "Copy B", "cnt %3u crc %04X/%04X %s%s", fi->copy[k].counter & 0x7F,
@@ -645,7 +754,7 @@ void dm_fw_describe_wifi(const dm_fw_info *fi, dm_section *s, bool privacy)
     char tmp[48];
     dm_fmt_mac(tmp, sizeof(tmp), fi->mac, privacy);
     sec_kv(s, ST_NONE, "MAC address", "%s", tmp);
-    sec_kv(s, ST_NONE, "Cfg version", "%u", fi->wifi_version);
+    sec_kv(s, ST_NONE, "Cfg version", "%u (%s)", fi->wifi_version, dm_wifi_cfg_name(fi->wifi_version));
     sec_kv(s, ST_NONE, "RF chip type", "%u (%u bits x %u entries)", fi->rf_type, fi->rf_bits, fi->rf_entries);
     // channel list, e.g. "1-13" or "1,6,11"
     char ch[64];
@@ -687,8 +796,7 @@ void dm_fw_describe_wifi(const dm_fw_info *fi, dm_section *s, bool privacy)
         char ip[20], dns[20];
         fmt_ip(ip, sizeof(ip), a->ip, privacy);
         fmt_ip(dns, sizeof(dns), a->dns1, privacy);
-        sec_kv(s, a->crc_ok ? ST_NONE : ST_WARN, key, "\"%s\" %s", privacy ? "(hidden)" : a->ssid,
-               a->extended ? wpa_name(a->security) : wep_name(a->wep_mode));
+        sec_kv(s, a->crc_ok ? ST_NONE : ST_WARN, key, "\"%s\" %s", privacy ? "(hidden)" : a->ssid, security_name(a));
         sec_note(s, "IP %s DNS %s MTU %u%s", ip, dns, a->mtu ? a->mtu : 1500, a->crc_ok ? "" : " CRC BAD");
     }
 }

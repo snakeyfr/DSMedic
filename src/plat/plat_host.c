@@ -104,6 +104,8 @@ static struct
     bool rtc_invalid;   // clock holds garbage
     bool rtc_write_fail;
     bool fw_bad_copy;   // second user-settings copy corrupt
+    bool fw_bad_copies; // both of them
+    uint32_t fw_chip;   // the firmware chip's JEDEC ID, 0 = the usual one of the console
     int language;       // number in the firmware's user settings
     bool fw_write_fail;
     long card_free_mb;  // -1 = the real free space of --root
@@ -853,7 +855,7 @@ static void usage(void)
         "[--self fat:/PATH] "
         "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--battery-sag N] [--temp TENTHS] [--io-us N] [--cpu-us N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
         "[--corrupt-write N[:K]] [--cut-power N] [--power-at N] [--save-nand FILE] [--fail-restore] [--rtc-reset] [--rtc-invalid] [--rtc-write-fail] "
-        "[--fw-bad-copy] [--fw-write-fail] [--card-free-mb N] [--card-lost-mb N] [--card-repeat-mb N] [--slot1 WHAT] [--fault NAME]");
+        "[--fw-bad-copy] [--fw-bad-copies] [--fw-chip HEX] [--fw-write-fail] [--card-free-mb N] [--card-lost-mb N] [--card-repeat-mb N] [--slot1 WHAT] [--fault NAME]");
 }
 
 // "N" or "N:K" (K writes from the Nth on)
@@ -995,6 +997,10 @@ void plat_init(int argc, char **argv)
             O.language = atoi(NEXT());
         else if (strcmp(a, "--fw-bad-copy") == 0)
             O.fw_bad_copy = true;
+        else if (strcmp(a, "--fw-bad-copies") == 0)
+            O.fw_bad_copy = O.fw_bad_copies = true;
+        else if (strcmp(a, "--fw-chip") == 0)
+            O.fw_chip = (uint32_t)strtoul(NEXT(), NULL, 16);
         else if (strcmp(a, "--fw-write-fail") == 0)
             O.fw_write_fail = true;
         else if (strcmp(a, "--server-fail") == 0)
@@ -1184,7 +1190,7 @@ static void put_user(uint8_t *u, uint16_t counter)
     u[0x62] = 0xE0;
     u[0x63] = 0xA0;
     // a language that DS games do not know (6 Chinese, 7 Korean) stands in the extended settings too
-    dm_wr16le(u + 0x64, (uint16_t)((O.language > 5 ? 1 : O.language) | (2 << 4) | (1 << 10) | (1 << 11) | (1 << 12)));
+    dm_wr16le(u + 0x64, (uint16_t)((O.language > 5 ? 1 : O.language) | (2 << 4) | 0xFC00));
     u[0x66] = 26;
     dm_wr16le(u + 0x70, counter);
     dm_wr16le(u + 0x72, dm_crc16(0xFFFF, u, 0x70));
@@ -1213,7 +1219,7 @@ static void make_firmware(void)
     uint32_t uoff = g_fw_size - 0x200;
     dm_wr16le(g_fw + 0x20, (uint16_t)(uoff / 8));
     dm_wr16le(g_fw + 0x2C, 0x138);
-    g_fw[0x2F] = O.prof == P_3DS ? 0x41 : (dsi_fam ? (O.wifi_board == 2 ? 24 : 15) : 5);
+    g_fw[0x2F] = O.prof == P_3DS ? 34 : (dsi_fam ? (O.wifi_board == 2 ? 24 : 15) : 5);
     static const uint8_t mac[6] = { 0x00, 0x09, 0xBF, 0x12, 0x34, 0x56 };
     memcpy(g_fw + 0x36, mac, 6);
     dm_wr16le(g_fw + 0x3C, 0x3FFE);
@@ -1234,6 +1240,8 @@ static void make_firmware(void)
     put_user(g_fw + uoff + 0x100, 21);
     if (O.fw_bad_copy)
         g_fw[uoff + 0x100 + 0x10] ^= 0x33; // copy B (the newer one) fails its CRC
+    if (O.fw_bad_copies)
+        g_fw[uoff + 0x10] ^= 0x33;
     // WFC slot 1: DS mode can only join open/WEP networks, so the DS-mode
     // profiles use the WEP router seen in the scan
     uint8_t *ap = g_fw + uoff - 0x400;
@@ -1317,7 +1325,8 @@ static void build_profile(void)
         g_a7.tsc_ok = 1;
         g_a7.tsc_temp = O.temp10 * 4096 / 10; // 20.12 fixed point
     }
-    g_a7.jedec = prof_dsi_mode() || O.prof == P_DSI_DSMODE ? 0x204011 : 0x204012;
+    static const uint32_t k_chip[] = { [P_DSI] = 0x204011, [P_DSI_DSMODE] = 0x204011, [P_3DS] = 0x62620C, [P_DS] = 0x204012, [P_DSLITE] = 0x205012 };
+    g_a7.jedec = O.fw_chip ? O.fw_chip : k_chip[O.prof];
     g_a7.fw_ok = 1;
     g_a7.fw_status = 0x00;
 }

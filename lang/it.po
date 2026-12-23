@@ -1193,9 +1193,11 @@ msgid "Capacity"
 msgstr ""
 
 #: src/app/checks.c
-#: src/core/storage.c
-#: src/core/tools.c
-msgid "%lu KB"
+msgid "%u KB (newer DSi and 3DS consoles)"
+msgstr ""
+
+#: src/app/checks.c
+msgid "%u KB"
 msgstr ""
 
 #: src/app/checks.c
@@ -5186,15 +5188,36 @@ msgid "One settings copy is damaged"
 msgstr "Una copia delle impostazioni è rovinata"
 
 #: src/app/repair/repair_list.c
+#: src/core/firmware.c
+msgid "Both user settings copies are corrupt"
+msgstr "Entrambe le copie delle impostazioni sono rovinate"
+
+#: src/app/repair/repair_list.c
+msgid "Settings for DS games damaged"
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "One of the two copies of the settings for DS games (name, language, touch calibration) has a bad checksum. DS games use the other one."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "Both copies of the settings for DS games (name, language, touch calibration) have a bad checksum."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "Save them again in the 3DS's own menu: System Settings > Other Settings > Profile > Nintendo DS Profile. Choose a color there, then run this check again."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "Nothing to repair by hand: the DSi writes these settings anew each time its own menu starts, one copy at a time. Start the DSi's own menu twice, then run this check again."
+msgstr ""
+
+#: src/app/repair/repair_list.c
 msgid "Firmware: settings copy damaged"
 msgstr ""
 
 #: src/app/repair/repair_list.c
 msgid "Settings copy %c of 2 in the firmware has a bad checksum. The console uses the good copy, but if that one were damaged too, your user name, language and calibration would be lost."
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "Open System Settings in DS mode and save the settings again: this rewrites the copies."
 msgstr ""
 
 #: src/app/repair/repair_list.c
@@ -8440,8 +8463,8 @@ msgid "2008 to early 2009"
 msgstr "dal 2008 a inizio 2009"
 
 #: src/core/board.c
-msgid "early chips such as the MM3317A (power) and AIC3005 (sound, touch)"
-msgstr "chip di prima serie come MM3317A (alimentazione) e AIC3005 (audio, touch)"
+msgid "an early power chip, the Mitsumi MM3317A"
+msgstr ""
 
 #: src/core/board.c
 msgid "2nd of 2: RevA"
@@ -8452,8 +8475,8 @@ msgid "late 2009 and after"
 msgstr "fine 2009 e dopo"
 
 #: src/core/board.c
-msgid "revised chips such as a TI or NEC power chip and the PAIC3000D (sound, touch)"
-msgstr "chip rivisti: alimentazione TI o NEC e PAIC3000D (audio, touch)"
+msgid "a power chip from TI or NEC"
+msgstr ""
 
 #: src/core/board.c
 msgid "none: the only XL board"
@@ -8558,6 +8581,15 @@ msgstr "la RevA del DSi o quella del DSi XL"
 #: src/core/board.c
 msgid "The serial number would tell a DSi from a DSi XL"
 msgstr "Il seriale direbbe se è un DSi o un DSi XL"
+
+#: src/core/board.c
+msgid "New Nintendo 2DS XL"
+msgstr ""
+
+#: src/core/board.c
+#: src/core/power.c
+msgid "New 2DS XL"
+msgstr ""
 
 #: src/core/board.c
 msgid "Wi-Fi module byte 03: a 3DS-family module (DWM-W028)"
@@ -8872,16 +8904,16 @@ msgid "Patch list"
 msgstr "Elenco patch"
 
 #: src/core/carts.c
-msgid "biosnds7.rom present (DSiWare support)"
-msgstr "biosnds7.rom presente (per DSiWare)"
+msgid "biosnds7.rom present"
+msgstr ""
 
 #: src/core/carts.c
 msgid "biosnds7.rom has wrong size (%lu)"
 msgstr "biosnds7.rom ha la dimensione sbagliata (%lu)"
 
 #: src/core/carts.c
-msgid "not found (needed for DSiWare)"
-msgstr "non trovato (serve per DSiWare)"
+msgid "not found (for DSiWare and encrypted games)"
+msgstr ""
 
 #: src/core/carts.c
 msgid "Themes"
@@ -8981,10 +9013,6 @@ msgid "Date/time valid: %04d-%02d-%02d %02d:%02d:%02d"
 msgstr "Data e ora valide: %04d-%02d-%02d %02d:%02d:%02d"
 
 #: src/core/clock.c
-msgid "Stored weekday (%s) does not match the date"
-msgstr "Il giorno salvato (%s) non corrisponde alla data"
-
-#: src/core/clock.c
 msgid "Clock is at its reset value (2000-01-01)"
 msgstr "L'orologio è al valore iniziale (2000-01-01)"
 
@@ -8997,12 +9025,16 @@ msgid "Clock year %d looks too early"
 msgstr "L'anno dell'orologio (%d) sembra troppo indietro"
 
 #: src/core/clock.c
+msgid "Stored weekday (%s) does not match the date"
+msgstr "Il giorno salvato (%s) non corrisponde alla data"
+
+#: src/core/clock.c
 msgid "Power-loss flag set (POC): clock was reset"
 msgstr "Segnale di mancanza di corrente (POC): orologio azzerato"
 
 #: src/core/clock.c
-msgid "Low-voltage flag set (BLD): weak power supply"
-msgstr "Segnale di bassa tensione (BLD): alimentazione debole"
+msgid "Low-voltage flag set (BLD): the clock's power was low"
+msgstr ""
 
 #: src/core/clock.c
 msgid "RTC test mode bit is set"
@@ -9259,6 +9291,10 @@ msgstr "Chip Lite/DSi"
 #: src/core/console.c
 msgid "no reply (limited info)"
 msgstr "nessuna risposta (poche informazioni)"
+
+#: src/core/console.c
+msgid "%06lX (%s, %u KB)"
+msgstr ""
 
 #: src/core/console.c
 msgid "Flash status"
@@ -10636,6 +10672,14 @@ msgid "Nintendo DS Lite (Korea)"
 msgstr "Nintendo DS Lite (Corea)"
 
 #: src/core/firmware.c
+msgid "Nintendo DS (prototype)"
+msgstr ""
+
+#: src/core/firmware.c
+msgid "Nintendo DS Lite (kiosk)"
+msgstr ""
+
+#: src/core/firmware.c
 msgid "Brown"
 msgstr "Marrone"
 
@@ -10709,12 +10753,60 @@ msgid "Korean"
 msgstr "Coreano"
 
 #: src/core/firmware.c
+msgid "DS, firmware v1 to v4"
+msgstr ""
+
+#: src/core/firmware.c
+msgid "DS, firmware v5"
+msgstr ""
+
+#: src/core/firmware.c
+msgid "DS Lite, firmware v6 and v7"
+msgstr ""
+
+#: src/core/firmware.c
+msgid "DS Lite, DWM-W006"
+msgstr ""
+
+#: src/core/firmware.c
+msgid "DSi, DWM-W015"
+msgstr ""
+
+#: src/core/firmware.c
+msgid "DSi, DWM-W024"
+msgstr ""
+
+#: src/core/firmware.c
 msgid "No response"
 msgstr "Nessuna risposta"
 
 #: src/core/firmware.c
 msgid "Unknown vendor"
 msgstr "Produttore sconosciuto"
+
+#: src/core/firmware.c
+msgid "ST M45PE20"
+msgstr ""
+
+#: src/core/firmware.c
+msgid "ST M35PE20"
+msgstr ""
+
+#: src/core/firmware.c
+msgid "ST M25PE40"
+msgstr ""
+
+#: src/core/firmware.c
+msgid "ST M45PE10"
+msgstr ""
+
+#: src/core/firmware.c
+msgid "Sanyo LE25FW403A"
+msgstr ""
+
+#: src/core/firmware.c
+msgid "Sanyo LE25FW203T"
+msgstr ""
 
 #: src/core/firmware.c
 msgid "Emulator-generated"
@@ -10807,16 +10899,28 @@ msgid "Both settings copies are intact"
 msgstr "Le due copie delle impostazioni sono integre"
 
 #: src/core/firmware.c
-msgid "The console uses the good copy. Re-saving any setting in System Settings rewrites the bad one."
-msgstr "La console usa la copia buona. Salvando una voce nelle Impostazioni della console si riscrive quella rovinata."
+msgid "Only DS games use these settings, and they use the good copy."
+msgstr ""
 
 #: src/core/firmware.c
-msgid "Both user settings copies are corrupt"
-msgstr "Entrambe le copie delle impostazioni sono rovinate"
+msgid "Only DS games use these settings. A DSi writes this copy anew when its own menu starts."
+msgstr ""
 
 #: src/core/firmware.c
-msgid "The DS will ask for your name/date at every boot."
-msgstr "Il DS chiederà nome e data a ogni accensione."
+msgid "The console uses the good copy. Saving any setting in the DS menu's System Settings rewrites the bad one."
+msgstr ""
+
+#: src/core/firmware.c
+msgid "Only DS games use these settings."
+msgstr ""
+
+#: src/core/firmware.c
+msgid "Only DS games use these settings. A DSi writes them anew when its own menu starts: one copy at each start."
+msgstr ""
+
+#: src/core/firmware.c
+msgid "The DS asks for its language, your name, the date and the touch calibration at its next start."
+msgstr ""
 
 #: src/core/firmware.c
 msgid "Extended (language) settings checksum bad"
@@ -10827,20 +10931,8 @@ msgid "'Settings lost' flag is set (prompt at boot)"
 msgstr "È segnalato \"impostazioni perse\" (richiesta all'avvio)"
 
 #: src/core/firmware.c
-msgid "Some setup steps not confirmed (%s%s%s)"
-msgstr "Passaggi di configurazione non confermati (%s%s%s)"
-
-#: src/core/firmware.c
-msgid "user "
-msgstr "utente "
-
-#: src/core/firmware.c
-msgid "date "
-msgstr "data "
-
-#: src/core/firmware.c
-msgid "lang"
-msgstr "lingua"
+msgid "First-time setup not finished: the DS asks for it when it starts"
+msgstr ""
 
 #: src/core/firmware.c
 msgid "Wi-Fi calibration block"
@@ -11028,6 +11120,10 @@ msgid "Date set in"
 msgstr "Data impostata nel"
 
 #: src/core/firmware.c
+msgid "0x%04X (lost:%d user:%d language:%d)"
+msgstr ""
+
+#: src/core/firmware.c
 msgid "Profile ver."
 msgstr "Versione profilo"
 
@@ -11128,7 +11224,7 @@ msgid "DS Medic was started in DS mode, so the DSi's NAND, cameras and SD slot a
 msgstr ""
 
 #: src/core/flashcart.c
-msgid "Not possible on your %s: it starts apps in DS mode only, where the DSi's NAND, cameras and SD slot are switched off. Use a supported card: a DSpico (starts apps in DSi mode), or DS Medic's TWiLight Menu++ build from the DSi's SD card."
+msgid "Not possible on your %s: DS Medic was started in DS mode, the only mode of most flashcarts, and there the DSi's NAND, cameras and SD slot are switched off. Use a supported card: a DSpico (starts apps in DSi mode), or DS Medic's TWiLight Menu++ build from the DSi's SD card."
 msgstr ""
 
 #: src/core/flashcart.c
@@ -11993,7 +12089,11 @@ msgid "Charger connected%s"
 msgstr ""
 
 #: src/core/power.c
-msgid "The original DS can only report high/low."
+msgid "In DS mode, only high or low can be read."
+msgstr ""
+
+#: src/core/power.c
+msgid "A DS or DS Lite can only report high or low."
 msgstr ""
 
 #: src/core/power.c
@@ -12566,6 +12666,11 @@ msgstr ""
 
 #: src/core/storage.c
 msgid "Test size"
+msgstr ""
+
+#: src/core/storage.c
+#: src/core/tools.c
+msgid "%lu KB"
 msgstr ""
 
 #: src/core/storage.c
@@ -13355,14 +13460,6 @@ msgid "Batteries wear out with age, and new ones are easy to fit: DS Lite USG-00
 msgstr ""
 
 #: tools/fixes.txt
-msgid "Check the charger"
-msgstr ""
-
-#: tools/fixes.txt
-msgid "The power supply dropped too low. Use a working charger (DSi and DSi XL share one, the DS Lite has its own), check the charging port for dirt or bent pins, and charge fully. If it keeps happening with a good charger, the battery is failing."
-msgstr ""
-
-#: tools/fixes.txt
 msgid "Charge the console"
 msgstr ""
 
@@ -13384,6 +13481,10 @@ msgstr ""
 
 #: tools/fixes.txt
 msgid "The clock was reset. Set the date and time in System Settings. The clock runs from the main battery, so it resets when the battery runs flat or is taken out. If it resets while the battery is fine, the clock needs a repair."
+msgstr ""
+
+#: tools/fixes.txt
+msgid "The clock's power was low at some time, usually because the battery was nearly empty. Charge the console, then check the date and time. If this comes back with a full battery, the battery is worn out."
 msgstr ""
 
 #: tools/fixes.txt
@@ -13415,7 +13516,7 @@ msgid "Save your settings again"
 msgstr ""
 
 #: tools/fixes.txt
-msgid "The console thinks its settings were lost. Open System Settings, check the language, date, time and user name, and save. Saving clears the flag. If it comes back every time, the settings area of the firmware may be wearing out."
+msgid "The console thinks its settings were lost: this happens when a DS was without its battery for a while. Open System Settings, check the language, date, time and user name, and save. Saving clears the flag. If it comes back every time, the settings chip may be wearing out."
 msgstr ""
 
 #: tools/fixes.txt
@@ -13423,7 +13524,15 @@ msgid "Rewrite the user settings"
 msgstr ""
 
 #: tools/fixes.txt
-msgid "The console keeps two copies of your settings. Open System Settings and save once: the console writes both copies again. Repair Mode can also copy the good settings over a damaged copy."
+msgid "This chip has two copies of your settings. DS and DS Lite: change any setting in System Settings and save it. DSi: its own menu writes one copy at each start, so start it twice. 3DS: choose the color again in System Settings > Other Settings > Profile > Nintendo DS Profile. Then run the check again."
+msgstr ""
+
+#: tools/fixes.txt
+msgid "Damaged Wi-Fi calibration"
+msgstr ""
+
+#: tools/fixes.txt
+msgid "The values that the factory measured for this console's Wi-Fi are damaged. They cannot be made again, and DS Medic does not write there. If Wi-Fi still works, leave it as it is. If not: the chip with these values is on the small Wi-Fi board inside, which can be replaced."
 msgstr ""
 
 #: tools/fixes.txt
@@ -13463,7 +13572,7 @@ msgid "The touch panel is worn"
 msgstr ""
 
 #: tools/fixes.txt
-msgid "Clean the screen edges: dirt under the bezel presses on the touch panel. If the problem stays in one area, the touch panel (digitizer) is worn or damaged. Replacement panels are cheap and fit with a small screwdriver."
+msgid "Clean the screen edges: dirt under the bezel presses on the touch panel. If the problem stays in one area, the touch panel (digitizer) is worn or damaged. A new panel is cheap, but fitting it means opening the console."
 msgstr ""
 
 #: tools/fixes.txt
@@ -13667,7 +13776,7 @@ msgid "Dump the BIOS files again"
 msgstr ""
 
 #: tools/fixes.txt
-msgid "A BIOS file has the wrong size, so it is damaged or incomplete. Dump it again from your own console with GodMode9i and copy it to the same place on the card."
+msgid "A BIOS file has the wrong size, so it is damaged or incomplete. Dump it again from your own console with the homebrew dsbf_dump and copy it to the same place on the card."
 msgstr ""
 
 #: tools/fixes.txt
@@ -13731,7 +13840,7 @@ msgid "NAND problems"
 msgstr ""
 
 #: tools/fixes.txt
-msgid "DS Medic cannot repair this safely. If the console still starts, keep a NAND backup. Restoring a backup made before the problem (with a NAND restore tool such as SafeNANDManager) fixes NAND damage. Ask for help with your DS Medic report first."
+msgid "DS Medic cannot repair this safely. If the console still starts, keep a NAND backup. A backup made before the problem can undo it, with a NAND restore tool such as SafeNANDManager. Ask for help with your DS Medic report first: restoring is risky and often not needed."
 msgstr ""
 
 #: tools/fixes.txt
@@ -13803,7 +13912,7 @@ msgid "GodMode9i"
 msgstr ""
 
 #: server/content/tools.json
-msgid "A file manager for the card. On a DSi it can also back up the NAND, and on any DS it can dump game cards and their saves."
+msgid "A file manager for the card. On a DSi it also shows the files on the NAND, and started from the DSi's SD card it can copy game cards and their saves."
 msgstr ""
 
 #: server/content/tools.json

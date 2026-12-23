@@ -375,27 +375,48 @@ static void build_files(void)
                sizeof(it->plan));
 }
 
+// The settings in the firmware chip. A DSi or 3DS has its own settings on the
+// NAND and writes the ones for DS games into this chip itself, so there is
+// nothing to repair from outside.
+static void build_firmware_dsi(int damaged)
+{
+    cover(SEC_FIRMWARE, "One settings copy is damaged");
+    cover(SEC_FIRMWARE, "Both user settings copies are corrupt");
+    fix_item *it = fix_add(FIX_TIP, ST_WARN, SEC_FIRMWARE, "Settings for DS games damaged");
+    dm_strlcpy(it->problem,
+               damaged == 1 ? "One of the two copies of the settings for DS games (name, language, touch calibration) has a "
+                              "bad checksum. DS games use the other one."
+                            : "Both copies of the settings for DS games (name, language, touch calibration) have a bad "
+                              "checksum.",
+               sizeof(it->problem));
+    dm_strlcpy(it->plan,
+               A.con.is_3ds ? "Save them again in the 3DS's own menu: System Settings > Other Settings > Profile > Nintendo DS "
+                              "Profile. Choose a color there, then run this check again."
+                            : "Nothing to repair by hand: the DSi writes these settings anew each time its own menu starts, one "
+                              "copy at a time. Start the DSi's own menu twice, then run this check again.",
+               sizeof(it->plan));
+}
+
 static void build_firmware(void)
 {
     const dm_fw_info *fi = &A.fwi;
-    if (!(fi->active >= 0 && fi->copy[0].crc_ok != fi->copy[1].crc_ok))
+    int damaged = !fi->copy[0].crc_ok + !fi->copy[1].crc_ok;
+    if (damaged && A.con.dsi_family)
+        build_firmware_dsi(damaged);
+    if (damaged != 1 || A.con.dsi_family)
         return;
     cover(SEC_FIRMWARE, "One settings copy is damaged");
     int bad = fi->copy[0].crc_ok ? 1 : 0;
-    fix_item *it = fix_add(A.con.is_3ds ? FIX_TIP : FIX_FW_USERCOPY, ST_WARN, SEC_FIRMWARE, "Firmware: settings copy damaged");
+    fix_item *it = fix_add(FIX_FW_USERCOPY, ST_WARN, SEC_FIRMWARE, "Firmware: settings copy damaged");
     phrase(it->problem, sizeof(it->problem),
            "Settings copy %c of 2 in the firmware has a bad checksum. The console uses the good copy, but if that "
            "one were damaged too, your user name, language and calibration would be lost.",
            bad ? 'B' : 'A');
-    if (A.con.is_3ds)
-        dm_strlcpy(it->plan, "Open System Settings in DS mode and save the settings again: this rewrites the copies.",
-                   sizeof(it->plan));
-    else
-        phrase(it->plan, sizeof(it->plan),
-               "Save a backup of the whole firmware on the card, then copy the good settings copy (%c) over the "
-               "damaged one: one 256-byte block at the end of the flash. The firmware code and the good copy are "
-               "never written.",
-               bad ? 'A' : 'B');
+    phrase(it->plan, sizeof(it->plan),
+           "Save a backup of the whole firmware on the card, then copy the good settings copy (%c) over the "
+           "damaged one: one 256-byte block at the end of the flash. The firmware code and the good copy are "
+           "never written.",
+           bad ? 'A' : 'B');
 }
 
 static int build_year(void)
@@ -405,6 +426,8 @@ static int build_year(void)
 
 static void build_clock(void)
 {
+    if (A.con.is_3ds)
+        return; // it only imitates a DS's clock: its own is set in its settings, which the tip says
     const dm_rtc_sample *a = &A.rtc_a;
     dm_datetime d;
     bool valid = dm_rtc_to_datetime(a, &d);

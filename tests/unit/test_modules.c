@@ -219,7 +219,7 @@ static void test_battery(void)
     size_t pos = 0;
     dm_battlog_format_header(text, sizeof(text), "DSi", 3, true);
     pos = strlen(text);
-    // 5h40 from full to low (level 3): nominal DSi level 3 = 390 min -> 85% = 331
+    // 5h40 from full to low (level 3): nominal DSi level 3 = 450 min -> 85% = 382
     for (uint32_t t = 0; t <= 400 * 60; t += 60)
     {
         uint8_t lv = t < 120 * 60 ? 15 : t < 240 * 60 ? 11 : t < 340 * 60 ? 7 : 3;
@@ -238,8 +238,8 @@ static void test_battery(void)
     CHECK(h.have_result);
     CHECK(h.complete);
     CHECK_EQ(h.runtime_min, 340);
-    CHECK_EQ(h.nominal_min, 390);
-    CHECK_EQ(h.health_pct, 102);
+    CHECK_EQ(h.nominal_min, 450);
+    CHECK_EQ(h.health_pct, 89);
 
     // power loss after 3h on a DS Lite at brightness level 5 (390 min nominal)
     dm_battlog_format_header(text, sizeof(text), "DS Lite", 5, false);

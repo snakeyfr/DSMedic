@@ -1,11 +1,11 @@
 // DS Medic - motherboard revision and exact model from the console's clues.
 // SPDX-License-Identifier: MIT
 //
-// What the guesses rest on (community documentation: DSiBrew, 3DBrew,
+// What the guesses rest on (community documentation: GBATEK, DSiBrew, 3DBrew,
 // ConsoleMods, melonDS):
 //  - DSi-family firmware byte 1FDh names the Wi-Fi module: 1 = DWM-W015
-//    (Atheros AR6002 + Mitsumi MM3218), 2 = DWM-W024 (Atheros AR6013),
-//    3 = DWM-W028 (3DS family).
+//    (Atheros AR6002 + Mitsumi MM3218), 2 = DWM-W024 (Atheros AR6013; also
+//    made by Foxconn as J27H020), 3 = DWM-W028 (3DS family).
 //  - The small DSi (TWL-001) has two boards. C/TWL-CPU-01, the launch board
 //    (2008 to early 2009), has the first main chip ("CPU TWL") and the
 //    DWM-W015. C/TWL-CPU-10, "RevA" (late 2009 and after), has the revised
@@ -17,7 +17,7 @@
 //    consoles only, so these are clues and never decide against the module).
 //  - DSi serial numbers start with T (DSi), V (DSi test unit) or W (DSi XL /
 //    LL). 3DS-family serials start with C (3DS), S (3DS XL), A (2DS),
-//    Y (New 3DS) or Q (New 3DS XL).
+//    Y (New 3DS), Q (New 3DS XL) or N (New 2DS XL).
 //  - The DS Lite boards C/USG-CPU-01 and C/USG-CPU-10 differ only in small
 //    layout details: software cannot tell them apart.
 //  - The last original DS (NTR-001) units use the DS Lite's power chip, which
@@ -106,11 +106,11 @@ typedef struct
 
 static const dsi_board k_twl01 = {
     "C/TWL-CPU-01", "1st of 2: the launch board", "2008 to early 2009", "CPU TWL",
-    "early chips such as the MM3317A (power) and AIC3005 (sound, touch)",
+    "an early power chip, the Mitsumi MM3317A",
 };
 static const dsi_board k_twl10 = {
     "C/TWL-CPU-10", "2nd of 2: RevA", "late 2009 and after", "CPU TWL A",
-    "revised chips such as a TI or NEC power chip and the PAIC3000D (sound, touch)",
+    "a power chip from TI or NEC",
 };
 static const dsi_board k_utl01 = {
     "C/UTL-CPU-01", "none: the only XL board", "late 2009 and after", "CPU TWL A",
@@ -225,7 +225,7 @@ static void guess_dsi(const dm_console *c, const dm_fw_info *fw, const dm_hwinfo
             clue(o, "Wi-Fi module byte 01: the first DSi module (DWM-W015)");
             break;
         case 2:
-            SET(wifi, "DWM-W024 (AR6013)");
+            SET(wifi, "DWM-W024 or J27H020 (AR6013)");
             clue(o, "Wi-Fi module byte 02: the later module (DWM-W024)");
             break;
         default:
@@ -291,6 +291,7 @@ static void guess_3ds(const dm_console *c, const dm_fw_info *fw, const char *ser
         { 'A', "Nintendo 2DS", "2DS", "FTR-001" },
         { 'Y', "New Nintendo 3DS", "New 3DS", "KTR-001" },
         { 'Q', "New Nintendo 3DS XL", "New 3DS XL", "RED-001" },
+        { 'N', "New Nintendo 2DS XL", "New 2DS XL", "JAN-001" },
     };
     (void)c;
     bool fw_ok = fw && fw->valid && !fw->generated_by_emulator;

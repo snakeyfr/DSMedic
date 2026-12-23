@@ -174,7 +174,7 @@ static void page_clock(dm_section *s)
     if (A.fw_read_ok)
     {
         sec_kv(s, ST_NONE, "Alarm (settings)", "%02u:%02u %s", A.fwi.us.alarm_hour, A.fwi.us.alarm_min,
-               (A.fwi.us.alarm_flags & 1) ? "on" : "off");
+               A.fwi.us.alarm_on ? "on" : "off");
         sec_kv(s, ST_NONE, "RTC offset", "%ld", (long)A.fwi.us.rtc_offset);
     }
     if (A.net_unix)

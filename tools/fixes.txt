@@ -190,15 +190,6 @@ text = charging it.
 
 [fix]
 section = power
-contains = Low-voltage
-title = Check the charger
-text = The power supply dropped too low. Use a working charger (DSi and DSi XL
-text = share one, the DS Lite has its own), check the charging port for dirt
-text = or bent pins, and charge fully. If it keeps happening with a good
-text = charger, the battery is failing.
-
-[fix]
-section = power
 contains = critically low | level: LOW | level 0
 title = Charge the console
 text = The battery is nearly empty. Charge the console fully, then run the
@@ -222,6 +213,14 @@ text = The clock was reset. Set the date and time in System Settings. The clock
 text = runs from the main battery, so it resets when the battery runs flat or
 text = is taken out. If it resets while the battery is fine, the clock needs a
 text = repair.
+
+[fix]
+section = clock
+contains = Low-voltage
+title = Charge the console
+text = The clock's power was low at some time, usually because the battery was
+text = nearly empty. Charge the console, then check the date and time. If this
+text = comes back with a full battery, the battery is worn out.
 
 [fix]
 section = clock
@@ -253,22 +252,33 @@ text = again.
 section = firmware
 contains = Settings lost
 title = Save your settings again
-text = The console thinks its settings were lost. Open System Settings, check
-text = the language, date, time and user name, and save. Saving clears the
-text = flag. If it comes back every time, the settings area of the firmware
-text = may be wearing out.
+text = The console thinks its settings were lost: this happens when a DS was
+text = without its battery for a while. Open System Settings, check the
+text = language, date, time and user name, and save. Saving clears the flag.
+text = If it comes back every time, the settings chip may be wearing out.
 
 [fix]
 section = firmware
 contains = settings copy | settings copies | Extended (language)
 title = Rewrite the user settings
-text = The console keeps two copies of your settings. Open System Settings and
-text = save once: the console writes both copies again. Repair Mode can also
-text = copy the good settings over a damaged copy.
+text = This chip has two copies of your settings. DS and DS Lite: change any
+text = setting in System Settings and save it. DSi: its own menu writes one
+text = copy at each start, so start it twice. 3DS: choose the color again in
+text = System Settings > Other Settings > Profile > Nintendo DS Profile. Then
+text = run the check again.
 
 [fix]
 section = firmware
-contains = Wi-Fi config | Connection slot | No Wi-Fi channels
+contains = Wi-Fi config | No Wi-Fi channels
+title = Damaged Wi-Fi calibration
+text = The values that the factory measured for this console's Wi-Fi are
+text = damaged. They cannot be made again, and DS Medic does not write there.
+text = If Wi-Fi still works, leave it as it is. If not: the chip with these
+text = values is on the small Wi-Fi board inside, which can be replaced.
+
+[fix]
+section = firmware
+contains = Connection slot
 title = Set up the Wi-Fi again
 text = The saved Wi-Fi settings are damaged. Delete the connection and set it
 text = up again: on DSi in System Settings > Internet, on DS and DS Lite in the
@@ -313,8 +323,8 @@ contains = dead zone | dropped out | gap | wavy | jitter | jump around | backwar
 title = The touch panel is worn
 text = Clean the screen edges: dirt under the bezel presses on the touch
 text = panel. If the problem stays in one area, the touch panel (digitizer) is
-text = worn or damaged. Replacement panels are cheap and fit with a small
-text = screwdriver.
+text = worn or damaged. A new panel is cheap, but fitting it means opening the
+text = console.
 
 [fix]
 section = touch
@@ -517,8 +527,8 @@ section = setup
 contains = bios
 title = Dump the BIOS files again
 text = A BIOS file has the wrong size, so it is damaged or incomplete. Dump it
-text = again from your own console with GodMode9i and copy it to the same
-text = place on the card.
+text = again from your own console with the homebrew dsbf_dump and copy it to
+text = the same place on the card.
 
 [fix]
 section = setup
@@ -584,9 +594,9 @@ text = guide at dsi.cfw.guide).
 section = nand
 title = NAND problems
 text = DS Medic cannot repair this safely. If the console still starts, keep a
-text = NAND backup. Restoring a backup made before the problem (with a NAND
-text = restore tool such as SafeNANDManager) fixes NAND damage. Ask for help
-text = with your DS Medic report first.
+text = NAND backup. A backup made before the problem can undo it, with a NAND
+text = restore tool such as SafeNANDManager. Ask for help with your DS Medic
+text = report first: restoring is risky and often not needed.
 
 [fix]
 section = slots

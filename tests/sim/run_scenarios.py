@@ -652,7 +652,7 @@ SCENARIOS[-1]["check"] = _check
 # 7 -------------------------------------------------------------------------
 @scenario("twl_dsi_battery", "twl", "dsi", card_twl,
           seed={"DSMedic/battery_log.csv": "healthy"},
-          desc="Battery health from a previous runtime test (5 h), a new partial runtime test and the LED test")
+          desc="Battery health from a previous runtime test (5 h 45 min), a new partial runtime test and the LED test")
 def _(s):
     s.boot().menu("power").until("Battery & Power").press("A").until("power").shot("power_health").press("B")
     s.until("Battery & Power").press("DOWN").press("A")
@@ -977,7 +977,7 @@ def _check(c):
     c.ok(c.r.head.get("model") == "DS", "model is an original DS (%s)" % c.r.head.get("model"))
     c.status("firmware", "PASS")
     c.status("power", "PASS", "INFO")
-    c.text(r"only report high/low")
+    c.text(r"A DS or DS Lite can only report high or low")
     c.status("display", "PASS")
     c.text(r"Backlight responds to both settings")
     c.status("touch", "PASS")
@@ -2056,9 +2056,9 @@ SCENARIOS[-1]["check"] = _check
 
 
 # R11 -----------------------------------------------------------------------
-@scenario("twl_repair_firmware", "twl", "dsi", card_twl, args=["--fw-bad-copy"],
-          desc="One firmware settings copy damaged: L+R+A warning, firmware backup on the card, the copy is "
-               "rebuilt from the good one and both read back intact")
+@scenario("pico_dslite_repair_firmware", "pico", "dslite", card_pico, basic=True, args=["--fw-bad-copy"],
+          desc="A DS Lite with one damaged copy of its settings in the firmware: L+R+A warning, firmware backup on the "
+               "card, the copy is rebuilt from the good one and both read back intact")
 def _(s):
     s.boot().quick_check(offer="A")
     enter_from_offer(s)
@@ -2083,7 +2083,7 @@ SCENARIOS[-1]["check"] = _check
 
 
 # R12 -----------------------------------------------------------------------
-@scenario("twl_repair_firmware_fail", "twl", "dsi", card_twl, args=["--fw-bad-copy", "--fw-write-fail"],
+@scenario("flash_dslite_repair_firmware_fail", "flash", "dslite", card_r4, basic=True, args=["--fw-bad-copy", "--fw-write-fail"],
           desc="The flash chip fails the page write half-way: the damaged copy is put back as it was and the good "
                "copy is never touched")
 def _(s):
@@ -2099,9 +2099,57 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
+    c.status("firmware", "WARN") # the console still has a good copy
     c.sec_text("Firmware & Settings", r"One settings copy is damaged")
     c.card_text("DSMedic/repair_log.txt", r"write failed .*old data put back", count=1)
     c.screen("fw_put_back")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@scenario("twl_firmware_copies_tip", "twl", "dsi", card_twl, args=["--fw-bad-copies", "--fw-chip", "20580C"],
+          desc="A newer DSi (4 KB firmware chip) with both copies of the settings for DS games damaged: a warning, and "
+               "advice instead of a repair, because the DSi writes them anew itself")
+def _(s):
+    s.boot().quick_check().press("B")
+    s.menu("repair").until("msg Repair Mode").press("A")
+    s.until("repair list").shot("list").press("A")
+    s.until("repair detail").shot("tip").press("A") # A only goes back: there is nothing to start
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.status("firmware", "WARN")
+    c.sec_text("Firmware & Settings", r"Both user settings copies are corrupt")
+    c.sec_text("Firmware & Settings", r"one copy at each start")
+    c.sec_text("Firmware & Settings", r"Capacity \.+ 4 KB")
+    c.shot_text("quick_results", r"Rewrite the user settings")
+    c.shot_text("tip", r"DSi's own menu twice")
+    c.shot_text("tip", r"EXPERIMENTAL|A: Repair", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@scenario("twl_3ds_firmware_tip", "twl", "3ds", card_twl, args=["--fw-bad-copy"],
+          desc="A 3DS with a damaged copy of the settings for DS games: the advice names the 3DS's own settings")
+def _(s):
+    s.boot().quick_check().press("B")
+    s.menu("repair").until("msg Repair Mode").press("A")
+    s.until("repair list").press("A").until("repair detail").shot("tip").press("B")
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.status("firmware", "WARN")
+    c.sec_text("Firmware & Settings", r"they use the good copy")
+    c.sec_text("Firmware & Settings", r"A DSi writes", present=False)
+    c.shot_text("tip", r"Nintendo DS Profile")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -3157,7 +3205,7 @@ def _check(c):
     c.sec_text("Console", r"Motherboard \.+ C/UTL-CPU-01")
     c.sec_text("Console", r"Revision \.+ none: the only XL board")
     c.sec_text("Console", r"Main chip \.+ CPU TWL A")
-    c.sec_text("Console", r"Wi-Fi module \.+ DWM-W024 \(AR6013\)")
+    c.sec_text("Console", r"Wi-Fi module \.+ DWM-W024 or J27H020 \(AR6013\)")
     c.sec_text("Console", r"How sure \.+ Sure")
     c.sec_text("Console", r"Clue: Serial starts with W: a DSi XL")
     c.sec_text("Console", r"Clue: Wi-Fi module byte 02")
@@ -5461,9 +5509,11 @@ def card_faults(ctx, kinds):
 # seeds
 
 def battery_log(kind):
+    """The log of a runtime test on a DSi with medium brightness. Nintendo says 6 to 9 hours for a new battery;
+    "healthy" gets to the low-battery warning after 5 h 45 min, "worn" after 1 h 50 min."""
     out = ["# DSMedic battery log v1,DSi,3,1"]
     if kind == "healthy":
-        levels = [(0, 15), (3600, 15), (7200, 11), (10800, 11), (14400, 7), (16800, 7), (18000, 3)]
+        levels = [(0, 15), (3600, 15), (7200, 11), (10800, 11), (14400, 7), (18000, 7), (20700, 3)]
     else:
         levels = [(0, 15), (1800, 11), (3600, 7), (5400, 7), (6600, 3)]
     for t, lvl in levels:

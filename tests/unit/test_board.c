@@ -98,6 +98,16 @@ static void test_board_dsi(void)
     CHECK_EQ(dm_nominal_runtime_min(c.short_name, 1, true), 900);
     CHECK_EQ(dm_nominal_runtime_min(c.short_name, 5, true), 270);
     CHECK_EQ(dm_nominal_runtime_min("DSi", 5, true), 210);
+    CHECK_EQ(dm_nominal_runtime_min("DSi", 3, true), 450);
+    CHECK_EQ(dm_nominal_runtime_min("DS Lite", 5, false), 390);
+    CHECK_EQ(dm_nominal_runtime_min("DS", 5, false), 480);
+    CHECK_EQ(dm_nominal_runtime_min("DSi/3DS", 5, false), 210);
+    // a 3DS plays DS games longer than 3DS games
+    CHECK_EQ(dm_nominal_runtime_min("3DS", 5, true), 390);
+    CHECK_EQ(dm_nominal_runtime_min("3DS XL", 5, true), 480);
+    CHECK_EQ(dm_nominal_runtime_min("New 3DS", 5, true), 510);
+    CHECK_EQ(dm_nominal_runtime_min("New 3DS XL", 5, true), 570);
+    CHECK_EQ(dm_nominal_runtime_min("New 2DS XL", 5, true), 420);
 
     // An XL serial with the first module is odd: only a guess
     fw_dsi(&fw, 1);
@@ -122,7 +132,7 @@ static void test_board_dsi(void)
     hw_make(&hw, false, 0xC340, 0x00, 0x00);
     fw_dsi(&fw, 1);
     dm_console_identify(&hw, &fw, &c);
-    CHECK_EQ(c.model, DM_MODEL_DSI_FAMILY);
+    CHECK_EQ(c.model, DM_MODEL_DSI);
     dm_board_guess(&c, &fw, &hw, NULL, &b);
     CHECK_STR(b.model, "Nintendo DSi");
     CHECK_STR(b.board, "C/TWL-CPU-01");

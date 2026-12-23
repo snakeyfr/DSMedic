@@ -1,4 +1,7 @@
 // DS Medic - real-time clock checks.
+//
+// The chip is a Seiko S-35180A (DS) or S-35199A01 (DSi). Its registers are
+// described in GBATEK, "DS Real-Time Clock (RTC)".
 // SPDX-License-Identifier: MIT
 #include "clock.h"
 #include "lang.h"
@@ -117,20 +120,23 @@ void dm_rtc_check(const dm_rtc_sample *a, const dm_rtc_sample *b, int64_t net_un
     else
     {
         sec_pass(s, "Date/time valid: %04d-%02d-%02d %02d:%02d:%02d", da.year, da.mon, da.day, da.hour, da.min, da.sec);
-        if (dm_weekday_from_civil(da.year, da.mon, da.day) != da.wday)
-            sec_info(s, "Stored weekday (%s) does not match the date", dm_weekday_name(da.wday));
         if (da.year == 2000 && da.mon == 1 && da.day == 1)
         {
             sec_warn(s, 10, "Clock is at its reset value (2000-01-01)");
             sec_note(s, "The clock lost power - set the date again.");
         }
-        else if (build_year && da.year < build_year - 1)
-            sec_warn(s, 3, "Clock year %d looks too early", da.year);
+        else
+        {
+            if (build_year && da.year < build_year - 1)
+                sec_warn(s, 3, "Clock year %d looks too early", da.year);
+            if (dm_weekday_from_civil(da.year, da.mon, da.day) != da.wday) // the chip only counts it, 0 = Sunday
+                sec_info(s, "Stored weekday (%s) does not match the date", dm_weekday_name(da.wday));
+        }
     }
     if (a->stat1 & 0x80)
         sec_warn(s, 10, "Power-loss flag set (POC): clock was reset");
     if (a->stat1 & 0x40)
-        sec_warn(s, 15, "Low-voltage flag set (BLD): weak power supply");
+        sec_warn(s, 5, "Low-voltage flag set (BLD): the clock's power was low");
     if (a->stat2 & 0x80)
         sec_warn(s, 5, "RTC test mode bit is set");
     sec_kv(s, ST_NONE, "Clock mode", "%s", (a->stat1 & 2) ? N_("24-hour") : N_("12-hour"));

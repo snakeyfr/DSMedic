@@ -761,8 +761,11 @@ struct Options
     u64 sd_mb = 64;
     long max_frames = 400000;
     bool jit = true;
-    bool fw_bad_copy = false; // settings copy B damaged (its CRC no longer matches)
+    bool fw_bad_copy = false;   // settings copy B damaged (its CRC no longer matches)
+    bool fw_bad_copies = false; // both settings copies damaged
+    std::string save_fw;        // the firmware chip's contents at the end go to this file
     bool rtc_reset = false;   // the clock lost power: 2000-01-01 00:00, 12-hour mode
+    bool rtc_low = false;     // its power was only low: the date is still there
     int net_port = 0;
     bool net6 = false;
     bool dsi = false;      // a DSi in DSi mode
@@ -777,9 +780,9 @@ static void usage()
     fprintf(stderr,
             "usage: emu_harness ROM.nds OUTDIR [--sd DIR | --sd-image FILE] [--script FILE]\n"
             "                   [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]\n"
-            "                   [--fw-bad-copy] [--rtc-reset] [--net PORT | --net6 PORT]\n"
+            "                   [--fw-bad-copy] [--rtc-reset | --rtc-low] [--net PORT | --net6 PORT]\n"
             "                   [--dsi | --nand FILE] [--dsi-files DIR] [--sd-slot] [--cut-nand-write N]\n"
-            "                   [--boot-nand]\n");
+            "                   [--boot-nand] [--fw-bad-copies] [--save-firmware FILE]\n");
     exit(2);
 }
 
@@ -811,8 +814,14 @@ static Options parse_args(int argc, char **argv)
             g_log_all = true;
         else if (a == "--fw-bad-copy")
             o.fw_bad_copy = true;
+        else if (a == "--fw-bad-copies")
+            o.fw_bad_copy = o.fw_bad_copies = true;
+        else if (a == "--save-firmware")
+            o.save_fw = next();
         else if (a == "--rtc-reset")
             o.rtc_reset = true;
+        else if (a == "--rtc-low")
+            o.rtc_low = true;
         else if (a == "--net" || a == "--net6")
         {
             o.net6 = a == "--net6";
@@ -1248,9 +1257,18 @@ int main(int argc, char **argv)
             st.StatusReg1 = 0x80; // power-loss flag, 12-hour mode
             nds->RTC.SetState(st);
         }
+        if (o.rtc_low)
+        {
+            RTC::StateData st;
+            nds->RTC.GetState(st);
+            st.StatusReg1 |= 0x40; // low-voltage flag
+            nds->RTC.SetState(st);
+        }
         // faults go in after Reset(), which recomputes the firmware checksums
         if (o.fw_bad_copy)
-            nds->GetFirmware().GetUserData()[1].Bytes[0x02] ^= 0x01; // only in memory: never saved
+            nds->GetFirmware().GetUserData()[1].Bytes[0x02] ^= 0x01; // only in memory
+        if (o.fw_bad_copies)
+            nds->GetFirmware().GetUserData()[0].Bytes[0x02] ^= 0x01;
         if (!o.boot_nand)
             nds->SetupDirectBoot(romname);
         if (o.sd_slot && !o.boot_nand)
@@ -1269,6 +1287,12 @@ int main(int argc, char **argv)
             for (const std::string &s : g_snaps)
                 fprintf(sf, "%s\n", s.c_str());
             fclose(sf);
+        }
+        FILE *ff = o.save_fw.empty() ? nullptr : fopen(o.save_fw.c_str(), "wb");
+        if (ff)
+        {
+            fwrite(nds->GetFirmware().Buffer(), 1, nds->GetFirmware().Length(), ff);
+            fclose(ff);
         }
         nds->Stop();
         // destroying the console saves the SD image back to the folder
