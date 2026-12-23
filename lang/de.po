@@ -1465,7 +1465,7 @@ msgid "patched by loader"
 msgstr ""
 
 #: src/app/checks/sysinfo.c
-#: src/plat/plat_ds.c
+#: src/plat/ds/card.c
 msgid "DLDI"
 msgstr ""
 
@@ -13267,84 +13267,84 @@ msgstr ""
 msgid "%02X:%02X:%02X:xx:xx:xx"
 msgstr ""
 
-#: src/plat/plat_ds.c
-msgid "DMSNAP:"
-msgstr ""
-
-#: src/plat/plat_ds.c
+#: src/plat/ds/card.c
 msgid "DSi SD card"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/card.c
 msgid "Flashcart (%.40s)"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/frame.c
+msgid "DMSNAP:"
+msgstr ""
+
+#: src/plat/ds/memory.c
 msgid "VRAM B (128 KB)"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/memory.c
 msgid "VRAM D (128 KB)"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/memory.c
 msgid "VRAM E (64 KB)"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/memory.c
 msgid "VRAM F (16 KB)"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/memory.c
 msgid "VRAM G (16 KB)"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/memory.c
 msgid "VRAM H (32 KB)"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/memory.c
 msgid "VRAM I (16 KB)"
 msgstr ""
 
-#: src/plat/plat_ds.c
-msgid "could not connect to any saved access point"
-msgstr ""
-
-#: src/plat/plat_ds.c
-msgid "DHCP timed out"
-msgstr ""
-
-#: src/plat/plat_ds.c
-msgid "connection timed out"
-msgstr ""
-
-#: src/plat/plat_ds.c
+#: src/plat/ds/registers.c
 msgid "mrc p15, 0, %0, c0, c0, 0"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/registers.c
 msgid "mrc p15, 0, %0, c0, c0, 1"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/registers.c
 msgid "mrc p15, 0, %0, c0, c0, 2"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/registers.c
 msgid "mrc p15, 0, %0, c1, c0, 0"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/registers.c
 msgid "mrc p15, 0, %0, c9, c1, 1"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/registers.c
 msgid "mrc p15, 0, %0, c9, c1, 0"
 msgstr ""
 
-#: src/plat/plat_ds.c
+#: src/plat/ds/registers.c
 msgid "DSWiFi %d.%d.%d"
+msgstr ""
+
+#: src/plat/ds/wifi.c
+msgid "could not connect to any saved access point"
+msgstr ""
+
+#: src/plat/ds/wifi.c
+msgid "DHCP timed out"
+msgstr ""
+
+#: src/plat/ds/wifi.c
+msgid "connection timed out"
 msgstr ""
 
 #: tools/fixes.txt

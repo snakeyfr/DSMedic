@@ -1,8 +1,9 @@
-// DS Medic - platform interface.
+// DS Medic - what the app needs from the hardware. There are two of each of
+// these functions:
 //
-// plat_ds.c implements it with libnds/dswifi on the console; plat_host.c
-// implements it as a scripted simulator so the whole application can run
-// (and be tested) on a PC.
+//   ds/    on the console, with the DS libraries (libnds, DSWiFi)
+//   sim/   in the simulator, a made-up console on a PC with a script as its
+//          user, so that the whole app can be tested there
 // SPDX-License-Identifier: MIT
 #ifndef DM_PLAT_H
 #define DM_PLAT_H
@@ -47,16 +48,6 @@ uint32_t plat_frames(void);
 // Samples the ARM9 key register (A B SELECT START D-pad R L) continuously
 // until just before the next frame and records every change with its time,
 // so switch bounce shorter than a frame can be seen. Returns the count.
-#ifdef DM_SIM
-// Simulator only: text that does not fit on the screen or uses a glyph the
-// font lacks (reported by the UI, checked by the scenario runner).
-void plat_text_issue(const char *kind, int scr, int x, int y, const char *s);
-// Simulator only: the text on each screen, saved next to every screenshot.
-void plat_text_drawn(int scr, int x, int y, const char *s, int maxchars);
-void plat_screen_cleared(int scr);
-void plat_area_filled(int scr, int x, int y, int w, int h);
-#endif
-
 int plat_keys_burst(uint16_t *state, uint32_t *t_us, int max);
 // Current backlight level 1..5 (libnds scale), or -1 when unknown.
 int plat_backlight_get(void);
@@ -207,6 +198,13 @@ void plat_snapshot(const char *name);
 // false on the console.
 #ifdef DM_SIM
 bool plat_sim_fault(const char *name);
+// Text that does not fit on the screen or uses a glyph the font lacks
+// (reported by the UI, checked by the scenario runner).
+void plat_text_issue(const char *kind, int scr, int x, int y, const char *s);
+// The text on each screen, saved next to every screenshot.
+void plat_text_drawn(int scr, int x, int y, const char *s, int maxchars);
+void plat_screen_cleared(int scr);
+void plat_area_filled(int scr, int x, int y, int w, int h);
 // The server to act as if it were built in (options --builtin-server and
 // --builtin-key): its address, or its public key. NULL = what is built in.
 const char *plat_sim_server(bool key);

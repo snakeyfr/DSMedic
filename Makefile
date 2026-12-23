@@ -66,7 +66,7 @@ CORE_SRC := $(sort $(wildcard src/core/*.c))
 MONO     := src/third_party/monocypher
 MONO_SRC := $(MONO)/monocypher.c $(MONO)/monocypher-ed25519.c
 APP_SRC  := $(sort $(wildcard src/app/*.c src/app/*/*.c))
-PLAT_SRC := src/plat/plat_ds.c
+PLAT_SRC := $(sort $(wildcard src/plat/ds/*.c))
 # the app's texts in other languages: made from lang/*.po
 LANG_SRC := build/gen/lang_data.c
 ARM7_SRC := arm7/source/main.c arm7/source/wifi.c src/core/hwinfo.c
@@ -108,8 +108,8 @@ build/arm7/arm7.elf: $(ARM7_OBJ)
 	$(CC) $(ARM7ARCH) -Wl,--gc-sections $(addprefix -Wl$(,)--wrap=,$(ARM7_WRAP)) $^ $(LIBDIRS) $(LIBS7) -o $@
 
 # ---- ARM9 per build -----------------------------------------------------------------
-# and these through src/plat/plat_ds.c: IPv6 stays off, and DSWiFi's own thread
-# takes lwIP's lock
+# and these through src/plat/ds/lwip_fixes.c: IPv6 stays off, and DSWiFi's own
+# thread takes lwIP's lock
 ARM9_WRAP := wifi_get_ip6 dhcp6_enable_stateless netif_create_ip6_linklocal_address \
              ethernet_input sys_check_timeouts sys_mutex_lock sys_mutex_unlock
 
@@ -204,7 +204,7 @@ test: build/host/unittest testimg
 	@$(PYTHON) tests/tools/check_texts.py
 
 # UI simulator: the real application code on the PC with a scripted console
-SIM_SRC := $(CORE_SRC) $(LANG_SRC) $(MONO_SRC) $(APP_SRC) src/plat/plat_host.c
+SIM_SRC := $(CORE_SRC) $(LANG_SRC) $(MONO_SRC) $(APP_SRC) $(sort $(wildcard src/plat/sim/*.c))
 
 define SIMULATOR
 SIM_$(1)_OBJ := $$(patsubst %.c,build/host/sim_$(1)/%.o,$$(SIM_SRC))

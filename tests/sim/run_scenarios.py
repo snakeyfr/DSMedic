@@ -2,7 +2,7 @@
 """DS Medic UI simulator scenarios.
 
 Runs the real DS Medic application code (src/app + src/core, compiled for the
-PC together with src/plat/plat_host.c) against simulated consoles: a DSi, a
+PC together with src/plat/sim) against simulated consoles: a DSi, a
 DSi running in DS mode, a DS Lite, an original DS and a 3DS. A scripted user
 presses buttons, taps and drags the stylus, closes the lid, makes noise into
 the microphone and answers the questions. Faults are injected (stopped clock,
@@ -1187,7 +1187,7 @@ def nand_backup_prep(ctx):
 
 # the tools that write to the NAND are turned on (they are off until the user does that)
 SETTINGS_SERVER = SETTINGS_OFF + f"server={SERVER}\r\n"
-# the public key of the simulator's pretend server (src/plat/plat_host.c)
+# the public key of the simulator's pretend server (src/plat/sim/server.c)
 SERVER_KEY = "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d"
 SETTINGS_NAND = SETTINGS_OFF + "nand_tools=on\r\n"
 NAND_REPAIR = dict(nand="dsinand_unl.img", writable=True, settings=SETTINGS_NAND)

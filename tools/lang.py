@@ -272,7 +272,7 @@ def literals(code):
 
 def preprocessed(path, define):
     """The file's own code, as the build with this define has it."""
-    if path == "src/plat/plat_ds.c":  # needs the DS toolchain: as it is, without its comments
+    if path.startswith("src/plat/ds/"):  # needs the DS toolchain: as it is, without its comments
         code = open(os.path.join(ROOT, path), encoding="utf-8").read()
         return re.sub(r"//[^\n]*|/\*.*?\*/|^\s*#[^\n]*", "", code, flags=re.S | re.M)
     p = subprocess.run(["gcc", "-E", "-DDM_LANG_EXTRACT", define, "-Isrc/core", "-Isrc/app", "-Isrc/plat", "-Isrc/third_party/monocypher",
@@ -328,7 +328,7 @@ def looks_like_text(s):
 
 
 def sources():
-    return ([p for d in ("src/app", "src/core") for p in sorted(glob.glob(d + "/**/*.c", root_dir=ROOT, recursive=True)) if "/gen/" not in p] + ["src/plat/plat_ds.c"])
+    return ([p for d in ("src/app", "src/core") for p in sorted(glob.glob(d + "/**/*.c", root_dir=ROOT, recursive=True)) if "/gen/" not in p] + sorted(glob.glob("src/plat/ds/*.c", root_dir=ROOT)))
 
 
 def in_code():
