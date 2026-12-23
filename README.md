@@ -38,7 +38,7 @@ more. On a DSi, 3DS or 2DS it is only compatible with the DSpico. The
 
 > [!NOTE]
 > **AI notice:** DS Medic was made with the help of AI. Claude, an AI assistant, helped write the
-> code, the tests, the texts and the website. A person decides what DS Medic does, and puts out every
+> code, the tests, and the website. A person decides what DS Medic does, and puts out every
 > version. [How that works and how it is checked](#made-with-the-help-of-ai)
 
 Built with BlocksDS (libnds, DSWiFi). MIT licence.
