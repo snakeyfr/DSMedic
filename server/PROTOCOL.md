@@ -183,6 +183,7 @@ text = of the new graph.
 | `history` | Health History |
 | `files` | File Check |
 | `theme` | Two more colour themes |
+| `gamecard` | Game Card Test (a DSi that runs DS Medic from its SD card) |
 
 A console that is not on the list gets `tester = no` and only what is unlocked for everyone. The server
 keeps nothing about it. For one that is on the list, it keeps when it asked, with which version and

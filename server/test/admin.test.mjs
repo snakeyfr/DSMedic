@@ -50,6 +50,19 @@ test('guessing the password stops after a few tries', async () => {
   for (let i = 0; i < 12; i++) assert.equal((await browser(s, '203.0.113.4').login()).status, 303, 'the right one never runs out');
 });
 
+test('a report shows the battery, also when a charging DSi cannot say how full it is', async () => {
+  const b = browser(s, '203.0.113.9');
+  await b.login();
+  for (const [battery_pct, charging, shown] of [[75, false, '75%'], [50, true, '50%, charging'], [null, true, 'charging'], [null, false, null]]) {
+    const doc = report(await deviceId(token()), { lines: [['PASS', 'Fine']] });
+    Object.assign(doc.device, { battery_pct, charging });
+    const { id } = (await s.ask('upload', doc, { ip: '203.0.113.9' })).json;
+    const { text } = await b.get('/admin/reports/' + id);
+    const line = text.match(/<dt>Battery<\/dt><dd>([^<]*)<|Battery<[^>]*>(?:<[^>]*>)*([^<]*)</);
+    assert.equal(line && (line[1] ?? line[2]), shown, `${battery_pct} ${charging}`);
+  }
+});
+
 test('the cookie is kept from scripts, other sites and plain http', async () => {
   const b = browser(s);
   const r = await b.login();

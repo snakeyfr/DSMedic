@@ -201,7 +201,7 @@ export function reportPage(c, id) {
     ['System version', d.system_version], ['Region', d.region], ['Language', d.language],
     ['Mode', d.mode], ['Firmware', [d.firmware, d.console_type && `(${d.console_type})`].filter(Boolean).join(' ')],
     ['Unit', d.unit], ['Emulator', d.emulator], ['Card', d.storage], ['Flashcart', d.flashcart],
-    ['Battery', d.battery_pct === null ? null : `${d.battery_pct}%${d.charging ? ', charging' : ''}`],
+    ['Battery', d.battery_pct === null ? (d.charging ? 'charging' : null) : `${d.battery_pct}%${d.charging ? ', charging' : ''}`],
     ['Memory', d.ram_mb === null ? null : `${d.ram_mb} MB, ${num(d.heap_free_kb)} KB free`],
     ['DS Medic', `${b.app.version} ${b.app.edition || ''}`], ['Sent', `${when(r.at)} UTC, ${b.upload.trigger || ''}`],
   ].filter(([, v]) => v);

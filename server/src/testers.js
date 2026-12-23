@@ -19,6 +19,7 @@ export const FEATURES = {
   updates: { name: 'Test versions', about: 'Check for Updates also offers the versions that you push to testers.', most: 'testers' },
   history: { name: 'Health History', about: 'Keeps the score of each health check on the card and draws them as a graph.' },
   files: { name: 'File Check', about: 'Shows the checksums of any file on the card, to compare them with the ones of a download.' },
+  gamecard: { name: 'Game Card Test', about: 'Finds dirty contacts of a game card in the slot of a DSi that runs DS Medic from its SD card.' },
   theme: { name: 'Tester colours', about: 'Two more colour themes in Settings > Colours.' },
 };
 export const STATES = { off: 'Nobody', testers: 'Testers', all: 'Everyone' };
