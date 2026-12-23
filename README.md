@@ -424,6 +424,11 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
   wrote, `fsck.fat` on the card afterwards, timings and privacy, including Repair Mode on
   damaged cards, firmware and clock, and Send Feedback typed with the stylus.
   `tests/emu/build_melonds.sh` fetches and builds the melonDS core. 11 scenarios, 336 checks.
+* `make emu-dsi`: the same **in DSi mode**, on a made-up DSi. No file of a real console is needed:
+  melonDS has free boot ROMs, and the NAND is made and encrypted by `tests/tools/`. The health check,
+  the cameras, the DSi's SD card and Wi-Fi, a NAND backup and a NAND repair, also with the POWER button
+  pressed and with the power failing in the middle of it. After each run the NAND is compared with the
+  one before, sector by sector. 8 scenarios, 175 checks.
 * `make emu-online`: the real `.nds` files **go online** in melonDS, through the DS's own Wi-Fi code
   and an access point on the PC, to the real server code: reports, Delete my data, Install Tools,
   the fixes list, updates and feedback, one after the other. The connection breaks, nobody
@@ -431,9 +436,6 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
   network with IPv6 and a slow router. 10 scenarios, 134 checks. Needs Node.js too.
 * `make armtest`: the unit tests that need no disk images, **on the DS's own processor** in melonDS,
   with the time and memory that the encryption takes there. 57 test cases, 3609 checks.
-
-DSi mode cannot run in the emulator tests, because melonDS needs dumps of a console's own DSi
-BIOS and NAND for it. The simulator covers DSi mode.
 
 Screenshots on this page come from these test runs (`tools/make_doc_shots.py`). The serial
 numbers and addresses in them are made up.

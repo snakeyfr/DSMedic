@@ -1,18 +1,28 @@
 // DS Medic - headless melonDS harness for the emulator integration tests.
 //
-// Boots a real .nds file in DS mode (FreeBIOS, generated firmware, direct
-// boot) with a DLDI SD card that is synced to a host folder, drives it with
-// a small script and saves screenshots. The ROM prints the name of every
-// screen it draws on the no$gba debug port ("DMSNAP:<name>"), so scripts can
-// wait for screens the same way the simulator scripts do.
+// Boots a real .nds file (FreeBIOS, generated firmware, direct boot) with an
+// SD card that is synced to a host folder, drives it with a small script and
+// saves screenshots. The ROM prints the name of every screen it draws on the
+// no$gba debug port ("DMSNAP:<name>"), so scripts can wait for screens the
+// same way the simulator scripts do.
 //
 //   emu_harness ROM.nds OUTDIR [--sd DIR | --sd-image FILE] [--script FILE]
 //                              [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]
 //                              [--net PORT | --net6 PORT]
+//                              [--dsi | --nand FILE] [--dsi-files DIR] [--sd-slot]
+//                              [--cut-nand-write N]
+//
+// The console is a DS Lite. --dsi makes it a DSi in DSi mode, --nand FILE a DSi
+// with this NAND (encrypted, with the no$gba footer; it is written to). It
+// starts with melonDS's free boot ROMs, so no file of a real console is
+// needed. --dsi-files DIR uses biosdsi9.bin, biosdsi7.bin and firmware.bin of
+// your own DSi instead. --cut-nand-write N: the power fails right before the
+// Nth sector is written to the NAND.
 //
 // --sd DIR uses a fresh FAT image (--sd-size MB, default 64) synced with the
 // folder DIR; --sd-image FILE uses an existing card image as it is (it is
-// written to).
+// written to). It is the card of a flashcart (DLDI), or with --sd-slot the one
+// in the DSi's own SD slot.
 //
 // --net PORT gives melonDS's access point a network (DHCP, DNS and TCP by
 // libslirp). Nothing leaves this PC: every name leads here, and every TCP
@@ -34,12 +44,15 @@
 //   lid close|open         close or open the hinge
 //   mic LEVEL              microphone input: 440 Hz sine, LEVEL = amplitude
 //                          in 16-bit sample units (0 = silence)
+//   battery N              DSi: the battery's code (15, 11, 7, 3, 1 or 0); DS: 0 = low, 1 = fine
+//   charger on|off         DSi: plug it in or pull it out
+//   power [N]              DSi: hold the POWER button for N frames (default 10)
 //   shot NAME              save both screens to OUTDIR/NNN_NAME.png
 //   quit                   stop; the SD folder is synced and the run ends
 //
-// Exit codes: 0 ok (quit, end of script or the ROM powered the console off),
-// 2 usage, 3 ROM/SD load failure, 4 timeout in 'until', 5 emulation stopped
-// unexpectedly, 6 frame limit reached.
+// Exit codes: 0 ok (quit, end of script, or the console was turned off, was
+// restarted or lost its power), 2 usage, 3 ROM/SD load failure, 4 timeout in 'until',
+// 5 emulation stopped unexpectedly, 6 frame limit reached.
 // SPDX-License-Identifier: MIT
 
 #include <algorithm>
@@ -67,6 +80,9 @@
 #include <zlib.h>
 
 #include "Args.h"
+#include "DSi.h"
+#include "DSi_I2C.h"
+#include "FreeBIOS.h"
 #include "GPU.h"
 #include "NDS.h"
 #include "NDSCart.h"
@@ -87,9 +103,14 @@ static bool g_log_all;              // also echo emulator messages to stderr
 static std::vector<std::string> g_snaps; // every screen name, in order
 static size_t g_snap_mark;          // first snapshot after the last input
 static bool g_stopped;
+static bool g_restart; // the console restarts itself: DS Medic was left, or the POWER button was tapped
 static Platform::StopReason g_stop_reason = Platform::StopReason::Unknown;
 static int g_mic_level;
 static double g_mic_phase;
+static Platform::FileHandle *g_nand; // the DSi's NAND
+static long g_nand_writes;           // sectors written to it
+static long g_cut_at;                // the power fails before this one
+static bool g_power_cut;             // it did: nothing is written any more, neither to the NAND nor to the card
 
 static void snap_seen(const char *name)
 {
@@ -291,6 +312,10 @@ bool FileFlush(FileHandle *file)
 
 u64 FileWrite(const void *data, u64 size, u64 count, FileHandle *file)
 {
+    if (file == g_nand && ++g_nand_writes == g_cut_at)
+        g_power_cut = g_stopped = true;
+    if (g_power_cut)
+        return count;
     return fwrite(data, size, count, as_file(file));
 }
 
@@ -329,6 +354,8 @@ void Log(LogLevel level, const char *fmt, ...)
         snap_seen(name.c_str());
         p = e;
     }
+    if (strncmp(buf, "BPTWL: soft-reset", 17) == 0)
+        g_restart = g_stopped = true;
     if (g_log)
         fputs(buf, g_log);
     if (g_log_all || level == LogLevel::Error)
@@ -736,6 +763,10 @@ struct Options
     bool rtc_reset = false;   // the clock lost power: 2000-01-01 00:00, 12-hour mode
     int net_port = 0;
     bool net6 = false;
+    bool dsi = false;      // a DSi in DSi mode
+    std::string nand;      // its NAND
+    std::string dsi_files; // boot ROMs and firmware of a real one
+    bool sd_slot = false;  // the card is in the console, not in a flashcart
 };
 
 static void usage()
@@ -743,7 +774,8 @@ static void usage()
     fprintf(stderr,
             "usage: emu_harness ROM.nds OUTDIR [--sd DIR | --sd-image FILE] [--script FILE]\n"
             "                   [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]\n"
-            "                   [--fw-bad-copy] [--rtc-reset] [--net PORT | --net6 PORT]\n");
+            "                   [--fw-bad-copy] [--rtc-reset] [--net PORT | --net6 PORT]\n"
+            "                   [--dsi | --nand FILE] [--dsi-files DIR] [--sd-slot] [--cut-nand-write N]\n");
     exit(2);
 }
 
@@ -782,12 +814,25 @@ static Options parse_args(int argc, char **argv)
             o.net6 = a == "--net6";
             o.net_port = std::stoi(next());
         }
+        else if (a == "--dsi")
+            o.dsi = true;
+        else if (a == "--nand")
+        {
+            o.dsi = true;
+            o.nand = next();
+        }
+        else if (a == "--dsi-files")
+            o.dsi_files = next();
+        else if (a == "--sd-slot")
+            o.sd_slot = true;
+        else if (a == "--cut-nand-write")
+            g_cut_at = std::stol(next());
         else if (a.size() > 1 && a[0] == '-')
             usage();
         else
             pos.push_back(a);
     }
-    if (pos.size() != 2 || (!o.sd.empty() && !o.sd_image.empty()))
+    if (pos.size() != 2 || (!o.sd.empty() && !o.sd_image.empty()) || (!o.dsi && (o.sd_slot || !o.dsi_files.empty())))
         usage();
     o.rom = pos[0];
     o.out = pos[1];
@@ -819,6 +864,12 @@ private:
     long until_limit = 30000;
     int shot_no = 0;
     u32 held = 0;
+    bool power_held = false; // the POWER button of a DSi
+
+    DSi_BPTWL *bptwl()
+    {
+        return static_cast<DSi &>(nds).I2C.GetBPTWL();
+    }
 
     int finish(int rc, const std::string &why)
     {
@@ -826,8 +877,8 @@ private:
         FILE *f = fopen((o.out + "/result.txt").c_str(), "w");
         if (f)
         {
-            fprintf(f, "rc=%d\nframes=%ld\nreason=%s\nlast_screen=%s\n", rc, frames, why.c_str(),
-                    g_snaps.empty() ? "-" : g_snaps.back().c_str());
+            fprintf(f, "rc=%d\nframes=%ld\nreason=%s\nlast_screen=%s\nnand_writes=%ld\n", rc, frames, why.c_str(),
+                    g_snaps.empty() ? "-" : g_snaps.back().c_str(), g_nand_writes);
             fclose(f);
         }
         fprintf(stderr, "%s: %s after %ld frames (last screen: %s)\n", rc ? "FAIL" : "done", why.c_str(), frames,
@@ -842,6 +893,8 @@ private:
         if (g_stopped || !nds.IsRunning())
             return false;
         nds.SetKeyMask(0xFFF & ~held);
+        if (power_held)
+            bptwl()->SetPowerButtonHeld((double)frames / 60);
         nds.RunFrame();
         g_frame = ++frames;
         return !g_stopped;
@@ -861,6 +914,13 @@ private:
 
     int stopped()
     {
+        if (g_power_cut)
+        {
+            g_power_cut = false; // from here on the files of this run are written
+            return finish(0, "power cut");
+        }
+        if (g_restart)
+            return finish(0, "console restarted");
         if (g_stop_reason == Platform::StopReason::PowerOff)
             return finish(0, "console powered off");
         return finish(5, "emulation stopped (reason " + std::to_string((int)g_stop_reason) + ")");
@@ -971,6 +1031,31 @@ private:
             g_mic_level = (int)arg(0, 0);
             return -1;
         }
+        if (c == "battery") // DSi: 0-15 as the power chip gives it, DS: 0 = low, 1 = fine
+        {
+            if (o.dsi)
+                bptwl()->SetBatteryLevel((u8)arg(0, 15));
+            else
+                nds.SPI.GetPowerMan()->SetBatteryLevelOkay(arg(0, 1) != 0);
+            return -1;
+        }
+        if ((c == "charger" || c == "power") && !o.dsi)
+            return finish(2, "'" + c + "' needs a DSi (line " + std::to_string(l.no) + ")");
+        if (c == "charger")
+        {
+            bptwl()->SetBatteryCharging(!l.a.empty() && l.a[0] == "on");
+            return -1;
+        }
+        if (c == "power") // the POWER button, held for N frames
+        {
+            power_held = true;
+            int rc = run_frames(arg(0, 10));
+            power_held = false;
+            if (rc >= 0)
+                return rc;
+            bptwl()->SetPowerButtonReleased((double)frames / 60);
+            return run_frames(1);
+        }
         if (c == "shot")
         {
             shot(l.a.empty() ? "shot" : l.a[0]);
@@ -982,6 +1067,115 @@ private:
     }
 };
 
+static std::vector<u8> load_file(const std::string &path)
+{
+    FILE *f = fopen(path.c_str(), "rb");
+    std::vector<u8> d;
+    if (f)
+    {
+        fseek(f, 0, SEEK_END);
+        d.resize((size_t)ftell(f));
+        fseek(f, 0, SEEK_SET);
+        d.resize(fread(d.data(), 1, d.size(), f));
+        fclose(f);
+    }
+    if (d.empty())
+    {
+        fprintf(stderr, "cannot read %s\n", path.c_str());
+        exit(3);
+    }
+    return d;
+}
+
+static std::unique_ptr<DSiBIOSImage> load_dsi_rom(const std::string &path)
+{
+    std::vector<u8> d = load_file(path);
+    auto bios = std::make_unique<DSiBIOSImage>();
+    memcpy(bios->data(), d.data(), std::min(d.size(), bios->size()));
+    return bios;
+}
+
+// melonDS's free DSi boot ROM, plus the function that the NAND needs (bios_sha1.c).
+static std::unique_ptr<DSiBIOSImage> free_dsi_rom7()
+{
+    static const u8 code[] =
+#include "bios_sha1.h"
+        ;
+    const u32 at = 0x2100, back = 0x10; // where the code goes; in it, the word for the way back
+    auto bios = std::make_unique<DSiBIOSImage>(FreeBIOSGetTwlArm7());
+    u8 *b = bios->data();
+    // the ROM's list of functions follows "ldr pc, [pc, r12, lsl #2]" and a nop
+    static const u8 jump[] = { 0x0C, 0xF1, 0x9F, 0xE7, 0x00, 0x00, 0xA0, 0xE1 };
+    u8 *list = std::search(b, b + at, jump, jump + sizeof(jump)) + sizeof(jump);
+    bool room = std::all_of(b + at, b + at + sizeof(code), [](u8 x) { return x == 0; });
+    if (list >= b + at || !room)
+    {
+        fprintf(stderr, "the free boot ROM is not the one that bios_sha1.c was written for\n");
+        exit(3);
+    }
+    memcpy(b + at, code, sizeof(code));
+    memcpy(b + at + back, list + 0x27 * 4, 4);
+    memcpy(list + 0x27 * 4, &at, 4);
+    return bios;
+}
+
+// A DSi. card: what is in its SD slot; the ROM is put on it, too.
+static std::unique_ptr<NDS> make_dsi(NDSArgs &&args, const Options &o, std::optional<FATStorageArgs> &&card,
+                                     const std::vector<u8> &rom, const std::string &romname)
+{
+    DSiArgs d{};
+    static_cast<NDSArgs &>(d) = std::move(args);
+    if (o.dsi_files.empty())
+    {
+        d.ARM9iBIOS = std::make_unique<DSiBIOSImage>(FreeBIOSGetTwlArm9());
+        d.ARM7iBIOS = free_dsi_rom7();
+        d.Firmware = Firmware(1);
+    }
+    else
+    {
+        d.ARM9iBIOS = load_dsi_rom(o.dsi_files + "/biosdsi9.bin");
+        d.ARM7iBIOS = load_dsi_rom(o.dsi_files + "/biosdsi7.bin");
+        std::vector<u8> fw = load_file(o.dsi_files + "/firmware.bin");
+        d.Firmware = Firmware(fw.data(), (u32)fw.size());
+    }
+    if (!o.nand.empty())
+    {
+        Platform::FileHandle *f = g_nand = Platform::OpenFile(o.nand, Platform::FileMode::ReadWriteExisting);
+        if (f)
+            d.NANDImage.emplace(f, &(*d.ARM7iBIOS)[0x8308]);
+        if (!d.NANDImage || !*d.NANDImage)
+        {
+            fprintf(stderr, "no DSi NAND image: %s\n", o.nand.c_str());
+            exit(3);
+        }
+    }
+    if (card)
+    {
+        d.DSiSDCard.emplace(std::move(*card));
+        std::vector<u8> copy = rom;
+        d.DSiSDCard->InjectFile(romname, copy.data(), (u32)copy.size());
+    }
+    return std::make_unique<DSi>(std::move(d));
+}
+
+// What a loader leaves in memory for a program that it started from the DSi's SD card: its path.
+static void set_path(NDS &nds, const std::string &path)
+{
+    const NDSHeader &h = nds.NDSCartSlot.GetCart()->GetHeader();
+    u32 at = (h.ARM9RAMAddress + h.ARM9Size + 0xF) & ~0xFu;
+    std::vector<char> text(path.begin(), path.end());
+    text.resize((path.size() / 4 + 1) * 4);
+    for (size_t i = 0; i < text.size(); i += 4)
+    {
+        u32 w;
+        memcpy(&w, &text[i], 4);
+        nds.ARM9Write32(at + (u32)i, w);
+    }
+    nds.ARM9Write32(0x02FFFE70, 0x5F617267); // "_arg"
+    nds.ARM9Write32(0x02FFFE74, at);
+    nds.ARM9Write32(0x02FFFE78, (u32)path.size() + 1);
+}
+
 int main(int argc, char **argv)
 {
     Options o = parse_args(argc, argv);
@@ -989,25 +1183,9 @@ int main(int argc, char **argv)
     fs::create_directories(o.out, ec);
     g_log = fopen((o.out + "/emulator.log").c_str(), "w");
 
-    FILE *rf = fopen(o.rom.c_str(), "rb");
-    if (!rf)
-    {
-        fprintf(stderr, "cannot open ROM %s\n", o.rom.c_str());
-        return 3;
-    }
-    fseek(rf, 0, SEEK_END);
-    long rlen = ftell(rf);
-    fseek(rf, 0, SEEK_SET);
-    auto rom = std::make_unique<u8[]>((size_t)rlen);
-    if (fread(rom.get(), 1, (size_t)rlen, rf) != (size_t)rlen)
-    {
-        fclose(rf);
-        fprintf(stderr, "cannot read ROM %s\n", o.rom.c_str());
-        return 3;
-    }
-    fclose(rf);
-
-    NDSCart::NDSCartArgs cartargs;
+    std::vector<u8> rom = load_file(o.rom);
+    std::string romname = fs::path(o.rom).filename().string();
+    std::optional<FATStorageArgs> card;
     if (!o.sd.empty())
     {
         fs::create_directories(o.sd, ec);
@@ -1015,7 +1193,7 @@ int main(int argc, char **argv)
         std::string img = o.out + "/sd.img";
         fs::remove(img, ec);
         fs::remove(img + ".idx", ec);
-        cartargs.SDCard = FATStorageArgs{ img, o.sd_mb * 1024 * 1024, false, fs::absolute(o.sd).string() };
+        card = FATStorageArgs{ img, o.sd_mb * 1024 * 1024, false, fs::absolute(o.sd).string() };
     }
     else if (!o.sd_image.empty())
     {
@@ -1024,9 +1202,17 @@ int main(int argc, char **argv)
             fprintf(stderr, "no card image %s\n", o.sd_image.c_str());
             return 3;
         }
-        cartargs.SDCard = FATStorageArgs{ o.sd_image, 0, false, std::nullopt };
+        card = FATStorageArgs{ o.sd_image, 0, false, std::nullopt };
     }
-    auto cart = NDSCart::ParseROM(std::move(rom), (u32)rlen, nullptr, std::move(cartargs));
+    NDSCart::NDSCartArgs cartargs;
+    if (card && !o.sd_slot)
+    {
+        cartargs.SDCard = std::move(*card);
+        card.reset();
+    }
+    auto cartrom = std::make_unique<u8[]>(rom.size());
+    memcpy(cartrom.get(), rom.data(), rom.size());
+    auto cart = NDSCart::ParseROM(std::move(cartrom), (u32)rom.size(), nullptr, std::move(cartargs));
     if (!cart)
     {
         fprintf(stderr, "melonDS could not parse %s\n", o.rom.c_str());
@@ -1041,7 +1227,8 @@ int main(int argc, char **argv)
         args.JIT = std::nullopt;
     int rc;
     {
-        auto nds = std::make_unique<NDS>(std::move(args));
+        auto nds = o.dsi ? make_dsi(std::move(args), o, std::move(card), rom, romname)
+                         : std::make_unique<NDS>(std::move(args));
         nds->SetNDSCart(std::move(cart));
         nds->Reset();
         // fixed clock so runs are repeatable
@@ -1057,9 +1244,9 @@ int main(int argc, char **argv)
         // faults go in after Reset(), which recomputes the firmware checksums
         if (o.fw_bad_copy)
             nds->GetFirmware().GetUserData()[1].Bytes[0x02] ^= 0x01; // only in memory: never saved
-        std::string romname = fs::path(o.rom).filename().string();
-        if (nds->NeedsDirectBoot())
-            nds->SetupDirectBoot(romname);
+        nds->SetupDirectBoot(romname);
+        if (o.sd_slot)
+            set_path(*nds, "sd:/" + romname);
         nds->Start();
 
         Runner r(*nds, o);

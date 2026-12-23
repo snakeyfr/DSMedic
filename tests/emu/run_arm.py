@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the unit tests that need no disk images on the DS's own processor
-(tests/arm), in melonDS, and checks what the encryption of a report costs
-there.
+(tests/arm), in melonDS, and checks what the encryption of a report and the
+checksum of a NAND backup cost there.
 
     run_arm.py HARNESS ARMTEST.nds OUTDIR
 
@@ -39,8 +39,8 @@ def main():
     elif total.group(3) != "0" or total.group(1) == "0":
         bad.append("some tests failed")
     costs = re.findall(r"ARMTEST time (.*?): (\d+) us, (\d+) bytes of stack", text)
-    if len(costs) != 4:
-        bad.append(f"{len(costs)} of 4 timings")
+    if len(costs) != 5:
+        bad.append(f"{len(costs)} of 5 timings")
     for what, us, stack in costs:
         if int(us) > MAX_US or int(stack) > MAX_STACK:
             bad.append(f"{what} takes {us} us and {stack} bytes of stack (at most {MAX_US} and {MAX_STACK})")

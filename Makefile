@@ -84,7 +84,7 @@ ROM_TWL   := build/DSMedic_TWL.nds
 ROM_PICO  := build/DSMedic_DSpico.nds
 ROM_FLASH := build/DSMedic_Flashcart.nds
 
-.PHONY: all twl pico flash test sim server-test emu emu-online armtest check check-all dist clean assets testimg fixes lang
+.PHONY: all twl pico flash test sim server-test emu emu-dsi emu-online armtest check check-all dist clean assets testimg fixes lang
 
 all: twl pico flash
 
@@ -273,6 +273,10 @@ build/emu/emu_harness: tests/emu/emu_harness.cpp build/emu/Net_Slirp.o $(MELONDS
 emu: build/emu/emu_harness all testimg
 	$(PYTHON) tests/emu/run_emu.py build/emu/emu_harness build build/emu/out
 
+# ... in DSi mode, on a made-up DSi: needs no file of a real console
+emu-dsi: build/emu/emu_harness all testimg
+	$(PYTHON) tests/emu/run_dsi.py build/emu/emu_harness build build/emu/dsi
+
 # ... and online, with the server's real code in a small internet on this PC
 emu-online: build/emu/emu_harness all testimg | server/node_modules
 	$(PYTHON) tests/emu/run_online.py build/emu/emu_harness build build/emu/online
@@ -301,7 +305,7 @@ armtest: build/emu/emu_harness build/armtest.nds
 
 check: test sim all
 
-check-all: check server-test emu emu-online armtest
+check-all: check server-test emu emu-dsi emu-online armtest
 
 # ---- release ----------------------------------------------------------------------------
 dist: all

@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""The real ROMs in DSi mode, in the emulator.
+
+    python3 tests/emu/run_dsi.py HARNESS ROMDIR OUTDIR [--only a,b] [--list] [--jobs N]
+
+No file of a real console is needed. melonDS starts with its own free boot ROMs, and the NAND is the one that
+tests/tools/mknand.py makes up, encrypted by tests/tools/nandcrypt.py the way a DSi does it. After each run the NAND
+is compared with the one before, sector by sector: DS Medic may only have changed what it said it would.
+
+SPDX-License-Identifier: MIT
+"""
+import filecmp
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import run_emu as E  # noqa: E402
+
+R = E.sim
+SCENARIOS = E.SCENARIOS
+SCENARIOS.clear()
+# what the made-up console must not give away: its serial number, console ID, NAND chip's ID and Wi-Fi address
+SECRETS = ["TW1234567890", "%016X" % E.nandcrypt.MADE_UP[1], E.nandcrypt.MADE_UP[1].to_bytes(8, "little").hex().upper(),
+           E.nandcrypt.MADE_UP[0].hex().upper(), E.nandcrypt.MADE_UP[0][::-1].hex().upper(), E.FW_MAC]
+
+
+TWL = ("DSMedic_TWL.nds", E.card_dsi)
+PICO = ("DSMedic_DSpico.nds", R.card_pico)
+FLASH = ("DSMedic_Flashcart.nds", R.card_r4)
+
+
+def common(c, build, root="sd:/"):
+    """How every run in DSi mode ends: as it should, with a report that tells no secrets."""
+    c.exit_ok("console restarted")  # leaving DS Medic leads back to the console's menu
+    c.no_emulator_errors()
+    c.report_saved()
+    c.text(r"^Build     : " + build + "$")
+    c.text(r"^Console   : Nintendo DSi .*emulator: melonDS")
+    c.text(r"^Run from  : " + root + r"DSMedic_\w+\.nds$")
+    c.durations_sane()
+    text = re.sub(r"[ :-]", "", c.r.report or "").upper()
+    c.ok(not [x for x in SECRETS if x.replace(":", "") in text], "no serial number, ID or address in the report")
+    c.text(r"Nickname \.+ \(hidden, %d chars\)" % len(E.FW_NICK))
+
+
+# ---------------------------------------------------------------------------
+
+@E.scenario("dsi_health_check", *TWL, dsi="dsinand.img",
+            desc="Quick Health Check of a DSi with a good NAND, its report, and every page of System Info")
+def _(s):
+    s.boot().add("charger off", "battery 11").quick_check().save_report()
+    s.press("B").sysinfo().exit()
+
+
+def _check(c):
+    common(c, r"TWiLight Menu\+\+ build")
+    c.nand_unchanged()
+    c.reached("results", "msg Report saved", *R.INFO_PAGES, "ask Exit")
+    c.overall(90)
+    c.section("NAND Health", "PASS", min_score=100)
+    c.section("Firmware & Settings", "PASS", min_score=100)
+    c.section("Battery & Power", "PASS", min_score=100)
+    c.section("Clock (RTC)", "PASS", min_score=100)
+    c.section("Memory Test", "PASS", min_score=100)
+    c.section("Setup Check", "WARN", min_score=95)  # there is no NAND backup on the card
+    c.sec_text("NAND Health", r"\[PASS\] Partition table matches the DSi layout")
+    c.sec_text("NAND Health", r"\[PASS\] All 6 essential files present")
+    c.sec_text("NAND Health", r"\[PASS\] HWINFO_S: region USA")
+    c.sec_text("NAND Health", r"\[PASS\] 5 system titles OK")
+    c.sec_text("NAND Health", r"\[PASS\] Photo partition mounts \(3 photos\)")
+    c.text(r"System version \.+ 1\.4\.5U")
+    c.text(r"Serial \.+ TW\*{10}")
+    c.text(r"Running in \.+ DSi \(TWL\) mode")
+    c.text(r"Main RAM \.+ 16 MB")
+    c.text(r"Device \.+ DSi SD card")
+    c.text(r"\[PASS\] Battery: 3/4 bars \(code B\)")
+    c.text(r"Charger \.+ not connected")
+    c.text(r"BPTWL version \.+ 33")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@E.scenario("dsi_tests", *TWL, dsi="dsinand.img",
+            desc="The tests that need the user: cameras, touch screen, buttons, display, sound, Wi-Fi, then the Full Report")
+def _(s):
+    s.boot()
+    s.cameras()
+    s.touch_all()
+    s.buttons()
+    s.until("input").press("B")
+    s.display()
+    s.audio()
+    s.wifi_scan()
+    s.full_report()
+    s.exit()
+
+
+def _check(c):
+    common(c, r"TWiLight Menu\+\+ build")
+    c.nand_unchanged()
+    c.reached("camera", "touch_paint", "touch", "buttons", "display", "audio", "wifi", "msg Report saved", "ask Exit")
+    c.section("Cameras", "PASS", min_score=100)
+    for camera in ("Inner", "Outer"):  # the emulated cameras deliver 15 pictures a second
+        c.number(camera + r" camera --\n\s+Frame rate \.+ ([\d.]+) fps", 14.5, 15.5)
+    c.section("Touch Screen", "PASS", min_score=90)
+    c.section("Buttons & Hinge", "PASS", min_score=90)
+    c.section("Display", "PASS", min_score=90)
+    c.section("Audio", "PASS", "WARN")
+    c.section("Wi-Fi Scan", "PASS", "WARN", "INFO")
+    c.text(r"Wi-Fi radio works: 1 network found")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@E.scenario("dsi_tools", *TWL, dsi="dsinand.img", settings=R.SETTINGS_GAMECARD,
+            desc="Card speed, the fake card test, the game card test, and Save your photos; then the Full Report")
+def _(s):
+    s.boot()
+    s.simple("speed", "speed", "speed")
+    s.menu("fakecard").until("ask Fake card test").press("A").until("msg Only a part was tested", 9000).shot("fakecard")
+    s.press("A")
+    s.menu("gamecard").until("ask Game Card Test").press("A").until("msg The card reads fine", 9000).shot("gamecard")
+    s.press("A").until("ask Game Card Test").press("B")
+    s.menu("repair").until("msg Repair Mode").press("A")
+    s.repair_tool("photos").until("ask Save your photos").press("A")
+    s.until("msg Photos saved", 60000).shot("photos").press("A").repair_tools_leave().until("repair list").press("B")
+    s.full_report()
+    s.exit()
+
+
+def _check(c):
+    common(c, r"TWiLight Menu\+\+ build")
+    c.nand_unchanged()
+    c.text(r"\[PASS\] The first 64\.0 MB are real: \d+ places in it kept their data")
+    c.text(r"The card says it has 1022\.8 GB\. The rest is not in use")
+    c.text(r"\[PASS\] Game card test: all \d+ reads were right")
+    photo = R.photo_fs(R.nand_image("dsinand.img"))[2]
+    for i in (1, 2, 3):
+        name = f"HNI_{i:04d}.JPG"
+        c.ok(R.card_bytes(c, "DSMedic/Photos/100NIN02/" + name) == photo(name)[1], f"{name} is on the card, whole")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# Repairs that write to the NAND
+
+REPAIR = dict(dsi="dsinand_unl.img", settings=R.SETTINGS_NAND, args=["--sd-size", "512"])
+
+
+def good_backup(ctx):
+    """prep: a whole NAND backup of this console on the card, as other tools make one."""
+    os.link(ctx["nand_before"], os.path.join(ctx["sd"], "nand_dsi_backup.bin"))
+
+
+def check_repaired(c):
+    """TWLCFG1.dat was rebuilt from its twin, and nothing else was touched."""
+    n = c.nand_changes()
+    c.ok(len(n) == 32 and n[-1] - n[0] == 31, f"only the 32 sectors of the damaged file changed ({len(n)} did)")
+    c.decrypt_nand()
+    R.check_twlcfg_fixed(c)
+    c.log_text(r"Boot protection: TWiLight Menu\+\+ autorun on for sd:/DSMedic_TWL\.nds", count=1)
+    c.log_text(r"PASS  NAND: TWLCFG1\.dat blank: repaired and verified \(32 sectors changed\)", count=1)
+    c.log_text(r"Boot protection: TWiLight Menu\+\+'s settings put back", count=1)
+    R.check_twlm_settings_kept(c)
+
+
+@E.scenario("dsi_repair_nand", *TWL, **REPAIR,
+            desc="A damaged file on the NAND: refused while the battery is low, then a NAND backup is made and checked, "
+                 "then the file is rebuilt from its twin")
+def _(s):
+    s.boot().add("charger off", "battery 3").quick_check(offer="A")
+    R.enter_from_offer(s)
+    R.repair_open(s)
+    s.until("ask Battery too low").shot("too_low").add("charger on").press("A")
+    s.until("ask NAND backup needed", 200000).shot("needed").press("A")
+    s.until("msg NAND backup saved", 390000).shot("saved").press("A")
+    s.until("warning strong").shot("warning").press("L+R+A")
+    s.until("msg Repaired", 200000).shot("repaired").press("A")
+    s.until("repair list").press("B").until("results").save_report().press("B").exit()
+
+
+def _check(c):
+    common(c, r"TWiLight Menu\+\+ build")
+    check_repaired(c)
+    c.log_text(r"PASS  NAND backup saved and verified \(240 MB, with no\$gba footer\)", count=1)
+    c.ok(filecmp.cmp(os.path.join(c.r.sd, "DSMedic", "nand_backup.bin"), c.r.nand_before, shallow=False),
+         "the backup is byte for byte what the NAND was before the repair")
+    c.sec_text("NAND Health", r"Blank/erased: /shared1/TWLCFG1\.dat", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@E.scenario("dsi_repair_power_button", *TWL, **REPAIR, prep=good_backup, again=["--sd-size", "512"],
+            desc="The POWER button is pressed while a repair writes to the NAND: the repair is finished first, then the "
+                 "console restarts. At the next start all is well")
+def _(s):
+    s.boot().quick_check(offer="A")
+    R.enter_from_offer(s)
+    R.repair_open(s)
+    s.until("warning strong", 200000).press("L+R+A").until("work repair").add("power 10").wait(3000)
+
+
+def _then(s):
+    s.boot().quick_check().save_report().press("B").exit()
+
+
+def _check(c):
+    c.ok("restarted" in c.r.first.result.get("reason", ""), "the POWER button restarted the console")
+    common(c, r"TWiLight Menu\+\+ build")
+    c.ok(not any("Interrupted" in x or "Boot protection" in x for x in c.r.snaps), "nothing had to be undone")
+    check_repaired(c)
+    c.sec_text("NAND Health", r"Blank/erased: /shared1/TWLCFG1\.dat", present=False)
+
+
+SCENARIOS[-1]["then"] = _then
+SCENARIOS[-1]["check"] = _check
+
+
+@E.scenario("dsi_repair_power_cut", *TWL, dsi=REPAIR["dsi"], settings=REPAIR["settings"], prep=good_backup,
+            args=REPAIR["args"] + ["--cut-nand-write", "17"], again=REPAIR["args"],
+            desc="The power fails in the middle of writing to the NAND. The next start notices it and puts everything back")
+def _(s):
+    s.boot().quick_check(offer="A")
+    R.enter_from_offer(s)
+    R.repair_open(s)
+    s.until("warning strong", 200000).press("L+R+A").wait(3000)
+
+
+def _then(s):
+    s.until("ask Interrupted repair").shot("interrupted").press("A")
+    s.until("msg Repair undone", 20000).shot("undone").press("A")
+    s.until("msg Boot protection").shot("settings_back").press("A")
+    s.boot().quick_check(offer="B").save_report().press("B").exit()
+
+
+def _check(c):
+    c.ok("power cut" in c.r.first.result.get("reason", ""), "the first run ends with the power cut")
+    common(c, r"TWiLight Menu\+\+ build")
+    c.nand_unchanged()
+    c.log_text(r"Interrupted repair undone", count=1)
+    c.log_text(r"settings put back at start-up", count=1)
+    R.check_twlm_settings_kept(c)
+
+
+SCENARIOS[-1]["then"] = _then
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# The other builds, started from a flashcart
+
+@E.scenario("dsi_pico", *PICO, dsi="dsinand.img", dldi=True,
+            desc="DSpico build in DSi mode: it checks the NAND and the cameras, too")
+def _(s):
+    s.boot().quick_check().save_report().press("B")
+    s.cameras()
+    s.exit()
+
+
+def _check(c):
+    common(c, "DSpico build", "fat:/")
+    c.nand_unchanged()
+    c.reached("results", "camera", "ask Exit")
+    c.section("NAND Health", "PASS", min_score=100)
+    c.section("Setup Check", "PASS", "WARN")
+    c.text(r"\[PASS\] Pico Launcher \(_picoboot\.nds\) OK")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@E.scenario("dsi_flash", *FLASH, dsi="dsinand.img", dldi=True,
+            desc="Flashcart build in DSi mode: it says that another build does more here, and checks what a DS has")
+def _(s):
+    s.boot().quick_check().save_report().press("B").exit()
+
+
+def _check(c):
+    common(c, "Flashcart build", "fat:/")
+    c.nand_unchanged()
+    c.reached("ask3 DSi mode detected", "DS Medic", "results", "ask Exit")
+    c.section_absent("NAND Health")
+    c.section("Firmware & Settings", "PASS", min_score=100)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+if __name__ == "__main__":
+    sys.exit(E.main())

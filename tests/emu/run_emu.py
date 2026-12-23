@@ -12,8 +12,7 @@ the privacy masking.
 
     run_emu.py HARNESS ROMDIR OUTDIR [--only a,b] [--list] [--jobs N]
 
-DSi mode cannot be tested this way: melonDS needs the console's own DSi
-BIOS and NAND dumps for it, which cannot be shipped.
+The same in DSi mode is in run_dsi.py, and with a network in run_online.py.
 """
 import argparse
 import concurrent.futures
@@ -24,6 +23,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import zlib
@@ -31,6 +31,8 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tests", "sim"))
+sys.path.insert(0, os.path.join(ROOT, "tests", "tools"))
+import nandcrypt  # noqa: E402
 import run_scenarios as sim  # noqa: E402  (shared script builder and card contents)
 
 # melonDS's generated firmware: these must never appear in a privacy-mode report
@@ -42,17 +44,41 @@ _server = os.path.join(ROOT, "build", "server.txt")
 SERVER = open(_server).read().strip() if os.path.exists(_server) else ""
 
 
+BUILDS = {"DSMedic_TWL.nds": "twl", "DSMedic_DSpico.nds": "pico", "DSMedic_Flashcart.nds": "flash"}
+NAND_LOCK = threading.Lock()  # one at a time: a whole NAND is 240 MB
+
+
+def encrypted(name, outroot):
+    """A NAND image of build/testimg as it is in a DSi: encrypted, for a console that does not exist."""
+    image, nand = os.path.join(sim.IMG, name), os.path.join(outroot, name + ".encrypted")
+    with NAND_LOCK:
+        if not os.path.exists(nand) or os.path.getmtime(nand) < os.path.getmtime(image):
+            with open(nand + ".new", "wb") as f:
+                f.write(nandcrypt.encrypt(open(image, "rb").read()))
+            os.replace(nand + ".new", nand)
+    return nand
+
+
+def card_dsi(root):
+    """TWiLight Menu++ on a DSi's own SD card."""
+    sim.card_twl(root)
+    os.remove(os.path.join(root, "nand.bin"))  # only zeros, and larger than the emulated card
+
+
 class EmuRun:
-    def __init__(self, sc, outdir, code, wall, log):
+    def __init__(self, sc, outdir, code, wall, log, sd):
         self.sc = sc
         self.dir = outdir
         self.code = code
         self.wall = wall
         self.log = log
-        self.sd = os.path.join(outdir, "sd")
+        self.sd = self.card = sd
+        self.first = None  # the run before this one, with the same card and NAND
+        self.nand = self.nand_before = None  # a DSi's NAND after the run and before it, encrypted
+        self.imgs = {}
 
         def read(*p):
-            path = os.path.join(outdir, *p)
+            path = os.path.join(sd, *p[1:]) if p[0] == "sd" else os.path.join(outdir, *p)
             return open(path, encoding="utf-8", errors="replace").read() if os.path.exists(path) else None
 
         self.snaps = (read("snapshots.txt") or "").splitlines()
@@ -158,6 +184,34 @@ class EmuChecker:
         self.ok(re.search(r"Nickname \.+ \(hidden, %d chars\)" % len(FW_NICK), rep) is not None,
                 "nickname hidden")
 
+    def shot_text(self, name, pattern, run=None):
+        """There is a screenshot of this name. The emulator's pictures have no text to compare, unlike the simulator's."""
+        r = run or self.r
+        return self.ok(any(re.match(r"\d+_" + re.escape(name) + r"\.png$", s) for s in r.screens), f"screenshot {name}")
+
+    def nand_changes(self):
+        """The numbers of the NAND's sectors that are not what they were before the run."""
+        out, step = [], 1 << 20
+        with open(self.r.nand, "rb") as now, open(self.r.nand_before, "rb") as old:
+            for at in range(0, max(os.path.getsize(self.r.nand), os.path.getsize(self.r.nand_before)), step):
+                a, b = now.read(step), old.read(step)
+                if a != b:
+                    out += [(at + i) // 512 for i in range(0, step, 512) if a[i:i + 512] != b[i:i + 512]]
+        return out
+
+    def nand_unchanged(self):
+        n = self.nand_changes()
+        return self.ok(not n, "not one byte of the NAND was changed" + (f": sectors {n[:8]}..." if n else ""))
+
+    def decrypt_nand(self):
+        """Makes c.r.imgs["nand"], the NAND after the run as an image that sim.FatImage and fsck.fat can read."""
+        img = os.path.join(self.r.dir, "nand.img")
+        os.makedirs(os.path.join(self.r.dir, "img"), exist_ok=True)
+        with NAND_LOCK, open(img, "wb") as f:
+            f.write(nandcrypt.decrypt(open(self.r.nand, "rb").read()))
+        self.r.imgs["nand"] = img
+        return img
+
     def fsck_clean(self):
         """fsck.fat found nothing to repair on the card image after the run."""
         out = self.r.fsck or "(fsck not run)"
@@ -186,17 +240,22 @@ SCENARIOS = []
 
 
 def scenario(name, rom, card=None, jit=True, sd_image=None, desc="", args=(), sd_prep=None,
-             settings=sim.SETTINGS_OFF, prep=None):
+             settings=sim.SETTINGS_OFF, prep=None, dsi=None, dldi=False, then=None, again=()):
     """card: function filling the SD folder (fresh 64 MB FAT16 image synced
     with it); sd_image: a card image from build/testimg, copied for the run;
     sd_prep(path): damages that copy first; args: more harness options;
     settings: DSMedic/settings.ini on the card before the run, as in the
     simulator scenarios (None: no file, a first start); prep(ctx): starts
     what the run needs, with ctx["out"] and ctx["sd"], and can set
-    ctx["args"] and ctx["stop"]."""
+    ctx["args"] and ctx["stop"]; dsi: the console is a DSi in DSi mode, with
+    this NAND from build/testimg (the run gets a copy of it), and its card is
+    in its own SD slot, or with dldi in a flashcart; then(s): the user at a
+    second start with the same card and NAND (args are for the first one,
+    which is c.r.first, and again for this one)."""
     def deco(fn):
         SCENARIOS.append(dict(name=name, rom=rom, card=card, jit=jit, sd_image=sd_image, script_fn=fn,
-                              desc=desc, args=list(args), sd_prep=sd_prep, settings=settings, prep=prep))
+                              desc=desc, args=list(args), sd_prep=sd_prep, settings=settings, prep=prep,
+                              dsi=dsi, dldi=dldi, then=then, again=list(again)))
         fn.check = None
         return fn
     return deco
@@ -361,7 +420,7 @@ def _check(c):
     c.section("Display", "PASS", min_score=90)
     c.section("Audio", "PASS", "WARN")
     c.section("Wi-Fi Scan", "PASS", "WARN", "INFO")
-    c.text(r"Wi-Fi radio works: 1 network\(s\) found")  # melonDS's built-in access point
+    c.text(r"Wi-Fi radio works: 1 network found")  # melonDS's built-in access point
     # DSWiFi takes ARM9 timer 3: the clock must survive the Wi-Fi scan
     c.number(r"Scan time \.+ (\d+) ms", 500, 30000)
     c.section("Clock (RTC)", "PASS", min_score=100)
@@ -401,14 +460,14 @@ SCENARIOS[-1]["check"] = _check
 
 
 @scenario("flash_dslite_first_start", "DSMedic_Flashcart.nds", sim.card_r4, settings=None,
-          desc="a first start on a DS Lite: the diagnostics question (opt out), results in plain words, "
+          desc="a first start on a DS Lite: the diagnostics question (opt out), results in plain words and with scores, "
                "the clock accuracy test against the clock chip, Install Tools (cancelled), the changelog, "
                "Show IDs and hiding them again; settings.ini written through the card's FAT driver")
 def _(s):
     s.until("splash").shot("splash").until("msg Basic Health Check").shot("basic_notice").press("A")
     s.consent("B").until("DS Medic").shot("main_menu")
-    s.quick_check().press("Y").until("results simple").shot("simple").press("B")
-    s.menu("more").until("More Tests").press("A").until("ask3 Clock Accuracy").press("A")
+    s.quick_check().press("Y").until("results scores").shot("scores").press("B")
+    s.menu("moretests").until("More Tests").press("A").until("ask3 Clock Accuracy").press("A")
     s.until("extra", 20000).shot("clock_result").press("B")
     s.until("More Tests").press("B")
     if SERVER:
@@ -420,22 +479,22 @@ def _(s):
     s.until("i_console").shot("ids_shown").press("Y").until("i_console").shot("ids_hidden").press("B")
     s.menu("report").until("ask Generate Full Report").press("B")
     s.until("msg Report saved", 400000).press("A")
-    s.until("results simple").shot("report_results").press("B")
+    s.until("results scores").shot("report_results").press("B")
     s.exit()
 
 
 def _check(c):
     c.exit_ok("powered off")
     c.no_emulator_errors()
-    c.reached("splash", "msg Basic Health Check", "ask Diagnostics", "DS Medic", "results", "results simple",
+    c.reached("splash", "msg Basic Health Check", "ask Diagnostics", "DS Medic", "results", "results scores",
               "ask3 Clock Accuracy", "extra", ("ask" if SERVER else "msg") + " Install Tools", "changelog",
               "ask Show IDs?", "msg Report saved",
-              "results simple", "ask Exit")
+              "results scores", "ask Exit")
     c.ok(not any(n.startswith("msg What's new") for n in c.r.snaps), "no \"What's new\" at a first start")
     st = c.r.settings or ""
     c.ok("diagnostics=off" in st, "settings.ini: diagnostics=off (opted out)")
     c.ok("last_version=" + sim.VERSION in st, f"settings.ini: last_version={sim.VERSION}")
-    c.ok("simple_view=on" in st, "settings.ini: simple_view=on (Y on the results)")
+    c.ok("results=scores" in st, "settings.ini: results=scores (Y on the results)")
     c.file("DSMedic/settings.tmp", present=False)
     c.file("DSMedic/outbox", present=False)  # opted out: nothing waits to be sent
     c.report_saved()
@@ -526,7 +585,6 @@ def card_repairs(s, n):
     for i in range(n):
         s.until("repair list").press("A").until("repair detail").press("A")
         s.until("warning").press("A")
-        s.until("ask Start the repair?").press("A")
         s.until("msg Repaired", 200000).shot(f"repaired_{i + 1}").press("A")
     s.until("repair list").shot("repair_list_after").press("B")
     s.until("results").save_report(exists="A")
@@ -592,7 +650,6 @@ def _(s):
     # all three are warnings: listed in the order firmware, clock, pixels
     s.until("repair list").shot("repair_list").press("A").until("repair detail").press("A")
     s.until("warning strong").shot("warning_fw").press("L+R+A")
-    s.until("ask Start the repair?").press("A")
     s.until("msg Repaired", 30000).shot("fw_repaired").press("A")
     s.until("repair list").press("A").until("repair detail").press("A")
     s.until("clock editor").shot("clock_editor").press("A")
@@ -651,27 +708,41 @@ def run_one(sc, harness, romdir, outroot):
         sc["card"](sd)
         if sc["settings"] is not None:
             sim.put(sd, "DSMedic/settings.ini", sc["settings"].encode())
-    ctx = dict(out=out, sd=sd, roms=romdir, args=[], stop=lambda: None)
+    ctx = dict(out=out, sd=sd, card=sd, roms=romdir, args=[], stop=lambda: None)
+    if sc["dsi"]:
+        ctx["nand"], ctx["nand_before"] = os.path.join(out, "nand.bin"), encrypted(sc["dsi"], outroot)
+        shutil.copyfile(ctx["nand_before"], ctx["nand"])
     if sc["prep"]:
         sc["prep"](ctx)
     try:
         return run_script(sc, harness, romdir, out, sd, image, ctx)
     finally:
         ctx["stop"]()
+        # large, and only useful while running
+        for where in (out, sd, os.path.join(sd, "DSMedic")):
+            for name in os.listdir(where) if os.path.isdir(where) else ():
+                if name.startswith("nand") and os.path.getsize(os.path.join(where, name)) > 1 << 20:
+                    os.remove(os.path.join(where, name))
 
 
-def run_script(sc, harness, romdir, out, sd, image, ctx):
-    # what it says first, before anything else: only at the first start on a DS Lite
-    s = sim.Script(basic=True, notice=None if "last_version=" in (sc["settings"] or "") else "basic")
-    sc["script_fn"](s)
+def start(sc, harness, romdir, out, sd, image, ctx, user, args):
+    """Turns the console on once: user(s) writes down what the scripted user does."""
+    notice = sim.start_notice(BUILDS[sc["rom"]], "dsi" if sc["dsi"] else "dslite", sd)
+    if image:  # its settings.ini is not in the folder
+        notice = None if "last_version=" in (sc["settings"] or "") else "basic"
+    s = sim.Script(basic=not sc["dsi"], notice=notice)
+    user(s)
+    os.makedirs(out, exist_ok=True)
     script = os.path.join(out, "script.txt")
     with open(script, "w") as f:
         f.write(s.text())
     cmd = [harness, os.path.join(romdir, sc["rom"]), out, "--script", script]
     cmd += ["--sd-image", image] if image else ["--sd", sd]
+    if sc["dsi"]:
+        cmd += ["--nand", ctx["nand"]] + ([] if sc["dldi"] else ["--sd-slot"])
     if not sc["jit"]:
         cmd.append("--no-jit")
-    cmd += sc["args"] + ctx["args"]
+    cmd += args + ctx["args"]
     t0 = time.time()
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900)
@@ -681,17 +752,30 @@ def run_script(sc, harness, romdir, out, sd, image, ctx):
     wall = time.time() - t0
     with open(os.path.join(out, "harness.txt"), "w") as f:
         f.write(log)
+    return code, wall, log
+
+
+def run_script(sc, harness, romdir, out, sd, image, ctx):
+    first = None
+    if sc["then"]:
+        d = os.path.join(out, "run1")
+        first = EmuRun(sc, d, *start(sc, harness, romdir, d, sd, image, ctx, sc["script_fn"], sc["args"]), sd)
+        code, wall, log = start(sc, harness, romdir, out, sd, image, ctx, sc["then"], sc["again"])
+        wall += first.wall
+    else:
+        code, wall, log = start(sc, harness, romdir, out, sd, image, ctx, sc["script_fn"], sc["args"])
     if image:
         manifest = os.path.join(sim.IMG, sc["sd_image"] + ".manifest")
         inspect_image(image, sd, out, manifest if os.path.exists(manifest) else None)
     # FAT image files are large and only useful while running
-    for junk in ("sd.img", "sd.img.idx", "card.img", "partition.img"):
+    for junk in ("sd.img", "sd.img.idx", "card.img", "partition.img", "run1/sd.img", "run1/sd.img.idx"):
         try:
             os.remove(os.path.join(out, junk))
         except OSError:
             pass
-    run = EmuRun(sc, out, code, wall, log)
-    run.ctx = ctx
+    run = EmuRun(sc, out, code, wall, log, sd)
+    run.ctx, run.first = ctx, first
+    run.nand, run.nand_before = ctx.get("nand"), ctx.get("nand_before")
     c = EmuChecker(run)
     try:
         sc["check"](c)

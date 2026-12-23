@@ -188,10 +188,10 @@ def online(trouble=(), home=False, **server):
     return prep
 
 
-def check_online(c, want, bad=()):
+def check_online(c, want, bad=(), end="powered off"):
     """It ended well, and asked the server for this in this order ("box" or a path). Whatever goes to it in a box
     cannot be read on the way. bad: the numbers of the requests that got no real answer (the first is 0)."""
-    c.exit_ok("powered off")
+    c.exit_ok(end)
     c.no_emulator_errors()
     c.ok("IPv6 from the DS" not in c.r.log, "IPv6 stays off")
     net = c.r.ctx["net"]
@@ -268,6 +268,38 @@ reports("online_reports_flash", FLASH)
 
 TOOLS = RS.test_tools()
 UPDATES = RS.test_updates()
+
+if not LIVE:
+    def tester(ctx):
+        """prep: whoever runs the server has this DSi on the list of testers, by its serial number."""
+        online(files=RS.release(TOOLS), tools=TOOLS, updates=UPDATES)(ctx)
+        ctx["said"] = ctx["server"].admin("tester-add", who=R.SERIAL, name="Sam")
+
+    @E.scenario("online_dsi", "DSMedic_TWL.nds", E.card_dsi, dsi="dsinand.img", settings=None, prep=tester,
+                desc="A DSi in DSi mode with the DSi's own Wi-Fi chip: first start, a report. The server knows its serial "
+                     "number, so features are unlocked. Then the Network Test and the update")
+    def _(s):
+        s.consent("A").until("DS Medic").simple("firmware", "firmware").upload_prompt("A")
+        s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
+        s.until("msg Features unlocked", 20000).shot("unlocked").press("A")
+        s.network().upload_prompt("B")
+        R.check_update(s).until("ask3 Update available", 20000).press("A")
+        s.until("msg Updated", 60000).shot("updated").press("A")
+        s.exit()
+
+    def _check(c):
+        # the report, "is anything unlocked?", then the same question along with the one for an update
+        check_online(c, ["box"] * 4 + ["/update/9.9.0/DSMedic_TWL.nds"], end="console restarted")
+        c.nand_unchanged()
+        got = c.r.ctx["server"].reports()
+        c.ok(len(got) == 1 and got[0][1]["device"]["serial"] == R.SERIAL, "the report arrived, with the serial number")
+        c.ok("unlocked=" in (c.r.settings or "") and "files" in c.r.settings, f"the features are unlocked ({c.r.settings})")
+        c.ok(R.SERIAL not in (c.r.settings or ""), "the serial number is not written to the card")
+        c.ok(on_card(c, TWL[0]) == R.update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
+        rows = c.r.ctx["server"].sql("SELECT * FROM downloads WHERE place = 'console'")
+        c.ok(rows == [], f"the download counter has no update on a DS from an emulator ({rows})")
+
+    SCENARIOS[-1]["check"] = _check
 
 
 def on_card(c, rel):
