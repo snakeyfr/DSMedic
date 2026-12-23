@@ -16,7 +16,7 @@ import { DAY, LIMITS, MINUTE, RateLimiter, addressKey, day } from './limits.js';
 import { BUTTONS, filesOnPage, getFile, latestVersion, readReleases, readTotal, toolFile, tools, updateFile, updates } from './lists.js';
 import { pushedVersions, updateText } from './pushed.js';
 import { keysFromSeed, openBox, sealAnswer } from './seal.js';
-import { deviceOf, forgetSeen, getsTests, hello } from './testers.js';
+import { deviceOf, forgetSeen, getsTests, hello, mayUse, newLink, testerAt } from './testers.js';
 import { TESTED, TESTS } from './tests.js';
 import { compareVersions, notesFrom } from './text.js';
 
@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS testers (who TEXT PRIMARY KEY, name TEXT NOT NULL, ge
   seen INTEGER, version TEXT, edition TEXT, device TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS codes (code TEXT NOT NULL, who TEXT NOT NULL, exact INTEGER NOT NULL,
   PRIMARY KEY (code, who)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS links (code TEXT PRIMARY KEY, who TEXT NOT NULL UNIQUE) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS versions (version TEXT PRIMARY KEY, at INTEGER NOT NULL, date TEXT NOT NULL, notes TEXT NOT NULL,
   who TEXT NOT NULL, given INTEGER NOT NULL, secret TEXT NOT NULL, github INTEGER NOT NULL, files TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS news (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL,
@@ -127,6 +128,8 @@ export class Store extends DurableObject {
 
   async start() {
     this.sql.exec(SCHEMA);
+    // testers from before they had a page of their own
+    for (const { who } of this.all('SELECT who FROM testers WHERE who NOT IN (SELECT who FROM links)')) newLink(this, who);
     const { seed, from } = this.seed();
     this.seedFrom = from;
     this.keys = await keysFromSeed(seed);
@@ -229,15 +232,18 @@ export class Store extends DurableObject {
   }
 
   // A file, { bytes, size }, or { status, text }. kind: 'tools' or 'updates' for
-  // a console, 'files' for a download of the website. head: only its size.
+  // a console, 'files' for a download of the website, 'test' for one of a
+  // tester's own page. head: only its size.
   async download(kind, name, ip, head = false) {
     const now = Date.now();
-    const f = kind === 'files' ? ownFile(this, name) : kind === 'tools' ? toolFile(name) || ownTool(this, name) : this.fileOf(name);
-    if (!this.on(kind)) return { status: 503, text: 'Not offered right now.' };
+    const f = kind === 'files' ? ownFile(this, name) : kind === 'tools' ? toolFile(name) || ownTool(this, name)
+      : kind === 'test' ? this.testFile(name) : this.fileOf(name);
+    if (!this.on(kind === 'test' ? 'updates' : kind)) return { status: 503, text: 'Not offered right now.' };
     if (!f || (kind === 'files' && !f.site)) return { status: 404, text: 'No such file.' };
     if (head) return { size: f.size };
     if (!this.limiter.take('file', addressKey(ip), now)) return { status: 429, text: 'Too many downloads. Wait a few minutes.' };
     if (kind === 'files') this.countDownload('own', name, addressKey(ip), now);
+    else if (kind === 'test') this.countDownload('test', f.name, addressKey(ip), now); // not in the public counter
     else this.countLater('file.' + kind, now);
     const bytes = this.kept(f) || (await within(this.fetchFile(f), WAIT_NEW));
     return bytes ? { bytes, size: f.size } : { status: 502, text: "The project's download page did not answer. Try again later." };
@@ -478,6 +484,16 @@ export class Store extends DurableObject {
     return u.files.find((f) => f.name === `${version}/${file}`) || null;
   }
 
+  // A tester's own page: the newest version for this tester, by the page's code.
+  forTester(code) {
+    const t = testerAt(this, code);
+    return t && { release: this.on('updates') ? this.offered(mayUse(this, t, 'updates')) : null };
+  }
+  testFile(name) {
+    const [code, file] = name.split('/');
+    return this.forTester(code)?.release?.files.find((f) => f.name.endsWith('/' + file)) || null;
+  }
+
   // Before a list for a console: new versions and files. There may be none, so
   // with something to answer already, the console waits for that only a moment.
   async freshen(now, there) {
@@ -659,6 +675,14 @@ export class Store extends DurableObject {
       files: u.files.map(({ edition, name, size }) => ({ edition, name, size })),
     };
     return { version: u?.version || null, downloads: this.downloads(), release, news: siteNews(this), files: this.on('files') ? siteFiles(this) : [] };
+  }
+
+  // What a tester's own page shows, or null when there is no such page.
+  async testPage(code) {
+    if (!this.forTester(code)) return null;
+    await this.freshen(Date.now(), this.forTester(code).release);
+    const u = this.forTester(code).release;
+    return { release: u && { version: u.version, date: u.date, notes: u.notes, test: u.who === 'testers', files: u.files.map(({ edition, size }) => ({ edition, size })) } };
   }
 
   // A download button of the website: counts it, and says where the file is.

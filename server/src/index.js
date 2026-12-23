@@ -9,6 +9,7 @@
 //   GET  /get/<file>       the website's download buttons: counted, then GitHub
 //                          gives the file
 //   GET  /files/<file>     other downloads of the website
+//   GET  /test/<code>      a tester's own page, and its files (testpage.js)
 //   GET  /downloads.svg    the download counter as a picture, for GitHub
 //        /admin            what was sent, only with the password (admin.js)
 //
@@ -20,10 +21,11 @@ import { readBytes } from './bytes.js';
 import { counterPicture } from './counter.js';
 import { home } from './home.js';
 import { LIMITS } from './limits.js';
-import { BUTTONS, latest, updates } from './lists.js';
+import { BUTTONS, latest } from './lists.js';
 import { ai, icon, notFound, privacy, robots, style } from './pages.js';
 import { looksSealed } from './seal.js';
 import { Store } from './store.js';
+import { testPage } from './testpage.js';
 
 export { Store };
 
@@ -59,9 +61,12 @@ const fileHeaders = (size) => ({
 async function download(request, env, kind, name) {
   const head = request.method === 'HEAD';
   const r = await ask(() => theStore(env), (store) => store.download(kind, name, request.headers.get('CF-Connecting-IP'), head));
-  const size = r.size ?? r.bytes?.length; // a store from before 1.3.3 only gives the bytes
-  if (size === undefined) return text(r.status, r.text);
-  const headers = { ...fileHeaders(size), ...(kind === 'files' && { 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox" }) };
+  if (r.status) return text(r.status, r.text);
+  const headers = {
+    ...fileHeaders(r.size),
+    ...((kind === 'files' || kind === 'test') && { 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox" }),
+    ...(kind === 'test' && NO_STORE), // the next version has the same address
+  };
   return new Response(head ? null : r.bytes, { headers });
 }
 
@@ -71,12 +76,11 @@ const soon = (answer) => Promise.race([answer, new Promise((done) => setTimeout(
 
 // The newest release and the download counter. When the store does not answer:
 // what it said last.
-let last = { version: null, downloads: null };
+let last = { release: null, downloads: null };
 async function front(env) {
   last = (await soon(ask(() => theStore(env), (store) => store.front()))) || last;
-  const { version, downloads, news = [], files = [] } = last;
-  const release = last.release || updates.find((u) => u.version === version) || null; // a store from before 1.3.3 only says the version
-  return { release: release && { github: true, ...release }, downloads, news, files };
+  const { release, downloads, news = [], files = [] } = last;
+  return { release, downloads, news, files };
 }
 
 // Programs that look through the web, link previews, and browsers that load
@@ -118,6 +122,13 @@ export default {
         return Response.redirect(url.toString(), get ? 301 : 303);
       }
       if (path === '/admin' || path.startsWith('/admin/')) return await theStore(env).fetch(request);
+      const tester = /^\/test\/([0-9a-f]{24})(?:\/([\w.-]{1,40}))?$/.exec(path);
+      if (tester && get) {
+        const [, code, name] = tester;
+        if (name) return await download(request, env, 'test', `${code}/${name}`);
+        const t = await ask(() => theStore(env), (store) => store.testPage(code));
+        return t ? testPage(path, t.release) : notFound();
+      }
       if (get && path === '/') return home(url.origin, await front(env));
       if (get && path === '/downloads.svg') return counterPicture((await front(env)).downloads);
       if (get && path.startsWith('/get/') && Object.hasOwn(BUTTONS, path.slice(5))) return await button(request, env, path.slice(5));

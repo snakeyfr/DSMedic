@@ -49,17 +49,17 @@ const CHECKS = [
 // server's own, so that it can count the downloads. GitHub gives the file
 // (index.js). A release without a file for the DSpico, until 1.3.2: the one for
 // flashcarts is right for it.
-function files(release) {
+export function filesAt(release, where) {
   const all = {};
   for (const [name, edition] of Object.entries(BUTTONS)) {
     const f = release?.files.find((x) => x.edition === edition);
-    all[edition] = { name, url: `/get/${name}`, size: f ? `${Math.round(f.size / 1024)} KB` : '' };
+    all[edition] = { name, url: where + name, size: f ? `${Math.round(f.size / 1024)} KB` : '' };
   }
   if (!all.dspico.size) all.dspico = all.flashcart;
   return all;
 }
 
-const day = (date) =>
+export const day = (date) =>
   new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 // Text from the admin page: its https:// links work, the rest stays text.
@@ -89,6 +89,19 @@ const ONLY_PICO = html`<h4>On a flashcart</h4>
 const OWN_PICO = html`<h4>On a DSpico</h4>
 <p class="quiet">This card has a file of its own, which checks the card's menu files too.</p>`;
 const button = (file, look = 'button') => html`<a class="${look}" href="${file.url}" rel="nofollow">Download <span>${file.name}${file.size && `, ${file.size}`}</span></a>`;
+export const ways = (all) => html`<div class="two ways">
+${start(all).map(([console, about, file, steps, note, also, other]) => html`<section class="card">
+<h3>${console}</h3>
+<p class="quiet">${about}</p>
+<ol>
+<li>${button(file)}</li>
+${steps.map((x) => html`<li>${x.split(/<b>(.*?)<\/b>/).map((part, i) => (i % 2 ? html`<b>${part}</b>` : part))}</li>
+`)}</ol>
+<p class="quiet small">${note}</p>${also && html`
+<div class="also">${also}
+${button(other, 'button plain')}</div>`}
+</section>
+`)}</div>`;
 
 const questions = (three) => [
   ['Can it brick my console?', html`The checks only read. A repair writes, but only after you confirm it, with a backup and a charged battery, and it is undone if
@@ -102,7 +115,7 @@ your console.`],
   ['How do I update?', html`Choose <b>Check for Updates</b> in the app. If version 1.3.0 or 1.3.1 says that the server did not answer, copy the new file to your card
 once: later versions update from the app again. <a href="${PROJECT}/releases">All versions</a> are on GitHub.`],
   ['What are unlocked features?', html`New things that a few testers try before everybody gets them. The people who run DS Medic unlock them for a console, and from
-version 1.3.3 on the app looks for them when it goes online. If you want to help testing, send a report from the app and write its ID (it looks like
+version 1.4.0 on the app looks for them when it goes online. If you want to help testing, send a report from the app and write its ID (it looks like
 DM-7K3F-9QXC) in an <a href="${PROJECT}/issues">issue on GitHub</a>. Please do not post your serial number there.`],
   ['It found a problem. Who can help?', html`Repair Mode has a repair or a tip for most problems, and <b>Search online</b> opens a search on your phone. You can also
 <a href="${PROJECT}/issues">ask on GitHub</a> with the report that DS Medic saved on your card.`],
@@ -112,7 +125,7 @@ DM-7K3F-9QXC) in an <a href="${PROJECT}/issues">issue on GitHub</a>. Please do n
 // downloads: the counter. Both are null when not known. news and files: from
 // the admin page (all of it: store.js, front).
 export function home(origin, { release, downloads, news = [], files: more = [] }) {
-  const all = files(release);
+  const all = filesAt(release, '/get/');
   const { twl, dspico, flashcart } = all;
   const three = dspico !== flashcart;
   const changes = release?.notes.length > 0; // the same words that DS Medic shows before it updates itself
@@ -143,19 +156,7 @@ ${news.map((x) => html`<article class="card"><h3>${x.title} <span class="quiet">
 <p class="said">${linked(x.text)}</p></article>
 `)}`}
 <h2 id="download">Which console do you have?</h2>
-<div class="two ways">
-${start(all).map(([console, about, file, steps, note, also, other]) => html`<section class="card">
-<h3>${console}</h3>
-<p class="quiet">${about}</p>
-<ol>
-<li>${button(file)}</li>
-${steps.map((x) => html`<li>${x.split(/<b>(.*?)<\/b>/).map((part, i) => (i % 2 ? html`<b>${part}</b>` : part))}</li>
-`)}</ol>
-<p class="quiet small">${note}</p>${also && html`
-<div class="also">${also}
-${button(other, 'button plain')}</div>`}
-</section>
-`)}</div>
+${ways(all)}
 ${more.length > 0 && html`
 <h2 id="files">More downloads</h2>
 <div class="card"><table class="more">${more.map((f) => html`<tr><td><a href="/files/${f.name}" rel="nofollow">${f.name}</a> <span class="quiet">${size(f.size)}</span></td>

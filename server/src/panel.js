@@ -15,7 +15,7 @@ import { updates } from './lists.js';
 import { PROJECT } from './pages.js';
 import { WHO, newOnGitHub, pushedVersion, pushedVersions } from './pushed.js';
 import { EDITIONS, missingFrom } from './rom.js';
-import { FEATURES, STATES, isSerial, stateOf } from './testers.js';
+import { FEATURES, STATES, isSerial, linkOf, stateOf } from './testers.js';
 import { NOTE, NOTES, compareVersions } from './text.js';
 
 const PER_PAGE = 50;
@@ -282,7 +282,7 @@ export function testersPage(c) {
   const all = store.all('SELECT * FROM testers ORDER BY at DESC, who');
   const rows = (list) => list.map((t) => [
     html`<a href="/admin/testers/${t.who}"><b>${t.name || 'No name yet'}</b></a>`, html`<code>${t.who}</code>`, givenTo(t),
-    t.seen ? html`${ago(t.seen, c.now)} <span class="quiet more">${t.version}</span>` : html`<span class="quiet">not yet</span>`,
+    t.seen ? html`${ago(t.seen, c.now)} <span class="quiet more">${t.version}</span>` : html`<span class="quiet">not yet</span> <a class="more" href="/admin/testers/${t.who}#page">Download page</a>`,
     button(c, 'tester-remove', 'Revoke', { who: t.who }, 'small bad')]);
   const head = (kind) => ['Name', kind, 'Gets', 'Last online', ''];
   const [dsi, ds] = [all.filter((t) => isSerial(t.who)), all.filter((t) => !isSerial(t.who))];
@@ -331,15 +331,22 @@ ${field(c, 'name', 'Name', { or: t.name, maxlength: 60, autocomplete: 'off', hin
 ${Object.entries(FEATURES).map(([id, f]) => html`<label class="check deeper"><input type="checkbox" name="gets" value="${id}"${gets(id) ? html` checked` : ''}> ${f.name}</label>`)}
 </fieldset>
 <button>Save</button>`, 'card form')}
+<h2 id="page">Download page for this tester</h2>
+<div class="card"><p>Send this address to the owner of the console. The page always has the newest version that this tester gets. DS Medic 1.3.2 and older
+need it once, because they cannot get test versions by themselves. It is also for consoles without Wi-Fi.</p>
+<p><code class="pick">${c.url.origin + linkOf(store, who)}</code></p>
+<p class="quiet">A click on the address selects all of it. Nobody can guess it. If others got it, make a new one, and the old one stops working.</p>
+<div class="choices"><a class="button small plain" href="${linkOf(store, who)}">Open it</a>${button(c, 'tester-link', 'New address', { who }, 'small plain')}</div></div>
 <h2>Revoke</h2>
-<div class="acts">The console loses its features the next time it goes online. ${button(c, 'tester-remove', 'Take it off the list', { who }, 'bad')}</div>
+<div class="acts">The console loses its features the next time it goes online, and the download page stops working at once.
+${button(c, 'tester-remove', 'Take it off the list', { who }, 'bad')}</div>
 <p><a href="/admin/testers">All testers</a></p>`, { ...c, here: '/testers' });
 }
 
 // ---- updates -----------------------------------------------------------------------------------
 
 const LOOK = { nobody: 'none', testers: 'info', everyone: 'pass' };
-const installed = (store, version) => store.one("SELECT ifnull(sum(n), 0) AS n FROM downloads WHERE place = 'console' AND file LIKE ?", version + '/%').n;
+const installed = (store, version, place = 'console') => store.one('SELECT ifnull(sum(n), 0) AS n FROM downloads WHERE place = ? AND file LIKE ?', place, version + '/%').n;
 
 // How a version stands, in one word.
 function stateOfVersion(store, u) {
@@ -406,7 +413,8 @@ ${button(c, 'version-back', 'Take it back', { version }, 'bad')}</div>`;
   const files = html`<div class="card"><table class="facts">${u.files.map((f) => html`<tr><th>${EDITIONS[f.edition].name}</th><td>${size(f.size)}, ${
     store.has(f) ? 'here and checked' : 'not here yet'} <span class="quiet more">SHA-1 <code>${f.sha1}</code></span></td></tr>`)}${
     missing.map((k) => html`<tr><th>${EDITIONS[k].name}</th><td>Missing. <a href="/admin/updates">Upload it</a> as well.</td></tr>`)}
-<tr><th>Updated on a DS</th><td>${num(installed(store, version))}</td></tr></table></div>`;
+<tr><th>Updated on a DS</th><td>${num(installed(store, version))}</td></tr>
+${u.pushed && html`<tr><th>From testers' pages</th><td>${many(installed(store, version, 'test'), 'download')}</td></tr>`}</table></div>`;
   if (!u.pushed)
     return show(`DS Medic ${version}`, html`<h1>DS Medic ${version} ${stateBadge(store, u)}</h1>
 <p>This version is in the project's own list. Everyone gets it once it is published on GitHub.</p>
@@ -426,7 +434,8 @@ ${password('Needed to push, because consoles install what you push. Not to save.
 <p class="choices"><button name="to" value="testers"${state === 'testers' ? html` class="plain"` : ''}>${state === 'testers' ? 'Testers have it' : state === 'everyone' ? 'Only testers' : 'Push to testers'}</button>
 ${state === 'everyone' ? '' : html`<button name="to" value="everyone">Push to everyone</button>`}
 <button name="to" value="save" class="plain">Only save</button></p>
-<p class="quiet">Testers find it under <b>Check for Updates</b>. When everyone gets it, it is also on the website.${
+<p class="quiet">Testers find it in the app under <b>Updates</b>. Those who still have DS Medic 1.3.2 or older, or no Wi-Fi, get it from their own
+download page: open a <a href="/admin/testers">tester</a> to see its address. When everyone gets it, it is also on the website.${
     u.github ? '' : ' It is not on GitHub: the website gives out the files that you uploaded here.'}</p>`, 'card form')}
 ${takeBack}
 ${state === 'nobody' && html`<h2>Delete</h2>${button(c, 'version-delete', 'Delete this version', { version }, 'bad')}`}

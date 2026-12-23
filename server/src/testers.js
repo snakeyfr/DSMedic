@@ -61,7 +61,7 @@ function testerFor(store, { code, device }) {
     || store.one('SELECT * FROM testers WHERE device = ?', device); // a DSi that runs DS Medic in DS mode has no serial number to show
 }
 
-const mayUse = (store, tester, id) => {
+export const mayUse = (store, tester, id) => {
   const state = stateOf(store, id);
   return state === 'all' || (state === 'testers' && Boolean(tester) && (tester.gets === null || tester.gets.split(' ').includes(id)));
 };
@@ -86,7 +86,7 @@ export async function hello(store, text, address, now) {
 export const textLines = (text) => plain(text).split('\n').map((x, i, all) => `text = ${x}${i + 1 < all.length ? '\\n' : ''}`);
 
 // Whether this console is offered test versions. It says who it is along with
-// its question for the list of versions. DS Medic before 1.3.3 says nothing.
+// its question for the list of versions. DS Medic before 1.4.0 says nothing.
 export async function getsTests(store, text) {
   const me = text && (await readIdentity(text).catch(() => null));
   return Boolean(me) && mayUse(store, testerFor(store, me), 'updates');
@@ -114,10 +114,20 @@ export function whoIs(store, given) {
   return SERIAL.test(id) ? id : null;
 }
 
+// The address of a tester's own download page (testpage.js). A new one makes
+// the old one stop working.
+export function newLink(store, who) {
+  const code = hex(crypto.getRandomValues(new Uint8Array(12)));
+  store.sql.exec('INSERT INTO links VALUES (?, ?) ON CONFLICT (who) DO UPDATE SET code = excluded.code', code, who);
+}
+export const linkOf = (store, who) => '/test/' + store.one('SELECT code FROM links WHERE who = ?', who).code;
+export const testerAt = (store, code) => store.one('SELECT t.* FROM links l JOIN testers t ON t.who = l.who WHERE l.code = ?', code) || null;
+
 // Puts a console on the list. It gets every feature that is for testers.
 export async function putTester(store, who, name, now) {
   const codes = isSerial(who) ? await codesOf(who) : [];
   store.sql.exec('INSERT OR IGNORE INTO testers (who, name, at) VALUES (?, ?, ?)', who, name, now);
+  newLink(store, who);
   for (const [code, exact] of codes) store.sql.exec('INSERT OR REPLACE INTO codes VALUES (?, ?, ?)', code, who, exact);
 }
 
@@ -130,6 +140,5 @@ export function changeTester(store, who, name, gets) {
 }
 
 export function removeTester(store, who) {
-  store.sql.exec('DELETE FROM testers WHERE who = ?', who);
-  store.sql.exec('DELETE FROM codes WHERE who = ?', who);
+  for (const table of ['testers', 'codes', 'links']) store.sql.exec(`DELETE FROM ${table} WHERE who = ?`, who);
 }

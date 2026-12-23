@@ -100,7 +100,7 @@ An `updated` message counts once too. It is for the download counter, and only t
 are kept, as a number.
 
 There are three builds, and messages and lists call them `twl` (TWiLight Menu++), `dspico` (DSpico, from
-1.3.3 on) and `flashcart` (Flashcart).
+1.4.0 on) and `flashcart` (Flashcart).
 
 ## Files
 
@@ -145,7 +145,7 @@ not at all when that setting is off:
 
 ```
 hello
-version = 1.3.3
+version = 1.4.0
 edition = twl
 token = <the console's token, 64 lowercase hex digits>
 serial = <32 lowercase hex digits, only when DS Medic knows the serial number>

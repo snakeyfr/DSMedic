@@ -790,7 +790,7 @@ def _check(c):
     ctx = c.r.ctx
     c.shot_text("nothing", r"Nothing is unlocked for this console at the moment", run=c.r.first)
     c.ok(ctx["list"] == [dict(who=R.SERIAL, name="Sam")], f"the list has the report's serial number ({ctx['list']})")
-    c.ok(ctx["said"][0] == "Sam is a tester now. The console gets its features the next time it goes online.",
+    c.ok(ctx["said"][0].startswith("Sam is a tester now. The console gets its features the next time it goes online."),
          f"the admin page says so ({ctx['said']})")
     c.shot_text("come", r"Test versions, .* Health History, .* File Check, ")
     c.shot_text("come", r"Tester colours", present=False)      # switched off for everybody

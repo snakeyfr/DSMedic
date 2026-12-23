@@ -48,8 +48,8 @@ export function notesFrom(markdown) {
 
 // ---- version numbers ---------------------------------------------------------------------------
 //
-// 2 to 4 numbers. A fourth one is for test versions: 1.3.3.1 is newer than
-// 1.3.3 and older than 1.3.4.
+// 2 to 4 numbers. A fourth one is for test versions: 1.4.0.1 is newer than
+// 1.4.0 and older than 1.4.1.
 
 export function compareVersions(a, b) {
   const [x, y] = [a, b].map((v) => v.split('.').map(Number));

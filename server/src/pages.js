@@ -35,13 +35,14 @@ reports of two consoles.</li>
 <p>What you typed and the rating you gave, with the DS Medic version, console model, system version and flashcart. The
 test results go with it only if you say so. There is no serial number or device ID in it.</p>
 <h2>When it looks for unlocked features</h2>
-<p>A few consoles can use new features before everybody else: the people who run DS Medic keep a list of them. From version 1.3.3 on, DS Medic
+<p>A few consoles can use new features before everybody else: the people who run DS Medic keep a list of them. From version 1.4.0 on, DS Medic
 asks this server whether your console is on it, but only while it is online for something you chose, and only if <b>Unlocked features</b> is on in its
 settings. It sends its version and edition, the secret number behind your device ID and, on a DSi, a code made from the serial number.</p>
 <ul>
 <li>If your console is not on the list, the server answers and keeps nothing of this.</li>
 <li>If it is, the list has its serial number or device ID and the name that the people who run DS Medic gave it. The server also notes when it was
 last online and with which DS Medic version. <b>Delete my data</b> deletes that. To get off the list, <a href="${PROJECT}/issues">open an issue</a>.</li>
+<li>Each console on the list also has a private download page. The server counts how often a version is downloaded there, but not by whom.</li>
 </ul>
 <h2>What DS Medic never sends</h2>
 <p>Wi-Fi names and passwords, IP and MAC addresses, the DSi's console ID, your nickname, birthday and message, photos,
@@ -120,7 +121,7 @@ export const notFound = () => page('Not found - DS Medic', html`<h1>Nothing here
 const file = (type, body) => () =>
   new Response(body, { headers: { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=3600' } });
 
-export const robots = file('text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /get/\nDisallow: /tools/\nDisallow: /update/\nDisallow: /files/\n');
+export const robots = file('text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /get/\nDisallow: /tools/\nDisallow: /update/\nDisallow: /files/\nDisallow: /test/\n');
 
 export const icon = file('image/svg+xml', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
 <rect x="1" y="1" width="30" height="30" rx="7" fill="#2f7fe0"/>

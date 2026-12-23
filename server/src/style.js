@@ -105,6 +105,7 @@ legend { padding: 0 8px; font-weight: 600; }
 .switches > div { display: flex; align-items: center; gap: 4px 12px; margin: 0 0 10px; }
 .switches form { margin-left: auto; white-space: nowrap; }
 .acts { margin: 0 0 14px; }
+.pick { user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; font-size: 15px; }
 .acts.card { margin: 14px 0; }
 @media (max-width: 760px) {
   /* each row becomes a card of its own */

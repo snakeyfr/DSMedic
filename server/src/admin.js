@@ -15,7 +15,7 @@ import { DAY, HOUR, LIMITS, SWITCHES, addressKey } from './limits.js';
 import * as pages from './panel.js';
 import { WHO, addFiles, addFromGitHub, giveTo, newOnGitHub, removeVersion, setNotes } from './pushed.js';
 import { buildNames, missingFrom } from './rom.js';
-import { FEATURES, STATES, changeTester, putTester, removeTester, whoIs } from './testers.js';
+import { FEATURES, STATES, changeTester, newLink, putTester, removeTester, whoIs } from './testers.js';
 
 const COOKIE = '__Host-dsmedic';
 const SESSION = 12 * HOUR;
@@ -189,7 +189,15 @@ async function act(store, form, { address, now, back }) {
       if (store.one('SELECT 1 AS x FROM testers WHERE who = ?', who)) return { to: '/admin/testers/' + who, text: `${who} is on the list already.` };
       await putTester(store, who, name, now);
       store.did(`Added the tester ${name || who}`, now);
-      return { to: back('/admin/testers'), text: `${name || who} is a tester now. The console gets its features the next time it goes online.` };
+      return { to: back('/admin/testers'), text: `${name || who} is a tester now. The console gets its features the next time it goes online. DS Medic 1.3.2 and older cannot: send its owner the address of the download page, which you find when you open the tester.` };
+    }
+    case 'tester-link': {
+      const who = get('who');
+      const t = store.one('SELECT name FROM testers WHERE who = ?', who);
+      if (!t) refuse(`${who} is not on the list any more.`);
+      newLink(store, who);
+      store.did(`Made a new download page for ${t.name || who}`, now);
+      return { to: `/admin/testers/${who}#page`, text: 'Here is the new address. The old one does not work any more.' };
     }
     case 'tester-save': {
       const who = get('who');

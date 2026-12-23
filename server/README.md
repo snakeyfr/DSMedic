@@ -102,7 +102,12 @@ Open `https://<the server>/admin` in a browser.
    Medic ID**. The console shows both under **Settings > Unlocked features**.
 2. The next time the console goes online, DS Medic unlocks the features. **Check now** on the same page
    of the app does it at once.
-3. **Revoke** takes the console off the list. The next time it goes online, its features are gone.
+3. DS Medic 1.3.2 and older do not say which console they are, and some consoles have no Wi-Fi. For
+   these, open the tester and send its owner the address of the **download page** that you find there. It
+   always has the newest version for this tester. The owner copies it to the card once. From 1.4.0 on,
+   DS Medic finds the next test versions by itself.
+4. **Revoke** takes the console off the list. The next time it goes online, its features are gone. Its
+   download page stops working at once.
 
 Under **Testers** you also choose who gets each feature: nobody, testers or everyone. So once a feature
 is good, everyone can have it without a new version.
@@ -115,7 +120,8 @@ is a different one, and you have to add the console again.
 1. Open **Updates** and upload `DSMedic_TWL.nds`, `DSMedic_DSpico.nds` and `DSMedic_Flashcart.nds`, or
    the release's `.zip`.
    If you published a release on GitHub, there is a button that gets it from there instead.
-2. Write what is new, a line for each thing. **Push to testers** offers it to testers only.
+2. Write what is new, a line for each thing. **Push to testers** offers it to testers only, in the app
+   and on their own download pages.
 3. When it works well, open it again and choose **Push to everyone**. The home page then shows it too.
 4. **Take it back** stops offering it. Consoles that already have it keep it, because DS Medic never goes
    back to an older version by itself.
@@ -264,7 +270,7 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `src/counter.js` | The download counter, as a row of numbers and as a picture |
 | `src/tests.js` | Downloads that were tests, for the counter to leave out |
 | `src/admin.js`, `src/panel.js` | The admin page: signing in and what its buttons do, and its pages |
-| `src/testers.js` | Which console gets which feature |
+| `src/testers.js`, `src/testpage.js` | Which console gets which feature, and a tester's own download page |
 | `src/pushed.js`, `src/rom.js` | Versions pushed on the admin page, and the look into a file whether it is DS Medic |
 | `src/extras.js` | News, files and tips from the admin page |
 | `src/copies.js` | Copies of the data to download |
