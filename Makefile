@@ -120,7 +120,7 @@ build/$(1)/obj/%.o: %.c
 	@mkdir -p $$(dir $$@)
 	$$(CC) $$(COMMON) $$(ARM9ARCH) -DARM9 $(2) $$(SERVER_DEF) $$(INC) -MMD -MP -c $$< -o $$@
 
-build/$(1)/obj/src/app/server.o: build/server.txt
+build/$(1)/obj/src/app/online/server.o: build/server.txt
 
 # ARM instructions multiply 32 x 32 to 64 bits at once and rotate for nothing, Thumb ones do not
 build/$(1)/obj/$(MONO)/%.o build/$(1)/obj/src/core/hash.o: ARM9ARCH += -marm

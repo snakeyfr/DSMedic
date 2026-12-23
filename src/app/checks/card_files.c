@@ -111,3 +111,15 @@ void card_files_close(void)
         closedir(L.dir);
     L.dir = NULL;
 }
+
+bool app_entry_is_dir(const char *full, const struct dirent *e)
+{
+#ifdef DT_DIR
+    if (e->d_type == DT_DIR)
+        return true;
+    if (e->d_type != DT_UNKNOWN)
+        return false;
+#endif
+    struct stat st;
+    return stat(full, &st) == 0 && S_ISDIR(st.st_mode);
+}

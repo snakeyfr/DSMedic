@@ -1,4 +1,5 @@
-// DS Medic - "More Tests": result analysis (the screens are in moretests.c).
+// DS Medic - "More Tests": result analysis (the screens are in
+// src/app/tests/more_tests.c).
 // SPDX-License-Identifier: MIT
 #include "extratests.h"
 

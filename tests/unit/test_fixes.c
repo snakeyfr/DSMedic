@@ -163,7 +163,7 @@ static void test_fixes_find(void)
     CHECK_STR(find_title("nand", ST_FAIL, "anything"), "(none)");
 }
 
-// The DS wrap (ui.c wrap_lines): lines needed for text at cols columns.
+// The DS wrap (src/app/ui/ui.c wrap_lines): lines needed for text at cols columns.
 static int ds_lines(const char *s, int cols)
 {
     int n = 0;

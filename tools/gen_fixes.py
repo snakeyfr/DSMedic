@@ -18,7 +18,7 @@ TITLE_MAX, TEXT_MAX, COLS, ROWS = 36, 320, 40, 9
 
 
 def wrap(text, cols=COLS):
-    """The DS wrap (ui.c wrap_lines): break at the last space, hard split if none in the last 2/3."""
+    """The DS wrap (src/app/ui/ui.c wrap_lines): break at the last space, hard split if none in the last 2/3."""
     lines, s = [], text
     while s:
         nl = s.find("\n")

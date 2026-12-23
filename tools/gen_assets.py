@@ -10,7 +10,7 @@
 #   assets/logo_preview.png  preview of the logo for the README
 #
 # The artwork is drawn pink (BASE_HUE), the colour the palette in
-# src/app/ui.c starts from; the app recolours both for the chosen theme at
+# src/app/ui/ui.c starts from; the app recolours both for the chosen theme at
 # run time (ui_theme). Since 1.2.0 the ROM icon and the README preview show
 # the default blue (ICON_HUE), turned the same way.
 #
@@ -37,7 +37,7 @@ PINK_LIGHT = (0xFF, 0xB3, 0xD9)
 PINK_DARK = (0xB8, 0x1E, 0x6E)
 WHITE = (0xFF, 0xF4, 0xFA)
 BASE_HUE = 331  # UI_BASE_HUE in src/app/ui.h
-ICON_HUE = 212  # the blue of the "Blue" theme in src/app/theme.c
+ICON_HUE = 212  # the blue of the "Blue" theme in src/app/ui/theme.c
 # file: its hue, and how bright it is next to the pink
 ICONS = {"icon.png": (ICON_HUE, 1.0), "icon_dspico.png": (152, 0.72), "icon_flashcart.png": (22, 0.94)}
 

@@ -1,4 +1,13 @@
-// DS Medic - application state and screens.
+// DS Medic - what the app's screens share: the state of the app (A), and which
+// file does what. The folders:
+//
+//   ui/       drawing, dialogs and menus          tests/    tests that need the user
+//   menus/    the start screen and its menus      repair/   Repair Mode and NAND backups
+//   checks/   checks that run by themselves,      online/   Wi-Fi, the DS Medic server, reports,
+//             and their results                             updates and tools
+//
+// src/core knows what is right and what is wrong on a console; src/plat talks
+// to the hardware. The app connects the two with the user.
 // SPDX-License-Identifier: MIT
 #ifndef DM_APP_H
 #define DM_APP_H
@@ -199,7 +208,9 @@ static inline bool app_dsi(void)
     return !DM_DS_ONLY && A.hw.dsi_mode;
 }
 
-// ---- app_ui.c: shared drawing and dialogs --------------------------------------
+// ==== ui/ ========================================================================================
+
+// ---- ui/header.c: the frame of every screen -----------------------------------------------------
 void top_header(void);
 // Keeps the header's clock and battery up to date while a screen waits for
 // the user: call it before plat_frame(). It reads them once a second at most
@@ -211,10 +222,24 @@ void bot_footer(const char *hint);
 void bot_button(int x, int y, int w, int h, const char *label, bool hot);
 bool hit(int x, int y, int w, int h); // touch began inside the rectangle
 void wait_release(void);
+
+// ---- ui/progress.c: the progress screen ---------------------------------------------------------
 void work_begin(const char *title, const char *what);
-// Progress screen for a repair: warns to keep the power on, cannot be cancelled.
+// For a repair: warns to keep the power on, cannot be cancelled.
 void work_begin_repair(const char *title, const char *what);
 void work_begin_net(const char *title, const char *what); // a download or upload: says so on the top screen
+bool work_tick(int pct, const char *what); // false = cancelled with B
+const char *work_what(void);               // what it says now
+void work_cancel(void);                    // B was seen somewhere else
+bool work_progress_cb(void *ctx, int pct, const char *what);
+void work_end(void);
+
+// ---- ui/dialogs.c: messages and questions -------------------------------------------------------
+void msg_box(const char *title, const char *text);
+// The same for the result of a test or a repair, with the headline and its status on the top screen.
+void result_box(dm_status st, const char *headline, const char *text);
+bool ask_yes_no(const char *title, const char *text, const char *yes, const char *no);
+int ask_choice3(const char *title, const char *text, const char *a, const char *y, const char *b);
 // The one question before something experimental: the risk on the top screen, what will happen (text) and the
 // button that starts it (go) on the bottom one. strong: "DS Medic is NOT responsible", and only L+R+A starts it.
 bool app_warning(bool strong, const char *title, const char *risk, const char *text, const char *go);
@@ -225,23 +250,10 @@ int draw_wrapped(int scr, int x, int y, int cols, int max_lines, uint16_t col, c
 // A QR code of payload on the top screen, explain (and a dimmer line below)
 // on the bottom one. false: it does not fit in a QR code.
 bool qr_screen(const char *title, const char *payload, const char *explain, const char *below);
-bool work_tick(int pct, const char *what); // false = cancelled with B
-const char *work_what(void);               // what it says now
-void work_cancel(void);                    // B was seen somewhere else
-bool work_progress_cb(void *ctx, int pct, const char *what);
-void work_end(void);
-void msg_box(const char *title, const char *text);
-// The same for the result of a test or a repair, with the headline and its status on the top screen.
-void result_box(dm_status st, const char *headline, const char *text);
-bool ask_yes_no(const char *title, const char *text, const char *yes, const char *no);
-int ask_choice3(const char *title, const char *text, const char *a, const char *y, const char *b);
-void draw_score_panel(int scr, int x, int y, int w, int score, const char *caption);
-int app_overall(int *fails);
-// The check with the worst result among secs (SEC_BIT), -1 when none of them ran.
-int app_worst(uint32_t secs);
 
-// Generic list menu (bottom screen) with a description of the highlighted
-// item on the top screen.
+// ---- ui/menu.c: list menus ----------------------------------------------------------------------
+// A list on the bottom screen with a description of the highlighted item on
+// the top screen.
 typedef struct
 {
     const char *label;
@@ -261,10 +273,15 @@ typedef struct
     uint32_t key;
 } menu_footer;
 #define MENU_FOOTER (-2)
+#define FOOT_X 4 // where that button is
+#define FOOT_Y 174
+#define FOOT_W (SCR_W - 8)
+#define FOOT_H 17
 int menu_pick_ex(const char *title, const menu_item *items, int n, int *sel, void (*draw_top)(int idx),
                  const menu_footer *footer);
+void top_describe(const char *label, const char *desc, int sec);
 
-// Tiles with an icon, all on one screen: one tap opens one.
+// ---- ui/tiles.c: big buttons with an icon, all on one screen: one tap opens one -----------------
 typedef struct
 {
     const char *label;
@@ -282,25 +299,14 @@ typedef struct
 // icon stands above the label.
 int tiles_pick(const char *title, const app_tile *tiles, int n, int cols, bool wide, int *sel,
                void (*draw_top)(int idx), const menu_footer *footer);
-void top_describe(const char *label, const char *desc, int sec);
-const char *sec_short_status(const dm_section *s, char *buf, size_t len);
-bool app_on_dsi_sd(void); // running from the DSi's own SD card slot
-// Why the card or this start can't do something ("... Use a supported card: ..."); false when it can.
-bool app_cannot(dm_fc_need need, char *why, size_t len);
 
-// ---- home.c: the start screen and "More" ---------------------------------------------
-void home_menu(void); // returns when the user leaves DS Medic (A.leave)
-// Opens a screen from a menu. When it added results: "Upload info?", where key
-// names the action in the report. key NULL: it adds none, or asks by itself.
-void menu_open(void (*open)(void), const char *key);
+// ---- ui/keyboard.c ------------------------------------------------------------------------------
+// On-screen keyboard: edits buf (at most cap-1 characters, 300 at most) with
+// the prompt on the top screen. True on Done, false when the user leaves (the
+// text so far stays in buf).
+bool kbd_edit(const char *title, const char *prompt, char *buf, size_t cap);
 
-// ---- the menus behind it ----------------------------------------------------------------
-void tests_menu(void);    // tests_menu.c: All Tests
-void reports_menu(void);  // reports_menu.c
-void about_menu(void);    // about.c
-void settings_menu(void); // app.c
-
-// ---- view.c: result viewer -------------------------------------------------------
+// ---- ui/view.c: result pages --------------------------------------------------------------------
 // Shows a section, or several as pages: a tap on a page's name or L/R opens
 // it. Returns when B is pressed.
 // rerun(i) is called when the user chooses "Run again" (may be NULL).
@@ -315,14 +321,68 @@ typedef struct
 void view_sections_opts(dm_section *const *secs, int n, int start, void (*rerun)(int idx), const view_opts *o);
 void view_section(dm_section *s, void (*rerun)(int idx));
 
-// ---- checks.c: automatic modules ---------------------------------------------------
+// ---- ui/theme.c: colour themes ------------------------------------------------------------------
+// The firmware's 512 bytes of user settings, before the console is identified.
+bool app_early_settings(uint8_t us[0x200]);
+// Sets the colours from A.set.theme ("console" follows the console's favourite colour).
+void theme_apply(void);
+// "Console colour (Blue)", "Green", ...
+void theme_label(char *out, size_t len);
+// Settings > Colours: the themes, each shown at once.
+void theme_menu(void);
+
+// ==== menus/ =====================================================================================
+
+// ---- menus/home.c: the start screen and "More" --------------------------------------------------
+void home_menu(void); // returns when the user leaves DS Medic (A.leave)
+// Opens a screen from a menu. When it added results: "Upload info?", where key
+// names the action in the report. key NULL: it adds none, or asks by itself.
+void menu_open(void (*open)(void), const char *key);
+
+// ---- the menus behind it, each in the file of its name ------------------------------------------
+void tests_menu(void); // All Tests
+void reports_menu(void);
+void about_menu(void); // about.c
+void settings_menu(void);
+
+// ---- menus/language_menu.c: the language of the texts (src/core/lang.h) -------------------------
+// Uses the language from A.set.language ("console" follows the console's settings).
+void lang_apply(void);
+// "Console (Deutsch)", "Deutsch", ...
+void lang_label(char *out, size_t len);
+// Settings > Language.
+void lang_menu(void);
+
+// ---- menus/changelog.c --------------------------------------------------------------------------
+void changelog_screen(void);
+// After an update: a short "What's new" (once per version).
+void whats_new_startup(void);
+
+// ==== checks/ ====================================================================================
+
+// ---- checks/identify.c: which console is this? --------------------------------------------------
+void app_identify(void);
+// Reads the DSi serial number, region and System Menu version once.
+void app_identity(void);
+void app_board_update(void); // refines the model name from the serial and board clues
+bool app_on_dsi_sd(void);    // running from the DSi's own SD card slot
+// Why the card or this start can't do something ("... Use a supported card: ..."); false when it can.
+bool app_cannot(dm_fc_need need, char *why, size_t len);
+// Switches privacy mode. Results that hold serial numbers, addresses or
+// network names are made again, so none stays visible (or hidden).
+void app_privacy(bool on);
+
+// ---- checks/checks.c, check_nand.c, check_card.c: checks that run by themselves -----------------
 dm_section *sec_begin(sec_id id); // clears the section and starts its timer
 void sec_end(dm_section *s);      // sec_finish + run time
-void app_identify(void);
+// Writes a section again from the same result (after the privacy mode was switched).
+void sec_again(sec_id id, void (*lines)(dm_section *s));
 void run_firmware(void);
 bool run_nand(bool thorough);
+void nand_page(void); // the NAND page of System Info, from the last check
 bool run_storage(bool chkdsk);
 void storage_again(void); // only writes its section again: the fake card test has a result
+dm_target card_target(void); // what the card is set up for
 bool run_speed(void);
 void run_power(void);
 bool run_clock(void);
@@ -331,20 +391,21 @@ void run_setup(void);
 void run_slots(void);
 bool app_rtc_sample(dm_rtc_sample *o); // reads the RTC (t_us: when)
 bool app_rtc_time(dm_rtc_sample *o);   // the date and time only: quicker (no status registers)
-void build_sysinfo(void);
-// Switches privacy mode. Results that hold serial numbers, addresses or
-// network names are made again, so none stays visible (or hidden).
-void app_privacy(bool on);
-void net_results_again(void); // netui.c: the Wi-Fi Scan's and the Network Test's
-void info_name(int page); // gives A.info[page] its id and title
 
-// ---- health_check.c: many checks in one go, and the report file ------------------------
+// ---- checks/scores.c ----------------------------------------------------------------------------
+void draw_score_panel(int scr, int x, int y, int w, int score, const char *caption);
+int app_overall(int *fails);
+// The check with the worst result among secs (SEC_BIT), -1 when none of them ran.
+int app_worst(uint32_t secs);
+const char *sec_short_status(const dm_section *s, char *buf, size_t len);
+
+// ---- checks/health_check.c: many checks in one go, and the report file --------------------------
 void quick_check(void);
 int quick_check_run(int *ids); // runs its checks; returns how many ran (A.quick_stopped: not all)
 void full_report(void);
 bool write_report(bool interactive);
 
-// ---- results.c: the list of results ------------------------------------------------------
+// ---- checks/results.c: the list of results ------------------------------------------------------
 // deep: how thorough their checks were, for "Run again".
 void results_screen(const int *ids, int n, const char *title, bool deep);
 // Shows the result of a check, with "Run again" for those that need nobody.
@@ -352,45 +413,60 @@ void view_check(int sec);
 // The worst problem in a result, in a few words. False: it has none.
 bool problem_words(const dm_section *s, char *out, size_t len);
 
-// ---- tests_io.c / tests_touch.c: interactive tests ----------------------------------
-void test_buttons(void);
-void test_touch_menu(void);
-void test_display(void);
-void test_audio(void);
-void test_cameras(void);
-void battery_runtime_test(void);
-void battery_health_test(void); // guided test with a verdict (start screen)
-void battery_load_log(void);
-void power_menu(void);
+// ---- checks/sysinfo.c: System Info --------------------------------------------------------------
+void sysinfo_screen(void);
+void build_sysinfo(void);
+void info_name(int page); // gives A.info[page] its id and title
 
-// ---- moretests.c: More Tests, macOS junk files ---------------------------------------
-void more_tests_menu(void);
-// Storage check: looks for macOS junk files and reports them in s.
+// ---- checks/card_files.c: the card's files, for the checks in src/core --------------------------
+const dm_vfs *card_files(void); // NULL: there is no card
+void card_files_close(void);    // after listing a folder
+// Whether a folder entry is a folder; full is its whole path.
+struct dirent;
+bool app_entry_is_dir(const char *full, const struct dirent *e);
+
+// ---- checks/junk_files.c: files that a Mac leaves on a card -------------------------------------
+// Card check: looks for them and reports them in s.
 void junk_scan(dm_section *s, uint32_t cluster_bytes);
 int junk_count(void); // found by the last scan
 // Repair: moves them to DSMedic/Junk (where = that folder). Returns how many
 // moved (-1: the folder could not be made); *failed counts the rest.
 int junk_move(int *failed, char *where, size_t wlen);
 
-// ---- netui.c ----------------------------------------------------------------
-void test_wifi_scan(void);
-void test_network(void);
+// ---- checks/health_history.c: history.csv on the card (an unlocked feature) ---------------------
+void history_add(const char *check); // after a complete check: keeps its scores
+void history_screen(void);
 
-// ---- sysinfo.c ----------------------------------------------------------------
-void sysinfo_screen(void);
+// ==== tests/ =====================================================================================
 
-// ---- repair/repairmode.c: Repair Mode -----------------------------------------------
+void test_buttons(void);         // buttons.c
+void test_touch_menu(void);      // touch.c
+void test_display(void);         // display.c
+void test_audio(void);           // audio.c
+void test_cameras(void);         // cameras.c
+void test_wifi_scan(void);       // wifi_scan.c
+void wifi_scan_again(void);      //   its result again, for the privacy mode
+void test_network(void);         // network_test.c
+void net_results_again(void);    //   its result again, for the privacy mode
+void power_menu(void);           // power_menu.c
+void battery_runtime_test(void); // battery_runtime.c
+void battery_load_log(void);     //   the last test's log, when DS Medic starts
+void battery_health_test(void);  // battery_health.c: guided, with a verdict
+void more_tests_menu(void);      // more_tests.c
+void fake_card_test(void);       // fake_card.c
+void game_card_test(void);       // game_card.c (an unlocked feature)
+void file_check(void);           // file_check.c: the checksums of a file (an unlocked feature)
+
+// ==== repair/ ====================================================================================
+
+// ---- repair/repairmode.c: Repair Mode -----------------------------------------------------------
 void repair_mode(void);
 // Problems from the last checks: *fixes have a repair, *tips have advice only.
 void repair_counts(int *fixes, int *tips);
 // After a check run: offers Repair Mode when something can be repaired.
 void repair_offer(void);
 
-// ---- card_files.c: the card's files, for the checks in src/core -----------------------
-const dm_vfs *card_files(void); // NULL: there is no card
-void card_files_close(void);    // after listing a folder
-
-// ---- repair/nand_tools.c: the switch for all that writes to the NAND -------------------
+// ---- repair/nand_tools.c: the switch for all that writes to the NAND ----------------------------
 bool nand_here(void);          // this start can reach a DSi's NAND
 bool nand_tools_on(void);      // and the tools that write to it are turned on
 void nand_tools_switch(void);  // Settings > Experimental NAND tools: warns first
@@ -398,9 +474,9 @@ void nand_tools_switch(void);  // Settings > Experimental NAND tools: warns firs
 // NAND backup that was checked. Says something only when one is missing.
 bool nand_guard(void);
 
-// ---- repair_io.c: undo journal, logs, backups --------------------------------------
+// ---- repair/repair_io.c: undo journal, logs, backups --------------------------------------------
 bool repair_path(const char *name, char *out, size_t len); // DSMedic/<name> on the card
-void bootguard_startup(void); // bootguard.c: puts TWiLight Menu++'s settings back after a stopped repair
+void bootguard_startup(void); // repair/bootguard.c: puts TWiLight Menu++'s settings back after a stopped repair
 // Adds a line to the Repair Mode report section and DSMedic/repair_log.txt.
 void repair_log(dm_status st, const char *fmt, ...) DM_PRINTF(2, 3);
 // An interrupted repair (journal left WRITING) is undone here. Returns true
@@ -410,14 +486,23 @@ void repair_startup_check(void);
 // "2026-12-21 10:04", or "(clock not set)"
 void app_now_string(char *out, size_t len);
 
-// ---- diag_ui.c: settings file, diagnostics, sharing ----------------------------------
+// ---- repair/pixelfix.c --------------------------------------------------------------------------
+// Stuck Pixel Fixer. true = the user says the stuck pixel is gone.
+bool pixel_fixer(void);
+
+// ==== settings_file.c ============================================================================
+
 void app_settings_load(void);
 bool app_settings_save(void);
+// Small files on the card: the first len-1 bytes as a text; a whole file or none.
+bool app_read_text(const char *path, char *buf, size_t len);
+bool app_write_file(const char *path, const void *data, size_t n);
+
+// ==== online/ ====================================================================================
+
+// ---- online/diag_*.c: diagnostics reports -------------------------------------------------------
 // Notes an error for the diagnostics report (the last 16 are kept).
 void app_error(const char *fmt, ...) DM_PRINTF(1, 2);
-// Reads the DSi serial number, region and System Menu version once.
-void app_identity(void);
-void app_board_update(void); // refines the model name from the serial and board clues
 // First start: the diagnostics question. After an update from a DS Medic that
 // had no server: once, where reports go now. Else nothing.
 void diag_startup(void);
@@ -436,7 +521,7 @@ void diag_share_qr(void);
 // addresses, serial numbers), as in diagnostics reports.
 void app_scrub(const char *in, char *out, size_t len);
 
-// ---- online.c: the Wi-Fi connection, and requests that are tried again ----------------
+// ---- online/wifi.c: the Wi-Fi connection, and requests that are tried again ---------------------
 // Connects with the saved Wi-Fi settings, showing progress on the work screen.
 // 0 = connected, with an address; -1 = failed (err says why); -2 = cancelled
 // with B. End it with app_wifi_off(), also when it failed.
@@ -462,7 +547,7 @@ int32_t app_exchange(const dm_url *u, const char *head, const void *body, uint32
 // Before something is asked again: says so and waits a second. false = cancelled with B.
 bool app_try_again(void);
 
-// ---- server.c: the DS Medic server and random numbers ------------------------------
+// ---- online/server.c: the DS Medic server and random numbers ------------------------------------
 #define DM_USER_AGENT "DSMedic/" DM_VERSION_STR " (Nintendo DS)"
 typedef struct
 {
@@ -494,7 +579,7 @@ bool app_server_url(const char *name, dm_url *u);
 void app_entropy(const void *p, size_t n);
 void app_random(void *out, size_t n);
 
-// ---- unlock_ui.c: features that are unlocked for this console --------------------------
+// ---- online/unlocked_features.c: features that are unlocked for this console --------------------
 // Whether the user can use a feature that not everybody has yet.
 bool unlocked(dm_feature f);
 void unlock_startup(void); // after the questions of the first start
@@ -508,14 +593,10 @@ void unlock_along(const char *op);
 bool unlock_tell(void);
 void unlock_menu(void); // Settings > Unlocked features
 
-// ---- keyboard.c / feedback_ui.c: Send Feedback ------------------------------------
-// On-screen keyboard: edits buf (at most cap-1 characters, 300 at most) with
-// the prompt on the top screen. True on Done, false when the user leaves (the
-// text so far stays in buf).
-bool kbd_edit(const char *title, const char *prompt, char *buf, size_t cap);
+// ---- online/send_feedback.c ---------------------------------------------------------------------
 void feedback_menu(void);
 
-// ---- tools_ui.c: Install Tools (tools.txt on the DS Medic server) ------------------
+// ---- online/tools_menu.c, update.c, builds.c: files from the DS Medic server --------------------
 void tools_menu(void);
 // Check for Updates: asks the DS Medic server (update.txt) for a newer
 // version and puts it over this copy after checking it; with no server, a
@@ -537,51 +618,12 @@ void update_tell_late(void);
 // res says what happened to each.
 int tools_fix_files(const char *const *lines, int nlines, int *failed, char *res, size_t rl);
 
-// ---- history_ui.c: Health History, history.csv on the card (an unlocked feature) -----
-void history_add(const char *check); // after a complete check: keeps its scores
-void history_screen(void);
-
-// ---- filecheck_ui.c: File Check, the checksums of a file (an unlocked feature) --------
-void file_check(void);
-void fake_card_test(void); // fakecard_ui.c
-void game_card_test(void); // gamecard_ui.c
-// Whether a folder entry is a folder; full is its whole path.
-struct dirent;
-bool app_entry_is_dir(const char *full, const struct dirent *e);
-
-// ---- fixes_ui.c: the fixes list behind the Repair Mode tips -------------------------
+// ---- online/help_list.c: the list of tips behind Repair Mode ------------------------------------
 // The best tip for a result line of check sec (-1 = any), NULL if none.
 const dm_fix *fixes_for(int sec, dm_status st, const char *line);
 // Which lists are in use, for the "Check online for fixes" screen.
 void fixes_describe(char *out, size_t len);
 // "Check online for fixes": downloads <server>fixes.txt. true = a new list is in use.
 bool fixes_online(void);
-
-// ---- theme.c: colour themes ------------------------------------------------------------
-// The firmware's 512 bytes of user settings, before the console is identified.
-bool app_early_settings(uint8_t us[0x200]);
-// Sets the colours from A.set.theme ("console" follows the console's favourite colour).
-void theme_apply(void);
-// "Console colour (Blue)", "Green", ...
-void theme_label(char *out, size_t len);
-// Settings > Colours: the themes, each shown at once.
-void theme_menu(void);
-
-// ---- lang_ui.c: the language of the texts (lang.h) ---------------------------------------
-// Uses the language from A.set.language ("console" follows the console's settings).
-void lang_apply(void);
-// "Console (Deutsch)", "Deutsch", ...
-void lang_label(char *out, size_t len);
-// Settings > Language.
-void lang_menu(void);
-
-// ---- changelog.c --------------------------------------------------------------------
-void changelog_screen(void);
-// After an update: a short "What's new" (once per version).
-void whats_new_startup(void);
-
-// ---- pixelfix.c ---------------------------------------------------------------------
-// Stuck Pixel Fixer. true = the user says the stuck pixel is gone.
-bool pixel_fixer(void);
 
 #endif // DM_APP_H

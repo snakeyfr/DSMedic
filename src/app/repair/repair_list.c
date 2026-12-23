@@ -2,7 +2,7 @@
 //
 // Looks through the results of the checks. What DS Medic can repair gets a
 // repair, and every other warning or failure gets advice from the fixes list
-// (fixes_ui.c). fix_list_make() has the order in which that happens.
+// (online/help_list.c). fix_list_make() has the order in which that happens.
 // SPDX-License-Identifier: MIT
 #include "repairmode.h"
 #include "fatfix.h"

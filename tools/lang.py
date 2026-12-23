@@ -216,7 +216,7 @@ repair_log""".split())
 NOT_SHOWN = set("""strcmp strncmp strcasecmp strncasecmp strstr strchr strrchr strspn strcspn strpbrk memcmp memcpy fopen fprintf fputs
 printf puts remove rename mkdir sscanf __attribute__ asm _Static_assert __asm__ __asm __declspec dm_json_str dm_json_int dm_json_bool dm_json_raw
 dm_json_obj dm_json_arr dm_json_key dm_json_num dm_ini_get dm_ini_set dm_ini_bool plat_snapshot fs_exists fs_dir fs_read app_error diag_log
-log_line install_log tput repair_path crypto_blake2b dm_seal_open is_dir has_file starts ends_with has get put_line""".split())
+install_log_line install_log tput repair_path crypto_blake2b dm_seal_open is_dir has_file starts ends_with has get put_line""".split())
 
 
 def literal(tok):

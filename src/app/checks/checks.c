@@ -1,26 +1,14 @@
-// DS Medic - the checks that run by themselves.
+// DS Medic - the checks that run by themselves: firmware, battery, clock,
+// memory, setup and cartridge slots. They read the console and hand over to
+// src/core, which knows what is right and what is wrong. The NAND and the card
+// have files of their own: check_nand.c and check_card.c.
 // SPDX-License-Identifier: MIT
 #include "app.h"
-#include "plain.h"
 #include "lang.h"
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <time.h>
-
-static const char *const k_sec_ids[SEC_COUNT] = {
-    "nand", "firmware", "storage", "speed", "power", "clock", "memory", "touch",
-    "input", "display", "audio", "camera", "wifi", "network", "setup", "slots", "extra",
-};
-static const char *const k_sec_titles[SEC_COUNT] = {
-    "NAND Health",      "Firmware & Settings", "Storage / SD Card", "Storage Speed", "Battery & Power",
-    "Clock (RTC)",      "Memory Test",         "Touch Screen",      "Buttons & Hinge", "Display",
-    "Audio",            "Cameras",             "Wi-Fi Scan",        "Network",       "Setup Check",
-    "Slot-1 / Slot-2",  "More Tests",
-};
-static const int k_sec_weights[SEC_COUNT] = { 25, 15, 12, 4, 10, 8, 10, 8, 8, 4, 4, 4, 4, 3, 6, 0, 4 };
 
 static int build_year(void)
 {
@@ -48,53 +36,14 @@ void sec_end(dm_section *s)
         s->run_ms = (uint32_t)((dm_time_us() - g_t0[id]) / 1000);
 }
 
-// ---------------------------------------------------------------------------
-// identification
-
-void app_identify(void)
+void sec_again(sec_id id, void (*lines)(dm_section *s))
 {
-    for (int i = 0; i < SEC_COUNT; i++)
-        sec_init(&A.sec[i], k_sec_ids[i], k_sec_titles[i], k_sec_weights[i]);
-    sec_init(&A.repairs, "repairs", "Repair Mode", 0);
-    plat_hwinfo(&A.hw);
-    dm_dldi_info dl;
-    plat_dldi(&dl);
-    // in DSi mode with no card at all, the empty driver is not a flashcart's fault either
-    dm_flashcart_identify(&dl, app_on_dsi_sd() || (A.hw.dsi_mode && !plat_root()[0] && !dm_dldi_patched(&dl)), &A.fc);
-    A.fc.ds_only = DM_DS_ONLY;
-
-    uint8_t hdr[0x40] = { 0 };
-    plat_firmware_read(0, hdr, sizeof(hdr));
-    uint32_t size = dm_fw_read_size(A.hw.arm7_ok && A.hw.a7.fw_ok ? A.hw.a7.jedec : 0, hdr);
-    free(A.fw);
-    A.fw = malloc(size);
-    A.fw_size = size;
-    A.fw_read_ok = A.fw && plat_firmware_read(0, A.fw, size);
-    memset(&A.fwi, 0, sizeof(A.fwi));
-    if (A.fw_read_ok)
-        dm_fw_parse(A.fw, size, &A.fwi);
-    dm_console_identify(&A.hw, A.fw_read_ok ? &A.fwi : NULL, &A.con);
-    // What only a DSi has (NAND, cameras, SD slot) is switched off in DS mode, and not in the Flashcart build:
-    // run the stripped-down Basic Health Check there.
-    A.basic = !app_dsi();
-    // The serial number (read-only, from the NAND) tells a DSi from a DSi XL,
-    // and the Wi-Fi module byte tells the board revision.
-    if (app_dsi())
-        app_identity();
-    app_board_update();
-    battery_load_log();
-    A.identified = true;
-}
-
-void app_board_update(void)
-{
-    const char *serial = NULL;
-    if (A.ident_serial[0])
-        serial = A.ident_serial;
-    else if (A.nand && A.nand_done && A.nand->hwinfo_ok && A.nand->serial[0])
-        serial = A.nand->serial;
-    dm_board_guess(&A.con, A.fw_read_ok ? &A.fwi : NULL, &A.hw, serial, &A.board);
-    dm_console_refine(&A.con, &A.board);
+    dm_section *s = &A.sec[id];
+    uint32_t ms = s->run_ms;
+    sec_clear(s);
+    lines(s);
+    sec_finish(s);
+    s->run_ms = ms;
 }
 
 // ---------------------------------------------------------------------------
@@ -130,226 +79,6 @@ void run_firmware(void)
         }
     }
     sec_end(s);
-}
-
-// ---------------------------------------------------------------------------
-// NAND
-
-// The NAND page of System Info, from the last check.
-static void nand_page(void)
-{
-    dm_section *info = &A.info[INFO_NAND];
-    sec_clear(info);
-    info_name(INFO_NAND); // titled for a report saved before System Info is opened
-    dm_nand_report(A.nand, NULL, info, A.privacy);
-    sec_finish(info);
-}
-
-bool run_nand(bool thorough)
-{
-    dm_section *h = sec_begin(SEC_NAND);
-    if (!app_dsi())
-    {
-        sec_unscored(h);
-        if (A.con.dsi_family && DM_DS_ONLY)
-            sec_skip(h, "The Flashcart build does not check the NAND");
-        else if (A.con.dsi_family)
-        {
-            sec_skip(h, "NAND access needs DSi mode");
-            sec_note(h, "This console is a DSi/3DS running DS Medic in DS mode. Launch it from TWiLight Menu++ "
-                        "or Unlaunch in DSi mode to check the NAND.");
-        }
-        else
-            sec_info(h, "%s has no NAND chip to check", A.con.short_name);
-        sec_end(h);
-        return true;
-    }
-    const dm_blockdev *bd = plat_bd_nand();
-    if (!bd)
-    {
-        sec_fail(h, 60, "The NAND (eMMC) could not be opened");
-        sec_note(h, "The internal storage did not answer. This can mean a failing eMMC.");
-        sec_end(h);
-        return true;
-    }
-    if (!A.nand)
-        A.nand = calloc(1, sizeof(dm_nand));
-    if (!A.nand)
-    {
-        sec_skip(h, "Not enough memory for the NAND check");
-        sec_unscored(h);
-        sec_end(h);
-        return true;
-    }
-    A.nand_done = false; // the result of an earlier check goes now, also when this one is stopped
-    memset(A.nand, 0, sizeof(*A.nand));
-    memset(A.nand_raw0, 0, sizeof(A.nand_raw0));
-    plat_nand_raw(0, A.nand_raw0);
-    dm_nand_opts o;
-    memset(&o, 0, sizeof(o));
-    o.verify_hashes = true;
-    o.include_dsiware = thorough;
-    o.run_chkdsk = thorough;
-    o.compare_fats = true;
-    o.cb = work_progress_cb;
-    work_begin("NAND Health", "Reading the internal storage (read-only)...");
-    bool ok = dm_nand_analyze(A.nand, bd, A.nand_raw0, &o);
-    work_end();
-    if (!ok)
-    {
-        sec_skip(h, "Cancelled");
-        sec_unscored(h);
-        sec_end(h);
-        return false;
-    }
-    dm_nand_report(A.nand, h, NULL, A.privacy);
-    sec_head(h, "Safety");
-    sec_note(h, "DS Medic only reads the NAND. Nothing was written.");
-    sec_end(h);
-    A.nand_done = true;
-    nand_page();
-    app_board_update();
-    return true;
-}
-
-// ---------------------------------------------------------------------------
-// storage
-
-// What the card is set up for: TWiLight Menu++ on the console's own SD card, or a flashcart's menu.
-static dm_target card_target(void)
-{
-#ifdef DM_EDITION_TWL
-    return DM_TARGET_TWL;
-#else
-    return app_on_dsi_sd() ? DM_TARGET_TWL : DM_TARGET_PICO;
-#endif
-}
-
-// The card's section, from what the last check and the fake card test found.
-static void storage_lines(dm_section *s)
-{
-    sec_kv(s, ST_NONE, "Device", "%s", plat_root_name());
-    dm_storage_report(A.stor, s, card_target());
-    dm_capacity_report(&A.capacity, s);
-    if (A.hw.a7.sd_cid_ok && app_on_dsi_sd())
-    {
-        sec_head(s, "Card identity");
-        dm_sdcard_describe(&A.hw, s, A.privacy);
-    }
-    if (!A.stor->chk_ran)
-        sec_note(s, "Tip: the Full Report (thorough) also walks every folder to find lost or cross-linked files.");
-    junk_scan(s, A.stor->rc == DM_FAT_OK && A.stor->v.cluster_bytes ? A.stor->v.cluster_bytes : 32768);
-}
-
-void storage_again(void)
-{
-    if (!A.stor_done)
-    {
-        run_storage(false);
-        return;
-    }
-    dm_section *s = sec_begin(SEC_STORAGE);
-    storage_lines(s);
-    sec_end(s);
-}
-
-bool run_storage(bool chkdsk)
-{
-    dm_section *s = sec_begin(SEC_STORAGE);
-    const dm_blockdev *bd = plat_bd_card();
-    if (!bd)
-    {
-        sec_fail(s, 40, "No SD card / flashcart storage found");
-        sec_note(s, "DS Medic could not access the card it was started from.");
-        sec_end(s);
-        return true;
-    }
-    if (!A.stor)
-        A.stor = calloc(1, sizeof(dm_storage));
-    if (!A.stor)
-    {
-        sec_skip(s, "Not enough memory for the storage check");
-        sec_unscored(s);
-        sec_end(s);
-        return true;
-    }
-    A.stor_done = false;
-    memset(A.stor, 0, sizeof(*A.stor));
-    dm_storage_opts o;
-    memset(&o, 0, sizeof(o));
-    o.count_free = true;
-    o.compare_fats = true;
-    o.chkdsk = chkdsk;
-    o.cb = work_progress_cb;
-    work_begin("Storage Check", plat_root_name());
-    bool ok = dm_storage_analyze(A.stor, bd, &o);
-    work_end();
-    if (!ok)
-    {
-        sec_skip(s, "Cancelled");
-        sec_unscored(s);
-        sec_end(s);
-        return false;
-    }
-    storage_lines(s);
-    sec_end(s);
-    A.stor_done = true;
-    return true;
-}
-
-bool run_speed(void)
-{
-    dm_section *s = sec_begin(SEC_SPEED);
-    if (!plat_root()[0])
-    {
-        sec_skip(s, "No writable storage available");
-        sec_unscored(s);
-        sec_end(s);
-        return true;
-    }
-    char why[320];
-    if (app_cannot(DM_NEED_WRITE, why, sizeof(why)))
-    {
-        sec_skip(s, "Not possible on this card");
-        sec_note(s, "%s", why);
-        sec_unscored(s);
-        sec_end(s);
-        return true;
-    }
-    char dir[DM_PATH_MAX], path[DM_PATH_MAX];
-    snprintf(dir, sizeof(dir), "%sDSMedic", plat_root());
-    mkdir(dir, 0777);
-    snprintf(path, sizeof(path), "%s/speedtest.tmp", dir);
-    uint32_t kb = A.hw.dsi_mode ? 4096 : 2048;
-    work_begin("Storage Speed Test", "Writing, verifying and reading a temporary file...");
-    dm_bench_run(path, kb, work_progress_cb, NULL, &A.bench);
-    work_end();
-    remove(path);
-    if (A.bench.cancelled)
-    {
-        sec_skip(s, "Cancelled");
-        sec_unscored(s);
-        sec_end(s);
-        return false;
-    }
-    sec_kv(s, ST_NONE, "Device", "%s", plat_root_name());
-    dm_bench_report(&A.bench, s);
-    sec_end(s);
-    A.bench_done = true;
-    return true;
-}
-
-// ---------------------------------------------------------------------------
-// privacy mode
-
-void app_privacy(bool on)
-{
-    A.privacy = on;
-    A.info_built = false; // System Info is made again when it is needed
-    if (A.nand_done && A.info[INFO_NAND].ran)
-        nand_page();
-    dm_sdcard_privacy(&A.hw, &A.sec[SEC_STORAGE], on);
-    net_results_again();
 }
 
 // ---------------------------------------------------------------------------

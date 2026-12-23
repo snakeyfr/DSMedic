@@ -3963,7 +3963,7 @@ SCENARIOS[-1]["check"] = _check
 # Send Feedback: the on-screen keyboard, the review, the server, the QR code
 # for a GitHub issue and the copy on the card
 
-# src/app/keyboard.c: ten 25 px cells from x=3, rows 31 px apart from y=21 (row 3 of the letters starts with
+# src/app/ui/keyboard.c: ten 25 px cells from x=3, rows 31 px apart from y=21 (row 3 of the letters starts with
 # Shift; row 4 is #+=/ABC (2 cells), Space (4), ?, Del, Done (2))
 KB_LAYERS = [["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,."],
              ["1234567890", "!@#$%&*()-", "_=+/\\:;\"'|", "<>[]{}~^,."]]
