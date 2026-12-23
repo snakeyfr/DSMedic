@@ -196,17 +196,21 @@ test('a console only hears of files that are here', async () => {
     // whoever runs the server can see it
     const b = browser(h);
     await b.login();
-    const [page, settings] = [(await b.get('/admin')).text, (await b.get('/admin/settings')).text];
+    const [page, updatesNow] = [(await b.get('/admin')).text, (await b.get('/admin/updates')).text];
     assert.match(page, new RegExp(`${toolFile(gone).replaceAll('.', '\\.')} could not be fetched`));
     assert.match(page, new RegExp(`9\\.1\\.0/${FILES[1].replace('.', '\\.')} could not be fetched`));
     assert.ok(!page.includes(`9.1.0/${FILES[0]} could not`));
-    assert.match(settings, /offered to consoles: 9\.0\.0\. 9\.1\.0 is out, but the server does not have its files yet\./);
+    const everyone = (text) => /<h3>Everyone gets<\/h3><p class="big">([^<]*)<\/p>\s*<p class="quiet">([^<]*)<\/p>/.exec(text).slice(1);
+    assert.equal(everyone(updatesNow)[0], '9.0.0');
+    assert.match(everyone(updatesNow)[1], /9\.1\.0 is out, but the server does not have its files yet\./);
     // and then all is well
     w.instead = null;
     assert.equal(await now(), '9.1.0');
     assert.deepEqual(await files(), all);
     for (const name of FILES) assert.equal(sha1((await get(h, '/update/9.1.0/' + name)).data), sha1(bytes('9.1.0', name)));
-    assert.match((await b.get('/admin/settings')).text, /offered to consoles: 9\.1\.0\. While/);
+    const after = everyone((await b.get('/admin/updates')).text);
+    assert.equal(after[0], '9.1.0');
+    assert.ok(!after[1].includes('is out'), after[1]);
   } finally {
     await h.stop();
   }

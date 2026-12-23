@@ -8,6 +8,7 @@
 //                          Cloudflare hands out docs/ by itself (wrangler.jsonc)
 //   GET  /get/<file>       the website's download buttons: counted, then GitHub
 //                          gives the file
+//   GET  /files/<file>     other downloads of the website
 //   GET  /downloads.svg    the download counter as a picture, for GitHub
 //        /admin            what was sent, only with the password (admin.js)
 //
@@ -19,7 +20,7 @@ import { readBytes } from './bytes.js';
 import { counterPicture } from './counter.js';
 import { home } from './home.js';
 import { LIMITS } from './limits.js';
-import { BUTTONS, latest, toolFile, updateFile, updates } from './lists.js';
+import { BUTTONS, latest, updates } from './lists.js';
 import { icon, notFound, privacy, robots, style } from './pages.js';
 import { looksSealed } from './seal.js';
 import { Store } from './store.js';
@@ -52,14 +53,16 @@ const fileHeaders = (size) => ({
   'X-Content-Type-Options': 'nosniff',
 });
 
-// A tool or an update. Only names from the lists in this repository work, so
-// this cannot be used to fetch anything else.
+// A tool, an update, or a file of the website. Only names from the lists of
+// this repository and of the admin page work, so this cannot be used to fetch
+// anything else. Browsers save it, whatever it is: they never open it here.
 async function download(request, env, kind, name) {
-  const f = kind === 'tools' ? toolFile(name) : updateFile(name);
-  if (!f) return text(404, 'No such file.');
-  if (request.method === 'HEAD') return new Response(null, { headers: fileHeaders(f.size) });
-  const r = await ask(() => theStore(env), (store) => store.download(kind, name, request.headers.get('CF-Connecting-IP')));
-  return r.bytes ? new Response(r.bytes, { headers: fileHeaders(f.size) }) : text(r.status, r.text);
+  const head = request.method === 'HEAD';
+  const r = await ask(() => theStore(env), (store) => store.download(kind, name, request.headers.get('CF-Connecting-IP'), head));
+  const size = r.size ?? r.bytes?.length; // a store from before 1.3.3 only gives the bytes
+  if (size === undefined) return text(r.status, r.text);
+  const headers = { ...fileHeaders(size), ...(kind === 'files' && { 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox" }) };
+  return new Response(head ? null : r.bytes, { headers });
 }
 
 // What the store says, or null when it takes too long. The pages for people
@@ -71,7 +74,9 @@ const soon = (answer) => Promise.race([answer, new Promise((done) => setTimeout(
 let last = { version: null, downloads: null };
 async function front(env) {
   last = (await soon(ask(() => theStore(env), (store) => store.front()))) || last;
-  return { release: updates.find((u) => u.version === last.version) || null, downloads: last.downloads };
+  const { version, downloads, news = [], files = [] } = last;
+  const release = last.release || updates.find((u) => u.version === version) || null; // a store from before 1.3.3 only says the version
+  return { release: release && { github: true, ...release }, downloads, news, files };
 }
 
 // Programs that look through the web, link previews, and browsers that load
@@ -100,8 +105,8 @@ export default {
     const get = request.method === 'GET' || request.method === 'HEAD';
     try {
       if (path === '/box') return await box(request, env);
-      const file = /^\/(tools|update)\/([A-Za-z0-9][A-Za-z0-9._+\-/]{0,80})$/.exec(path);
-      if (file && get) return await download(request, env, file[1] === 'tools' ? 'tools' : 'updates', file[2]);
+      const file = /^\/(tools|update|files)\/([A-Za-z0-9][A-Za-z0-9._+\-/]{0,80})$/.exec(path);
+      if (file && get) return await download(request, env, file[1] === 'update' ? 'updates' : file[1], file[2]);
       if (path === '/key' && get) return text(200, await ask(() => theStore(env), (store) => store.publicKey()));
       if (OLD.includes(path))
         return Response.json({ ok: false, error: 'This server only takes encrypted messages. Please update DS Medic.' },

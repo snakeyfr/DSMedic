@@ -42,7 +42,7 @@ const bool = (v) => (typeof v === 'boolean' ? v : null);
 const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
-const VERSION = /^\d{1,4}(\.\d{1,4}){1,3}$/;
+export const VERSION = /^\d{1,4}(\.\d{1,4}){1,3}$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9 _.:\-]{0,31}$/;
 const SECTION = /^[a-z0-9_]{1,15}$/;
 export const DEVICE_ID = /^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/;

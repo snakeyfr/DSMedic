@@ -10,6 +10,7 @@ import FIXES from '../../tools/fixes.txt';
 import TOOLS from '../content/tools.json';
 import UPDATES from '../content/update.txt';
 import { digest, hex, readBytes } from './bytes.js';
+import { LIMITS } from './limits.js';
 
 const GITHUB = 'https://github.com/';
 const PROJECT = 'snakeyfr/DSMedic';
@@ -98,6 +99,9 @@ export const updates = readUpdates(UPDATES);
 const updateFiles = new Map(updates.flatMap((u) => u.files.map((f) => [f.name, f])));
 export const updateFile = (name) => updateFiles.get(name) || null;
 
+// Where "1.3.0/DSMedic_TWL.nds" is on the project's releases page.
+export const releaseFile = (name) => download(PROJECT, 'v' + name.split('/')[0], name.split('/')[1]);
+
 // ---- files -------------------------------------------------------------------------------------
 
 // Gets a tool or an update from its project and checks it, byte for byte. Null
@@ -114,6 +118,20 @@ export async function getFile({ url, size, sha1, zip }, counted = () => {}) {
   return data?.length === size && hex(await digest('SHA-1', data)) === sha1 ? data : null;
 }
 
+// The file of a release that is on no list here: whoever runs the server asked
+// for it on the admin page. rom.js looks at what it is.
+export async function getRelease(name, counted) {
+  try {
+    const r = await fetch(releaseFile(name), { headers: AGENT, signal: AbortSignal.timeout(60_000) });
+    if (r.ok) counted();
+    const data = r.ok ? await readBytes(r, LIMITS.rom) : null;
+    if (!data) await r.body?.cancel().catch(() => {});
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 // ---- releases ----------------------------------------------------------------------------------
 //
 // GitHub counts every request to a release's file as a download, also one that
@@ -123,8 +141,9 @@ export async function getFile({ url, size, sha1, zip }, counted = () => {}) {
 export const BUTTONS = { 'DSMedic_TWL.nds': 'twl', 'DSMedic_Flashcart.nds': 'flashcart' };
 export const latest = (name) => `${GITHUB}${PROJECT}/releases/latest/download/${name}`;
 
-// What is on the project's releases page: tag -> { file name -> { size, count } }.
-// count is how often GitHub handed the file out. Null when GitHub does not say.
+// What is on the project's releases page: tag -> { files, text, test }, with
+// files: name -> { size, count }. count is how often GitHub handed the file
+// out. test: it is marked as a pre-release. Null when GitHub does not say.
 export async function readReleases() {
   try {
     const r = await fetch(`https://api.github.com/repos/${PROJECT}/releases?per_page=100`, {
@@ -137,8 +156,12 @@ export async function readReleases() {
     }
     const whole = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
     const out = new Map();
-    for (const { tag_name: tag, draft, assets } of await r.json())
-      if (!draft) out.set(String(tag), new Map(assets.map((a) => [String(a.name), { size: whole(a.size), count: whole(a.download_count) }])));
+    for (const { tag_name: tag, draft, prerelease, body, assets } of await r.json())
+      if (!draft)
+        out.set(String(tag), {
+          files: new Map(assets.map((a) => [String(a.name), { size: whole(a.size), count: whole(a.download_count) }])),
+          text: String(body || ''), test: prerelease === true,
+        });
     return out;
   } catch {
     return null;
@@ -159,6 +182,18 @@ export async function readTotal() {
     if (!n) return null;
     // from 1000 on it rounds, 1.2k or 12k: then the least that this can be
     return unit ? Math.round((n - (n < 10 ? 0.05 : 0.5)) * { k: 1e3, M: 1e6 }[unit]) : Number(n);
+  } catch {
+    return null;
+  }
+}
+
+// And for the newest version: its page is where /releases/latest leads. Null
+// when that is not to be had.
+export async function latestVersion() {
+  try {
+    const r = await fetch(`${GITHUB}${PROJECT}/releases/latest`, { headers: AGENT, redirect: 'manual', signal: AbortSignal.timeout(8000) });
+    await r.body?.cancel();
+    return /\/releases\/tag\/v(\d{1,4}(?:\.\d{1,4}){1,3})$/.exec(r.headers.get('Location') || '')?.[1] || null;
   } catch {
     return null;
   }

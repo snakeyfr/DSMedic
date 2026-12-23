@@ -214,7 +214,8 @@ sha1    = ${'b'.repeat(40)}
       const r = await h.get(`/get/${file}`);
       assert.deepEqual([r.status, r.headers.get('Location')], [302, `${DOWNLOAD}v9.0.0/${file}`]);
     }
-    assert.equal(page.match(/646 KB/g).length, 2);
+    assert.deepEqual([...page.matchAll(/<h3>([^<]+)<\/h3>\s*<p class="quiet">[^<]*<\/p>\s*<ol>\s*<li><a class="button" href="\/get\/([^"]+)" rel="nofollow">Download <span>\2, 646 KB<\/span><\/a>/g)].map((m) => [m[1], m[2]]),
+      [['DSi or DSi XL', FILES[0]], ['DS or DS Lite', FILES[1]], ['3DS or 2DS', FILES[0]]], 'each console with the file that fits');
     const before = looked;
     for (let i = 0; i < 5; i++) await (await h.get('/')).text();
     assert.equal(looked, before, 'not every visitor makes the server ask GitHub');
@@ -257,6 +258,7 @@ test('everything the home page points to is there', async () => {
     else if (to.startsWith('/')) assert.equal((await s.get(to, { method: 'HEAD' })).status, to.startsWith('/get/') ? 302 : 200, to);
     else assert.match(to, /^https:\/\//);
   }
+  assert.match(page, /<h2 id="made">Made with the help of AI/);
   // the browser would refuse these, because of the page's own rules
   assert.ok(!/<script|<style|\sstyle=|\son\w+=/i.test(page));
   // a new look has a new address

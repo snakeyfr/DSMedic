@@ -72,20 +72,59 @@ const head = (origin) => html`<meta name="description" content="${ABOUT}">
 <meta name="twitter:card" content="summary_large_image">
 `;
 
-// origin: this server's own address. release: the newest one that is out
-// (lists.js). downloads: the counter (store.js). Both are null when not known.
-export function home(origin, { release, downloads }) {
+// Text from the admin page: its https:// links work, the rest stays text.
+const linked = (text) =>
+  text.split(/(https:\/\/[^\s<>"']*[^\s<>"'.,;:!?)])/).map((x, i) => (i % 2 ? html`<a href="${x}" rel="nofollow noopener">${x}</a>` : x));
+
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+const size = (n) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+// The three ways to get started. Each has the file that fits, so nobody has to
+// know what the two editions are.
+const start = (twl, cart) => [
+  ['DSi or DSi XL', 'With TWiLight Menu++ or Unlaunch, DS Medic checks everything, also the NAND and the cameras.', twl,
+    ['Copy it to the SD card, for example into <b>roms/nds</b>.', 'Start it from TWiLight Menu++.'],
+    html`No homebrew yet? The <a href="https://dsi.cfw.guide/">DSi guide</a> shows how. On a flashcart, take the file for DS and DS Lite:
+it runs in DS mode, where no app can reach the NAND, the SD card slot or the cameras.`],
+  ['DS or DS Lite', 'With a flashcart: an R4, Acekard, DSTT, DSpico, SuperCard, EZ-Flash or one of 40 more.', cart,
+    ["Copy it to the flashcart's microSD card.", "Start it from the card's menu."],
+    'You get the Basic Health Check, with every test that works on a DS.'],
+  ['3DS or 2DS', 'With TWiLight Menu++, which starts DS Medic in DSi mode.', twl,
+    ['Copy it to the SD card, for example into <b>roms/nds</b>.', 'Start it from TWiLight Menu++.'],
+    'It checks everything except the NAND, which is different on a 3DS.'],
+];
+
+const QUESTIONS = [
+  ['Can it brick my console?', html`The checks only read. A repair writes, but only after you confirm it, with a backup and a charged battery, and it is undone if
+something fails. Writing to the NAND is never free of risk all the same, so DS Medic warns you each time and leaves the choice to you.`],
+  ['Why does my DSi get the Basic Health Check?', html`It runs in DS mode, because most flashcarts start homebrew that way. Start <b>DSMedic_TWL.nds</b> from TWiLight Menu++
+or Unlaunch for the full check.`],
+  ['Do I need the internet?', html`No. Only updates, tools, new tips, unlocked features, reports and feedback use it, over the Wi-Fi settings that are saved on
+your console.`],
+  ['How do I update?', html`Choose <b>Check for Updates</b> in the app. If version 1.3.0 or 1.3.1 says that the server did not answer, copy the new file to your card
+once: later versions update from the app again. <a href="${PROJECT}/releases">All versions</a> are on GitHub.`],
+  ['What are unlocked features?', html`New things that a few testers try before everybody gets them. The people who run DS Medic unlock them for a console, and from
+version 1.3.3 on the app looks for them when it goes online. If you want to help testing, send a report from the app and write its ID (it looks like
+DM-7K3F-9QXC) in an <a href="${PROJECT}/issues">issue on GitHub</a>. Please do not post your serial number there.`],
+  ['It found a problem. Who can help?', html`Repair Mode has a repair or a tip for most problems, and <b>Search online</b> opens a search on your phone. You can also
+<a href="${PROJECT}/issues">ask on GitHub</a> with the report that DS Medic saved on your card.`],
+];
+
+// origin: this server's own address. release: the newest version that is out.
+// downloads: the counter. Both are null when not known. news and files: from
+// the admin page (all of it: store.js, front).
+export function home(origin, { release, downloads, news = [], files: more = [] }) {
   const [twl, cart] = files(release);
-  const news = release?.notes.length > 0; // the same words that DS Medic shows before it updates itself
+  const changes = release?.notes.length > 0; // the same words that DS Medic shows before it updates itself
+  const version = release && `Version ${release.version}`;
   return page('DS Medic: health check and repair for Nintendo DSi and DS', html`<div class="hero">
 <div>
 <h1>Health check and repair for your DSi and DS</h1>
-<p class="lead">DS Medic is a free homebrew app for the Nintendo DSi, DSi XL, DS and DS Lite. It tests the battery,
-memory, storage, screens, buttons, sound, cameras and Wi-Fi, gives you a score out of 100, and repairs many of the
-problems it finds.</p>
+<p class="lead">DS Medic is a free homebrew app for the Nintendo DSi, DSi XL, DS and DS Lite. It tests your console from the
+battery to the cameras, gives it a score out of 100, and repairs many of the problems it finds.</p>
 <p class="get"><a class="button" href="${twl.url}" rel="nofollow">Download for TWiLight Menu++ <span>DSi, DSi XL, 3DS and 2DS</span></a>
 <a class="button" href="${cart.url}" rel="nofollow">Download for flashcarts <span>DS, DS Lite and others</span></a></p>
-<p class="quiet under">${release && html`<a href="${PROJECT}/releases/tag/v${release.version}">Version ${release.version}</a>, ${day(release.date)}. `}${news
+<p class="quiet under">${release && html`${release.github ? html`<a href="${PROJECT}/releases/tag/v${release.version}">${version}</a>` : version}, ${day(release.date)}. `}${changes
 && html`<a href="#new">What's new?</a> `}<a href="#download">Which file do I need?</a></p>
 ${counterRow(downloads)}
 </div>
@@ -96,7 +135,29 @@ alt="DS Medic on a DSi. Overall health: 99 out of 100, EXCELLENT. Below it, a sc
 <div class="half"><img src="${shot('02_quick_health_check')}" width="256" height="192" alt=""></div>
 </div>
 </div>
-
+${news.length > 0 && html`
+<h2 id="news">News</h2>
+${news.map((x) => html`<article class="card"><h3>${x.title} <span class="quiet">${day(isoDay(x.at))}</span></h3>
+<p class="said">${linked(x.text)}</p></article>
+`)}`}
+<h2 id="download">Which console do you have?</h2>
+<div class="two ways">
+${start(twl, cart).map(([console, about, file, steps, note]) => html`<section class="card">
+<h3>${console}</h3>
+<p class="quiet">${about}</p>
+<ol>
+<li><a class="button" href="${file.url}" rel="nofollow">Download <span>${file.name}${file.size && `, ${file.size}`}</span></a></li>
+${steps.map((x) => html`<li>${x.split(/<b>(.*?)<\/b>/).map((part, i) => (i % 2 ? html`<b>${part}</b>` : part))}</li>
+`)}</ol>
+<p class="quiet small">${note}</p>
+</section>
+`)}</div>
+${more.length > 0 && html`
+<h2 id="files">More downloads</h2>
+<div class="card"><table class="more">${more.map((f) => html`<tr><td><a href="/files/${f.name}" rel="nofollow">${f.name}</a> <span class="quiet">${size(f.size)}</span></td>
+<td>${f.about}</td></tr>
+`)}</table></div>
+`}
 <h2 id="features">What it does</h2>
 <ul class="shots">
 ${FEATURES.map(([name, alt, title, text]) => html`<li><img src="${shot(name)}" width="256" height="390" loading="lazy" alt="${alt}">
@@ -104,42 +165,15 @@ ${FEATURES.map(([name, alt, title, text]) => html`<li><img src="${shot(name)}" w
 <p>${text}</p></li>
 `)}</ul>
 
-<h2 id="download">Which file do I need?</h2>
-<p>Both work on every model, so take the one that fits how you start homebrew. If your console can't start homebrew yet,
-follow the <a href="https://dsi.cfw.guide/">DSi guide</a> first, or get a flashcart.</p>
-<div class="two">
-<section class="card">
-<h3>TWiLight Menu++ or Unlaunch</h3>
-<p class="quiet">For a DSi, DSi XL, 3DS or 2DS. This one gives a DSi the full check.</p>
-<ol>
-<li><a class="button" href="${twl.url}" rel="nofollow">Download ${twl.name}</a> <span class="quiet">${twl.size}</span></li>
-<li>Copy it to the SD card, for example into <b>roms/nds</b>.</li>
-<li>Start it from TWiLight Menu++.</li>
-</ol>
-</section>
-<section class="card">
-<h3>Flashcart</h3>
-<p class="quiet">For a DS or DS Lite, and any other console with an R4, Acekard, DSTT, DSpico, SuperCard or one of 40 more.</p>
-<ol>
-<li><a class="button" href="${cart.url}" rel="nofollow">Download ${cart.name}</a> <span class="quiet">${cart.size}</span></li>
-<li>Copy it to the flashcart's microSD card.</li>
-<li>Start it from the card's menu.</li>
-</ol>
-</section>
-</div>
-<p class="quiet">Most flashcarts run in DS mode, where no app can reach a DSi's NAND, SD card slot or cameras. Already have
-DS Medic 1.3.0 or newer? <b>Check for Updates</b> in the app gets the next one. If that fails in 1.3.0 or 1.3.1, copy
-the new file to your card instead. <a href="${PROJECT}/releases">All versions</a> are on GitHub.</p>
-
-${news && html`<h2 id="new">New in ${release.version}</h2>
+${changes && html`<h2 id="new">New in ${release.version}</h2>
 <ul class="news">
 ${release.notes.map((what) => html`<li>${what}</li>
 `)}</ul>
-<p class="quiet">The <a href="${PROJECT}/releases/tag/v${release.version}">release notes</a> have the details.</p>
-
+${release.github && html`<p class="quiet">The <a href="${PROJECT}/releases/tag/v${release.version}">release notes</a> have the details.</p>
+`}
 `}<h2 id="checks">Everything it checks</h2>
 <ul class="checks">
-${CHECKS.map(([what, more]) => html`<li><b>${what}</b> <span class="quiet">${more}</span></li>
+${CHECKS.map(([what, about]) => html`<li><b>${what}</b> <span class="quiet">${about}</span></li>
 `)}</ul>
 
 <h2 id="safe">Safe for your console and your data</h2>
@@ -150,17 +184,29 @@ ${CHECKS.map(([what, more]) => html`<li><b>${what}</b> <span class="quiet">${mor
 <li>The checks never write to the NAND or the firmware. Only a repair does, after you confirm it.</li>
 <li>Those repairs need a backup first, and are undone if a write fails.</li>
 <li>Writing to the NAND is never free of risk, and you do it at your own risk. DS Medic warns you each time.</li>
-<li>Updates and tools are official releases. DS Medic checks each one before it uses it.</li>
+<li>DS Medic checks every update and tool, byte for byte, before it uses it.</li>
 </ul>
 </section>
 <section class="card">
 <h3>Your data</h3>
 <ul>
-<li>Nothing is sent unless you agree on the console, and you can look at a report before it goes.</li>
+<li>No report is sent unless you agree on the console, and you can look at it before it goes.</li>
 <li>What you send is encrypted on the console, for this server only.</li>
 <li>It is never shared or used against you. After ${LIMITS.keepDays} days it is deleted.</li>
 <li>You can delete it yourself at any time, from the console. <a href="/privacy">Your data and privacy</a> has the rest.</li>
 </ul>
 </section>
-</div>`, { headers: { 'Cache-Control': 'no-cache' }, nav: NAV, head: head(origin), foot: FOOT }); // no-cache: the counter goes on
+</div>
+
+<h2 id="questions">Questions</h2>
+${QUESTIONS.map(([q, a]) => html`<details class="card"><summary>${q}</summary>
+<p>${a}</p></details>
+`)}
+<h2 id="made">Made with the help of AI, and made well</h2>
+<p>Some of DS Medic was made with Claude, an AI assistant, and so was some of this website. Both are really well made, and you can check that for yourself:</p>
+<ul class="news">
+<li>More than 11,000 automatic checks run before a version comes out: on a computer, on simulated consoles, and with the real files in an emulator.</li>
+<li>The tests of the repairs cut the power at every single write. Afterwards everything has to be repaired, or exactly as it was.</li>
+<li>All of it is open: the app, this website and its server. Anybody can read <a href="${PROJECT}">the source code</a> and <a href="${PROJECT}#testing">how it is tested</a>.</li>
+</ul>`, { headers: { 'Cache-Control': 'no-cache' }, nav: NAV, head: head(origin), foot: FOOT }); // no-cache: the counter goes on
 }

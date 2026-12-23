@@ -20,12 +20,14 @@ after(() => s?.stop());
 
 test('nobody gets in without the password', async () => {
   const b = browser(s, '203.0.113.1');
-  for (const p of ['/admin', '/admin/reports', '/admin/feedback', '/admin/settings', '/admin/reports/DM-2222-2222', '/admin/anything']) {
+  for (const p of ['/admin', '/admin/reports', '/admin/feedback', '/admin/testers', '/admin/updates', '/admin/updates/1.3.2', '/admin/website', '/admin/website/files',
+    '/admin/website/tips', '/admin/data', '/admin/settings', '/admin/reports/DM-2222-2222', '/admin/anything']) {
     const r = await b.get(p);
     assert.deepEqual([r.status, r.where], [303, '/admin/login'], p);
   }
   assert.equal((await b.post('/admin/do', { act: 'delete-all', sure: 'DELETE' })).status, 403);
   assert.equal((await b.post('/admin/do', { act: 'key', password: PASSWORD })).status, 403);
+  assert.equal((await b.post('/admin/upload', { what: 'version', password: PASSWORD })).status, 403);
   const wrong = await b.login('correct horse battery staple');
   assert.equal(wrong.status, 403);
   assert.equal(b.cookie, '');
@@ -42,7 +44,10 @@ test('guessing the password stops after a few tries', async () => {
   assert.deepEqual(got.slice(0, 2), [403, 403]);
   assert.deepEqual(got.slice(-2), [429, 429]);
   assert.equal((await b.login()).status, 429, 'not even the right one, for a while');
-  assert.equal((await browser(s, '203.0.113.3').login()).status, 303, 'but from elsewhere');
+  const other = browser(s, '203.0.113.3');
+  assert.equal((await other.login()).status, 303, 'but from elsewhere');
+  assert.match((await other.get('/admin')).text, /Somebody tried a wrong password for this page<\/div><\/td><td data-th="Times"><div>\d+</);
+  for (let i = 0; i < 12; i++) assert.equal((await browser(s, '203.0.113.4').login()).status, 303, 'the right one never runs out');
 });
 
 test('the cookie is kept from scripts, other sites and plain http', async () => {
@@ -92,7 +97,7 @@ test('a hostile report is shown as text, wherever it shows up', async () => {
   for (const p of ['/admin', '/admin/reports', `/admin/reports/${r.json.id}`, '/admin/feedback', problem,
     `/admin/reports?q=${encodeURIComponent(EVIL)}`, `/admin/reports?problem=${encodeURIComponent('x ' + EVIL)}`,
     `/admin/reports/${encodeURIComponent(EVIL)}`, `/admin/feedback?kind=${encodeURIComponent(EVIL)}`,
-    `/admin/feedback?q=${encodeURIComponent(EVIL)}`]) {
+    `/admin/feedback?q=${encodeURIComponent(EVIL)}`, `/admin/website/tips?section=${encodeURIComponent(EVIL)}&words=${encodeURIComponent(EVIL)}`]) {
     const { text } = await b.get(p);
     assert.ok(!/<script|<img src=x|onerror=alert\(2\)>/.test(text), p);
   }
@@ -119,8 +124,11 @@ test('reports can be found and deleted', async () => {
   assert.deepEqual(await found('q=100%25'), [false, false, false]);
   assert.deepEqual(await found('only=problems'), [true, true, false]);
   assert.deepEqual(await found('problem=' + encodeURIComponent('storage Card has # bad sectors')), [true, true, false]);
-  assert.match((await b.get('/admin')).text, /<td>1<\/td><td>storage<\/td><td><span class="badge fail">FAIL<\/span><\/td>\s*<td><a [^>]+>Card has # bad sectors/,
+  assert.match((await b.get('/admin')).text, /<div>1<\/div><\/td><td data-th="Check"><div><span class="badge fail">FAIL<\/span> SD card<\/div><\/td><td data-th="Problem"><div><a [^>]+>Card has # bad sectors/,
     'one console counts once');
+  assert.deepEqual(await found('only=dsi'), [true, true, false], 'a DS cannot say its serial number');
+  assert.deepEqual(await found('only=ds'), [false, false, true]);
+  assert.match((await b.get('/admin/reports')).text, /<code>TW7654321098<\/code>/, 'the list has the serial numbers');
   const page = await b.get('/admin/reports/' + a);
   assert.match(page.text, /TW7654321098/);
   assert.match(page.text, /Card has 12 bad sectors/);
@@ -129,6 +137,13 @@ test('reports can be found and deleted', async () => {
   await b.act({ act: 'delete-console', device: id });
   assert.deepEqual(await found(''), [false, false, true]);
   assert.equal((await b.get('/admin/reports/' + a)).status, 404);
+  // several at once
+  const more = [];
+  for (let i = 0; i < 3; i++) more.push((await s.ask('upload', report(id, { serial: 'TW7654321098', lines: [['PASS', 'Fine ' + i]] }), { ip })).json.id);
+  assert.equal(await b.done(b.act([['token', await b.token()], ['act', 'delete-chosen'], ['id', more[0]], ['id', more[2]]])), 'Deleted 2 reports.');
+  const left = (await b.get('/admin/reports')).text;
+  assert.deepEqual(more.map((x) => left.includes(`/admin/reports/${x}"`)), [false, true, false]);
+  assert.match(await b.done(b.act({ act: 'delete-chosen' })), /Tick the reports first/);
 });
 
 test('feedback can be found and deleted', async () => {
@@ -140,7 +155,7 @@ test('feedback can be found and deleted', async () => {
   await b.login();
   const found = async (q) => {
     const { text } = await b.get('/admin/feedback?' + q);
-    return [a, c].map((x) => text.includes(x + ','));
+    return [a, c].map((x) => text.includes(x + '</span>'));
   };
   assert.deepEqual(await found(''), [true, true]);
   assert.deepEqual(await found('q=' + a.toLowerCase()), [true, false]);
@@ -166,7 +181,7 @@ test('the switches do what they say', async () => {
   for (const name of ['reports', 'feedback', 'tools', 'updates']) await b.act({ act: 'switch', name, to: '0' });
   assert.deepEqual(await ask(), [503, 503, 404]);
   assert.equal((await s.get('/tools/SafeNANDManager-1.1.1.nds', { headers: { 'CF-Connecting-IP': ip } })).status, 503);
-  assert.match((await b.get('/admin')).text, /Turned off in Settings/);
+  assert.match((await b.get('/admin')).text, /Turned off in <a href="\/admin\/settings">Settings<\/a>: Take diagnostics reports, Take feedback, Offer updates, Offer tools\./);
   assert.equal((await b.act({ act: 'switch', name: 'constructor', to: '1' })).status, 400);
   for (const name of ['reports', 'feedback', 'tools', 'updates']) await b.act({ act: 'switch', name, to: '1' });
   assert.deepEqual(await ask(), [200, 200, 200]);
@@ -177,7 +192,8 @@ test('a form that is too big is not read', async () => {
   await b.login();
   const big = 'x'.repeat(5000);
   assert.equal((await b.post('/admin/login', { password: big })).status, 413);
-  assert.equal((await b.act({ act: big })).status, 413);
+  assert.equal((await b.act({ act: big.repeat(7) })).status, 413);
+  assert.equal((await b.act({ act: big })).status, 400, 'news can be that long');
   // without saying how much it is
   const stream = () => new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode('password=' + big)), c.close()) });
   const r = await s.get('/admin/login', { method: 'POST', duplex: 'half', body: stream(),
@@ -201,8 +217,8 @@ test('the overview tells when something went wrong on the server', async () => {
   await store.count('wrong file <b>.nds', Date.now());
   await store.count('wrong look', Date.now() - 40 * DAY);
   const page = (await b.get('/admin')).text;
-  assert.match(page, new RegExp(`<td>A message from a console could not be handled</td><td>4</td><td>${new Date().toISOString().slice(0, 10)}</td>`));
-  assert.match(page, /<td>&lt;b&gt;\.nds could not be fetched from its project, or was not the right file<\/td><td>1<\/td>/);
+  assert.match(page, new RegExp(`<div>A message from a console could not be handled</div></td><td data-th="Times"><div>4</div></td><td data-th="Last"><div>${new Date().toISOString().slice(0, 10)}</div>`));
+  assert.match(page, /<div>&lt;b&gt;\.nds could not be fetched from its project, or was not the right file<\/div><\/td><td data-th="Times"><div>1<\/div>/);
   assert.ok(!page.includes('The look for new versions failed'), 'that is too long ago');
 });
 
@@ -210,7 +226,16 @@ test('copies hold everything, one on each line', async () => {
   const b = browser(s);
   await b.login();
   const store = await s.store();
+  await b.act({ act: 'tester-add', who: 'TW1111111111', name: '=cmd|"x"' });
+  const testers = (await b.act({ act: 'export', what: 'testers', as: 'json' })).text.trim().split('\n').map((x) => JSON.parse(x));
+  assert.deepEqual(testers.map((t) => [t.who, t.name, t.gets, t.seen]), [['TW1111111111', '=cmd|"x"', null, null]]);
+  const table = await b.act({ act: 'export', what: 'testers', as: 'csv' });
+  assert.match(table.headers.get('Content-Disposition'), /filename="dsmedic-testers-\d{4}-\d\d-\d\d\.csv"$/);
+  assert.match(table.text, /^\ufeff?Serial number or DS Medic ID,Name,Gets,[^\r]*\r\nTW1111111111,"'=cmd\|"{2}x"{3},everything,\d{4}-[^,]+Z,,,\r\n$/, 'no name becomes a formula');
+  await b.act({ act: 'tester-remove', who: 'TW1111111111' });
   for (const what of ['reports', 'feedback']) {
+    const lines = (await b.act({ act: 'export', what, as: 'csv' })).text.trim().split('\r\n');
+    assert.equal(lines.length, 1 + (await store.all(`SELECT count(*) AS n FROM ${what}`))[0].n);
     const r = await b.act({ act: 'export', what });
     assert.match(r.headers.get('Content-Disposition'), new RegExp(`^attachment; filename="dsmedic-${what}-\\d{4}-\\d\\d-\\d\\d\\.jsonl"$`));
     const rows = r.text.trim().split('\n').map((x) => JSON.parse(x));
@@ -224,8 +249,7 @@ test('copies hold everything, one on each line', async () => {
 test('the key is only given out for the password, and brings the same server back', async () => {
   const b = browser(s, '203.0.113.60');
   await b.login();
-  const no = await b.act({ act: 'key', password: 'something else' });
-  assert.match(no.text, /not the password/);
+  assert.match(await b.done(b.act({ act: 'key', password: 'something else' })), /not the password/);
   const pages = (await Promise.all(['/admin', '/admin/settings', '/admin/reports'].map((p) => b.get(p)))).map((r) => r.text).join();
   const yes = await b.act({ act: 'key', password: PASSWORD });
   assert.match(yes.headers.get('Content-Disposition'), /attachment/);
@@ -244,13 +268,14 @@ test('old data and everything can be deleted', async () => {
   const old = (await s.ask('upload', report(await deviceId(token())), { ip })).json.id;
   await store.all('UPDATE reports SET at = at - ? WHERE id = ?', 40 * DAY, old);
   const all = await count();
-  assert.match((await b.act({ act: 'delete-old', days: '0' })).text, /not a number of days/);
-  assert.match((await b.act({ act: 'delete-old', days: '30' })).text, /Deleted 1 report/);
+  assert.match(await b.done(b.act({ act: 'delete-old', days: '0' })), /not a number of days/);
+  assert.match(await b.done(b.act({ act: 'delete-old', days: '30' })), /Deleted 1 report /);
   assert.equal((await count()).r, all.r - 1);
-  assert.match((await b.act({ act: 'delete-all', sure: 'delete' })).text, /Nothing was deleted/);
+  assert.match(await b.done(b.act({ act: 'delete-all', sure: 'delete' })), /Nothing was deleted/);
   assert.equal((await count()).r, all.r - 1);
   await b.act({ act: 'delete-all', sure: 'DELETE' });
   assert.deepEqual(await count(), { r: 0, f: 0 });
+  assert.match((await b.get('/admin/data')).text, /Deleted all reports and all feedback <span class="quiet"><time title="[^"]+ UTC">just now</, 'and the list of what was done says it');
   assert.equal(await store.publicKey(), Buffer.from(s.key).toString('hex'), 'the key stays');
 });
 

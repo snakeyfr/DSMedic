@@ -74,6 +74,50 @@ export function madeUp(doc) {
   return files;
 }
 
+// A small file that says about itself what a DS Medic file does. key: of the
+// server that it talks to.
+export function rom(key, { version = '9.2.0', edition = 'TWiLight Menu++', title = 'DS Medic', fill = 0x11 } = {}) {
+  const b = Buffer.alloc(0x6000, fill);
+  b.writeUInt32LE(0x5000, 0x68); // the banner
+  b.writeUInt32LE(b.length, 0x80);
+  b.write(`DSMedic/${version} (Nintendo DS)\0${key}\0`, 0x4100, 'latin1');
+  b.fill(0, 0x5340, 0x5440).write(`${title}\nSystem Diagnostic\n${edition} Edition`, 0x5340, 'utf16le');
+  let c = 0xffff;
+  for (const x of b.subarray(0, 0x15e)) for (let i = 0, y = x; i < 8; i++, y >>= 1) c = (c ^ y) & 1 ? (c >> 1) ^ 0xa001 : c >> 1;
+  b.writeUInt16LE(c, 0x15e);
+  return b;
+}
+
+// Files in a .zip: { name: bytes }.
+export function zip(files) {
+  const [parts, list] = [[], []];
+  let at = 0;
+  for (const [name, data] of Object.entries(files)) {
+    const [n, packed] = [Buffer.from(name), deflateRawSync(data)];
+    const about = Buffer.alloc(26); // what the head of the file and the list both say
+    about.writeUInt16LE(20, 0);
+    about.writeUInt16LE(8, 4);
+    about.writeUInt32LE(packed.length, 14);
+    about.writeUInt32LE(data.length, 18);
+    about.writeUInt16LE(n.length, 22);
+    const [head, entry] = [Buffer.from('PK\x03\x04', 'latin1'), Buffer.alloc(46)];
+    entry.write('PK\x01\x02', 'latin1');
+    about.copy(entry, 6);
+    entry.writeUInt32LE(at, 42);
+    parts.push(head, about, n, packed);
+    list.push(entry, n);
+    at += 30 + n.length + packed.length;
+  }
+  const all = Buffer.concat(list);
+  const end = Buffer.alloc(22);
+  end.write('PK\x05\x06', 'latin1');
+  end.writeUInt16LE(list.length / 2, 8);
+  end.writeUInt16LE(list.length / 2, 10);
+  end.writeUInt32LE(all.length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, all, end]);
+}
+
 // All of a file, or the part of it that was asked for.
 export function give(bytes, request) {
   const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('Range') || '');
@@ -181,6 +225,31 @@ export function feedback(text, more = {}) {
   };
 }
 
+// What is wrong with the tags of a page. A browser does not complain: it tears
+// a form out of its paragraph, or puts the rest of the page into one card.
+export function wrongTags(page) {
+  const alone = /^(meta|link|img|input|br|hr)$/;
+  const blocks = /^(p|div|form|ul|ol|table|section|article|details|fieldset|h[1-6]|header|main|footer)$/;
+  const [open, wrong] = [[], []];
+  for (const [, end, tag] of page.matchAll(/<(\/?)([a-z][a-z0-9]*)(?:\s[^>]*)?>/g)) {
+    if (alone.test(tag)) continue;
+    if (end) {
+      const last = open.pop();
+      if (last !== tag) wrong.push(`</${tag}> ends a <${last}>`);
+      continue;
+    }
+    if (blocks.test(tag) && open.includes('p')) wrong.push(`<${tag}> in a <p>`);
+    if (tag === 'form' && open.includes('form')) wrong.push('<form> in a <form>');
+    open.push(tag);
+  }
+  if (open.length) wrong.push(`not closed: ${open.join(' ')}`);
+  const all = (name) => [...page.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'g'))].map((m) => m[1]);
+  const ids = all('id');
+  for (const id of new Set(ids)) if (ids.filter((x) => x === id).length > 1) wrong.push(`more than one id="${id}"`);
+  for (const id of all('for')) if (!ids.includes(id)) wrong.push(`a label for nothing: ${id}`);
+  return wrong;
+}
+
 // A browser with cookies, for the admin pages. Each has its own address
 // unless one is given: sign-ins are limited by address.
 let browsers = 0;
@@ -208,7 +277,22 @@ export function browser(server, ip = `203.0.114.${++browsers}`) {
     async token(path = '/admin/settings') {
       return /name="token" value="([0-9a-f]+)"/.exec((await me.get(path)).text)?.[1];
     },
-    act: async (fields, headers) => me.post('/admin/do', { token: await me.token(), ...fields }, headers),
+    // fields: names and values, or [name, value] pairs with the token among them
+    act: async (fields, headers) => me.post('/admin/do', Array.isArray(fields) ? fields : { token: await me.token(), ...fields }, headers),
+    // files: { name: bytes }
+    async upload(what, files, fields = {}) {
+      const form = new FormData();
+      for (const [k, v] of Object.entries({ token: await me.token(), what, ...fields })) form.append(k, v);
+      for (const [name, bytes] of Object.entries(files)) form.append('files', new Blob([bytes]), name);
+      const r = new Response(form);
+      return send('/admin/upload', { method: 'POST', body: Buffer.from(await r.arrayBuffer()), headers: { 'Content-Type': r.headers.get('Content-Type') } });
+    },
+    // An action, and what the page after it says.
+    async done(answer) {
+      const r = await answer;
+      if (r.status !== 303) return `${r.status} ${r.text.slice(0, 200)}`;
+      return /<p class="note (?:good|bad)" role="status">([^<]*)<\/p>/.exec((await me.get(r.where)).text)?.[1];
+    },
   };
   return me;
 }

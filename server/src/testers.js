@@ -1,0 +1,135 @@
+// DS Medic server - testers: consoles that get features before everybody else.
+//
+// Whoever runs the server keeps the list on the admin page. A DSi is on it by
+// its serial number. A DS or DS Lite has its serial number on the label only,
+// where no program can read it, so it is on the list by its DS Medic ID: the
+// device ID of its reports, which DS Medic also shows in its settings.
+//
+// A console that is online says "hello" (PROTOCOL.md) and is told what it may
+// use now. When it was taken off the list, that is less than before. Nothing
+// is kept about a console that is not on the list.
+// SPDX-License-Identifier: MIT
+import { concat, digest, hex, unhex, utf8 } from './bytes.js';
+import { DEVICE_ID, Refused, SERIAL, VERSION } from './check.js';
+import { DAY } from './limits.js';
+import { plain } from './text.js';
+
+// What the server can unlock. DS Medic knows the same names (src/core/unlock.h).
+export const FEATURES = {
+  updates: { name: 'Test versions', about: 'Check for Updates also offers the versions that you push to testers.', most: 'testers' },
+  history: { name: 'Health History', about: 'Keeps the score of each health check on the card and draws them as a graph.' },
+  files: { name: 'File Check', about: 'Shows the checksums of any file on the card, to compare them with the ones of a download.' },
+  theme: { name: 'Tester colours', about: 'Two more colour themes in Settings > Colours.' },
+};
+export const STATES = { off: 'Nobody', testers: 'Testers', all: 'Everyone' };
+
+// Who gets a feature: 'off', 'testers' or 'all'.
+export const stateOf = (store, id) => store.meta('feature.' + id) || 'testers';
+
+// ---- who is who --------------------------------------------------------------------------------
+
+// The ID in a console's reports, from the 32-byte token that only this console
+// can make. Whoever has the token may delete the reports, so no report has it.
+export async function deviceOf(token) {
+  const h = hex((await digest('SHA-512', concat(utf8('DSMedic device v2'), token))).subarray(0, 8)).toUpperCase();
+  return h.match(/.{4}/g).join('-');
+}
+
+// What a console sends in place of its serial number when it says hello. The
+// server can only tell whether it belongs to a number on the list.
+export const codeOf = async (serial) => hex((await digest('SHA-512', utf8('DSMedic serial v1' + serial))).subarray(0, 16));
+
+// The number on a console's label can have one more digit at the end than the
+// one that DS Medic reads, a check digit. So both forms count as the same.
+async function codesOf(serial) {
+  const near = [serial.slice(0, -1), ...Array.from('0123456789', (d) => serial + d)].filter((s) => SERIAL.test(s));
+  return Promise.all([serial, ...near].map(async (s, i) => [await codeOf(s), i ? 0 : 1]));
+}
+
+// What a console says about itself, as "name = value" lines.
+async function readIdentity(text) {
+  const get = (k, like) => new RegExp(`^${k} = (.*)$`, 'm').exec(text)?.[1].match(like)?.[0] ?? null;
+  const token = get('token', /^[0-9a-f]{64}$/);
+  const version = get('version', VERSION);
+  if (!token || !version) throw new Refused(400, 'The message is damaged.');
+  return { version, edition: get('edition', /^[a-z]{1,16}$/), code: get('serial', /^[0-9a-f]{32}$/), device: await deviceOf(unhex(token)) };
+}
+
+function testerFor(store, { code, device }) {
+  return (code && store.one('SELECT t.* FROM codes c JOIN testers t ON t.who = c.who WHERE c.code = ? ORDER BY c.exact DESC LIMIT 1', code))
+    || store.one('SELECT * FROM testers WHERE who = ?', device)
+    || store.one('SELECT * FROM testers WHERE device = ?', device); // a DSi that runs DS Medic in DS mode has no serial number to show
+}
+
+const mayUse = (store, tester, id) => {
+  const state = stateOf(store, id);
+  return state === 'all' || (state === 'testers' && Boolean(tester) && (tester.gets === null || tester.gets.split(' ').includes(id)));
+};
+
+// ---- what consoles ask -------------------------------------------------------------------------
+
+export async function hello(store, text, address, now) {
+  if (!store.limiter.take('hello', address, now)) throw new Refused(429, 'Too many requests. Try again in an hour.');
+  const me = await readIdentity(text);
+  const t = testerFor(store, me);
+  if (t) store.sql.exec('UPDATE testers SET seen = ?, version = ?, edition = ?, device = ? WHERE who = ?', now, me.version, me.edition, me.device, t.who);
+  const out = ['[unlocked]', `tester = ${t ? 'yes' : 'no'}`];
+  for (const id of Object.keys(FEATURES)) if (mayUse(store, t, id)) out.push(`feature = ${id}`);
+  // the newest message, for a month. DS Medic shows each one once
+  const m = store.one(`SELECT id, title, text FROM news WHERE app IN ('everyone', ?) AND at > ? ORDER BY id DESC LIMIT 1`, t ? 'testers' : 'everyone', now - 30 * DAY);
+  if (m) out.push('', '[message]', `id = ${m.id}`, `title = ${plain(m.title).replace(/\n/g, ' ')}`, ...textLines(m.text));
+  return out.join('\n') + '\n';
+}
+
+// A text as DS Medic reads it (src/core/fixes.h): lines that are joined with a
+// space, and \n where a new line starts.
+export const textLines = (text) => plain(text).split('\n').map((x, i, all) => `text = ${x}${i + 1 < all.length ? '\\n' : ''}`);
+
+// Whether this console is offered test versions. It says who it is along with
+// its question for the list of versions. DS Medic before 1.3.3 says nothing.
+export async function getsTests(store, text) {
+  const me = text && (await readIdentity(text).catch(() => null));
+  return Boolean(me) && mayUse(store, testerFor(store, me), 'updates');
+}
+
+// "Delete my data": what the list has learned from the console itself.
+export function forgetSeen(store, device) {
+  store.sql.exec('UPDATE testers SET seen = NULL, version = NULL, edition = NULL, device = NULL WHERE device = ? OR who = ?', device, device);
+}
+
+// ---- the list ----------------------------------------------------------------------------------
+
+export const isSerial = (who) => !DEVICE_ID.test(who);
+
+// Who is meant: by serial number, by DS Medic ID, or by the ID of a report
+// that the console sent. Null when it is none of them.
+export function whoIs(store, given) {
+  const s = given.toUpperCase().replace(/[^0-9A-Z-]+/g, ''); // some labels have the last digit in brackets
+  if (s.startsWith('DM-')) {
+    const r = store.one('SELECT serial, device FROM reports WHERE id = ?', s);
+    return r && (r.serial || r.device);
+  }
+  const id = s.replaceAll('-', '');
+  if (/^[0-9A-F]{16}$/.test(id)) return id.match(/.{4}/g).join('-');
+  return SERIAL.test(id) ? id : null;
+}
+
+// Puts a console on the list. It gets every feature that is for testers.
+export async function putTester(store, who, name, now) {
+  const codes = isSerial(who) ? await codesOf(who) : [];
+  store.sql.exec('INSERT OR IGNORE INTO testers (who, name, at) VALUES (?, ?, ?)', who, name, now);
+  for (const [code, exact] of codes) store.sql.exec('INSERT OR REPLACE INTO codes VALUES (?, ?, ?)', code, who, exact);
+}
+
+// gets: the features it may use while they are for testers, or null for all of
+// them. False when it is not on the list.
+export function changeTester(store, who, name, gets) {
+  const there = store.one('SELECT 1 AS x FROM testers WHERE who = ?', who);
+  if (there) store.sql.exec('UPDATE testers SET name = ?, gets = ? WHERE who = ?', name, gets && gets.join(' '), who);
+  return Boolean(there);
+}
+
+export function removeTester(store, who) {
+  store.sql.exec('DELETE FROM testers WHERE who = ?', who);
+  store.sql.exec('DELETE FROM codes WHERE who = ?', who);
+}

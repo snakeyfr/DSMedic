@@ -101,6 +101,10 @@ const report = (tests, lines) =>
     errors: [],
   });
 
+// this console is not on the list of testers, and the server forgets that it asked
+const hello = await ask('hello', `version = 1.3.3\nedition = twl\ntoken = ${token.toString('hex')}\n`);
+say(hello.status === 200 && /^\[unlocked\]\ntester = no\n/.test(hello.text), `unlocked features: ${hello.status} ${hello.text.trim().replaceAll('\n', ', ').slice(0, 200)}, ${hello.what}`);
+
 let sent = 0;
 try {
   for (const [name, doc] of [['a small report', report(1, 2)], ['the biggest report', report(38, 9)]]) {

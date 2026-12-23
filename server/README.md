@@ -1,7 +1,7 @@
 # The DS Medic server
 
 DS Medic talks to this server. It takes the diagnostics and feedback that people choose to send,
-and gives consoles the fixes list, the tools and the updates. The address and the public key of the
+gives consoles the fixes list, the tools and the updates, and unlocks new features for testers. The address and the public key of the
 public server are built into DS Medic, so nobody has to run one. In a browser, the same address is DS
 Medic's [home page](https://dsmedic.excellent-lavender.workers.dev).
 
@@ -30,9 +30,11 @@ wants to run a copy.
   console deletes that console's reports at once.
 * **Private.** Reports can only be read on the admin page. It needs a password, works only over
   `https://`, and is off until you set the password.
-* **Exact files.** The server only hands out the tools and updates listed in this repository. It gets
-  each one from its official GitHub release once, checks its size and SHA-1, and keeps it. DS Medic
-  checks both again.
+* **Exact files.** The server only hands out the tools and updates listed in this repository, and what
+  you add on the admin page. It gets each listed one from its official GitHub release once, checks its
+  size and SHA-1, and keeps it. DS Medic checks both again.
+* **Only DS Medic as an update.** A version that you push has to be DS Medic, complete, and built for
+  this server. Pushing it needs your password again.
 * **No secrets in this repository.** The server makes its own key when it first starts, and the
   password is a secret in the Cloudflare dashboard.
 
@@ -82,14 +84,52 @@ for that domain, because a DS cannot follow to `https://`, and use the domain as
 
 Open `https://<the server>/admin` in a browser.
 
-* **Overview**: how many reports came in, the most common problems, and which models, motherboards,
-  system versions, flashcarts and DS Medic versions people have. Under **The server itself** it says
-  what went wrong on the server and how often, for example a file that it could not get.
-* **Reports**: every report. Search for an ID (`DM-7K3F-9QXC`), a device ID, a serial number or a
-  word such as a model.
-* **Feedback**: what people wrote. You can search here too, for an ID or a word.
-* **Settings**: turn reports, feedback, updates or tools off for a while, delete old data, download
-  copies, download the key, and sign out everywhere.
+| Page | What it is for |
+|---|---|
+| **Overview** | How many reports came in, the most common problems and whether Repair Mode has a tip for each, which consoles and versions people have, and what went wrong on the server |
+| **Reports** | Every report, with its serial number. Search for an ID (`DM-7K3F-9QXC`), a serial number, a device ID or a word. One click makes a console a tester |
+| **Feedback** | What people wrote |
+| **Testers** | The consoles that get features before everybody else, and who gets which feature |
+| **Updates** | Push a new version to testers or to everyone, and take it back |
+| **Website** | News for the home page and the app, files to download, and tips for Repair Mode |
+| **Data** | Download copies, delete old data, and see what was done on the admin page |
+| **Settings** | Turn parts of the server off for a while, download the key, and sign out everywhere |
+
+### Let a console try new features
+
+1. Open **Reports** and choose **Make tester** next to the console. Or open **Testers** and type its
+   serial number. A DS or DS Lite cannot tell its serial number to software, so it goes by its **DS
+   Medic ID**. The console shows both under **Settings > Unlocked features**.
+2. The next time the console goes online, DS Medic unlocks the features. **Check now** on the same page
+   of the app does it at once.
+3. **Revoke** takes the console off the list. The next time it goes online, its features are gone.
+
+Under **Testers** you also choose who gets each feature: nobody, testers or everyone. So once a feature
+is good, everyone can have it without a new version.
+
+A DS Medic ID belongs to a console and its card. With another card, or without the `DSMedic` folder, it
+is a different one, and you have to add the console again.
+
+### Push an update
+
+1. Open **Updates** and upload `DSMedic_TWL.nds` and `DSMedic_Flashcart.nds`, or the release's `.zip`.
+   If you published a release on GitHub, there is a button that gets it from there instead.
+2. Write what is new, a line for each thing. **Push to testers** offers it to testers only.
+3. When it works well, open it again and choose **Push to everyone**. The home page then shows it too.
+4. **Take it back** stops offering it. Consoles that already have it keep it, because DS Medic never goes
+   back to an older version by itself.
+
+Two different files can never have the same version number. So give each test version a number of its own
+(`VERSION` in the `Makefile`): 1.4.0.1 and 1.4.0.2 come before 1.4.1.
+
+### News, files and tips
+
+* **News** appear on the home page, in the app, or in both. The app shows each one once, the next time
+  it is online.
+* **Files** get a place under "More downloads" on the home page, in the app's Install Tools, or in both.
+  Offer only files that you made or may share.
+* **Tips** tell people in Repair Mode what to do about a problem. The overview shows which common
+  problems have no tip yet. Consoles get new tips with **Check online for fixes**.
 
 DS Medic promises its users that their data is only used to improve the app, and is never shared or
 used against them. Please keep that promise: do not post serial numbers or whole reports, and keep
@@ -108,14 +148,17 @@ you did not create the Worker from GitHub, connect it now: open the Worker, then
 |---|---|
 | Repair Mode's tips | Edit `tools/fixes.txt` and run `make fixes` |
 | The tools | Run `python3 tools/pin_server_tools.py --latest`, which moves each tool to its newest release, and look at the changes. New tools and links go into `content/tools.json` |
-| The home page | Edit `src/home.js`. It always offers the newest release that is out and lists what is new in it, so a new version needs no change here. Its pictures are the ones in `docs/`, made by `tools/make_doc_shots.py` |
+| The home page | Edit `src/home.js`. News and files need no change here: add them on the admin page. It always offers the newest version that is out and lists what is new in it. Its pictures are the ones in `docs/`, made by `tools/make_doc_shots.py` |
 | The update that consoles get | Write its notes into `content/update.txt`. DS Medic shows them before the update, and the home page as "New in" that version. `make dist` then adds the files' sizes and SHA-1s. Publish the release with exactly the files from `dist/` |
 
 The server offers a new version of DS Medic once its files are on the releases page and the server has
 its own copy of them. It looks about every ten minutes, whenever somebody opens the home page or a
-console asks for something. **Settings** says which version consoles are offered, and whether a newer
+console asks for something. **Updates** says which version consoles are offered, and whether a newer
 one is out whose files the server does not have yet. That can mean that other files than the ones from
 `dist/` were published.
+
+A version that is not in `content/update.txt` can still go out: push it on the admin page, from its files
+or from GitHub.
 
 Consoles never wait for GitHub. The server answers them from what it has, and looks for news in the
 background. When GitHub is slow or down, consoles still get the lists, the tools and the newest version
@@ -130,8 +173,9 @@ numbers for the project's page on GitHub:
   or fetched there, and without tests. The server fetches each update's file once and keeps it, so
   consoles that update never show up in GitHub's number.
 * **On this website**: the download buttons. They lead to `/get/<file>`, which counts and passes the
-  visitor on to the file on GitHub. Link previews, search engines and browsers that load ahead do not
-  count.
+  visitor on to the file on GitHub, or to the server's own copy of a version that is not there. Link
+  previews, search engines and browsers that load ahead do not count. Neither do your own files under
+  "More downloads": **Website** > **Files** has a number for each of them.
 * **Updates on a DS**: updates that were installed. DS Medic says so once the new version is on the
   card and was read back. Looking for updates does not count, a download that was cancelled or failed
   does not either, and an emulator never does. Versions before 1.3.1 cannot say it. For those, the
@@ -161,7 +205,9 @@ it to `src/tests.js`, and it is taken off.
 | Reports from everyone | 3000 a day |
 | Feedback from everyone | 500 a day |
 | Requests from one internet address | 60 in 10 minutes, with 20 reports, 6 feedback messages and 6 delete requests an hour |
+| Checks for unlocked features from one internet address | 40 an hour |
 | Tool and update files for one internet address | 20 in 10 minutes |
+| Files that you add on the admin page | 40, up to 24 MB each, and 12 of them in Install Tools |
 | Downloads counted for one internet address | 10 an hour. It still gets the files after that |
 | Storage | 800 MB. A report takes a few KB |
 
@@ -216,7 +262,12 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `src/home.js`, `src/pages.js` | The home page, and the other public pages |
 | `src/counter.js` | The download counter, as a row of numbers and as a picture |
 | `src/tests.js` | Downloads that were tests, for the counter to leave out |
-| `src/admin.js` | The admin page |
+| `src/admin.js`, `src/panel.js` | The admin page: signing in and what its buttons do, and its pages |
+| `src/testers.js` | Which console gets which feature |
+| `src/pushed.js`, `src/rom.js` | Versions pushed on the admin page, and the look into a file whether it is DS Medic |
+| `src/extras.js` | News, files and tips from the admin page |
+| `src/copies.js` | Copies of the data to download |
+| `src/text.js` | Text that a DS can show, and version numbers |
 | `src/style.js`, `src/html.js` | What all pages look like, and how they are put together |
 | `src/limits.js`, `src/lists.js` | The limits, and the lists consoles get, with where each file comes from |
 | `content/` | The tools and updates |

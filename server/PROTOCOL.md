@@ -77,7 +77,8 @@ Medic never uses anything else from an answer that is not encrypted.
 | `forget` | The console's token, 64 lowercase hex digits | `deleted`, the number of reports |
 | `get fixes.txt` | | The fixes list (`src/core/fixes.h` has the format) |
 | `get tools.txt` | | The tools list (`src/core/tools.h`) |
-| `get update.txt` | | The newest version (`src/core/update.h`) |
+| `get update.txt` | Nothing, or who asks ([below](#unlocked-features)) | The newest version for this console (`src/core/update.h`) |
+| `hello` | Who asks ([below](#unlocked-features)) | What is unlocked for this console, and a message |
 | `updated` | The version and edition that were installed, such as `1.3.1 twl` | `ok` |
 
 | Status | Meaning |
@@ -108,8 +109,10 @@ GET <server>update/<version>/<file>
 ```
 
 DS Medic takes the name, size and SHA-1 of a file from the encrypted list, and refuses a file that
-does not match. Only files in this repository's lists can be downloaded. The server keeps a copy of
-each one, and its lists only name files that it has.
+does not match. The server has a copy of every file that its lists name: those in this repository's
+lists, and those that whoever runs the server added on the admin page. A version that only testers get
+has 16 random hex digits in its address, `update/<version>/<digits>/<file>`, and its list says
+`test = yes`. Nobody else is told that address.
 
 DS Medic gives up when it hears nothing for 20 seconds. The server answers from what it has, as a rule
 at once and always within about 12 seconds, whatever GitHub does.
@@ -130,6 +133,68 @@ device ID = SHA-512("DSMedic device v2" || token)[0..8], as XXXX-XXXX-XXXX-XXXX
 The ID tells nobody the MAC address, and does not lead back to the token. Only the console can make
 the token. It sends it for **Delete my data**, and the server then deletes the reports with the ID
 that belongs to it.
+
+## Unlocked features
+
+Whoever runs the server can unlock features for single consoles before everybody gets them. DS Medic
+asks when it is online for something else, or with **Check now** in Settings > Unlocked features, and
+not at all when that setting is off:
+
+```
+hello
+version = 1.3.3
+edition = twl
+token = <the console's token, 64 lowercase hex digits>
+serial = <32 lowercase hex digits, only when DS Medic knows the serial number>
+```
+
+`serial` is not the serial number, but a code made from it:
+
+```
+serial = SHA-512("DSMedic serial v1" || the serial number as text)[0..16]
+```
+
+The server has the same code for each serial number on its list, and compares the two. The check digit
+that some labels show at the end may be there or missing. A DS or DS Lite has no serial number that
+software can read. It is on the list with its device ID, which the server makes from the token.
+
+The code keeps the number itself out of the message. It is no secret, because somebody could try all
+serial numbers, and so the message is encrypted like every other.
+
+```
+[unlocked]
+tester = yes
+feature = updates
+feature = history
+
+[message]
+id = 12
+title = Thank you for testing
+text = Please tell us what you think
+text = of the new graph.
+```
+
+| Feature | |
+|---|---|
+| `updates` | Check for Updates also offers versions that are not out yet |
+| `history` | Health History |
+| `files` | File Check |
+| `theme` | Two more colour themes |
+
+A console that is not on the list gets `tester = no` and only what is unlocked for everyone. The server
+keeps nothing about it. For one that is on the list, it keeps when it asked, with which version and
+edition, and its device ID. `forget` deletes these.
+
+The answer replaces what DS Medic knew before. So a feature that was taken away is gone after the next
+answer, and stays until then. DS Medic ignores features that it does not know. The message is optional.
+DS Medic shows each one once, going by its `id`.
+
+`get update.txt` takes the same lines as `hello`. A server that does not know `hello` answers it with
+404, and then DS Medic keeps what it had.
+
+This decides what the app shows. It is no protection: DS Medic is open source, and whoever changes and
+builds it can show themselves everything that is in it. Test versions are different. Only the server
+has those, and it gives them only to consoles on the list.
 
 ## A server of your own
 
