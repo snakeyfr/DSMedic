@@ -170,6 +170,9 @@ test('a version goes to testers first, then to everyone, and can be taken back',
   assert.deepEqual([(await offered()).version, (await offered(TESTER)).version], ['9.0.0', '9.1.0.1']);
   assert.equal((await get('/update/9.1.0/' + FILES[0])).status, 404);
   for (const v of ['9.0.5', '9.1.0']) assert.match(await b.done(b.act({ act: 'version-delete', version: v })), /is deleted here/);
+  // the same buttons again, on a page that was still open
+  for (const fields of [{ act: 'version-delete' }, { act: 'version-back' }, { act: 'version', to: 'save', notes: 'New' }])
+    assert.match(await b.done(b.act({ version: '9.1.0', ...fields })), /There is no version 9\.1\.0 here/);
   const store = await s.store();
   assert.deepEqual((await store.all('SELECT version FROM versions')).map((x) => x.version), ['9.1.0.1']);
   assert.equal((await store.all('SELECT DISTINCT sha1 FROM kept')).length, 2 * FILES.length, 'and its files are gone');

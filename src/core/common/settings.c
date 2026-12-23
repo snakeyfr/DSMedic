@@ -93,7 +93,8 @@ void dm_settings_parse(dm_settings *s, const char *text)
                 else if (!strcmp(k, "server") && strlen(v) < sizeof(s->server) && printable_value(v))
                     dm_strlcpy(s->server, v, sizeof(s->server));
                 else if (!strcmp(k, "server_key")) // a wrong one is reported when it is used, never skipped
-                    dm_strlcpy(s->server_key, printable_value(v) ? v : "?", sizeof(s->server_key));
+                    dm_strlcpy(s->server_key, strlen(v) < sizeof(s->server_key) && printable_value(v) ? v : "?",
+                               sizeof(s->server_key));
                 else if (!strcmp(k, "told_server") && parse_bool(v, &b))
                     s->told_server = b;
                 else if (!strcmp(k, "theme") && strlen(v) < sizeof(s->theme) && printable_value(v))
@@ -311,6 +312,14 @@ static void puts_(obuf *b, const char *s)
     put(b, s, strlen(s));
 }
 
+// Makes sure that the line written last has ended.
+static void end_line(obuf *b, const char *nl)
+{
+    if (!b->overflow && b->len && b->o[b->len - 1] == '\n')
+        return;
+    puts_(b, !b->overflow && b->len && b->o[b->len - 1] == '\r' ? "\n" : nl);
+}
+
 size_t dm_ini_set(const char *text, const char *section, const char *key, const char *value, char *out,
                   size_t outlen)
 {
@@ -358,9 +367,7 @@ size_t dm_ini_set(const char *text, const char *section, const char *key, const 
             }
             if (section_ends)
             {
-                // make sure the last line ended before adding ours
-                if (l.next == l.end)
-                    puts_(&b, nl);
+                end_line(&b, nl); // it may be the file's last line, without a line break
                 puts_(&b, key);
                 puts_(&b, sep);
                 puts_(&b, value);
@@ -371,8 +378,8 @@ size_t dm_ini_set(const char *text, const char *section, const char *key, const 
     }
     if (!done && !seen_section)
     {
-        if (b.len && b.o[b.len - 1] != '\n')
-            puts_(&b, nl);
+        if (b.len)
+            end_line(&b, nl);
         puts_(&b, "[");
         puts_(&b, section);
         puts_(&b, "]");
@@ -421,7 +428,7 @@ size_t dm_twlm_autorun(const char *ini, const char *rom_path, char *out, size_t 
             memcpy(tmp, out, n + 1);
     }
     free(tmp);
-    return ok ? n : 0;
+    return ok && dm_twlm_autorun_on(out, rom_path) ? n : 0;
 }
 
 bool dm_twlm_autorun_on(const char *ini, const char *rom_path)

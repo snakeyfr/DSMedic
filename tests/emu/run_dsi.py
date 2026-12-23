@@ -114,6 +114,29 @@ def _(c):
     c.text(r"Wi-Fi radio works: 1 network found")
 
 
+@scenario("dsi_battery", *TWL, dsi="dsinand.img",
+          desc="Battery Health Test with a tired battery: full at rest, two bars down under load, then the charger")
+def _(s):
+    s.boot().add("charger off", "battery 15").menu("battery").until("ask Battery Health Test").press("A")
+    s.until("2/4", 5000).wait(300).add("battery 7").until("3/4", 10000).add("battery 15")
+    s.until("ask Charger test", 5000).press("A").until("Waiting for the charger").wait(90).add("charger on")
+    s.until("msg Battery health", 3000).shot("verdict").press("A").until("power").press("B")
+    s.full_report()
+    s.exit()
+
+
+@check
+def _(c):
+    common(c, r"TWiLight Menu\+\+ build")
+    c.nand_unchanged()
+    c.section("Battery & Power", "WARN")
+    for line in (r"At rest \.+ 4/4 bars", r"Under load \.+ 2/4 bars \(60 s", r"After a rest \.+ 4/4 bars",
+                 r"\[WARN\] Drops 2 bars under load, back at rest", r"\[PASS\] The console sees the charger",
+                 r"\[WARN\] Battery health: Worn \(load test only\)",
+                 r"Battery level: only known once the charger is unplugged"):
+        c.text(line)
+
+
 @scenario("dsi_tools", *TWL, dsi="dsinand.img", settings=SETTINGS_GAMECARD,
           desc="Card speed, the fake card test, the game card test, and Save your photos; then the Full Report")
 def _(s):

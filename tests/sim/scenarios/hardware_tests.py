@@ -116,7 +116,8 @@ def _(s):
     s.until("Battery & Power").press("DOWN").press("A")
     s.until("ask Battery Runtime Test").shot("runtime_intro").press("A")
     s.until("ask Battery Runtime Test").press("A")  # replace the previous result
-    s.until("runtime").wait(4000).shot("runtime_running").press("B", 130)
+    s.until("runtime").wait(4000).shot("runtime_running")
+    s.add("charger on").wait(400).shot("runtime_charger").add("charger off").wait(400).press("B", 130)
     s.until("msg Battery Runtime Test").shot("runtime_stopped").press("A")
     s.until("power").press("B")
     s.until("Battery & Power").press("DOWN").press("DOWN").press("A")
@@ -134,6 +135,10 @@ def _(c):
     c.shot_text("led_ask", r"The power LED will turn red, then blue, and then go back to normal")
     c.shot_text("led", r"Red\.\.\.")
     c.shot_text("led_done", r"Did the LED turn red, then blue, and then go back to normal\?")
+    c.shot_text("runtime_running", r"Leave the console open and running\s+until it turns off\. Then start DS\s+"
+                r"Medic again: it shows the result\.")
+    c.shot_text("runtime_running", r"Unplug the charger", present=False)
+    c.shot_text("runtime_charger", r"Unplug the charger: time on the\s+charger does not count\.")
     c.text(r"The power LED shows its colours")
     c.text(r"stopped early \(partial result\)")
     log = os.path.join(c.r.card, "DSMedic", "battery_log.csv")

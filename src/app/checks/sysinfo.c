@@ -213,7 +213,8 @@ static void page_storage(dm_section *s)
         dm_storage_describe(A.stor, s);
     }
     else
-        sec_note(s, "Run Storage / SD Card for partition and file system details.");
+        sec_note(s, app_on_dsi_sd() ? "All Tests > SD Card > Check the card adds partition and file system details."
+                                    : "All Tests > Card > Check the card adds partition and file system details.");
     if (A.bench_done && A.bench.ok)
         sec_kv(s, ST_NONE, "Speed", "read %lu KB/s, write %lu KB/s", (unsigned long)A.bench.read_kbs,
                (unsigned long)A.bench.write_kbs);
@@ -233,7 +234,7 @@ static void page_nand(dm_section *s)
     dm_emmc_describe(&A.hw, s, A.privacy);
     if (A.nand_done && A.info[INFO_NAND].ran)
         return; // details filled by run_nand()
-    sec_note(s, "Run NAND Health for partitions, titles and system files.");
+    sec_note(s, "All Tests > NAND adds partitions, titles and system files.");
 }
 
 static void page_regs(dm_section *s)

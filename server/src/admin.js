@@ -232,7 +232,7 @@ async function act(store, form, { address, now, back }) {
       await checkPassword(store, form, address, now);
       giveTo(store, version, to, now);
       store.did(`Pushed DS Medic ${version} to ${WHO[to].toLowerCase()}`, now);
-      return { to: '/admin/updates', text: to === 'everyone' ? `DS Medic ${version} is out: everyone is offered it now, in the app and on the website.` : `Testers are offered DS Medic ${version} now, under Check for Updates.` };
+      return { to: '/admin/updates', text: to === 'everyone' ? `DS Medic ${version} is out: everyone is offered it now, in the app and on the website.` : `Testers are offered DS Medic ${version} now, in the app under More > Updates.` };
     }
     case 'version-again':
       await checkPassword(store, form, address, now);

@@ -94,7 +94,7 @@ ROM_TWL   := build/DSMedic_TWL.nds
 ROM_PICO  := build/DSMedic_DSpico.nds
 ROM_FLASH := build/DSMedic_Flashcart.nds
 
-.PHONY: all twl pico flash test sim server-test emu emu-dsi emu-online armtest check check-all dist clean assets testimg fixes lang
+.PHONY: all twl pico flash test sim server-test emu emu-dsi emu-online armtest random fuzz check check-all dist clean assets testimg fixes lang
 
 all: twl pico flash
 
@@ -217,6 +217,26 @@ test: build/host/unittest testimg
 	@$(PYTHON) tests/tools/check_texts.py
 	@$(PYTHON) tests/tools/check_docs.py
 
+# Tests with broken data (tests/fuzz/fuzz.h): needs clang with its libFuzzer. FUZZ_SECONDS: how long each part runs.
+FUZZ_CC      ?= clang
+FUZZ_SECONDS ?= 30
+FUZZ_CFLAGS  := -std=gnu11 -g -O2 -Wall -Wextra -Wno-unused-parameter -fno-omit-frame-pointer \
+                -fsanitize=address,undefined -fno-sanitize-recover=undefined
+FUZZ_OBJ := $(patsubst %.c,build/host/fuzz/%.o,$(CORE_SRC) $(LANG_SRC) $(MONO_SRC) tests/unit/helpers.c tests/unit/rig.c \
+              $(sort $(wildcard tests/fuzz/*.c)))
+
+build/host/fuzz/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(FUZZ_CC) $(FUZZ_CFLAGS) -fsanitize=fuzzer-no-link $(HOST_INC) -MMD -MP -c $< -o $@
+
+build/host/fuzzer: $(FUZZ_OBJ)
+	$(FUZZ_CC) $(FUZZ_CFLAGS) -fsanitize=fuzzer $^ -o $@
+
+-include $(FUZZ_OBJ:.o=.d)
+
+fuzz: build/host/fuzzer testimg
+	$(PYTHON) tests/fuzz/run.py build/host/fuzzer build/fuzz --seconds $(FUZZ_SECONDS)
+
 # UI simulator: the real application code on the PC with a scripted console
 SIM_SRC := $(CORE_SRC) $(LANG_SRC) $(MONO_SRC) $(APP_SRC) $(sort $(wildcard src/plat/sim/*.c))
 
@@ -242,6 +262,11 @@ SIMS := $(foreach b,twl pico flash,build/host/dsmedic_sim_$(b))
 
 sim: $(SIMS) testimg
 	$(PYTHON) tests/sim/run_scenarios.py build/host build/sim
+
+# Pretend users who press and tap at random. RANDOM_RUNS: how many.
+RANDOM_RUNS ?= 200
+random: $(SIMS) testimg
+	$(PYTHON) tests/sim/run_random.py build/host build/random --runs $(RANDOM_RUNS)
 
 # The public server (server/): its own tests, then the app's real code against
 # the real server code. Needs Node.js 22 or later.

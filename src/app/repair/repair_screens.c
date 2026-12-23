@@ -165,7 +165,6 @@ int fix_pick(int *sel)
             list_draw(n, cur, first);
             list_top(fix_list_at(cur));
             plat_snapshot("repair list");
-            redraw = false;
         }
         top_refresh();
         plat_frame();

@@ -159,12 +159,12 @@ ${news.map((x) => html`<article class="card"><h3>${x.title} <span class="quiet">
 ${ways(all)}
 ${more.length > 0 && html`
 <h2 id="files">More downloads</h2>
-<div class="card"><table class="more">${more.map((f) => html`<tr><td><a href="/files/${f.name}" rel="nofollow">${f.name}</a> <span class="quiet">${size(f.size)}</span></td>
+<div class="card"><table class="more">${more.map((f) => html`<tr><td><a href="/files/${f.name}" class="name" rel="nofollow">${f.name}</a> <span class="quiet">${size(f.size)}</span></td>
 <td>${f.about}</td></tr>
 `)}</table></div>
 `}
 <h2 id="features">What it does</h2>
-<ul class="shots">
+<ul class="shots" tabindex="0" aria-label="Pictures of DS Medic">
 ${FEATURES.map(([name, alt, title, text]) => html`<li><img src="${shot(name)}" width="256" height="390" loading="lazy" alt="${alt}">
 <h3>${title}</h3>
 <p>${text}</p></li>

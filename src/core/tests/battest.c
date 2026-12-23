@@ -160,7 +160,7 @@ void dm_battest_report(const dm_battest *t, const dm_batt_health *h, dm_section 
         break;
     }
     if (!(h && h->have_result))
-        sec_note(s, "For a measured capacity, run Battery & Power > Battery runtime test from a full charge.");
+        sec_note(s, "For a measured capacity, run All Tests > Power > Battery runtime test from a full charge.");
     if (v != DM_BV_UNKNOWN && h && h->have_result)
         sec_kv(s, ST_NONE, "Capacity", "about %d%% of a new battery", h->health_pct);
 }

@@ -2,7 +2,7 @@
 
 A health check that is wrong is worse than none, and a repair must never make things worse. So most of the work on
 DS Medic goes into these tests. All of them run on a PC, without a console, and `make check-all` runs them one after
-the other.
+the other. The last two are not part of it: they go on for as long as you let them.
 
 | Command | What it does | Needs |
 | --- | --- | --- |
@@ -13,6 +13,8 @@ the other.
 | `make emu-dsi` | The same in **DSi mode**, with a NAND that is made up here: no file of a real console is needed | the same |
 | `make emu-online` | The real files go **online** in the emulator, to the real server code on this PC | the same, and Node.js |
 | `make armtest` | The unit tests that need no disk images, on the DS's own processor in the emulator | as for `make emu` |
+| `make random` | **Random users**: they press and tap whatever comes along, each on another pretend console with other faults | as for `make sim` |
+| `make fuzz` | **Broken data**: disks, lists, answers and files with random damage, made by [libFuzzer](https://llvm.org/docs/LibFuzzer.html) | clang with libFuzzer (on Ubuntu 24.04: `clang` and `libclang-rt-18-dev`) |
 
 `make emu` and the ones after it fetch and build melonDS once, with [`tests/emu/build_melonds.sh`](emu/build_melonds.sh).
 Nothing here talks to the real DS Medic server or counts as a download.
@@ -28,6 +30,9 @@ Nothing here talks to the real DS Medic server or counts as a download.
   addresses that must not be in it.
 * **The network.** The connection breaks, nobody answers, or somebody in between changes messages or sends them again.
 * **The screens.** No text may be cut off or lie over another one.
+* **What nobody thought of.** Random users, broken data, and odd requests to the server
+  ([odd.test.mjs](../server/test/odd.test.mjs)): nothing may crash, get stuck or damage the card. What they find becomes a
+  test of its own.
 
 Sanitizers (AddressSanitizer and UndefinedBehaviorSanitizer) watch the unit tests and the simulator for memory errors.
 
@@ -38,8 +43,10 @@ Sanitizers (AddressSanitizer and UndefinedBehaviorSanitizer) watch the unit test
 | [`unit/`](unit) | Unit tests, one file for each module of `src/core`. [tt.h](unit/tt.h) has `CHECK` and its relatives |
 | [`sim/scenarios/`](sim/scenarios) | What the simulator plays, by topic: consoles, card repairs, diagnostics, updates and so on |
 | [`sim/`](sim) | What a scenario is made of: [harness.py](sim/harness.py), and [screens.py](sim/screens.py) with everything the pretend user can do |
+| [`fuzz/`](fuzz) | What gets broken data, and [run.py](fuzz/run.py), which says how to try one input again |
 | [`emu/`](emu) | The emulator tests, and in [`harness/`](emu/harness) the program that runs melonDS without a window |
 | [`arm/`](arm) | The unit tests as an `.nds` file |
+| [`server/test/`](../server/test) | The tests of the server and the website |
 | [`tools/`](tools) | Makes the disk images and the made-up NAND, and checks the texts of the app and the links in the guides |
 
 ## One test alone

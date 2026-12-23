@@ -78,7 +78,7 @@ static void test_settings_file(void)
     dm_settings_parse(&t, "server_key=a\x01" "b\n");
     CHECK_STR(t.server_key, "?");
     dm_settings_parse(&t, "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d00000000\n");
-    CHECK_EQ(strlen(t.server_key), 71);
+    CHECK_STR(t.server_key, "?"); // too long is wrong too
     // too small a buffer
     CHECK_EQ(dm_settings_format(&s, buf, 20), 0);
 }
@@ -118,6 +118,14 @@ static void test_ini_edit(void)
     n = dm_ini_set(plain, "A", "X", "9", out, sizeof(out));
     CHECK_STR(out, "[A]\nX=9");
     // empty file and overflow
+    // a last line with only half a line break gets the other half
+    n = dm_ini_set("[S]\r", "S", "K", "V", out, sizeof(out));
+    CHECK_STR(out, "[S]\r\nK=V\n");
+    CHECK_EQ(n, strlen(out));
+    dm_ini_set("[A]\r", "S", "K", "V", out, sizeof(out));
+    CHECK_STR(out, "[A]\r\n[S]\nK=V\n");
+    dm_ini_set("[S]", "S", "K", "V", out, sizeof(out));
+    CHECK_STR(out, "[S]\nK=V\n");
     n = dm_ini_set("", "S", "K", "V", out, sizeof(out));
     CHECK_STR(out, "[S]\nK=V\n");
     CHECK_EQ(dm_ini_set(twl, "SRLOADER", "AUTORUNGAME", "1", out, 10), 0);
@@ -181,6 +189,9 @@ static void test_scrub(void)
     CHECK_STR(o, "(hidden)  c6");
     dm_scrub(&k, "DS Medic rewrote it; Medic said hi", o, sizeof(o));
     CHECK_STR(o, "DS Medic rewrote it; (hidden) said hi");
+    // a name that is only a word of its own once the serial number next to it is hidden
+    dm_scrub(&k, "TWM12345678HomeNet and HomeNet192.168.1.50", o, sizeof(o));
+    CHECK_STR(o, "(hidden) and (hidden)");
     dm_scrub(&k, "ab cd", o, sizeof(o));
     CHECK_STR(o, "ab cd");
     dm_scrub(&k, "SD serial 12345678 and 123456789", o, sizeof(o));
@@ -189,10 +200,18 @@ static void test_scrub(void)
     // patterns, no secrets needed
     dm_scrub(NULL, "MAC 00:09:BF:12:34:56, also 00-09-bf-12-34-56.", o, sizeof(o));
     CHECK_STR(o, "MAC (hidden), also (hidden).");
+    dm_scrub(NULL, "BSSID:00:09:BF:12:34:56 and 01:00:09:bf:12:34:56:02:x", o, sizeof(o));
+    CHECK_STR(o, "BSSID:(hidden) and (hidden):x");
+    dm_scrub(NULL, "ID0x0123456789AB, x00:09:BF:12:34:56h, SerialTWM12345678x", o, sizeof(o));
+    CHECK_STR(o, "ID0x(hidden), x(hidden)h, Serial(hidden)x");
+    dm_scrub(NULL, "at 192.168.1.50TWM12345678 or 10.0.0.1ms", o, sizeof(o));
+    CHECK_STR(o, "at (hidden) or (hidden)ms");
     dm_scrub(NULL, "masked 00:09:BF:xx:xx:xx", o, sizeof(o));
     CHECK_STR(o, "masked 00:09:BF:xx:xx:xx");
     dm_scrub(NULL, "IP 192.168.1.50. Gateway 10.0.0.1 version 1.4.5 v2.3.0.108x", o, sizeof(o));
     CHECK_STR(o, "IP (hidden). Gateway (hidden) version 1.4.5 v2.3.0.108x");
+    dm_scrub(NULL, "Connecting...192.168.1.50... 1.192.168.1.50 192.168.1.50.1", o, sizeof(o));
+    CHECK_STR(o, "Connecting...(hidden)... 1.192.168.1.50 192.168.1.50.1");
     dm_scrub(NULL, "CID 0123456789abcdef0123456789abcdef launcher 484E4145 id 08A20123456789AB", o, sizeof(o));
     CHECK_STR(o, "CID (hidden) launcher 484E4145 id (hidden)");
     dm_scrub(NULL, "Serial TW1234567890 / TWJ12345678, model ABC1234", o, sizeof(o));
@@ -474,7 +493,17 @@ static void test_verdata(void)
     // without the signature block
     CHECK(dm_verdata_parse(buf + 0x80, (uint32_t)n - 0x80, v, sizeof(v), NULL, NULL));
     CHECK_STR(v, "1.4.5U");
-    // damaged: truncated, wrong magic, garbage version string
+    // damaged: places and lengths so large that adding to them starts again at 0
+    static const uint16_t k_place[] = { 0x80 + 0x10 + 4, 0x80 + 0x10 + 12 + 3 * 8 + 4, 0x80 + 0x10 + 16 + 2 * 8 };
+    for (int i = 0; i < 3; i++)
+        for (uint32_t back = 1; back <= 0x200; back += 3)
+        {
+            make_verdata(buf, "1.4.5U");
+            dm_wr32le(buf + k_place[i], 0u - back);
+            CHECK(!dm_narc_find(buf + 0x80, (uint32_t)n - 0x80, "version.bin", &off, &len));
+        }
+    n = make_verdata(buf, "1.4.5U");
+    // truncated, wrong magic, garbage version string
     CHECK(!dm_verdata_parse(buf, 0x90, v, sizeof(v), NULL, NULL));
     CHECK_STR(v, "");
     buf[0x80] = 'X';

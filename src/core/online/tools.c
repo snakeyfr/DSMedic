@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 #include "tools.h"
 #include "hash.h"
+#include "textlist.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,23 +44,13 @@ static bool id_ok(const char *s)
     return true;
 }
 
-static void append(char *dst, size_t cap, const char *v)
-{
-    size_t n = strlen(dst);
-    if (n && n + 1 < cap)
-    {
-        dst[n++] = ' ';
-        dst[n] = 0;
-    }
-    dm_strlcpy(dst + n, v, cap - n);
-}
-
 typedef struct
 {
     dm_tool t;
     bool link; // a [link] block
     bool has_size, has_sha1;
     int nand; // -1: not given
+    bool about_full, note_full;
     char err[80];
 } tool_draft;
 
@@ -79,9 +70,9 @@ static void draft_key(tool_draft *d, const char *k, const char *v)
         dm_strlcpy(t->id, v, sizeof(t->id));
     }
     else if (!strcmp(k, "name"))
-        dm_strlcpy(t->name, v, sizeof(t->name));
+        dm_textlist_line(t->name, sizeof(t->name), v);
     else if (!strcmp(k, "version"))
-        dm_strlcpy(t->version, v, sizeof(t->version));
+        dm_textlist_line(t->version, sizeof(t->version), v);
     else if (!strcmp(k, "url"))
     {
         if (!d->link)
@@ -150,7 +141,7 @@ static void draft_key(tool_draft *d, const char *k, const char *v)
             draft_error(d, "kind must be file or installer");
     }
     else if (!strcmp(k, "fixes"))
-        dm_strlcpy(t->fixes, v, sizeof(t->fixes));
+        dm_textlist_line(t->fixes, sizeof(t->fixes), v);
     else if (!strcmp(k, "nand"))
     {
         if (!strcmp(v, "yes"))
@@ -162,13 +153,13 @@ static void draft_key(tool_draft *d, const char *k, const char *v)
     }
     else if (!strcmp(k, "card"))
     {
-        dm_strlcpy(t->card, v, sizeof(t->card));
+        dm_textlist_line(t->card, sizeof(t->card), v);
         t->where = DM_TW_CARD;
     }
     else if (!strcmp(k, "about"))
-        append(t->about, sizeof(t->about), v);
+        dm_textlist_add(t->about, sizeof(t->about), v, &d->about_full);
     else if (!strcmp(k, "note"))
-        append(t->note, sizeof(t->note), v);
+        dm_textlist_add(t->note, sizeof(t->note), v, &d->note_full);
     // unknown keys are ignored: newer lists may add some
 }
 
@@ -211,60 +202,32 @@ static void draft_end(dm_tools *out, tool_draft *d, bool *open)
     out->t[out->n++] = d->t;
 }
 
-static char *trim(char *s)
-{
-    while (*s == ' ' || *s == '\t')
-        s++;
-    size_t n = strlen(s);
-    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r'))
-        s[--n] = 0;
-    return s;
-}
-
 int dm_tools_parse(dm_tools *out, const char *text, size_t len)
 {
     memset(out, 0, sizeof(*out));
     static tool_draft d;
     bool open = false, in_head = false;
-    size_t pos = 0;
-    char line[256];
-    while (pos < len)
+    dm_textlist l;
+    dm_textlist_open(&l, text, len);
+    while (dm_textlist_next(&l))
     {
-        size_t e = pos;
-        while (e < len && text[e] != '\n')
-            e++;
-        size_t n = e - pos;
-        if (n >= sizeof(line))
-            n = sizeof(line) - 1;
-        memcpy(line, text + pos, n);
-        line[n] = 0;
-        pos = e + 1;
-        char *l = trim(line);
-        if (!*l || *l == ';' || *l == '#')
-            continue;
-        if (*l == '[')
+        if (!l.value) // a new block
         {
             draft_end(out, &d, &open);
-            in_head = !strcmp(l, "[tools]");
-            bool link = !strcmp(l, "[link]");
-            if (link || !strcmp(l, "[tool]"))
+            in_head = !strcmp(l.key, "tools");
+            bool link = !strcmp(l.key, "link");
+            if (link || !strcmp(l.key, "tool"))
             {
                 memset(&d, 0, sizeof(d));
                 d.link = link;
                 d.nand = -1;
                 open = true;
             }
-            continue;
         }
-        char *eq = strchr(l, '=');
-        if (!eq)
-            continue;
-        *eq = 0;
-        char *k = trim(l), *v = trim(eq + 1);
-        if (open)
-            draft_key(&d, k, v);
-        else if (in_head && !strcmp(k, "updated"))
-            dm_strlcpy(out->updated, v, sizeof(out->updated));
+        else if (open)
+            draft_key(&d, l.key, l.value);
+        else if (in_head && !strcmp(l.key, "updated"))
+            dm_textlist_line(out->updated, sizeof(out->updated), l.value);
     }
     draft_end(out, &d, &open);
     return out->n;

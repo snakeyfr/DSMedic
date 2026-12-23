@@ -112,6 +112,9 @@ export const wordsOf = (line) => line.split('#').map((x) => x.replace(/^[^\w]+|[
 export const ownFile = (store, name) => store.one('SELECT * FROM uploads WHERE name = ?', name);
 export const siteFiles = (store) => store.all('SELECT name, at, about, size FROM uploads WHERE site = 1 ORDER BY at DESC');
 
+// The consoles that a tool can be for (src/core/online/tools.h).
+export const CONSOLES = { any: 'Every console', dsi: 'DSi and DSi XL only', ds: 'DS and DS Lite only' };
+
 // A place on the card that DS Medic installs to (dm_tool_path_ok in src/core/online/tools.c).
 export const pathOk = (p) =>
   p.length < 96 && /^(\/[A-Za-z0-9_+-][A-Za-z0-9._+-]*)+$/.test(p) && !/^\/(dsmedic|sys|title|ticket|shared1|shared2|import|tmp|progress)(\/|$)/i.test(p);
@@ -126,10 +129,16 @@ export async function addFile(store, { name = '', bytes, old, about, site, tool 
   if (!before && !ownFile(store, name) && count(store, 'uploads') >= LIMITS.ownFiles) refuse(`There is room for ${LIMITS.ownFiles} files. Delete one first.`);
   if (bytes && store.sql.databaseSize + bytes.length >= LIMITS.storage) refuse('The storage is full.');
   if (tool) {
+    if (!tool.title) refuse('Give it a name for the app.');
+    // as a DS can show it, each in one line
+    const [title, words] = [tool.title, tool.about].map((x) => plain(x).replace(/\n/g, ' '));
+    if (!title || !words) refuse('A DS can only show plain letters: write the name in the app, and what it is, with them.');
+    tool = { ...tool, title, about: words };
+    if (!Object.hasOwn(CONSOLES, tool.console)) refuse('Choose which consoles it is for.');
     if (!pathOk(tool.install)) refuse('Say where on the card it goes, for example /roms/nds/MyApp.nds. DS Medic keeps out of its own folder and the system folders.');
-    if (!tool.title || tool.title.length > 38) refuse('The name in the app can have 38 characters.');
+    if (title.length > 38) refuse(`The name in the app can have 38 characters. This one has ${title.length}.`);
     // the box in the app has 6 lines: for this, the size, and what it does to the NAND
-    if (!tool.about || tool.about.length > 190 || linesOf(tool.about, 39) > 4) refuse('What it is can have 4 lines of 39 characters in the app. Make it shorter.');
+    if (words.length > 190 || linesOf(words, 39) > 4) refuse('What it is can have 4 lines of 39 characters in the app. Make it shorter.');
     const others = store.one('SELECT count(*) AS n FROM uploads WHERE tool IS NOT NULL AND name <> ?', name).n;
     if (others >= LIMITS.ownTools) refuse(`Install Tools has room for ${LIMITS.ownTools} of your files.`);
   } else if (!site) refuse('Choose where it is offered: on the website, in the app, or both.');

@@ -86,7 +86,7 @@ static void test_unlock_answer(void)
 
     // lines of a text
     CHECK(parse(&u, "[unlocked]\n[message]\nid=3\ntitle=Hello\ntext=One\\n\ntext=\\n\ntext=Two\x01\xC3\xA4 end\n"));
-    CHECK_STR(u.msg, "One\n\nTwo end");
+    CHECK_STR(u.msg, "One\n\nTwo? end");
 
     // half a message is none
     CHECK(parse(&u, "[unlocked]\n[message]\nid = 4\ntitle = Only a title\n"));
@@ -109,8 +109,8 @@ static void test_unlock_answer(void)
     n--;
     CHECK(dm_unlock_parse(&u, big, n));
     CHECK_EQ(u.features, 1u << DM_FEAT_THEME);
-    CHECK_EQ(strlen(u.msg_title), sizeof(u.msg_title) - 1);
-    CHECK_EQ(strlen(u.msg), sizeof(u.msg) - 1);
+    CHECK_STR(u.msg_title, "a title that is much longer...");
+    CHECK(strlen(u.msg) < sizeof(u.msg) && !strcmp(u.msg + strlen(u.msg) - 3, "..."));
 }
 
 const tt_case unlock_tests[] = {

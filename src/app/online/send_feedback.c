@@ -236,14 +236,13 @@ static int fb_review(int kind, int rating, const char *clean, bool with_results)
         top_review(&f);
         if (server)
             phrase(t, sizeof(t),
-                   "Read your feedback on the top screen.%s\n\nA: send it %s over your saved Wi-Fi. It is never shared "
-                   "or used against you.\nY: a QR code that opens it on your phone.",
-                   hidden ? " Names, networks and serial numbers in it are hidden." : "", to);
+                   "Read it on the top screen first.%s\n\nA: send it %s over your saved Wi-Fi. It is never shared or "
+                   "used against you.\nY: a QR code opens it on your phone.",
+                   hidden ? " Names, networks and serial numbers are hidden." : "", to);
         else
             phrase(t, sizeof(t),
-                   "Read your feedback on the top screen.%s\n\n%s A QR code opens it on your phone as a new "
-                   "GitHub issue, or save it on the card.",
-                   hidden ? " Names, networks and serial numbers in it are hidden." : "", to);
+                   "Read it on the top screen first.%s\n\n%s A QR code opens it on your phone as a GitHub issue.",
+                   hidden ? " Names, networks and serial numbers are hidden." : "", to);
         int c = ask_choice3("Send Feedback", t, server ? "Send now" : "Show the QR code",
                             server ? "QR code (GitHub issue)" : "Save on the card", "Edit");
         if (c < 0)

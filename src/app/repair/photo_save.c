@@ -24,7 +24,7 @@ typedef struct
     int count;
     uint32_t bytes, done; // of all photos
     int n;                // which one it is now
-    int saved, there, damaged;
+    int saved, there, damaged, gone;
     bool stopped, card_failed;
 } job;
 
@@ -127,7 +127,9 @@ static bool save_one(void *ctx, const char *folder, const dm_fat_dirent *photo)
             j->card_failed = !j->stopped;
             return false;
         }
-        break; // nothing of the photo can be read
+        whole = true;
+        j->gone++; // nothing of the photo can be read
+        break;
     }
     j->damaged += !whole;
     j->done += photo->size;
@@ -136,7 +138,7 @@ static bool save_one(void *ctx, const char *folder, const dm_fat_dirent *photo)
 
 static void tell(const job *j)
 {
-    char t[500] = "", all[80];
+    char t[500] = "";
     const int got = j->saved + j->there;
     if (j->stopped)
         phrase(t, sizeof(t), "Stopped. %d of %d {2?photo|photos} {1?is|are} in DSMedic/" FOLDER " on the card.", got,
@@ -148,21 +150,24 @@ static void tell(const job *j)
                got, j->count);
     else
     {
-        phrase(all, sizeof(all), "%d {1?photo is|photos are} in DSMedic/" FOLDER " on the card, and checked.", got);
-        dm_strlcpy(t, all, sizeof(t));
+        if (got)
+            phrase(t, sizeof(t), "%d {1?photo is|photos are} in DSMedic/" FOLDER " on the card, and checked.", got);
         if (j->there)
             phrase_add(t, sizeof(t), " %d {1?was|were} there already.", j->there);
         if (j->damaged)
             phrase_add(t, sizeof(t),
                        "\n\n%d {1?photo is|photos are} damaged on the DSi. DS Medic saved the part that can still be read.",
                        j->damaged);
+        if (j->gone)
+            phrase_add(t, sizeof(t), "%s%d {2?photo|photos} cannot be read any more.", got ? "\n\n" : "", j->gone);
     }
     phrase_add(t, sizeof(t), "\n\nThe photos on the DSi stay as they were.");
-    const bool fine = !j->stopped && !j->card_failed && !j->damaged;
-    repair_log(fine ? ST_PASS : ST_WARN, "Photos: %d saved to DSMedic/" FOLDER ", %d there already, %d damaged, of %d%s",
-               j->saved, j->there, j->damaged, j->count, j->card_failed ? " (the card failed)" : j->stopped ? " (stopped)" : "");
-    result_box(j->card_failed ? ST_FAIL : fine ? ST_PASS : ST_WARN, j->card_failed || j->stopped ? "Not all photos saved" : "Photos saved",
-               t);
+    const bool fine = !j->stopped && !j->card_failed && !j->damaged && !j->gone;
+    repair_log(fine ? ST_PASS : ST_WARN,
+               "Photos: %d saved to DSMedic/" FOLDER ", %d there already, %d damaged, %d unreadable, of %d%s", j->saved,
+               j->there, j->damaged, j->gone, j->count, j->card_failed ? " (the card failed)" : j->stopped ? " (stopped)" : "");
+    result_box(j->card_failed ? ST_FAIL : fine ? ST_PASS : ST_WARN,
+               !got ? "No photo saved" : j->card_failed || j->stopped ? "Not all photos saved" : "Photos saved", t);
 }
 
 static bool room_for(const job *j)

@@ -34,7 +34,7 @@ def _(c):
     c.sec_text("NAND Health", r"Cancelled")
     c.shot_text("setup_after", r"not installed", present=False)
     c.sec_text("Setup Check", r"Unlaunch is|Unlaunch not", present=False)          # unknown: nothing is claimed
-    c.shot_text("sysinfo_nand", r"Run NAND Health for partitions")
+    c.shot_text("sysinfo_nand", r"All Tests > NAND adds partitions")
     c.sec_text("NAND", r"twln free|Unlaunch", present=False)
 
 
@@ -61,7 +61,7 @@ def _(c):
         c.status(sec, "INFO", summary=r"^Cancelled$")
     c.text(r"Speed test failed", present=False)
     c.sec_text("CPU & Memory", r"Last RAM test", present=False)
-    c.shot_text("sysinfo_storage", r"Run Storage / SD Card for partition")
+    c.shot_text("sysinfo_storage", r"All Tests > SD Card > Check the card\s+adds partition")
     c.file("DSMedic/speedtest.tmp", present=False)
 
 

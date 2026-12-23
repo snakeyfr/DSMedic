@@ -88,7 +88,11 @@ test('a file can be offered in Install Tools, with the password', async () => {
   const add = (fields, name = 'MyGame.nds') => b.done(b.upload('file', { [name]: data }, { about: 'A small game', ...tool, ...fields }));
   assert.match(await add({ password: 'guess' }), /not the password/);
   for (const install of ['', 'roms/x.nds', '/DSMedic/x.nds', '/sys/x', '/title/a', '/../x', '/a//b', '/a b.nds', '/' + 'x'.repeat(99)]) assert.match(await add({ install }), /where on the card/, install);
-  assert.match(await add({ title: '' }), /name in the app/i);
+  assert.match(await add({ title: '' }), /name for the app/);
+  assert.match(await add({ title: 'x'.repeat(39) }), /38 characters. This one has 39/);
+  assert.match(await add({ title: 'ゲーム' }), /plain letters/);
+  assert.match(await add({ about: 'ゲーム' }), /plain letters/);
+  assert.match(await add({ console: 'wii' }), /which consoles/);
   assert.match(await add({ about: 'word '.repeat(38) }), /4 lines of 39/);
   assert.match(await add({}, 'SafeNANDManager-1.1.1.nds'), /already offers/);
   assert.ok(!(await list('tools')).includes('MyGame'));
@@ -99,6 +103,10 @@ test('a file can be offered in Install Tools, with the password', async () => {
   assert.equal(sha1((await get('/tools/MyGame.nds')).data), sha1(data));
   assert.equal((await get('/files/MyGame.nds')).status, 404, 'not on the website unless that was chosen');
   assert.ok(!(await home()).includes('MyGame'));
+  // a DS has no letters with accents, and a line break would start another line of the list
+  assert.equal(await add({ title: 'Pokémon’s “Cœur”', about: 'Läuft auf jedem DS…\r\nnand = no', site: '1' }), 'MyGame.nds is online.');
+  assert.match(await list('tools'), /\nname = Pokemon's "Coeur"\n[^]*\nabout = Lauft auf jedem DS\.\.\. nand = no\n$/);
+  assert.ok((await home()).includes('Läuft auf jedem DS…'), 'the website shows it as it was written');
   await b.act({ act: 'file-delete', name: 'MyGame.nds' });
   assert.ok(!(await list('tools')).includes('MyGame'));
 });

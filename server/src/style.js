@@ -5,7 +5,7 @@ export const STYLE = `
 :root { color-scheme: dark; --bg: #0b1220; --card: #141e33; --line: #263654; --text: #e8eefb; --quiet: #a3b3d0;
   --accent: #6db3ff; --button: #2566c4; --pass: #1d7a46; --warn: #8a5a00; --fail: #b3261e; --none: #44536f; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, sans-serif; overflow-wrap: break-word; }
 header, main { max-width: 1000px; margin: 0 auto; padding: 0 16px; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding-top: 14px; padding-bottom: 10px; }
 main { padding-bottom: 60px; }
@@ -22,6 +22,9 @@ h2 { font-size: 20px; margin: 32px 0 10px; }
 h3 { font-size: 16px; margin: 0 0 8px; }
 p, ul, ol { margin: 0 0 14px; }
 code { word-break: break-all; }
+/* in a table, a word without an end would make the whole page wider: texts from elsewhere, and names */
+.long, .lines td:last-child { overflow-wrap: anywhere; }
+.name, .tester { display: inline-block; max-width: 230px; }
 .quiet { color: var(--quiet); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 14px; }
 .card > :last-child { margin-bottom: 0; }
@@ -78,7 +81,7 @@ button.small, .button.small { padding: 4px 12px; margin: 0; font-size: 15px; }
 .big { font-size: 30px; font-weight: 700; line-height: 1.2; margin: 0 0 4px; }
 .said { white-space: pre-line; overflow-wrap: anywhere; }
 .under-rows { margin: 0 0 14px; }
-.tester { font-weight: 600; white-space: nowrap; }
+.tester { font-weight: 600; }
 .tester::before { content: "\\2605\\00a0"; color: #ffcf5c; }
 .acts { list-style: none; padding: 0; }
 .acts li { padding: 4px 0; }
@@ -108,7 +111,7 @@ legend { padding: 0 8px; font-weight: 600; }
 .acts { margin: 0 0 14px; }
 .pick { user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; font-size: 15px; }
 .acts.card { margin: 14px 0; }
-@media (max-width: 760px) {
+@media (max-width: 860px) {
   /* each row becomes a card of its own */
   .rows, .rows tbody { display: block; }
   .rows thead { display: none; }
@@ -178,7 +181,7 @@ footer p:first-child a { margin-right: 18px; white-space: nowrap; }
 .hero ~ h2 { font-size: 26px; margin: 58px 0 12px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; margin: 0 0 14px; }
 .two .card { margin: 0; padding: 20px 22px; }
-.two h3 { font-size: 18px; }
+.two h2, .two h3 { font-size: 18px; margin: 0 0 8px; }
 .two ol, .two ul { padding-left: 22px; }
 .two li { margin-bottom: 8px; }
 .two .small { margin-top: auto; }
@@ -199,6 +202,7 @@ details.card > p { margin: 0; padding: 0 18px 16px; }
 details.card > table { margin: 0 18px 14px; width: calc(100% - 36px); }
 article h3 span { font-weight: 400; font-size: 14px; margin-left: 6px; }
 .more td { padding: 9px 12px 9px 0; }
+.more td:last-child { overflow-wrap: anywhere; }
 .news { max-width: 740px; padding-left: 22px; }
 .news li { margin-bottom: 6px; }
 .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 28px; }

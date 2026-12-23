@@ -6,139 +6,37 @@
 #include <string.h>
 
 #include "dm_common.h"
-
-static int lower(int c)
-{
-    return c >= 'A' && c <= 'Z' ? c + 32 : c;
-}
+#include "textlist.h"
 
 static bool same_word(const char *a, size_t alen, const char *word)
 {
-    size_t n = strlen(word);
-    if (alen != n)
-        return false;
-    for (size_t i = 0; i < n; i++)
-        if (lower((unsigned char)a[i]) != lower((unsigned char)word[i]))
-            return false;
-    return true;
+    size_t i = 0;
+    while (i < alen && word[i] && dm_lower(a[i]) == dm_lower(word[i]))
+        i++;
+    return i == alen && !word[i];
 }
 
-static void trim(const char **a, const char **b)
+static uint8_t parse_status(const char *s)
 {
-    while (*a < *b && (**a == ' ' || **a == '\t'))
-        (*a)++;
-    while (*b > *a && ((*b)[-1] == ' ' || (*b)[-1] == '\t' || (*b)[-1] == '\r'))
-        (*b)--;
-}
-
-// Characters the DS font can show: ASCII, with common UTF-8 punctuation
-// turned into ASCII and anything else into '?'. "\n" becomes a line break.
-static size_t put_char(char *dst, size_t w, size_t cap, char c)
-{
-    if (w + 1 < cap)
-        dst[w++] = c;
-    return w;
-}
-
-static size_t clean_append(char *dst, size_t w, size_t cap, const char *s, const char *e, bool *clipped)
-{
-    while (s < e)
+    static const char gaps[] = " ,|\t";
+    static const struct
     {
-        if (w + 1 >= cap)
-        {
-            *clipped = true; // no room left
-            break;
-        }
-        unsigned char c = (unsigned char)*s;
-        if (c == '\\' && s + 1 < e && s[1] == 'n')
-        {
-            while (w > 0 && dst[w - 1] == ' ')
-                w--; // no space before a line break
-            w = put_char(dst, w, cap, '\n');
-            s += 2;
-        }
-        else if (c < 0x80)
-        {
-            w = put_char(dst, w, cap, c < 0x20 || c == 0x7F ? ' ' : (char)c);
-            s++;
-        }
-        else
-        {
-            // one UTF-8 sequence
-            int len = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
-            uint32_t cp = 0;
-            if (len > 1 && s + len <= e)
-            {
-                cp = c & (0x7F >> len);
-                for (int i = 1; i < len; i++)
-                    cp = (cp << 6) | ((unsigned char)s[i] & 0x3F);
-            }
-            const char *rep = "?";
-            if (cp == 0x2018 || cp == 0x2019)
-                rep = "'";
-            else if (cp == 0x201C || cp == 0x201D)
-                rep = "\"";
-            else if (cp == 0x2013 || cp == 0x2014)
-                rep = "-";
-            else if (cp == 0x2026)
-                rep = "...";
-            else if (cp == 0xA0)
-                rep = " ";
-            for (; *rep; rep++)
-                w = put_char(dst, w, cap, *rep);
-            s += len > 1 && s + len <= e ? len : 1;
-        }
-    }
-    dst[w] = 0;
-    return w;
-}
-
-// Copies a value; too long ends in "..." at a word break. true = it was cut.
-static bool set_value(char *dst, size_t cap, const char *s, const char *e, bool append)
-{
-    size_t w = append ? strlen(dst) : 0;
-    if (append && w > 0 && dst[w - 1] != '\n' && s < e)
-        w = put_char(dst, w, cap, ' ');
-    bool clipped = false;
-    w = clean_append(dst, w, cap, s, e, &clipped);
-    if (clipped && cap > 8)
-    {
-        size_t cut = w > cap - 4 ? cap - 4 : w;
-        size_t keep = cut;
-        while (keep > cut / 2 && dst[keep] != ' ' && dst[keep] != '\n')
-            keep--;
-        if (keep > cut / 2)
-            cut = keep;
-        while (cut > 0 && (dst[cut - 1] == ' ' || dst[cut - 1] == '\n'))
-            cut--;
-        memcpy(dst + cut, "...", 4);
-    }
-    return clipped;
-}
-
-static uint8_t parse_status(const char *s, const char *e)
-{
+        const char *word;
+        uint8_t mask;
+    } k_words[] = {
+        { "pass", 1u << ST_PASS }, { "info", 1u << ST_INFO },
+        { "warn", 1u << ST_WARN }, { "fail", 1u << ST_FAIL },
+        { "any", 1u << ST_PASS | 1u << ST_INFO | 1u << ST_WARN | 1u << ST_FAIL },
+        { "*", 1u << ST_PASS | 1u << ST_INFO | 1u << ST_WARN | 1u << ST_FAIL },
+    };
     uint8_t m = 0;
-    while (s < e)
+    for (s += strspn(s, gaps); *s; s += strspn(s, gaps))
     {
-        while (s < e && (*s == ' ' || *s == ',' || *s == '|' || *s == '\t'))
-            s++;
-        const char *t = s;
-        while (s < e && *s != ' ' && *s != ',' && *s != '|' && *s != '\t')
-            s++;
-        size_t n = (size_t)(s - t);
-        if (!n)
-            continue;
-        if (same_word(t, n, "pass"))
-            m |= 1u << ST_PASS;
-        else if (same_word(t, n, "info"))
-            m |= 1u << ST_INFO;
-        else if (same_word(t, n, "warn"))
-            m |= 1u << ST_WARN;
-        else if (same_word(t, n, "fail"))
-            m |= 1u << ST_FAIL;
-        else if (same_word(t, n, "any") || same_word(t, n, "*"))
-            m |= (1u << ST_PASS) | (1u << ST_INFO) | (1u << ST_WARN) | (1u << ST_FAIL);
+        size_t n = strcspn(s, gaps);
+        for (size_t i = 0; i < sizeof(k_words) / sizeof(k_words[0]); i++)
+            if (same_word(s, n, k_words[i].word))
+                m |= k_words[i].mask;
+        s += n;
     }
     return m;
 }
@@ -148,7 +46,6 @@ enum
     BLK_NONE,
     BLK_FIXES,
     BLK_FIX,
-    BLK_OTHER
 };
 
 static void fix_reset(dm_fix *f)
@@ -166,87 +63,55 @@ static int fix_commit(dm_fixes *fx, const dm_fix *f, int blk)
     return 1;
 }
 
+// One line of a [fix] block. full: its text is as long as it can get.
+static void fix_key(dm_fix *f, const char *key, const char *v, bool *full)
+{
+    if (!strcmp(key, "section"))
+    {
+        dm_strlcpy(f->section, *v && !same_word(v, strlen(v), "any") ? v : "*", sizeof(f->section));
+        for (char *c = f->section; *c; c++)
+            *c = dm_lower(*c);
+    }
+    else if (!strcmp(key, "status"))
+    {
+        uint8_t m = parse_status(v);
+        if (m)
+            f->status_mask = m;
+    }
+    else if (!strcmp(key, "contains"))
+        dm_textlist_line(f->contains, sizeof(f->contains), v);
+    else if (!strcmp(key, "title"))
+        dm_textlist_line(f->title, sizeof(f->title), v);
+    else if (!strcmp(key, "text"))
+        dm_textlist_add(f->text, sizeof(f->text), v, full);
+}
+
 int dm_fixes_parse(dm_fixes *fx, const char *text, size_t len)
 {
     if (!fx || !text)
         return 0;
     if (fx->n < 0 || fx->n > DM_FIX_MAX)
         fx->n = 0;
-    const char *p = text, *end = text + len;
-    // a UTF-8 byte order mark
-    if (len >= 3 && (unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF)
-        p += 3;
+    dm_textlist l;
+    dm_textlist_open(&l, text, len);
     dm_fix cur;
     fix_reset(&cur);
     int blk = BLK_NONE, added = 0;
-    bool text_set = false, text_full = false;
+    bool full = false;
     char updated[16] = "";
-    while (p < end && *p)
+    while (dm_textlist_next(&l))
     {
-        const char *ls = p;
-        while (p < end && *p && *p != '\n')
-            p++;
-        const char *le = p;
-        if (p < end && *p == '\n')
-            p++;
-        trim(&ls, &le);
-        if (ls == le || *ls == ';' || *ls == '#')
-            continue;
-        if (*ls == '[')
+        if (!l.value) // a new block
         {
             added += fix_commit(fx, &cur, blk);
             fix_reset(&cur);
-            text_set = text_full = false;
-            const char *a = ls + 1, *b = le;
-            if (b > a && b[-1] == ']')
-                b--;
-            trim(&a, &b);
-            size_t n = (size_t)(b - a);
-            blk = same_word(a, n, "fix") ? BLK_FIX : same_word(a, n, "fixes") ? BLK_FIXES : BLK_OTHER;
-            continue;
+            full = false;
+            blk = !strcmp(l.key, "fix") ? BLK_FIX : !strcmp(l.key, "fixes") ? BLK_FIXES : BLK_NONE;
         }
-        const char *eq = memchr(ls, '=', (size_t)(le - ls));
-        if (!eq)
-            continue;
-        const char *ka = ls, *kb = eq, *va = eq + 1, *vb = le;
-        trim(&ka, &kb);
-        trim(&va, &vb);
-        size_t kn = (size_t)(kb - ka);
-        if (blk == BLK_FIXES && same_word(ka, kn, "updated"))
-        {
-            bool clipped = false;
-            clean_append(updated, 0, sizeof(updated), va, vb, &clipped);
-        }
-        if (blk != BLK_FIX)
-            continue;
-        if (same_word(ka, kn, "section"))
-        {
-            size_t n = (size_t)(vb - va);
-            if (n == 0 || same_word(va, n, "any"))
-                strcpy(cur.section, "*");
-            else
-            {
-                n = n < sizeof(cur.section) - 1 ? n : sizeof(cur.section) - 1;
-                for (size_t i = 0; i < n; i++)
-                    cur.section[i] = (char)lower((unsigned char)va[i]);
-                cur.section[n] = 0;
-            }
-        }
-        else if (same_word(ka, kn, "status"))
-        {
-            uint8_t m = parse_status(va, vb);
-            if (m)
-                cur.status_mask = m;
-        }
-        else if (same_word(ka, kn, "contains"))
-            set_value(cur.contains, sizeof(cur.contains), va, vb, false);
-        else if (same_word(ka, kn, "title"))
-            set_value(cur.title, sizeof(cur.title), va, vb, false);
-        else if (same_word(ka, kn, "text") && !text_full)
-        {
-            text_full = set_value(cur.text, sizeof(cur.text), va, vb, text_set);
-            text_set = true;
-        }
+        else if (blk == BLK_FIX)
+            fix_key(&cur, l.key, l.value, &full);
+        else if (blk == BLK_FIXES && !strcmp(l.key, "updated"))
+            dm_textlist_line(updated, sizeof(updated), l.value);
     }
     added += fix_commit(fx, &cur, blk);
     if (added && !fx->updated[0] && updated[0])
@@ -260,7 +125,7 @@ static bool has_text(const char *hay, const char *needle, size_t nlen)
     for (; *hay; hay++)
     {
         size_t i = 0;
-        while (i < nlen && hay[i] && lower((unsigned char)hay[i]) == lower((unsigned char)needle[i]))
+        while (i < nlen && hay[i] && dm_lower(hay[i]) == dm_lower(needle[i]))
             i++;
         if (i == nlen)
             return true;
@@ -274,8 +139,9 @@ static bool match_contains(const char *contains, const char *line)
     for (;;)
     {
         const char *bar = strchr(p, '|');
-        const char *a = p, *b = bar ? bar : p + strlen(p);
-        trim(&a, &b);
+        const char *a = p + strspn(p, " \t"), *b = bar ? bar : p + strlen(p);
+        while (b > a && (b[-1] == ' ' || b[-1] == '\t'))
+            b--;
         if (b > a && has_text(line, a, (size_t)(b - a)))
             return true;
         if (!bar)

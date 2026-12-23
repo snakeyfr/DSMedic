@@ -431,9 +431,20 @@ static void test_fix_twin(void)
     dm_cs_init(&cs, &r.bd);
     CHECK(!dm_fix_plan_twin(v, &cs, k_cfg1, k_cfg0, &creates, why, sizeof(why))); // nothing wrong
     dm_cs_free(&cs);
+    dm_fat_dirent was, e;
+    CHECK(dm_fat_lookup(v, k_cfg1, &was));
     delete_file(&r, v, k_cfg1);
+    // the end of the folder is there now, with something left over behind it: that must not come back
+    uint8_t end = 0, left = 'X';
+    rig_poke(&r, was.ent_lba, was.ent_off, &end, 1);
+    rig_poke(&r, was.ent_lba, was.ent_off + 32, &left, 1);
     v = rig_remount(&r, v);
-    dm_fat_dirent e;
+    dm_cs_init(&cs, &r.bd);
+    CHECK(!dm_fix_plan_twin(v, &cs, k_cfg1, k_cfg0, &creates, why, sizeof(why)));
+    CHECK_STR(why, "The folder /shared1 has no free entry.");
+    dm_cs_free(&cs);
+    rig_poke(&r, was.ent_lba, was.ent_off + 32, &end, 1);
+    v = rig_remount(&r, v);
     CHECK(!dm_fat_lookup(v, k_cfg1, &e));
     dm_cs_init(&cs, &r.bd);
     CHECK(dm_fix_plan_twin(v, &cs, k_cfg1, k_cfg0, &creates, why, sizeof(why)));

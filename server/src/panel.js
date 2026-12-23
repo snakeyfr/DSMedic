@@ -8,7 +8,7 @@
 // the last action has to say, with what was typed when it did not work.
 // SPDX-License-Identifier: MIT
 import { DEVICE_ID, KINDS, SERIAL } from './check.js';
-import { APP, MESSAGE, SECTIONS, fixesFor, readTips, tipFor, wordsOf } from './extras.js';
+import { APP, CONSOLES, MESSAGE, SECTIONS, fixesFor, readTips, tipFor, wordsOf } from './extras.js';
 import { html, page } from './html.js';
 import { DAY, HOUR, LIMITS, MINUTE, SWITCHES, day } from './limits.js';
 import { updates } from './lists.js';
@@ -76,7 +76,7 @@ const password = (why) => html`<p class="field"><label for="again">Your password
 // title. rows: arrays of cells, as many as the heads.
 const table = (heads, rows, empty) =>
   rows.length
-    ? html`<table class="rows"><thead><tr>${heads.map((h) => html`<th>${h}</th>`)}</tr></thead><tbody>${rows.map((cells) =>
+    ? html`<table class="rows"><thead><tr>${heads.map((h) => (h ? html`<th>${h}</th>` : html`<td></td>`))}</tr></thead><tbody>${rows.map((cells) =>
       html`<tr>${cells.map((x, i) => html`<td data-th="${i ? heads[i] : ''}"><div>${x}</div></td>`)}</tr>`)}</tbody></table>`
     : html`<p class="quiet">${empty}</p>`;
 
@@ -293,7 +293,7 @@ export function testersPage(c) {
   const { store } = c;
   const all = store.all('SELECT * FROM testers ORDER BY at DESC, who');
   const rows = (list) => list.map((t) => [
-    html`<a href="/admin/testers/${t.who}"><b>${t.name || 'No name yet'}</b></a>`, html`<code>${t.who}</code>`, givenTo(t),
+    html`<a class="name" href="/admin/testers/${t.who}"><b>${t.name || 'No name yet'}</b></a>`, html`<code>${t.who}</code>`, givenTo(t),
     t.seen ? html`${ago(t.seen, c.now)} <span class="quiet more">${t.version}</span>` : html`<span class="quiet">not yet</span> <a class="more" href="/admin/testers/${t.who}#page">Download page</a>`,
     button(c, 'tester-remove', 'Revoke', { who: t.who }, 'small bad')]);
   const head = (kind) => ['Name', kind, 'Gets', 'Last online', ''];
@@ -387,10 +387,10 @@ export function updatesPage(c) {
   const waiting = store.newest();
   return show('Updates', html`<h1>Updates</h1>
 <div class="two">
-<section class="card"><h3>Everyone gets</h3><p class="big">${now?.version || 'nothing yet'}</p>
+<section class="card"><h2>Everyone gets</h2><p class="big">${now?.version || 'nothing yet'}</p>
 <p class="quiet">${now && `Since ${now.date}. ${many(installed(store, now.version), 'console')} updated to it.`}
 ${waiting ? waiting.version !== now?.version && `${waiting.version} is out, but the server does not have its files yet.` : 'No version is out.'}</p></section>
-<section class="card"><h3>Testers get</h3><p class="big">${test?.version || 'nothing yet'}</p>
+<section class="card"><h2>Testers get</h2><p class="big">${test?.version || 'nothing yet'}</p>
 <p class="quiet">${test && test.version !== now?.version ? `Since ${test.date}. ${many(installed(store, test.version), 'console')} updated to it.` : 'The same as everyone.'}</p></section>
 </div>
 ${!store.on('updates') && html`<p class="note bad">Updates are turned off in <a href="/admin/settings">Settings</a>, so no console gets any.</p>`}
@@ -481,8 +481,6 @@ ${all.length ? all.map((x) => html`<article class="card"><p><b>${x.title}</b> <s
 <a class="button small plain" href="/admin/website?edit=${x.id}">Change</a> ${button(c, 'news-delete', 'Delete', { id: x.id }, 'small bad')}</article>`) : html`<p class="quiet">None yet.</p>`}`, { ...c, here: '/website' });
 }
 
-const CONSOLES = { any: 'Every console', dsi: 'DSi and DSi XL only', ds: 'DS and DS Lite only' };
-
 export function filesPage(c) {
   const { store } = c;
   const all = store.all('SELECT * FROM uploads ORDER BY at DESC').map((f) => ({ ...f, tool: f.tool && JSON.parse(f.tool) }));
@@ -507,7 +505,8 @@ ${password('Only needed for Install Tools, because consoles install it.')}
 <button>${old ? 'Save' : 'Upload'}</button>${old && html` <a class="button plain" href="/admin/website/files">Do not change it</a>`}`)}
 <h2>All files</h2>
 ${table(['File', 'What it is', 'Offered', 'Downloads', 'Added', ''], all.map((f) => [
-    html`${f.site ? html`<a href="/files/${f.name}"><b>${f.name}</b></a>` : html`<b>${f.name}</b>`} <span class="quiet more">${size(f.size)}</span>`, f.about,
+    html`${f.site ? html`<a class="name" href="/files/${f.name}"><b>${f.name}</b></a>` : html`<b class="name">${f.name}</b>`} <span class="quiet more">${size(f.size)}</span>`,
+    html`<span class="long">${f.about}</span>`,
     [f.site && 'Home page', f.tool && `Install Tools: ${f.tool.install}`].filter(Boolean).join(', '), num(got(f.name)), ago(f.at, c.now),
     html`<a class="button small plain" href="/admin/website/files?edit=${f.name}">Change</a> ${button(c, 'file-delete', 'Delete', { name: f.name }, 'small bad')}`]), 'None yet.')}`,
   { ...c, here: '/website' });
@@ -609,7 +608,7 @@ ${words > 3 && html`<p><a href="/admin/feedback">All feedback</a></p>`}
 <h2 id="problems">Most common problems</h2>
 <p class="quiet">In the last 30 days, by the number of consoles that have it. Numbers are shown as #. The tip is what Repair Mode says about it.</p>
 ${table(['Consoles', 'Check', 'Problem', 'Tip'], problems.map((p) => [num(p.c), html`${badge(p.st)} ${SECTIONS[p.sec] || p.sec}`,
-    html`<a href="/admin/reports?problem=${encodeURIComponent(p.sec + ' ' + p.line)}">${p.line}</a>`, tipCell(p)]), 'No problems reported yet.')}
+    html`<a class="long" href="/admin/reports?problem=${encodeURIComponent(p.sec + ' ' + p.line)}">${p.line}</a>`, tipCell(p)]), 'No problems reported yet.')}
 <h2>Consoles</h2>
 <div class="tiles">${share('Models', by('model'))}${share('Motherboards', by('board'))}${share('System versions', by('sysver'))}${
     share('Flashcarts', by('flashcart'))}${share('DS Medic versions', by('version'))}</div>

@@ -381,6 +381,6 @@ void dm_touch_report(const dm_touch_results *t, const dm_user_settings *us, dm_s
     if (!any)
     {
         sec_info(s, "Interactive touch tests not run yet");
-        sec_note(s, "Open Touch Screen Tests to measure accuracy.");
+        sec_note(s, "All Tests > Touch measures the accuracy.");
     }
 }

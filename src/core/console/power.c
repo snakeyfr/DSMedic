@@ -292,6 +292,6 @@ void dm_power_check(const dm_battery *b, const dm_batt_health *h, const dm_hwinf
         sec_info(s, "%s", tried ? "No runtime result yet" : "No runtime test yet");
         if (tried)
             sec_note(s, "Last test: %s.", h->basis);
-        sec_note(s, "Run Battery & Power > Battery runtime test from a full charge to estimate its capacity.");
+        sec_note(s, "Run All Tests > Power > Battery runtime test from a full charge to estimate its capacity.");
     }
 }

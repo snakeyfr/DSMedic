@@ -191,14 +191,14 @@ bool dm_narc_find(const uint8_t *d, uint32_t size, const char *name, uint32_t *o
         return false;
     uint32_t fat_size = dm_rd32le(fat + 4);
     uint32_t nfiles = dm_rd16le(fat + 8);
-    if (fat_size < 12 + nfiles * 8 || hs + fat_size + 8 > size)
+    if (fat_size < 12 + nfiles * 8 || fat_size > size || hs + fat_size + 8 > size)
         return false;
     // BTNF: file name table
     const uint8_t *fnt = fat + fat_size;
     if (memcmp(fnt, "BTNF", 4) != 0)
         return false;
     uint32_t fnt_size = dm_rd32le(fnt + 4);
-    if (fnt_size < 16 || (uint32_t)(fnt - d) + fnt_size + 8 > size)
+    if (fnt_size < 16 || fnt_size > size || (uint32_t)(fnt - d) + fnt_size + 8 > size)
         return false;
     const uint8_t *img = fnt + fnt_size;
     if (memcmp(img, "GMIF", 4) != 0)
@@ -228,7 +228,7 @@ bool dm_narc_find(const uint8_t *d, uint32_t size, const char *name, uint32_t *o
             if (id >= nfiles)
                 return false;
             uint32_t a = dm_rd32le(fat + 12 + id * 8), b = dm_rd32le(fat + 16 + id * 8);
-            if (b < a || data0 + b > size)
+            if (b < a || b > size - data0)
                 return false;
             *off = data0 + a;
             *len = b - a;

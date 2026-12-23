@@ -228,8 +228,7 @@ bool dm_fat_lookup(dm_fat *v, const char *path, dm_fat_dirent *out)
             return false;
         dm_fat_dirent e;
         bool found = false;
-        int r;
-        while ((r = dm_fat_readdir(&d, &e)) == 1)
+        while (dm_fat_readdir(&d, &e) == 1)
         {
             if (name_eq(e.name, p, len) || name_eq(e.short_name, p, len))
             {
@@ -240,9 +239,7 @@ bool dm_fat_lookup(dm_fat *v, const char *path, dm_fat_dirent *out)
         if (!found)
             return false;
         *out = e;
-        dir = e.cluster;
-        if ((e.attr & DM_ATTR_DIR) && dir == 0)
-            dir = 0; // ".." to root
+        dir = e.cluster; // 0 is the root folder, also for its ".."
         p = end;
     }
     return true;

@@ -93,13 +93,13 @@ static void runtime_draw(uint32_t secs, const dm_battery *b, const uint8_t *char
     ui_textf(SCR_BOT, &font_small, 80, 37, b->charging ? C_WARN : C_DIM, "%s",
              b->charging ? "Charger connected!" : "Charger not connected");
     ui_textf(SCR_BOT, &font_small, 16, 56, C_TEXT, "Samples saved: %d (next in %lu s)", samples, (unsigned long)next_in);
-    ui_text(SCR_BOT, &font_small, 16, 72, C_DIM, "Leave the console open and running until");
-    ui_text(SCR_BOT, &font_small, 16, 83, C_DIM, "it turns off by itself, then start");
-    ui_text(SCR_BOT, &font_small, 16, 94, C_DIM, "DS Medic again to see the result.");
+    draw_wrapped(SCR_BOT, 16, 68, 38, 4, C_DIM,
+                 "Leave the console open and running until it turns off. Then start DS Medic again: it shows the "
+                 "result.");
     if (b->charging)
-        ui_text(SCR_BOT, &font_small, 16, 112, C_WARN, "Unplug the charger: time on the charger does not count.");
+        draw_wrapped(SCR_BOT, 16, 113, 38, 2, C_WARN, "Unplug the charger: time on the charger does not count.");
     else if (b->bars <= 1 && !b->ds_style)
-        ui_text(SCR_BOT, &font_small, 16, 112, C_WARN, "Battery low: almost done.");
+        draw_wrapped(SCR_BOT, 16, 113, 38, 2, C_WARN, "Battery low: almost done.");
     bot_button(150, 136, 98, 30, "Hold B: stop", hold > 0);
     if (hold > 0)
         ui_bar(SCR_BOT, 150, 168, 98, 4, hold * 100 / 120, C_ACC, C_PANEL2);

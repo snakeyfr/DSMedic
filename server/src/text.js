@@ -1,12 +1,16 @@
 // DS Medic server - texts for the small screens of a DS, and version numbers.
 // SPDX-License-Identifier: MIT
 
-const LIKE = { '‘': "'", '’': "'", '‚': "'", '“': '"', '”': '"', '„': '"', '–': '-', '—': '-', '•': '-', '→': '->', '×': 'x', 'ß': 'ss' };
+const LIKE = {
+  '‘': "'", '’': "'", '‚': "'", '“': '"', '”': '"', '„': '"', '«': '"', '»': '"', '–': '-', '—': '-', '•': '-', '→': '->', '×': 'x',
+  'ß': 'ss', 'æ': 'ae', 'Æ': 'AE', 'œ': 'oe', 'Œ': 'OE', 'ø': 'o', 'Ø': 'O', 'ł': 'l', 'Ł': 'L',
+};
+const ODD = new RegExp(`[${Object.keys(LIKE).join('')}]`, 'g');
 
 // The same words in the characters that a DS can show, plain ASCII. An é
 // becomes an e, and what has no such form is left out.
 export const plain = (text) =>
-  String(text).replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/[‘-„–—•→×ß]/g, (c) => LIKE[c] ?? c).normalize('NFKD')
+  String(text).replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(ODD, (c) => LIKE[c]).normalize('NFKD')
     .replace(/[^\x20-\x7e\n]/g, '').replace(/ {2,}/g, ' ').replace(/ *\n */g, '\n').trim();
 
 // Not longer than most: cut between two words.

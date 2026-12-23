@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "textlist.h"
 #include "tools.h"
 
 // ---------------------------------------------------------------------------
@@ -56,26 +57,6 @@ int dm_version_cmp(const char *a, const char *b)
 
 // ---------------------------------------------------------------------------
 // update.txt
-
-static char *trim(char *s)
-{
-    while (*s == ' ' || *s == '\t')
-        s++;
-    size_t n = strlen(s);
-    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r'))
-        s[--n] = 0;
-    return s;
-}
-
-// Copies text that is shown on the console: printable ASCII only.
-static void copy_shown(char *dst, size_t cap, const char *v)
-{
-    size_t n = 0;
-    for (; *v && n + 1 < cap; v++)
-        if ((unsigned char)*v >= 0x20 && (unsigned char)*v < 0x7F)
-            dst[n++] = *v;
-    dst[n] = 0;
-}
 
 typedef struct
 {
@@ -156,39 +137,22 @@ bool dm_update_parse(dm_update *u, const char *text, size_t len)
     file_draft d;
     memset(&d, 0, sizeof(d));
     bool head = false, bad_version = false;
-    size_t pos = 0;
-    char line[256];
-    while (pos < len)
+    dm_textlist l;
+    dm_textlist_open(&l, text, len);
+    while (dm_textlist_next(&l))
     {
-        size_t e = pos;
-        while (e < len && text[e] != '\n')
-            e++;
-        size_t n = e - pos;
-        if (n >= sizeof(line))
-            n = sizeof(line) - 1;
-        memcpy(line, text + pos, n);
-        line[n] = 0;
-        pos = e + 1;
-        char *l = trim(line);
-        if (!*l || *l == ';' || *l == '#')
-            continue;
-        if (*l == '[')
+        const char *k = l.key, *v = l.value;
+        if (!v) // a new block
         {
             file_end(u, &d);
-            head = !strcmp(l, "[update]");
-            if (!strcmp(l, "[file]"))
+            head = !strcmp(k, "update");
+            if (!strcmp(k, "file"))
             {
                 memset(&d, 0, sizeof(d));
                 d.open = true;
             }
-            continue;
         }
-        char *eq = strchr(l, '=');
-        if (!eq)
-            continue;
-        *eq = 0;
-        char *k = trim(l), *v = trim(eq + 1);
-        if (d.open)
+        else if (d.open)
             file_key(&d, k, v);
         else if (head && !strcmp(k, "version"))
         {
@@ -198,11 +162,11 @@ bool dm_update_parse(dm_update *u, const char *text, size_t len)
                 bad_version = true;
         }
         else if (head && !strcmp(k, "date"))
-            copy_shown(u->date, sizeof(u->date), v);
+            dm_textlist_line(u->date, sizeof(u->date), v);
         else if (head && !strcmp(k, "test"))
             u->test = !strcmp(v, "yes");
         else if (head && !strcmp(k, "notes") && *v && u->nnotes < DM_UPDATE_NOTES)
-            copy_shown(u->notes[u->nnotes++], sizeof(u->notes[0]), v);
+            dm_textlist_line(u->notes[u->nnotes++], sizeof(u->notes[0]), v);
     }
     file_end(u, &d);
     if (!u->version[0])

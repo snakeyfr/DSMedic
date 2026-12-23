@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 #include "monocypher-ed25519.h"
+#include "textlist.h"
 
 static const struct
 {
@@ -95,75 +96,31 @@ size_t dm_hello(char *out, size_t len, const char *edition, const uint8_t token[
 // ---------------------------------------------------------------------------
 // what the server answers
 
-static char *trim(char *s)
-{
-    while (*s == ' ' || *s == '\t')
-        s++;
-    size_t n = strlen(s);
-    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r'))
-        s[--n] = 0;
-    return s;
-}
-
-// Adds one line of a text: after a space, unless a line break came before it.
-// "\n" in it is a line break. Only what the DS's font can show is taken.
-static void add_text(char *dst, size_t cap, const char *v)
-{
-    size_t w = strlen(dst);
-    if (w && dst[w - 1] != '\n' && w + 1 < cap)
-        dst[w++] = ' ';
-    for (; *v && w + 1 < cap; v++)
-    {
-        if (v[0] == '\\' && v[1] == 'n')
-        {
-            dst[w++] = '\n';
-            v++;
-        }
-        else if ((unsigned char)*v >= 0x20 && (unsigned char)*v < 0x7F)
-            dst[w++] = *v;
-    }
-    dst[w] = 0;
-}
-
 bool dm_unlock_parse(dm_unlock *u, const char *text, size_t len)
 {
     memset(u, 0, sizeof(*u));
     enum { NOWHERE, UNLOCKED, MESSAGE } in = NOWHERE;
-    bool found = false;
-    char line[256];
-    for (size_t pos = 0; pos < len;)
+    bool found = false, full = false;
+    dm_textlist l;
+    dm_textlist_open(&l, text, len);
+    while (dm_textlist_next(&l))
     {
-        const char *nl = memchr(text + pos, '\n', len - pos);
-        size_t n = nl ? (size_t)(nl - text) - pos : len - pos;
-        size_t k = DM_MIN(n, sizeof(line) - 1);
-        memcpy(line, text + pos, k);
-        line[k] = 0;
-        pos += n + 1;
-        char *l = trim(line);
-        if (*l == '[')
+        const char *key = l.key, *v = l.value;
+        if (!v) // a new block
         {
-            in = !strcmp(l, "[unlocked]") ? UNLOCKED : !strcmp(l, "[message]") ? MESSAGE : NOWHERE;
+            in = !strcmp(key, "unlocked") ? UNLOCKED : !strcmp(key, "message") ? MESSAGE : NOWHERE;
             found |= in == UNLOCKED;
-            continue;
         }
-        char *eq = strchr(l, '=');
-        if (!eq)
-            continue;
-        *eq = 0;
-        char *key = trim(l), *v = trim(eq + 1);
-        if (in == UNLOCKED && !strcmp(key, "tester"))
+        else if (in == UNLOCKED && !strcmp(key, "tester"))
             u->tester = !strcmp(v, "yes");
         else if (in == UNLOCKED && !strcmp(key, "feature"))
             u->features |= feature_bit(v, strlen(v));
         else if (in == MESSAGE && !strcmp(key, "id"))
             u->msg_id = (uint32_t)strtoul(v, NULL, 10);
         else if (in == MESSAGE && !strcmp(key, "title"))
-        {
-            u->msg_title[0] = 0;
-            add_text(u->msg_title, sizeof(u->msg_title), v);
-        }
+            dm_textlist_line(u->msg_title, sizeof(u->msg_title), v);
         else if (in == MESSAGE && !strcmp(key, "text"))
-            add_text(u->msg, sizeof(u->msg), v);
+            dm_textlist_add(u->msg, sizeof(u->msg), v, &full);
     }
     if (!found)
         memset(u, 0, sizeof(*u));

@@ -59,7 +59,7 @@ static void test_fixes_parse(void)
     CHECK_STR(f->section, "*");
     CHECK_EQ(f->status_mask, (1 << ST_WARN) | (1 << ST_FAIL));
     CHECK_STR(f->contains, "");
-    CHECK_STR(f->text, "Tab here, ?,   ctrl");
+    CHECK_STR(f->text, "Tab here, ?,  ctrl");
 
     // a second list adds to the first; the first list's date stays
     const char *more = "[fixes]\nupdated = 1999\n[fix]\ntitle = B\ntext = b\n";

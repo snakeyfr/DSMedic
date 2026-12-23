@@ -100,6 +100,7 @@ export async function addFromGitHub(store, now) {
 // ---- changing one ------------------------------------------------------------------------------
 
 export function setNotes(store, version, text) {
+  if (!pushedVersion(store, version)) refuse(`There is no version ${version} here.`); // it may be deleted already
   const notes = noteLines(text);
   if (!notes.length) refuse('Write at least one line about what is new.');
   if (notes.length > NOTES) refuse(`That is ${notes.length} lines. DS Medic shows ${NOTES}.`);
@@ -133,7 +134,8 @@ export function giveTo(store, version, to, now) {
 
 export function removeVersion(store, version) {
   const u = pushedVersion(store, version);
-  if (u && u.who !== 'nobody') refuse('Take it back first: consoles are offered it.');
+  if (!u) refuse(`There is no version ${version} here.`);
+  if (u.who !== 'nobody') refuse('Take it back first: consoles are offered it.');
   store.sql.exec('DELETE FROM versions WHERE version = ?', version);
   store.clearOut();
 }

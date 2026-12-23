@@ -93,13 +93,15 @@ test('private things are taken out of every text', () => {
     'mac 00-1a-2b-3c-4d-5e': 'mac (hidden)',
     'gateway 192.168.1.254 answered': 'gateway (hidden) answered',
     'dns 8.8.8.8, 1.1.1.1': 'dns (hidden), (hidden)',
+    'Connecting...192.168.1.50...': 'Connecting...(hidden)...',
     'v6 fe80::21a:2bff:fe3c:4d5e up': 'v6 (hidden) up',
     'mail me@example.com now': 'mail (hidden) now',
     'CID 150100303032474130 ok': 'CID (hidden) ok',
   };
   for (const [a, b] of Object.entries(hide)) assert.equal(scrub(a), b);
   const keep = ['Date/time valid: 2026-12-20 10:00:01', '203.9 MB free (1631 blocks)', 'DS Medic 1.3.0', 'HWINFO_S: region USA, launcher 484E4145',
-    'Copy A: valid, count 20, CRC 6F32', 'VRAM B (128 KB): 128.0 KB OK (5 tests, 0 ms)', 'Seen 10:00:01 and 11:22:33'];
+    'Copy A: valid, count 20, CRC 6F32', 'VRAM B (128 KB): 128.0 KB OK (5 tests, 0 ms)', 'Seen 10:00:01 and 11:22:33',
+    'build 1.192.168.1.50 or 192.168.1.50.1'];
   for (const s of keep) assert.equal(scrub(s), s);
 });
 

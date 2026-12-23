@@ -59,6 +59,19 @@ static bool data_blank(const uint8_t *d, uint32_t n)
     return z || ff;
 }
 
+// Looks for a free entry in one sector of a folder: 1 = found, 0 = go on, -1 = there is none. Behind the end of a
+// folder all has to be empty: when an entry takes the place of the end mark, what comes after it is in the folder too.
+static int free_entry(const uint8_t sec[512], uint32_t *off)
+{
+    for (uint32_t o = 0; o < 512; o += 32)
+        if (sec[o] == 0x00 || sec[o] == 0xE5)
+        {
+            *off = o;
+            return sec[o] == 0x00 && o + 32 < 512 && sec[o + 32] ? -1 : 1;
+        }
+    return 0;
+}
+
 // Loads the twin; returns its data padded to whole clusters (caller frees).
 static uint8_t *load_twin(dm_fat *v, const char *twin, dm_fat_dirent *te, uint32_t *ncl, char *why, size_t wl)
 {
@@ -203,11 +216,11 @@ bool dm_fix_plan_twin(dm_fat *v, dm_changeset *cs, const char *path, const char 
         }
         // Directory slot: the empty entry, or a free one (scan the raw entries)
         uint32_t slot_lba = 0, slot_off = 0;
-        bool found = false;
+        int found = 0;
         uint8_t sec[512];
         if (empty_entry)
         {
-            found = true;
+            found = 1;
             slot_lba = fe.ent_lba;
             slot_off = fe.ent_off;
             const uint8_t *ep = dm_cs_sector(cs, slot_lba);
@@ -219,15 +232,10 @@ bool dm_fix_plan_twin(dm_fat *v, dm_changeset *cs, const char *path, const char 
         {
             for (uint32_t s = 0; s < v->root_sectors && !found; s++)
             {
-                if (!dm_bd_read(v->bd, v->root_lba + s, 1, sec))
+                slot_lba = v->root_lba + s;
+                if (!dm_bd_read(v->bd, slot_lba, 1, sec))
                     goto rd_err;
-                for (uint32_t o = 0; o < 512 && !found; o += 32)
-                    if (sec[o] == 0x00 || sec[o] == 0xE5)
-                    {
-                        found = true;
-                        slot_lba = v->root_lba + s;
-                        slot_off = o;
-                    }
+                found = free_entry(sec, &slot_off);
             }
         }
         else
@@ -237,16 +245,10 @@ bool dm_fix_plan_twin(dm_fat *v, dm_changeset *cs, const char *path, const char 
             {
                 for (uint32_t s = 0; s < v->sec_per_clus && !found; s++)
                 {
-                    uint32_t lba = dm_fat_clus_lba(v, c) + s;
-                    if (!dm_bd_read(v->bd, lba, 1, sec))
+                    slot_lba = dm_fat_clus_lba(v, c) + s;
+                    if (!dm_bd_read(v->bd, slot_lba, 1, sec))
                         goto rd_err;
-                    for (uint32_t o = 0; o < 512 && !found; o += 32)
-                        if (sec[o] == 0x00 || sec[o] == 0xE5)
-                        {
-                            found = true;
-                            slot_lba = lba;
-                            slot_off = o;
-                        }
+                    found = free_entry(sec, &slot_off);
                 }
                 uint32_t n = dm_fat_next(v, c, 0);
                 if (dm_fat_is_eoc(n))
@@ -254,7 +256,7 @@ bool dm_fix_plan_twin(dm_fat *v, dm_changeset *cs, const char *path, const char 
                 c = n;
             }
         }
-        if (!found)
+        if (found <= 0)
         {
             WHY("The folder %s has no free entry.", dir[0] ? dir : "/");
             goto out;

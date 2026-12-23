@@ -50,50 +50,68 @@ static bool is_hex(char c)
     return isxdigit((unsigned char)c) != 0;
 }
 
-#define SCRUB_MAX 512
-
-// Marks [a, b) as hidden unless protected.
-static void mark(bool *hide, const bool *prot, size_t a, size_t b)
+static bool is_digit(char c)
 {
-    for (size_t i = a; i < b; i++)
-        if (prot[i])
-            return;
-    for (size_t i = a; i < b; i++)
-        hide[i] = true;
+    return isdigit((unsigned char)c) != 0;
 }
+
+#define SCRUB_MAX 512
+#define HIDDEN '\x01' // stands for each hidden character while dm_scrub() works
+
+// A match_...() function returns how many characters from i on are private.
+// Whatever stands next to them does not matter: rather too much than too little.
 
 static size_t match_mac(const char *t, size_t i, size_t n)
 {
-    // xx:xx:xx:xx:xx:xx or xx-xx-...
-    if (i > 0 && (is_alnum(t[i - 1]) || t[i - 1] == ':' || t[i - 1] == '-'))
-        return 0;
-    if (i + 17 > n)
-        return 0;
-    char sep = t[i + 2];
+    // xx:xx:xx:xx:xx:xx or xx-xx-..., or a longer row of them
+    char sep = i + 2 < n ? t[i + 2] : 0;
     if (sep != ':' && sep != '-')
         return 0;
-    for (int g = 0; g < 6; g++)
+    size_t p = i, end = i;
+    int pairs = 0;
+    while (p + 2 <= n && is_hex(t[p]) && is_hex(t[p + 1]))
     {
-        size_t p = i + (size_t)g * 3;
-        if (!is_hex(t[p]) || !is_hex(t[p + 1]))
-            return 0;
-        if (g < 5 && t[p + 2] != sep)
-            return 0;
+        pairs++;
+        end = p + 2;
+        if (end >= n || t[end] != sep)
+            break;
+        p = end + 1;
     }
-    if (i + 17 < n && (is_alnum(t[i + 17]) || t[i + 17] == sep))
-        return 0;
-    return 17;
+    return pairs < 6 ? 0 : end - i;
+}
+
+static size_t match_hexrun(const char *t, size_t i, size_t n)
+{
+    size_t p = i;
+    while (p < n && is_hex(t[p]))
+        p++;
+    return p - i < 12 ? 0 : p - i;
+}
+
+static size_t match_serial(const char *t, size_t i, size_t n)
+{
+    // a capital letter and at least 8 digits: DSi / 3DS serial numbers. The letters before it belong to them too.
+    size_t p = i;
+    while (p < n && p - i < 3 && t[p] >= 'A' && t[p] <= 'Z')
+        p++;
+    size_t letters = p - i;
+    while (p < n && is_digit(t[p]))
+        p++;
+    return letters && p - i - letters >= 8 ? p - i : 0;
 }
 
 static size_t match_ipv4(const char *t, size_t i, size_t n)
 {
-    if (i > 0 && (isdigit((unsigned char)t[i - 1]) || t[i - 1] == '.' || isalpha((unsigned char)t[i - 1])))
+    // "v2.3.0.108" is a version, and more than four numbers with dots between them are no address either
+    if (i > 0 && (is_digit(t[i - 1]) || (dm_lower(t[i - 1]) == 'v' && (i == 1 || !is_alnum(t[i - 2])))))
+        return 0;
+    if (i > 1 && t[i - 1] == '.' && is_digit(t[i - 2]))
         return 0;
     size_t p = i;
     for (int g = 0; g < 4; g++)
     {
         int d = 0;
-        while (p < n && isdigit((unsigned char)t[p]) && d < 4)
+        while (p < n && is_digit(t[p]) && d < 4)
             p++, d++;
         if (d == 0 || d > 3)
             return 0;
@@ -104,41 +122,18 @@ static size_t match_ipv4(const char *t, size_t i, size_t n)
             p++;
         }
     }
-    if (p < n && (is_alnum(t[p]) || (t[p] == '.' && p + 1 < n && isdigit((unsigned char)t[p + 1]))))
+    if (p < n && t[p] == '.' && p + 1 < n && is_digit(t[p + 1]))
         return 0;
     return p - i;
 }
 
-static size_t match_hexrun(const char *t, size_t i, size_t n)
+// Hides [a, b), unless a part of it has to stay.
+static void hide(char *t, const bool *keep, size_t a, size_t b)
 {
-    if (i > 0 && is_alnum(t[i - 1]))
-        return 0;
-    size_t p = i;
-    while (p < n && is_hex(t[p]))
-        p++;
-    if (p - i < 12 || (p < n && is_alnum(t[p])))
-        return 0;
-    return p - i;
-}
-
-static size_t match_serial(const char *t, size_t i, size_t n)
-{
-    // 1-3 capital letters and 8-11 digits: DSi / 3DS serial numbers
-    if (i > 0 && is_alnum(t[i - 1]))
-        return 0;
-    size_t p = i;
-    while (p < n && p - i < 3 && t[p] >= 'A' && t[p] <= 'Z')
-        p++;
-    size_t letters = p - i;
-    if (letters == 0)
-        return 0;
-    size_t d0 = p;
-    while (p < n && isdigit((unsigned char)t[p]))
-        p++;
-    size_t digits = p - d0;
-    if (digits < 8 || digits > 11 || (p < n && is_alnum(t[p])))
-        return 0;
-    return p - i;
+    for (size_t i = a; i < b; i++)
+        if (keep[i])
+            return;
+    memset(t + a, HIDDEN, b - a);
 }
 
 void dm_scrub(const dm_secrets *k, const char *in, char *out, size_t outlen)
@@ -148,55 +143,52 @@ void dm_scrub(const dm_secrets *k, const char *in, char *out, size_t outlen)
     out[0] = '\0';
     if (!in)
         return;
-    size_t n = strlen(in);
-    if (n > SCRUB_MAX - 1)
-        n = SCRUB_MAX - 1;
-    bool hide[SCRUB_MAX], prot[SCRUB_MAX];
-    memset(hide, 0, n);
-    memset(prot, 0, n);
+    char t[SCRUB_MAX];
+    bool keep[SCRUB_MAX] = { false };
+    dm_strlcpy(t, in, sizeof(t));
+    const size_t n = strlen(t);
     // the app's own name is never private, even if a nickname matches it
     static const char app[] = "DS Medic";
-    for (size_t i = 0; i + sizeof(app) - 1 <= n; i++)
-        if (!strncmp(in + i, app, sizeof(app) - 1))
-            for (size_t j = 0; j < sizeof(app) - 1; j++)
-                prot[i + j] = true;
-    if (k)
-    {
-        for (int s = 0; s < k->n; s++)
+    for (const char *p = t; (p = strstr(p, app)) != NULL; p++)
+        memset(keep + (p - t), true, sizeof(app) - 1);
+
+    // Whatever looks like an address, an ID or a serial number. Each kind has a round of its own, because
+    // what stood next to a longer number can be an address once that number is hidden.
+    static size_t (*const k_match[])(const char *t, size_t i, size_t n) = { match_mac, match_hexrun, match_serial,
+                                                                             match_ipv4 };
+    for (size_t kind = 0; kind < sizeof(k_match) / sizeof(k_match[0]); kind++)
+        for (size_t i = 0; i < n; i++)
         {
-            size_t sl = strlen(k->s[s]);
-            for (size_t i = 0; i + sl <= n; i++)
-            {
-                if (strncasecmp(in + i, k->s[s], sl) != 0)
-                    continue;
-                // whole words only (a secret's own edges may be punctuation)
-                bool left = i == 0 || !is_alnum(in[i - 1]) || !is_alnum(k->s[s][0]);
-                bool right = i + sl == n || !is_alnum(in[i + sl]) || !is_alnum(k->s[s][sl - 1]);
-                if (left && right)
-                    mark(hide, prot, i, i + sl);
-            }
+            size_t m = k_match[kind](t, i, n);
+            if (m)
+                hide(t, keep, i, i + m);
+        }
+
+    // The names and numbers of this console, as whole words only (a name's own edges may be punctuation).
+    for (int s = 0; k && s < k->n; s++)
+    {
+        const char *name = k->s[s];
+        size_t len = strlen(name);
+        for (size_t i = 0; i + len <= n; i++)
+        {
+            if (strncasecmp(t + i, name, len) != 0)
+                continue;
+            bool left = i == 0 || !is_alnum(t[i - 1]) || !is_alnum(name[0]);
+            bool right = i + len == n || !is_alnum(t[i + len]) || !is_alnum(name[len - 1]);
+            if (left && right)
+                hide(t, keep, i, i + len);
         }
     }
-    for (size_t i = 0; i < n; i++)
-    {
-        size_t m;
-        if ((m = match_mac(in, i, n)) || (m = match_ipv4(in, i, n)) || (m = match_hexrun(in, i, n)) ||
-            (m = match_serial(in, i, n)))
-            mark(hide, prot, i, i + m);
-    }
+
     size_t o = 0;
-    for (size_t i = 0; i < n && o + 1 < outlen;)
+    for (size_t i = 0; i < n && o + 1 < outlen; i++)
     {
-        if (hide[i])
-        {
-            static const char h[] = "(hidden)";
-            for (size_t j = 0; j < sizeof(h) - 1 && o + 1 < outlen; j++)
-                out[o++] = h[j];
-            while (i < n && hide[i])
-                i++;
-            continue;
-        }
-        out[o++] = in[i++];
+        if (t[i] != HIDDEN)
+            out[o++] = t[i];
+        else if (i == 0 || t[i - 1] != HIDDEN)
+            o += dm_strlcpy(out + o, "(hidden)", outlen - o);
+        if (o >= outlen)
+            o = outlen - 1;
     }
     out[o] = '\0';
 }

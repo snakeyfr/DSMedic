@@ -198,7 +198,7 @@ test('a console only hears of files that are here', async () => {
     assert.match(page, new RegExp(`${toolFile(gone).replaceAll('.', '\\.')} could not be fetched`));
     assert.match(page, new RegExp(`9\\.1\\.0/${FILES[1].replace('.', '\\.')} could not be fetched`));
     assert.ok(!page.includes(`9.1.0/${FILES[0]} could not`));
-    const everyone = (text) => /<h3>Everyone gets<\/h3><p class="big">([^<]*)<\/p>\s*<p class="quiet">([^<]*)<\/p>/.exec(text).slice(1);
+    const everyone = (text) => /<h2>Everyone gets<\/h2><p class="big">([^<]*)<\/p>\s*<p class="quiet">([^<]*)<\/p>/.exec(text).slice(1);
     assert.equal(everyone(updatesNow)[0], '9.0.0');
     assert.match(everyone(updatesNow)[1], /9\.1\.0 is out, but the server does not have its files yet\./);
     // and then all is well

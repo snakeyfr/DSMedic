@@ -91,8 +91,8 @@ def _(c):
     c.shot_text("ask", r"There are 3 photos \(58\.5 KB\) in the DSi's internal memory")
     c.shot_text("saved", r"3 photos are in DSMedic/Photos on the card, and checked\.\s+The photos on the DSi stay")
     c.shot_text("again", r"3 were there already")
-    c.card_text("DSMedic/repair_log.txt", r"PASS  Photos: 3 saved to DSMedic/Photos, 0 there already, 0 damaged, of 3$", count=1)
-    c.card_text("DSMedic/repair_log.txt", r"PASS  Photos: 0 saved to DSMedic/Photos, 3 there already, 0 damaged, of 3$", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"PASS  Photos: 3 saved to DSMedic/Photos, 0 there already, 0 damaged, 0 unreadable, of 3$", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"PASS  Photos: 0 saved to DSMedic/Photos, 3 there already, 0 damaged, 0 unreadable, of 3$", count=1)
     for n in ["tools", "ask", "saved", "again"]:
         c.screen(n)
 
@@ -141,7 +141,37 @@ def _(c):
     c.ok(card_bytes(c, "DSMedic/Photos/100NIN02/HNI_0001.JPG") == photo("HNI_0001.JPG")[1][:size], "the readable part")
     c.ok(card_bytes(c, "DSMedic/Photos/100NIN02/HNI_0003.JPG") == photo("HNI_0003.JPG")[1], "the whole copy is kept")
     c.shot_text("saved", r"2 photos are in DSMedic/Photos on the card, and checked\. 1 was there already\.")
-    c.shot_text("saved", r"2 photos are damaged on the DSi\. DS Medic saved the part that can still be read")
+    c.shot_text("saved", r"1 photo is damaged on the DSi\. DS Medic saved the part that can still be read\.\s+"
+                r"1 photo cannot be read any more\.")
+    c.card_text("DSMedic/repair_log.txt", r"WARN  Photos: 1 saved to DSMedic/Photos, 1 there already, 1 damaged, 1 unreadable, of 3$")
+
+
+def all_photos_gone(ctx):
+    """The entries of all three photos lead nowhere."""
+    with open(ctx["nand"], "r+b") as f:
+        f.seek(PHOTO_PART)
+        part = f.read(16 << 20)
+        for name in (b"HNI_0001JPG", b"HNI_0002JPG", b"HNI_0003JPG"):
+            f.seek(PHOTO_PART + part.index(name) + 26)
+            f.write(b"\xF0\xFF")
+
+
+@scenario("twl_photos_gone", "twl", "dsi", card_twl, writable=True, prep=all_photos_gone,
+          desc="Save your photos when nothing can be read of any of them: it says so, and leaves no empty files")
+def _(s):
+    photo_tool(s).until("ask Save your photos").press("A")
+    s.until("msg No photo saved", 60000).shot("gone").press("A")
+    s.repair_tools_leave().until("repair list").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.image_unchanged("nand")
+    d = os.path.join(c.r.card, "DSMedic", "Photos", "100NIN02")
+    c.ok(not os.path.isdir(d) or not os.listdir(d), "no files")
+    c.shot_text("gone", r"3 photos cannot be read any more\.\s+The photos on the DSi stay as they were\.")
 
 
 def no_photos(ctx):

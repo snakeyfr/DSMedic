@@ -19,6 +19,9 @@
 //                          a trailing * matches a prefix); fails the run
 //                          with exit code 4 after the frame limit
 //   limit N                frame limit for the following until commands
+//   random N SEED          N times something that somebody might do: a button,
+//                          a tap, a stroke, the lid, the charger. The same
+//                          SEED does the same again. It never leaves DS Medic
 //   quit                   save the results and exit
 // SPDX-License-Identifier: MIT
 #include "sim.h"
@@ -163,11 +166,82 @@ static uint32_t parse_keys(const char *s)
     return k;
 }
 
+// "random N SEED": what is left of it.
+static struct
+{
+    int left;
+    uint32_t seed;
+} g_random;
+
+static int any(int n)
+{
+    g_random.seed = g_random.seed * 1664525u + 1013904223u;
+    return (int)((g_random.seed >> 8) % (uint32_t)n);
+}
+
+static void random_action(void)
+{
+    static const uint32_t k_keys[] = {
+        K_A,  K_A,    K_A,    K_A,    K_A,     K_A,     K_B,    K_B,  K_B,     K_X,
+        K_Y,  K_L,    K_R,    K_L | K_R | K_A, K_START, K_SELECT, K_UP, K_UP,  K_DOWN,
+        K_DOWN, K_DOWN, K_LEFT, K_RIGHT, K_RIGHT,
+    };
+    g_random.left--;
+    g_snap_mark = g_snap_count;
+    int what = any(100);
+    if (strcmp(last_screen(), "ask Exit") == 0)
+    {
+        S.act = ACT_KEYS;
+        S.keys = K_B;
+        S.left = 2;
+    }
+    else if (what < 62)
+    {
+        S.act = ACT_KEYS;
+        S.keys = k_keys[any(DM_ARRAY_LEN(k_keys))];
+        S.left = any(12) ? 2 : 2 + any(60);
+    }
+    else if (what < 84)
+    {
+        S.act = ACT_TOUCH;
+        S.x0 = any(SCR_W);
+        S.y0 = any(SCR_H);
+        S.left = 2 + any(4);
+        S.frame = 0;
+    }
+    else if (what < 88)
+    {
+        S.act = ACT_DRAG;
+        S.x0 = any(SCR_W);
+        S.y0 = any(SCR_H);
+        S.x1 = any(SCR_W);
+        S.y1 = any(SCR_H);
+        S.total = S.left = 5 + any(40);
+        S.frame = 0;
+    }
+    else
+    {
+        S.act = ACT_WAIT;
+        S.left = any(6) ? 1 + any(40) : 1 + any(1500);
+        if (what == 97)
+            g_lid_closed = !g_lid_closed;
+        else if (what == 98)
+            sim_charger = !sim_charger;
+        else if (what == 99)
+            sim_mic_level = any(9000);
+    }
+}
+
 // Runs instantaneous commands until one that produces input or waits.
 static void next_action(void)
 {
-    while (g_pc < g_nlines)
+    while (g_random.left > 0 || g_pc < g_nlines)
     {
+        if (g_random.left > 0)
+        {
+            random_action();
+            return;
+        }
         sline *l = &g_lines[g_pc++];
         int n1 = l->n > 0 ? atoi(l->a[0]) : 0;
         if (strcmp(l->cmd, "wait") == 0)
@@ -193,6 +267,12 @@ static void next_action(void)
                 if (until_match(g_snaplog[i % SNAPLOG]))
                     g_until_hit = true;
             return;
+        }
+        if (strcmp(l->cmd, "random") == 0)
+        {
+            g_random.left = n1;
+            g_random.seed = l->n > 1 ? (uint32_t)atoi(l->a[1]) : 1;
+            continue;
         }
         if (strcmp(l->cmd, "limit") == 0)
         {

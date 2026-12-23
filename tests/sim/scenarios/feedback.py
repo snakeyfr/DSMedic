@@ -9,9 +9,9 @@ import urllib.parse
 
 from cards import card_pico, card_twl
 from config import VERSION
-from harness import check, scenario
+from harness import SETTINGS_OFF, check, scenario
 from pictures import decode_qr
-from pretend_server import SETTINGS_SERVER, check_post, no_private, uploads
+from pretend_server import BUILTIN, SETTINGS_SERVER, check_post, no_private, uploads
 from steps import KB_DONE, kb_tap, kb_type
 
 
@@ -119,7 +119,7 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("review", r"This copy of DS Medic has no server built in")
-    c.shot_text("review", r"Names, networks and serial numbers in it are hidden")
+    c.shot_text("review", r"Names, networks and serial numbers are hidden")
     c.shot_text("review", r"Please add a test for the \(hidden\) wifi speed")
     c.shot_text("review", r"OldRouter", present=False)
     c.shot_text("review", r"Add test results", present=False)
@@ -147,6 +147,29 @@ def _(c):
                      "github.com/snakeyfr/DSMedic/issues/new"):
             c.ok(want in f, f"the copy holds {want!r}")
         no_private(c, f, "the copy")
+
+
+# The longest texts of the review: with something hidden, and each way to send it.
+for _name, _settings, _args, _text in [
+        ("builtin", SETTINGS_OFF, BUILTIN, r"A: send it encrypted to the DS Medic server over your saved Wi-Fi\. It is never shared "
+                                           r"or used against you\.\s+Y: a QR code opens it on your phone\."),
+        ("https", SETTINGS_OFF + "server=https://diag.example/\r\n", [], r"starts with https://, which the DS cannot use\. Use an "
+                                                                               r"http://\s+address\.\s+A QR code opens it\s+on your phone as a GitHub issue\.")]:
+    @scenario("pico_dslite_feedback_" + _name, "pico", "dslite", card_pico, basic=True, settings=_settings, args=_args,
+              desc="Send Feedback with a hidden word: the review's text fits " +
+                   {"builtin": "with DS Medic's own server", "https": "when the server address cannot be used"}[_name])
+    def _(s):
+        s.boot().menu("feedback").until("Send Feedback").press("A").until("How is DS Medic?").press("A").until("keyboard")
+        kb_type(s, "OldRouter is slow")
+        s.press("START").until("ask3 Send Feedback").shot("review").press("B")
+        s.until("keyboard").press("SELECT").until("How is DS Medic?").press("B").until("Send Feedback").press("B").until("DS Medic")
+        return s.exit()
+
+    @check
+    def _(c, text=_text):
+        c.exit_ok()
+        c.shot_text("review", r"Read it on the top screen first\. Names,\s+networks and serial numbers are hidden\.")
+        c.shot_text("review", text)
 
 
 @scenario("twl_feedback_server_down", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, args=["--server-fail"],

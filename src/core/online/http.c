@@ -167,6 +167,7 @@ static void head_ready(dm_http_in *h)
     {
         // "100 Continue" and the like: the real answer follows
         h->head_len = 0;
+        h->head[0] = 0;
         return;
     }
     h->head_done = true;

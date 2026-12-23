@@ -120,7 +120,7 @@ void dm_wifi_scan_report(const dm_scan *sc, dm_section *s, bool privacy)
         const dm_ap *a = &sc->ap[i];
         char mac[24];
         dm_fmt_mac(mac, sizeof(mac), a->bssid, privacy);
-        sec_bar(s, a->compatible ? ST_NONE : ST_NONE, dm_signal_percent(a, sc->dsi_mode), "%-16.16s c%-2u %-4s%s",
+        sec_bar(s, ST_NONE, dm_signal_percent(a, sc->dsi_mode), "%-16.16s c%-2u %-4s%s",
                 privacy ? "(hidden)" : (a->ssid[0] ? a->ssid : "(hidden)"), a->channel, dm_sec_name(a->security),
                 a->compatible ? "" : " x");
     }

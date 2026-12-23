@@ -22,7 +22,7 @@ export function scrub(s) {
   if (s.includes('@')) s = s.replace(/[^\s@"'<>()]+@[^\s@"'<>()]+\.[^\s@"'<>()]*[^\s@"'<>(),.;:!?]/g, HIDDEN);
   return s
     .replace(/(?<![0-9a-z])[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}(?![0-9a-z])/gi, HIDDEN)
-    .replace(/(?<![0-9.])\d{1,3}(?:\.\d{1,3}){3}(?![0-9.]*\d)/g, HIDDEN)
+    .replace(/(?<![0-9]|[0-9]\.)\d{1,3}(?:\.\d{1,3}){3}(?!\.?\d)/g, HIDDEN)
     .replace(/(?<![0-9a-z:])(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}(?![0-9a-z:])/gi, HIDDEN)
     .replace(/(?<![0-9a-z])[0-9a-f]{12,}(?![0-9a-z])/gi, HIDDEN);
 }

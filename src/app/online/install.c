@@ -366,7 +366,7 @@ inst_rc install_one(const dm_tool *t, const char *dir, const char *path, char *m
         if (exists)
             rename(bak, full);
         phrase(msg, ml, "The file read back wrong from the card, so it was taken out again%s. The card may be "
-                        "failing: run the SD card check",
+                        "failing: check it with All Tests",
                exists ? " and the old copy put back" : "");
         return INST_FAIL;
     }

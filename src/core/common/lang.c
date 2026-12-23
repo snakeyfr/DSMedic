@@ -46,9 +46,7 @@ const char *dm_lang_id(dm_lang l)
 
 const char *dm_lang_name(dm_lang l)
 {
-    static const char *const k_name[DM_LANG_COUNT] = { "English", "Fran\xE7"
-                                                                  "ais",
-                                                       "Deutsch", "Italiano", "Espa\xF1ol" };
+    static const char *const k_name[DM_LANG_COUNT] = { "English", "Fran\347ais", "Deutsch", "Italiano", "Espa\361ol" };
     return k_name[(unsigned)l < DM_LANG_COUNT ? l : DM_LANG_EN];
 }
 
