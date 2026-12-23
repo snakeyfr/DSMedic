@@ -168,7 +168,7 @@ test('pages are for people: over https, without scripts, and honest about the da
   assert.equal(ai.status, 200);
   assert.ok(ai.headers.get('Content-Security-Policy').startsWith("default-src 'none'"));
   const answer = await ai.text();
-  for (const words of ['Yes. Claude, an AI assistant,', 'The checks only read', 'only been tested on simulated consoles', '/issues">Open an issue', 'href="https://ds.example/ai"'])
+  for (const words of ['Yes. Claude, an AI assistant,', 'The checks only read', 'only been tested on simulated consoles', '<a href="/feedback">on this website</a>', 'href="https://ds.example/ai"'])
     assert.ok(answer.includes(words), words);
   const plain = await s.mf.dispatchFetch('http://ds.example/privacy', { redirect: 'manual' });
   assert.deepEqual([plain.status, plain.headers.get('Location')], [301, 'https://ds.example/privacy']);
@@ -287,7 +287,7 @@ test('everything the home page points to is there', async () => {
     else if (to.startsWith('/')) assert.equal((await s.get(to, { method: 'HEAD' })).status, to.startsWith('/get/') ? 302 : 200, to);
     else assert.match(to, /^https:\/\//);
   }
-  assert.match(page, /<h2 id="made">Made with the help of AI/);
+  assert.match(page, /<h2 id="made">How it is made<\/h2>\s*<ul class="news">\s*<li>Claude, an AI assistant, helped write the code, the tests, and the website\./);
   // the browser would refuse these, because of the page's own rules
   assert.ok(!/<script|<style|\sstyle=|\son\w+=/i.test(page));
   // a new look has a new address

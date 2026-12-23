@@ -12,7 +12,7 @@ const CSV = {
   reports: [['Report', 'id'], ['Received', (r) => time(r.at)], ['Console', 'model'], ['Serial number', 'serial'], ['DS Medic ID', 'device'], ['Motherboard', 'board'],
     ['System version', 'sysver'], ['Mode', 'mode'], ['Flashcart', 'flashcart'], ['DS Medic', 'version'], ['Edition', 'edition'], ['Health', 'score'],
     ['Failed', 'fails'], ['Warnings', 'warns'], ['Problems', (r) => JSON.parse(r.problems).map((p) => p.join(' ')).join('; ')]],
-  feedback: [['Feedback', 'id'], ['Received', (r) => time(r.at)], ['Kind', 'kind'], ['Stars', 'rating'], ['Text', 'text'], ['Console', 'model'], ['DS Medic', 'version']],
+  feedback: [['Feedback', 'id'], ['Received', (r) => time(r.at)], ['From', (r) => JSON.parse(r.body).from || 'console'], ['Kind', 'kind'], ['Stars', 'rating'], ['Text', 'text'], ['Console', 'model'], ['DS Medic', 'version']],
   testers: [['Serial number or DS Medic ID', 'who'], ['Name', 'name'], ['Gets', (t) => t.gets ?? 'everything'], ['Added', (t) => time(t.at)],
     ['Last online', (t) => time(t.seen)], ['DS Medic', 'version'], ['Edition', 'edition']],
 };

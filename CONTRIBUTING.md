@@ -4,8 +4,9 @@ Thank you for looking in. What helps the most is hearing how DS Medic does on yo
 
 ## Something is wrong, or you have an idea
 
-[Open an issue](https://github.com/snakeyfr/DSMedic/issues), or use **Send Feedback** in the app.
-Please say:
+[Open an issue](https://github.com/snakeyfr/DSMedic/issues/new/choose), use **Send Feedback** in
+the app, or write it on the [website](https://dsmedic.excellent-lavender.workers.dev/feedback), where
+you need no account. What people find on their own consoles gets fixed first. Please say:
 
 * which console you have, and how you start DS Medic: from TWiLight Menu++, Unlaunch or a flashcart
 * the version of DS Medic

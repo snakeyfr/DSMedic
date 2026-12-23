@@ -11,11 +11,11 @@ export const PUBLIC = { 'Cache-Control': 'public, max-age=300' };
 
 // At the top and the bottom of every page for visitors.
 export const NAV = html`<nav class="site" aria-label="DS Medic"><a href="/#download">Download</a><a class="wide" href="/#features">What it does</a><a href="/#questions">Questions</a><a
-class="wide" href="/privacy">Privacy</a><a href="${PROJECT}">GitHub</a></nav>`;
+href="/feedback">Feedback</a><a class="wide" href="/privacy">Privacy</a><a href="${PROJECT}">GitHub</a></nav>`;
 export const FOOT = html`<footer>
-<p><a href="${PROJECT}">Source code</a> <a href="${PROJECT}/issues">Report a problem</a> <a href="/privacy">Your data and privacy</a></p>
-<p class="quiet">DS Medic is free and open source, this website and its server included. It was <a href="/ai">made with the help of AI</a>,
-and made well. It is a homebrew project and has nothing to do with Nintendo.</p>
+<p><a href="/feedback">Send feedback</a> <a href="${PROJECT}">Source code</a> <a href="/privacy">Your data and privacy</a></p>
+<p class="quiet">DS Medic is free and open source, this website and its server included. It was <a href="/ai">made with the help of AI</a>.
+It is a homebrew project and has nothing to do with Nintendo.</p>
 </footer>
 `;
 
@@ -34,6 +34,8 @@ reports of two consoles.</li>
 <h2>What feedback holds</h2>
 <p>What you typed and the rating you gave, with the DS Medic version, console model, system version and flashcart. The
 test results go with it only if you say so. There is no serial number or device ID in it.</p>
+<p>From <a href="/feedback">the form on this website</a>, the server keeps what you wrote, and the console and version if you chose them.
+E-mail and other addresses in the text are taken out before it is stored.</p>
 <h2>When it looks for unlocked features</h2>
 <p>A few consoles can use new features before everybody else: the people who run DS Medic keep a list of them. From version 1.4.0 on, DS Medic
 asks this server whether your console is on it, but only while it is online for something you chose, and only if <b>Unlocked features</b> is on in its
@@ -66,7 +68,7 @@ are only numbers. Nothing is kept about who downloaded it.</p>
 <h2>Deleting it</h2>
 <p>In DS Medic, open <b>Settings</b>, then <b>Diagnostics</b>, then <b>Delete my data</b>. That deletes every report
 your console sent, at once. For feedback, or if you no longer have the console, <a href="${PROJECT}/issues">open an
-issue</a> with the ID that DS Medic showed (it looks like DM-7K3F-9QXC). Please do not post serial numbers there.</p>
+issue</a> with the ID that DS Medic or this website showed (it looks like DM-7K3F-9QXC). Please do not post serial numbers there.</p>
 <h2>Turning it off</h2>
 <p>In DS Medic, open <b>Settings</b>. <b>Diagnostics</b> turns the reports off, and <b>Unlocked features</b> turns off the check for them.
 Everything else keeps working.</p>`,
@@ -89,7 +91,7 @@ export const preview = (origin, path, title, about, picture) => html`<meta name=
 
 // The answer for everybody who asks, or complains: a page to link to.
 export const ai = (origin) => page('Was DS Medic made with AI?', html`<h1>Was DS Medic made with AI?</h1>
-<p class="lead">Yes. Claude, an AI assistant, helped write the app, its tests, its texts and this website. A person decides what DS Medic does, and
+<p class="lead">Yes. Claude, an AI assistant, helped write the code, the tests, and the website. A person decides what DS Medic does, and
 puts out every version.</p>
 <h2>How it is checked</h2>
 <ul>
@@ -109,8 +111,8 @@ puts out every version.</p>
 <h2>If you would rather not use it</h2>
 <p>That is fine. Not everybody wants software that AI helped to make. This page is here so that you know before you download it.</p>
 <h2>Did it get something wrong?</h2>
-<p>Then please say what happened. <a href="${PROJECT}/issues">Open an issue on GitHub</a>, or choose <b>Send Feedback</b> in the app.
-What it said and what you expected is all it takes.</p>`,
+<p>Then please say what happened: <a href="/feedback">on this website</a>, with <b>Send Feedback</b> in the app, or
+<a href="${PROJECT}/issues">on GitHub</a>. What it said and what you expected is all it takes.</p>`,
 { headers: PUBLIC, nav: NAV, foot: FOOT, head: preview(origin, '/ai', 'Was DS Medic made with AI?',
   'Yes, and here is how it is checked, what that means for your console, and where to say so if it gets something wrong.',
   'DS Medic on a DSi: overall health 99 out of 100, EXCELLENT') });

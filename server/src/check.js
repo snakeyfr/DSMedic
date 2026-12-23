@@ -19,7 +19,7 @@ const HIDDEN = '(hidden)';
 // Takes out what looks like a MAC address, an IP address, an e-mail address
 // or a long hardware ID.
 export function scrub(s) {
-  if (s.includes('@')) s = s.replace(/[^\s@"'<>()]+@[^\s@"'<>()]+\.[^\s@"'<>()]+/g, HIDDEN);
+  if (s.includes('@')) s = s.replace(/[^\s@"'<>()]+@[^\s@"'<>()]+\.[^\s@"'<>()]*[^\s@"'<>(),.;:!?]/g, HIDDEN);
   return s
     .replace(/(?<![0-9a-z])[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}(?![0-9a-z])/gi, HIDDEN)
     .replace(/(?<![0-9.])\d{1,3}(?:\.\d{1,3}){3}(?![0-9.]*\d)/g, HIDDEN)
@@ -151,11 +151,13 @@ export function problemsOf(report) {
   return out;
 }
 
+export const KINDS = ['problem', 'idea', 'confusing', 'praise']; // of feedback
+
 export function checkFeedback(json) {
   const doc = parse(json, 'dsmedic-feedback/1');
   const f = obj(doc.feedback);
   const d = obj(doc.device);
-  const kind = oneOf(f.kind, ['problem', 'idea', 'confusing', 'praise']);
+  const kind = oneOf(f.kind, KINDS);
   if (!kind) throw new Refused(400, 'The feedback is not complete.');
   const out = {
     schema: 'dsmedic-feedback/1',
@@ -175,6 +177,34 @@ export function checkFeedback(json) {
       .filter((r) => r.id);
   if (!out.feedback.text && !out.feedback.rating) throw new Refused(400, 'The feedback is empty.');
   return out;
+}
+
+// What somebody wrote on the website: in any language, and in several lines.
+// Characters that nobody sees go, also the ones that turn text around.
+const written = (v) =>
+  scrub(String(v ?? '').toWellFormed().replace(/\r\n?/g, '\n').replace(/\t/g, ' ')
+    .replace(/(?!\n)\p{Cc}|[\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufffd]/gu, '')
+    .replace(/ +\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim());
+
+export const SITE_TEXT = 2000; // characters of a message from the website
+
+// Feedback from the website's form (feedback.js), stored like a console's.
+export function checkSiteFeedback(form) {
+  if (form.website) throw new Refused(400, 'There was something in the field that has to stay empty. Only robots fill it in.');
+  if (!/^[0-9a-f]{32}$/.test(form.once)) throw new Refused(400, 'Please send it once more.');
+  const kind = oneOf(form.kind, KINDS);
+  if (!kind) throw new Refused(400, 'Please choose what it is about.');
+  const words = written(form.text);
+  if (!words) throw new Refused(400, 'Please write a message first.');
+  if (words.length > SITE_TEXT) throw new Refused(400, `That is too long: ${SITE_TEXT} characters fit here.`);
+  return {
+    schema: 'dsmedic-feedback/1',
+    from: 'website',
+    app: { version: like(form.version?.trim().replace(/^v/i, ''), VERSION), edition: null },
+    feedback: { kind, rating: null, text: words },
+    device: { model: text(form.console, 40), system_version: null, mode: null, flashcart: null },
+    results: null,
+  };
 }
 
 // Why a password is not good enough for the admin page, or null.

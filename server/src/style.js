@@ -88,6 +88,7 @@ button.small, .button.small { padding: 4px 12px; margin: 0; font-size: 15px; }
 .rows code { word-break: normal; }
 .form { padding: 18px 20px; }
 .form > p:last-child { margin: 14px 0 0; }
+.apart { position: absolute; left: -5000px; width: 300px; } /* for robots only */
 .field { margin: 0 0 14px; }
 .field label { font-weight: 600; }
 .field small, .card small { display: block; margin-top: 5px; color: var(--quiet); font-size: 14px; }
@@ -132,7 +133,7 @@ nav a:hover { color: var(--text); }
 .site { margin: 0 -12px 0 auto; }
 .small { font-size: 15px; }
 footer { max-width: 1000px; margin: 0 auto; padding: 22px 16px 50px; border-top: 1px solid var(--line); }
-footer p:first-child a { margin-right: 18px; }
+footer p:first-child a { margin-right: 18px; white-space: nowrap; }
 :target { scroll-margin-top: 16px; }
 
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px 48px; align-items: center; padding: 26px 0 18px; }

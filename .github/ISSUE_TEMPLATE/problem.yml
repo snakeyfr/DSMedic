@@ -1,0 +1,51 @@
+name: Something is wrong
+description: DS Medic crashed, said something wrong about your console, or a repair did not work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. Everybody can read this, so please leave out serial numbers and network names.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: If a result is wrong, please say what DS Medic shows and how you know that it is not right.
+    validations:
+      required: true
+  - type: dropdown
+    id: console
+    attributes:
+      label: Console
+      options:
+        - DSi
+        - DSi XL
+        - DS Lite
+        - DS
+        - 3DS or 2DS
+    validations:
+      required: true
+  - type: dropdown
+    id: start
+    attributes:
+      label: How do you start DS Medic?
+      options:
+        - TWiLight Menu++ on the console's SD card
+        - Unlaunch
+        - DSpico
+        - Another flashcart (please say above which one)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of DS Medic
+      placeholder: "for example 1.4.0"
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The report from your card
+      description: "If you can: the text of DSMedic/DSMedic_Report.txt. Serial numbers and network names are hidden in it, unless you chose Show IDs."
+      render: text

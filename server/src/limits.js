@@ -16,7 +16,8 @@ export const LIMITS = {
   perConsoleDay: 20, // reports from one console in 24 hours
   reportsDay: 3000, // reports from everyone in a day
   bytesDay: 60 * 1024 * 1024, // and their size
-  feedbackDay: 500,
+  feedbackDay: 500, // feedback from all consoles in a day
+  siteFeedbackDay: 200, // and from the website
   downloadsDay: 10_000, // for the download counter. Files are handed out all the same
   storage: 800 * 1024 * 1024, // above this new reports are refused, old ones stay
   usedForgets: 100_000, // delete requests remembered, so that none works twice
@@ -30,7 +31,7 @@ export const LIMITS = {
   address: {
     box: [60, 10 * MINUTE], // everything sealed
     upload: [20, HOUR],
-    feedback: [6, HOUR],
+    feedback: [6, HOUR], // also from the website
     forget: [6, HOUR],
     hello: [40, HOUR], // what is unlocked for a console
     file: [20, 10 * MINUTE], // tools and updates
@@ -42,7 +43,8 @@ export const LIMITS = {
 // The switches on the admin page, all on until turned off.
 export const SWITCHES = {
   reports: 'Take diagnostics reports',
-  feedback: 'Take feedback',
+  feedback: 'Take feedback from consoles',
+  site_feedback: 'Take feedback from the website',
   updates: 'Offer updates',
   tools: 'Offer tools',
   files: 'Offer the files of the website',

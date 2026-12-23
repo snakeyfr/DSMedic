@@ -247,7 +247,8 @@ it before it goes. Names, network names and serial numbers you type are hidden. 
 it also says how each test you ran ended. The feedback goes encrypted to the DS Medic server. If
 that does not work, a QR code opens it on your phone as a new issue on this GitHub page, or it is
 saved on the card as `DSMedic/feedback/feedback_0001.txt`. Feedback carries no serial number or
-device ID.
+device ID. The website has a [feedback form](https://dsmedic.excellent-lavender.workers.dev/feedback) too.
+What you write there lands in the same list, and you need no account.
 
 **Check for Updates** asks the DS Medic server for a newer version and shows what changed. It
 downloads the file for your edition and checks its size and SHA-1. Only then does it replace
@@ -366,21 +367,23 @@ the encryption itself, so your data is protected all the same.
 
 ## Made with the help of AI
 
-DS Medic says so openly, so that you can decide for yourself. Claude, an AI assistant, helped write
-the app, its tests, its texts and the website, and the
-[list of changes](https://github.com/snakeyfr/DSMedic/commits/main) names it wherever it did.
+Claude, an AI assistant, helped write the code, the tests, and the website, and the
+[list of changes](https://github.com/snakeyfr/DSMedic/commits/main) names it wherever it did. A person
+decides what DS Medic does, and puts out every version.
 
-* **It is really well tested.** More than 11,000 automatic checks run before a version comes out: on a
-  computer, on simulated consoles, and with the real files in an emulator. The tests of the repairs cut
-  the power at every single write. [Testing](#testing) has the details, and you can run them yourself.
-* **The checks only read.** They never write to the NAND or the firmware. A repair does, but only after
-  you confirm it. For the NAND it needs a backup first, and it is undone if a write fails.
-* **It is honest about its limits.** The repairs of the NAND have only been tested on simulated
-  consoles so far, so keep that backup.
-* **There is no AI inside DS Medic.** Its results come from fixed rules that anybody can read here.
+* **Tests.** More than 11,000 automatic checks run before a version comes out: on a computer, on
+  simulated consoles, and with the real files in an emulator. The tests of the repairs cut the power at
+  every single write. [Testing](#testing) has the details, and you can run them yourself.
+* **Code to read.** It is written so that developers can follow it: small files, each with a comment that
+  says what it is for. [src/README.md](src/README.md) is a map, and with [BUILDING.md](BUILDING.md) you can
+  build the files yourself.
+* **What it may do.** The checks only read. They never write to the NAND or the firmware. A repair does,
+  but only after you confirm it. For the NAND it needs a backup first, and it is undone if a write fails.
+* **What is not proven yet.** The repairs of the NAND have only been tested on simulated consoles and in an
+  emulator so far, so keep that backup.
+* **No AI inside.** The results come from fixed rules that anybody can read here.
 
-You would rather not use software that AI helped to make? That is fine. If it gets something wrong on
-your console, please [say so](CONTRIBUTING.md). The
+If it gets something wrong on your console, please [say so](CONTRIBUTING.md). The
 [website](https://dsmedic.excellent-lavender.workers.dev/ai) has a short answer to link to.
 
 ## Building

@@ -194,7 +194,7 @@ test('the switches do what they say', async () => {
   for (const name of ['reports', 'feedback', 'tools', 'updates']) await b.act({ act: 'switch', name, to: '0' });
   assert.deepEqual(await ask(), [503, 503, 404]);
   assert.equal((await s.get('/tools/SafeNANDManager-1.1.1.nds', { headers: { 'CF-Connecting-IP': ip } })).status, 503);
-  assert.match((await b.get('/admin')).text, /Turned off in <a href="\/admin\/settings">Settings<\/a>: Take diagnostics reports, Take feedback, Offer updates, Offer tools\./);
+  assert.match((await b.get('/admin')).text, /Turned off in <a href="\/admin\/settings">Settings<\/a>: Take diagnostics reports, Take feedback from consoles, Offer updates, Offer tools\./);
   assert.equal((await b.act({ act: 'switch', name: 'constructor', to: '1' })).status, 400);
   for (const name of ['reports', 'feedback', 'tools', 'updates']) await b.act({ act: 'switch', name, to: '1' });
   assert.deepEqual(await ask(), [200, 200, 200]);

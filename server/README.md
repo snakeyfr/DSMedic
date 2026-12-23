@@ -88,7 +88,7 @@ Open `https://<the server>/admin` in a browser.
 |---|---|
 | **Overview** | How many reports came in, the most common problems and whether Repair Mode has a tip for each, which consoles and versions people have, and what went wrong on the server |
 | **Reports** | Every report, with its serial number. Search for an ID (`DM-7K3F-9QXC`), a serial number, a device ID or a word. One click makes a console a tester |
-| **Feedback** | What people wrote |
+| **Feedback** | What people wrote, in the app and with the form on the website |
 | **Testers** | The consoles that get features before everybody else, and who gets which feature |
 | **Updates** | Push a new version to testers or to everyone, and take it back |
 | **Website** | News for the home page and the app, files to download, and tips for Repair Mode |
@@ -142,7 +142,7 @@ DS Medic promises its users that their data is only used to improve the app, and
 used against them. Please keep that promise: do not post serial numbers or whole reports, and keep
 downloaded copies private.
 
-If someone asks you to delete their feedback or reports, they give you the ID that DS Medic showed.
+If someone asks you to delete their feedback or reports, they give you the ID that DS Medic or the website showed.
 Search for it and choose **Delete**.
 
 ## Keep it up to date
@@ -210,7 +210,8 @@ it to `src/tests.js`, and it is taken off.
 |---|---|
 | Reports from one console | 20 a day |
 | Reports from everyone | 3000 a day |
-| Feedback from everyone | 500 a day |
+| Feedback from all consoles | 500 a day |
+| Feedback from the website | 200 a day |
 | Requests from one internet address | 60 in 10 minutes, with 20 reports, 6 feedback messages and 6 delete requests an hour |
 | Checks for unlocked features from one internet address | 40 an hour |
 | Tool and update files for one internet address | 20 in 10 minutes |
@@ -238,7 +239,7 @@ account, or after it was deleted:
 3. If the address changed, build and publish a new DS Medic with it. Copies with the old address stop
    reaching the server. Their owners get the new version from the releases page.
 
-The reports do not move. Download them first in **Settings** if you need them.
+The reports do not move. Download them first under **Data** if you need them.
 
 If somebody else got hold of the key file, delete the `SERVER_SEED` secret if you use one, delete the
 Worker, put it online again so that it makes a new key, and publish a new DS Medic with that key.
@@ -266,6 +267,7 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `src/store.js` | The database: opens the messages, keeps reports and feedback, deletes them in time, and keeps the files that consoles download |
 | `src/seal.js` | The encryption ([PROTOCOL.md](PROTOCOL.md)) |
 | `src/check.js` | What a report and a feedback message may hold |
+| `src/feedback.js`, `src/forms.js` | The feedback form of the website |
 | `src/home.js`, `src/pages.js` | The home page, and the other public pages |
 | `src/counter.js` | The download counter, as a row of numbers and as a picture |
 | `src/tests.js` | Downloads that were tests, for the counter to leave out |

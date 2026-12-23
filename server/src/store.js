@@ -10,7 +10,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { admin } from './admin.js';
 import { concat, digest, fromUtf8, hex, unhex, utf8 } from './bytes.js';
-import { Refused, checkFeedback, checkReport, problemsOf } from './check.js';
+import { Refused, checkFeedback, checkReport, checkSiteFeedback, problemsOf } from './check.js';
 import { fixesFor, ownFile, ownTool, siteFiles, siteNews, someTools, toolsFor } from './extras.js';
 import { DAY, LIMITS, MINUTE, RateLimiter, addressKey, day } from './limits.js';
 import { BUTTONS, filesOnPage, getFile, latestVersion, readReleases, readTotal, toolFile, tools, updateFile, updates } from './lists.js';
@@ -249,6 +249,24 @@ export class Store extends DurableObject {
     return bytes ? { bytes, size: f.size } : { status: 502, text: "The project's download page did not answer. Try again later." };
   }
 
+  // The website's feedback form (feedback.js): whether it is on, and a message
+  // from it, { id }, or { status, text } that says why it was not taken.
+  takesFeedback() {
+    return this.on('site_feedback');
+  }
+  siteFeedback(form, ip) {
+    const now = Date.now();
+    try {
+      if (!this.takesFeedback()) throw new Refused(503, 'The form is turned off right now.');
+      const f = checkSiteFeedback(form);
+      if (!this.limiter.take('feedback', addressKey(ip), now)) throw new Refused(429, 'Too many messages at once. Please try again in an hour.');
+      return { id: this.keepFeedback(f, 'website ' + form.once, 'feedback.website', LIMITS.siteFeedbackDay, now) };
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      return { status: e.status, text: e.message };
+    }
+  }
+
   // The admin pages.
   fetch(request) {
     return admin(this, request);
@@ -319,17 +337,21 @@ export class Store extends DurableObject {
   async feedback(json, e, address, now) {
     if (!this.on('feedback')) throw new Refused(503, 'The server is not taking feedback right now.');
     if (!this.limiter.take('feedback', address, now)) throw new Refused(429, 'Too much feedback at once. Try again in an hour.');
-    const f = checkFeedback(json);
-    const sum = hex(e); // the same words may come from two people: only a copy of one request counts as one
-    const had = this.one('SELECT id FROM feedback WHERE digest = ?', sum);
-    if (had) return { ok: true, id: had.id };
-    this.room('feedback', LIMITS.feedbackDay, now);
+    return { ok: true, id: this.keepFeedback(checkFeedback(json), hex(e), 'feedback', LIMITS.feedbackDay, now) };
+  }
+
+  // once: the same words may come from two people, so only a copy of one
+  // message counts as one. what, most: how many there may be in a day.
+  keepFeedback(f, once, what, most, now) {
+    const had = this.one('SELECT id FROM feedback WHERE digest = ?', once);
+    if (had) return had.id;
+    this.room(what, most, now);
     const id = this.freeId('feedback');
     this.sql.exec(
       'INSERT INTO feedback (id, at, digest, kind, rating, model, version, text, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, now, sum, f.feedback.kind, f.feedback.rating, f.device.model, f.app.version, f.feedback.text, JSON.stringify(f));
-    this.count('feedback', now);
-    return { ok: true, id };
+      id, now, once, f.feedback.kind, f.feedback.rating, f.device.model, f.app.version || '', f.feedback.text, JSON.stringify(f));
+    this.count(what, now);
+    return id;
   }
 
   // "Delete my data": the console sends its token, the server works out the

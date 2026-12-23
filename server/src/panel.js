@@ -7,7 +7,7 @@
 // c is what every page gets: { store, token, url, now, said }. said is what
 // the last action has to say, with what was typed when it did not work.
 // SPDX-License-Identifier: MIT
-import { DEVICE_ID, SERIAL } from './check.js';
+import { DEVICE_ID, KINDS, SERIAL } from './check.js';
 import { APP, MESSAGE, SECTIONS, fixesFor, readTips, tipFor, wordsOf } from './extras.js';
 import { html, page } from './html.js';
 import { DAY, HOUR, LIMITS, MINUTE, SWITCHES, day } from './limits.js';
@@ -225,7 +225,14 @@ ${others > 1 ? button(c, 'delete-console', `Delete all ${others} from this conso
 
 // ---- feedback ----------------------------------------------------------------------------------
 
-const KINDS = ['problem', 'idea', 'confusing', 'praise'];
+// what came from the form of the website, and not from a console
+export const FROM_SITE = "json_extract(body, '$.from') = 'website'";
+
+// What somebody wrote. An ID of a report in it becomes a link to that report:
+// people give it to become a tester, for example.
+const withReports = (store, text) =>
+  text.split(/(DM-[2-9A-Z]{4}-[2-9A-Z]{4})/i).map((x, i) =>
+    (i % 2 && store.one('SELECT 1 AS x FROM reports WHERE id = ?', x.toUpperCase()) ? html`<a href="/admin/reports/${x.toUpperCase()}">${x}</a>` : x));
 
 function feedbackCards(c, rows, remove) {
   return rows.map((f) => {
@@ -233,9 +240,9 @@ function feedbackCards(c, rows, remove) {
     const bad = (b.results || []).filter((r) => r.status === 'WARN' || r.status === 'FAIL');
     return html`<article class="card">
 <p><b>${f.kind}</b>${f.rating ? html` <span class="stars" aria-label="${f.rating} of 5 stars">${'★'.repeat(f.rating)}${'☆'.repeat(5 - f.rating)}</span>` : ''}
-<span class="quiet">${ago(f.at, c.now)}, ${f.id}</span></p>
-<p class="said">${f.text || '(no message)'}</p>
-<p class="quiet">${[b.device.model, b.device.system_version, b.device.flashcart, `DS Medic ${f.version} ${b.app.edition || ''}`].filter(Boolean).join(', ')}
+<span class="quiet">${ago(f.at, c.now)}, ${f.id}${b.from && `, from the ${b.from}`}</span></p>
+<p class="said">${f.text ? withReports(c.store, f.text) : '(no message)'}</p>
+<p class="quiet">${[b.device.model, b.device.system_version, b.device.flashcart, f.version && `DS Medic ${f.version} ${b.app.edition || ''}`].filter(Boolean).join(', ')}
 ${bad.length ? html`<br>Problems: ${bad.map((r) => `${r.id} ${r.status}`).join(', ')}` : ''}</p>
 ${remove && button(c, 'delete-feedback', 'Delete', { id: f.id }, 'small bad')}</article>`;
   });
@@ -244,11 +251,12 @@ ${remove && button(c, 'delete-feedback', 'Delete', { id: f.id }, 'small bad')}</
 export function feedbackPage(c) {
   const { store, url } = c;
   const q = (url.searchParams.get('q') || '').trim().slice(0, 60);
-  const kind = KINDS.find((k) => k === url.searchParams.get('kind')) || '';
+  const kind = [...KINDS, 'website'].find((k) => k === url.searchParams.get('kind')) || '';
   const before = Number(url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
   const where = ['n < ?'];
   const args = [before];
-  if (kind) {
+  if (kind === 'website') where.push(FROM_SITE);
+  else if (kind) {
     where.push('kind = ?');
     args.push(kind);
   }
@@ -267,9 +275,13 @@ export function feedbackPage(c) {
 <form class="search" action="/admin/feedback">
 <input id="q" name="q" value="${q}" maxlength="60" type="search" aria-label="Search" placeholder="Feedback ID, or a word">${kind && hidden({ kind })}
 <button>Search</button></form>
-${tabs(['', ...KINDS].map((k) => [to({ q, kind: k }), k || 'All']), to({ q, kind }))}
+${tabs(['', ...KINDS, 'website'].map((k) => [to({ q, kind: k }), k === 'website' ? 'From the website' : k || 'All']), to({ q, kind }))}
 ${rows.length ? feedbackCards(c, rows, true) : html`<p class="quiet">${q ? 'Nothing found.' : 'Nothing here yet.'}</p>`}
-${more && html`<p><a class="button" href="${to({ q, kind, before: rows[rows.length - 1].n })}">Older</a></p>`}`,
+${more && html`<p><a class="button" href="${to({ q, kind, before: rows[rows.length - 1].n })}">Older</a></p>`}
+${kind === 'website' && html`<div class="card"><p>Is this mostly junk? <a href="/admin/settings">Settings</a> can turn the form off for a while.</p>
+${rows.length > 0 && form(c, 'delete-site-feedback', html`<label for="sure">To delete everything that came from the website, type DELETE</label>
+<input id="sure" name="sure" autocomplete="off" maxlength="10" required>
+<button class="bad">Delete</button>`, 'row')}</div>`}`,
   { ...c, here: '/feedback' });
 }
 

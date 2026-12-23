@@ -116,7 +116,7 @@ your console.`],
 once: later versions update from the app again. <a href="${PROJECT}/releases">All versions</a> are on GitHub.`],
   ['What are unlocked features?', html`New things that a few testers try before everybody gets them. The people who run DS Medic unlock them for a console, and from
 version 1.4.0 on the app looks for them when it goes online. If you want to help testing, send a report from the app and write its ID (it looks like
-DM-7K3F-9QXC) in an <a href="${PROJECT}/issues">issue on GitHub</a>. Please do not post your serial number there.`],
+DM-7K3F-9QXC) in the <a href="/feedback">feedback form</a>.`],
   ['It found a problem. Who can help?', html`Repair Mode has a repair or a tip for most problems, and <b>Search online</b> opens a search on your phone. You can also
 <a href="${PROJECT}/issues">ask on GitHub</a> with the report that DS Medic saved on your card.`],
 ];
@@ -207,13 +207,18 @@ ${CHECKS.map(([what, about]) => html`<li><b>${what}</b> <span class="quiet">${ab
 ${questions(three).map(([q, a]) => html`<details class="card"><summary>${q}</summary>
 <p>${a}</p></details>
 `)}
-<h2 id="made">Made with the help of AI, and made well</h2>
-<p>Claude, an AI assistant, helped to make DS Medic and this website. Both are really well made, and you can check that for yourself:</p>
+<h2 id="made">How it is made</h2>
 <ul class="news">
+<li>Claude, an AI assistant, helped write the code, the tests, and the website. A person decides what DS Medic does, and puts out every version.
+<a href="/ai">More about that</a></li>
 <li>More than 11,000 automatic checks run before a version comes out: on a computer, on simulated consoles, and with the real files in an emulator.</li>
 <li>The tests of the repairs cut the power at every single write. Afterwards everything has to be repaired, or exactly as it was.</li>
-<li>All of it is open: the app, this website and its server. Anybody can read <a href="${PROJECT}">the source code</a> and <a href="${PROJECT}#testing">how it is tested</a>.</li>
+<li>All of it is open: the app, this website and its server. <a href="${PROJECT}/blob/main/src/README.md">A map of the code</a> says where everything is, and
+<a href="${PROJECT}/blob/main/BUILDING.md">you can build the files yourself</a>.</li>
 </ul>
-<p><a href="/ai">Was DS Medic made with AI?</a> has the whole answer, also to link to.</p>`, { headers: { 'Cache-Control': 'no-cache' }, nav: NAV, foot: FOOT,
+
+<h2 id="help">It keeps getting better</h2>
+<p>What people find on their own consoles gets fixed first. Thank you to everybody who tried DS Medic and said what was wrong.</p>
+<p><a class="button" href="/feedback">Send feedback</a> <a class="button plain" href="${PROJECT}/issues">Open an issue on GitHub</a></p>`, { headers: { 'Cache-Control': 'no-cache' }, nav: NAV, foot: FOOT,
     head: preview(origin, '/', 'Health check and repair for your DSi and DS', ABOUT, 'DS Medic on a DSi: overall health 99 out of 100, EXCELLENT') }); // no-cache: the counter goes on
 }

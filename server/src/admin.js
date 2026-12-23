@@ -6,10 +6,11 @@
 // needs a POST with the form's token, from this site itself. What consoles
 // will install needs the password once more.
 // SPDX-License-Identifier: MIT
-import { concat, digest, fromUtf8, hex, readBytes, same, utf8 } from './bytes.js';
+import { concat, digest, hex, readBytes, same, utf8 } from './bytes.js';
 import { Refused, passwordProblem } from './check.js';
 import { copyOf } from './copies.js';
 import { addFile, removeFile, removeNews, removeTip, saveNews, saveTip } from './extras.js';
+import { fields, fromHere } from './forms.js';
 import { html } from './html.js';
 import { DAY, HOUR, LIMITS, SWITCHES, addressKey } from './limits.js';
 import * as pages from './panel.js';
@@ -52,13 +53,6 @@ async function checkSession(store, request, now) {
 
 const cookie = (value, age) => `${COOKIE}=${value}; Path=/; Max-Age=${age}; Secure; HttpOnly; SameSite=Strict`;
 
-// A form on this site sent it, not another one.
-function fromHere(request, url) {
-  const site = request.headers.get('Sec-Fetch-Site');
-  const origin = request.headers.get('Origin');
-  return (!site || site === 'same-origin') && (!origin || origin === url.origin);
-}
-
 // Whether the form has the right password. Wrong ones are limited, and the
 // overview tells how many there were.
 async function checkPassword(store, form, address, now) {
@@ -75,13 +69,8 @@ async function checkPassword(store, form, address, now) {
 
 const go = (where, headers = {}) => new Response(null, { status: 303, headers: { Location: where, ...PRIVATE, ...headers } });
 
-// A form's fields, or null when it is too big to be from here.
-async function fields(request, most) {
-  const bytes = await readBytes(request, most);
-  return bytes && new URLSearchParams(fromUtf8(bytes));
-}
-
-// The same for a form with files.
+// The fields of a form with files, or null when it is too big (forms.js reads
+// the others).
 async function filesAndFields(request) {
   const most = LIMITS.ownFile + FORM;
   const bytes = Number(request.headers.get('Content-Length')) > most ? null : await readBytes(request, most);
@@ -304,6 +293,13 @@ async function act(store, form, { address, now, back }) {
       store.sql.exec('DELETE FROM feedback WHERE id = ?', id);
       store.did('Deleted a feedback message', now);
       return { to: back('/admin/feedback'), text: `Deleted ${id}.` };
+    case 'delete-site-feedback': {
+      if (get('sure') !== 'DELETE') refuse('Nothing was deleted: type DELETE in capital letters.');
+      const { n } = store.one(`SELECT count(*) AS n FROM feedback WHERE ${pages.FROM_SITE}`);
+      store.sql.exec(`DELETE FROM feedback WHERE ${pages.FROM_SITE}`);
+      store.did(`Deleted ${many(n, 'message')} from the website`, now);
+      return { to: '/admin/feedback', text: `Deleted ${many(n, 'message')} from the website.` };
+    }
 
     // ---- data and settings
     case 'delete-old': {

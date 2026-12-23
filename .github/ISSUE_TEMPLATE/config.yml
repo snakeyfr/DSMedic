@@ -1,0 +1,9 @@
+# DS Medic's QR code for feedback opens an empty issue with the text already in it, so these stay on
+blank_issues_enabled: true
+contact_links:
+  - name: Write without a GitHub account
+    url: https://dsmedic.excellent-lavender.workers.dev/feedback
+    about: The feedback form on the website. Only the people who run DS Medic can read it.
+  - name: Which file do I need, and how do I start it?
+    url: https://dsmedic.excellent-lavender.workers.dev/#download
+    about: The website shows it for each console.

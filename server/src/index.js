@@ -6,6 +6,7 @@
 //   GET  /key              this server's public key
 //   GET  /, /privacy, /ai  pages for people. Their pictures never get here:
 //                          Cloudflare hands out docs/ by itself (wrangler.jsonc)
+//        /feedback         the website's feedback form (feedback.js)
 //   GET  /get/<file>       the website's download buttons: counted, then GitHub
 //                          gives the file
 //   GET  /files/<file>     other downloads of the website
@@ -19,6 +20,7 @@
 import { ask } from './ask.js';
 import { readBytes } from './bytes.js';
 import { counterPicture } from './counter.js';
+import { feedbackPage, sendFeedback } from './feedback.js';
 import { home } from './home.js';
 import { LIMITS } from './limits.js';
 import { BUTTONS, latest } from './lists.js';
@@ -34,7 +36,12 @@ const text = (status, message, headers = {}) =>
   new Response(message + '\n', { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...NO_STORE, ...headers } });
 
 const PAGES = { '/privacy': privacy, '/ai': ai, '/style.css': style, '/icon.svg': icon, '/robots.txt': robots };
-const OLD = ['/upload', '/feedback', '/fixes.txt', '/tools.txt', '/update.txt'];
+
+// What versions before 1.3.0 ask for, without encryption. They sent JSON to
+// /feedback, which is a form of the website now.
+const OLD = ['/upload', '/fixes.txt', '/tools.txt', '/update.txt'];
+const isForm = (request) => /^application\/x-www-form-urlencoded/i.test(request.headers.get('Content-Type'));
+const isOld = (path, request) => OLD.includes(path) || (path === '/feedback' && request.method === 'POST' && !isForm(request));
 
 const theStore = (env) => env.STORE.get(env.STORE.idFromName('main'));
 
@@ -112,7 +119,7 @@ export default {
       const file = /^\/(tools|update|files)\/([A-Za-z0-9][A-Za-z0-9._+\-/]{0,80})$/.exec(path);
       if (file && get) return await download(request, env, file[1] === 'update' ? 'updates' : file[1], file[2]);
       if (path === '/key' && get) return text(200, await ask(() => theStore(env), (store) => store.publicKey()));
-      if (OLD.includes(path))
+      if (isOld(path, request))
         return Response.json({ ok: false, error: 'This server only takes encrypted messages. Please update DS Medic.' },
           { status: 426, headers: NO_STORE });
       // Pages for people: only over https (a DS never opens them).
@@ -129,6 +136,9 @@ export default {
         const t = await ask(() => theStore(env), (store) => store.testPage(code));
         return t ? testPage(path, t.release) : notFound();
       }
+      if (path === '/feedback' && get) return feedbackPage(url, await soon(ask(() => theStore(env), (store) => store.takesFeedback())));
+      if (path === '/feedback' && request.method === 'POST')
+        return await sendFeedback(request, url, (typed) => ask(() => theStore(env), (store) => store.siteFeedback(typed, request.headers.get('CF-Connecting-IP'))));
       if (get && path === '/') return home(url.origin, await front(env));
       if (get && path === '/downloads.svg') return counterPicture((await front(env)).downloads);
       if (get && path.startsWith('/get/') && Object.hasOwn(BUTTONS, path.slice(5))) return await button(request, env, path.slice(5));
