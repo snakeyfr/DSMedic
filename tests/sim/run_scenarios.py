@@ -1205,7 +1205,7 @@ def check_twlm_settings_kept(c):
 def check_twlcfg_fixed(c):
     fi = FatImage(c.r.imgs["nand"], NAND_MAIN)
     a, b = fi.read_file("/shared1/TWLCFG0.dat"), fi.read_file("/shared1/TWLCFG1.dat")
-    c.ok(a is not None and a == b and b.count(0xFF) < len(b), "TWLCFG1.dat on the NAND image now equals TWLCFG0.dat")
+    c.ok(a is not None and a == b and any(b), "TWLCFG1.dat on the NAND image now equals TWLCFG0.dat")
     rc, out = fsck_fat(c.r.imgs["nand"], os.path.join(c.r.dir, "img", "nand.part"), lba=NAND_MAIN)
     c.ok(rc == 0, "fsck.fat finds no problem in the NAND's main partition" + ("" if rc == 0 else f": {out[-300:]}"))
 
@@ -1451,7 +1451,7 @@ def _check(c):
     c.exit_ok()
     c.image_unchanged("nand")
     c.shot_text("off_list", r"TWLCFG1\.dat blank")
-    c.shot_text("off_detail", r"Change something in the DSi's System Settings")
+    c.shot_text("off_detail", r"Open System Settings in the DSi's own menu once")
     c.shot_text("off_detail", r"turned off: Settings > Experimental NAND tools")
     c.shot_text("off_detail", r"A: Repair", present=False)
     c.shot_text("off_tools", r"Unlaunch", present=False)
@@ -4877,7 +4877,10 @@ SCENARIOS[-1]["check"] = _check
           desc="A second NAND check stopped with B among the titles: it says so, instead of calling the titles it did "
                "not get to damaged, and the Setup Check and System Info don't use it")
 def _(s):
-    s.boot().menu("nand").until("nand", 200000).shot("nand_first").press("X").until("work").press("B")
+    s.boot().menu("nand").until("nand", 200000)
+    for _ in range(12):  # to the titles
+        s.press("DOWN")
+    s.shot("nand_first").press("X").until("work").press("B")
     s.until("nand", 200000).shot("nand_stopped").press("B")
     s.simple("setup", "setup", "setup_after")
     s.sysinfo()
@@ -5383,6 +5386,15 @@ class FatImage:
                 return None
             _, attr, cl, size = hit[0]
         return self._read_chain(cl, size) if size else b""
+
+    def write_over(self, path, data):
+        """New contents of the same size for a file: written into the clusters it has."""
+        cl = 0
+        for part in [p for p in path.upper().split("/") if p]:
+            _, _, cl, size = [e for e in self._dir_entries(cl) if e[0] == part][0]
+        assert size == len(data)
+        for i, c in enumerate(self._clusters(cl)):
+            self.poke(self.data_lba + (c - 2) * self.spc, 0, data[i * self.spc * 512:(i + 1) * self.spc * 512])
 
 
 def fsck_fat(img, part_path, lba=None):
@@ -6461,16 +6473,21 @@ IMG_LOCK = threading.Lock()
 
 
 def nand_image(name):
-    """A NAND image with the console's language in its settings (TWLCFG0.dat, made by mknand.py)."""
+    """A NAND image with the console's language in its settings (TWLCFG0.dat and TWLCFG1.dat, made by mknand.py)."""
     path = os.path.join(IMG, name)
-    if LANG == "en" or name == "dsinand_unl.img":  # that one has broken settings: the firmware's count
+    if LANG == "en":
         return path
     own = os.path.join(IMG, f"{LANG}_{name}")
     with IMG_LOCK:
         if not os.path.exists(own) or os.path.getmtime(own) < os.path.getmtime(path):
             tmp = sparse_copy(path, own + ".new")
-            english = bytes([0x0F, 0, 0, 1, 0, 0x4E, 1, 26])
-            patch_bytes(tmp, english, english[:6] + bytes([LANGUAGES[LANG]]) + english[7:])
+            fi = FatImage(tmp, NAND_MAIN)
+            for f in ("/shared1/TWLCFG0.dat", "/shared1/TWLCFG1.dat"):
+                d = bytearray(fi.read_file(f))
+                if any(d):  # not the blank one
+                    d[0x8E] = LANGUAGES[LANG]
+                    d[:20] = hashlib.sha1(d[0x88:0x1B0]).digest()
+                    fi.write_over(f, bytes(d))
             os.replace(tmp, own)
     return own
 

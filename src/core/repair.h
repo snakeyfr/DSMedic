@@ -45,6 +45,8 @@ void dm_cs_free(dm_changeset *cs);
 uint8_t *dm_cs_sector(dm_changeset *cs, uint32_t sector);
 // Plans a whole sector.
 bool dm_cs_put(dm_changeset *cs, uint32_t sector, const uint8_t data[512]);
+// How many sectors will really be written: some may hold the new data already.
+uint32_t dm_cs_changes(const dm_changeset *cs);
 // Sets a FAT entry (value normalised like dm_fat_next: EOC = DM_FAT_EOC) in
 // one FAT copy, or in every copy when copy < 0.
 bool dm_cs_fat_set(dm_changeset *cs, const dm_fat *v, int copy, uint32_t cluster, uint32_t value);

@@ -10,14 +10,16 @@
 //                              [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]
 //                              [--net PORT | --net6 PORT]
 //                              [--dsi | --nand FILE] [--dsi-files DIR] [--sd-slot]
-//                              [--cut-nand-write N]
+//                              [--cut-nand-write N] [--boot-nand]
 //
 // The console is a DS Lite. --dsi makes it a DSi in DSi mode, --nand FILE a DSi
 // with this NAND (encrypted, with the no$gba footer; it is written to). It
 // starts with melonDS's free boot ROMs, so no file of a real console is
 // needed. --dsi-files DIR uses biosdsi9.bin, biosdsi7.bin and firmware.bin of
 // your own DSi instead. --cut-nand-write N: the power fails right before the
-// Nth sector is written to the NAND.
+// Nth sector is written to the NAND. --boot-nand (with --dsi-files): the ROM is
+// only a game card in the slot; the console starts with what is in its NAND, to
+// see if its own menu still comes up after a repair.
 //
 // --sd DIR uses a fresh FAT image (--sd-size MB, default 64) synced with the
 // folder DIR; --sd-image FILE uses an existing card image as it is (it is
@@ -767,6 +769,7 @@ struct Options
     std::string nand;      // its NAND
     std::string dsi_files; // boot ROMs and firmware of a real one
     bool sd_slot = false;  // the card is in the console, not in a flashcart
+    bool boot_nand = false; // it starts from its NAND, not with the ROM
 };
 
 static void usage()
@@ -775,7 +778,8 @@ static void usage()
             "usage: emu_harness ROM.nds OUTDIR [--sd DIR | --sd-image FILE] [--script FILE]\n"
             "                   [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]\n"
             "                   [--fw-bad-copy] [--rtc-reset] [--net PORT | --net6 PORT]\n"
-            "                   [--dsi | --nand FILE] [--dsi-files DIR] [--sd-slot] [--cut-nand-write N]\n");
+            "                   [--dsi | --nand FILE] [--dsi-files DIR] [--sd-slot] [--cut-nand-write N]\n"
+            "                   [--boot-nand]\n");
     exit(2);
 }
 
@@ -825,6 +829,8 @@ static Options parse_args(int argc, char **argv)
             o.dsi_files = next();
         else if (a == "--sd-slot")
             o.sd_slot = true;
+        else if (a == "--boot-nand")
+            o.boot_nand = true;
         else if (a == "--cut-nand-write")
             g_cut_at = std::stol(next());
         else if (a.size() > 1 && a[0] == '-')
@@ -832,7 +838,8 @@ static Options parse_args(int argc, char **argv)
         else
             pos.push_back(a);
     }
-    if (pos.size() != 2 || (!o.sd.empty() && !o.sd_image.empty()) || (!o.dsi && (o.sd_slot || !o.dsi_files.empty())))
+    if (pos.size() != 2 || (!o.sd.empty() && !o.sd_image.empty()) || (!o.dsi && (o.sd_slot || !o.dsi_files.empty())) ||
+        (o.boot_nand && (o.nand.empty() || o.dsi_files.empty())))
         usage();
     o.rom = pos[0];
     o.out = pos[1];
@@ -1244,8 +1251,9 @@ int main(int argc, char **argv)
         // faults go in after Reset(), which recomputes the firmware checksums
         if (o.fw_bad_copy)
             nds->GetFirmware().GetUserData()[1].Bytes[0x02] ^= 0x01; // only in memory: never saved
-        nds->SetupDirectBoot(romname);
-        if (o.sd_slot)
+        if (!o.boot_nand)
+            nds->SetupDirectBoot(romname);
+        if (o.sd_slot && !o.boot_nand)
             set_path(*nds, "sd:/" + romname);
         nds->Start();
 

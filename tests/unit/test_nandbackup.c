@@ -189,7 +189,7 @@ static void test_older_backup(void)
     used_since(&nand);
     CHECK_EQ(check(&nand, &copy, size, NULL, NULL), DM_NB_OLDER);
     CHECK_EQ(g_r.changed_pct, 1);
-    CHECK_EQ(g_r.titles, 6);
+    CHECK_EQ(g_r.titles, 12);
     CHECK_STR(g_r.why, "");
     CHECK_EQ(check(&nand, &copy, size, sum, NULL), DM_NB_OLDER);
     CHECK(g_r.sha1_ok);

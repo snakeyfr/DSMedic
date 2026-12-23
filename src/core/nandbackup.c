@@ -76,22 +76,17 @@ static bool read_block(const dm_blockdev *bd, uint32_t sector, uint32_t n, uint8
 // ---------------------------------------------------------------------------
 // the backup's own file system
 
-static bool title_bad(const dm_title *t)
-{
-    return !t->tmd_ok || !t->content_present || !t->size_ok || (t->hash_checked && !t->hash_ok);
-}
-
 static bool title_bad_there(const dm_nand *n, const dm_title *t)
 {
     for (int i = 0; n && i < n->ntitles; i++)
         if (n->titles[i].tid_high == t->tid_high && n->titles[i].tid_low == t->tid_low)
-            return title_bad(&n->titles[i]);
+            return dm_title_problem(&n->titles[i], NULL) != NULL;
     return false;
 }
 
 static bool file_bad(const dm_nand *n, int i)
 {
-    return n && i < n->nsys && n->sys[i].required && (!n->sys[i].present || n->sys[i].blank);
+    return n && i < n->nsys && n->sys[i].need != DM_NEED_NONE && n->sys[i].state != DM_FILE_GOOD;
 }
 
 static uint32_t errors_in(const dm_nand *n)
@@ -125,7 +120,7 @@ static bool sound(const dm_nand *b, const dm_nand *nand, char *why, size_t wl)
             return false;
         }
     for (int i = 0; i < b->ntitles; i++)
-        if (title_bad(&b->titles[i]) && !title_bad_there(nand, &b->titles[i]))
+        if (dm_title_problem(&b->titles[i], NULL) && !title_bad_there(nand, &b->titles[i]))
         {
             phrase(why, wl, "%s in it is damaged.", b->titles[i].name);
             return false;

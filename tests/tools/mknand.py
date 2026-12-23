@@ -3,7 +3,8 @@
 
 Layout follows the real DSi eMMC: MBR with the standard partition table,
 FAT16 system partition (twln) and FAT12 photo partition (twlp), system
-files, and titles with valid TMDs (SHA-1 + size of every content).
+files with the layouts and checksums of the real ones, and titles with valid
+TMDs (SHA-1 + size of every content). What is in them is made up.
 """
 import hashlib
 import os
@@ -76,18 +77,67 @@ def verdata(ver):
     return out + bytes(0x1B50 - len(out)) if len(out) < 0x1B50 else out
 
 
-def twlcfg(data, language, color):
+def with_sha1(f, start, size):
+    """Puts the SHA-1 of a part of the file at its start."""
+    f[0x00:0x14] = hashlib.sha1(f[start:start + size]).digest()
+    return bytes(f)
+
+
+def hwinfo_s(data):
+    """HWINFO_S.dat: signature (made up), then languages, region (USA), serial number and the launcher's title."""
+    f = bytearray(data[:0x80] + b"\xFF" * (0x4000 - 0x80))
+    struct.pack_into("<IIII", f, 0x80, 1, 0x1C, 0x26, 0)
+    f[0x90] = 1
+    f[0x91:0x9D] = b"TW1234567890"
+    f[0x9D:0xA0] = b"\0\0\x3C"
+    struct.pack_into("<I", f, 0xA0, 0x484E4145)
+    return bytes(f)
+
+
+def hwinfo_n(data):
+    """HWINFO_N.dat: SHA-1, then 14h bytes of IDs."""
+    f = bytearray(bytes(0x80) + struct.pack("<II", 1, 0x14) + data[:0x14] + b"\xFF" * (0x4000 - 0x9C))
+    return with_sha1(f, 0x88, 0x14)
+
+
+def font_table(rb):
+    """TWLFontTable.dat: signature (made up), a list of three fonts with its SHA-1, the fonts with theirs."""
+    entries, fonts, at = b"", b"", 0x160
+    for name, size in ((b"TBF1_l.NFTR", 60000), (b"TBF1_m.NFTR", 40000), (b"TBF1_s.NFTR", 20000)):
+        font = rb(size)
+        entries += name.ljust(0x20, b"\0") + struct.pack("<III", size, at, size * 2) + hashlib.sha1(font).digest()
+        fonts += font
+        at += size
+    return rb(0x80) + bytes([0, 0x31, 7, 8, 3]) + bytes(7) + hashlib.sha1(entries).digest() + entries + fonts
+
+
+def cert_sys(rb):
+    """cert.sys: who signed whose key, in the order of a real one, with made-up keys."""
+    def cert(kind, issuer, key):
+        sig = 0x200 if kind == 0x00010000 else 0x100
+        body = 0x100 + 4 + 0x34 if key[:2] != b"MS" else 0x3C + 0x3C
+        c = struct.pack(">I", kind) + rb(sig) + bytes(0x3C) + issuer.ljust(0x40, b"\0")
+        c += struct.pack(">I", 2 if key[:2] == b"MS" else 1) + key.ljust(0x40, b"\0") + rb(4)
+        c += rb(0x3C) + bytes(0x3C) if key[:2] == b"MS" else rb(0x100) + struct.pack(">I", 0x00010001) + bytes(0x34)
+        assert len(c) == 4 + sig + 0x3C + 0x40 + 4 + 0x40 + 4 + body
+        return c
+    ca = b"Root-CA00000001"
+    return (cert(0x00010001, ca, b"XS00000006") + cert(0x00010000, b"Root", b"CA00000001") +
+            cert(0x00010001, ca, b"CP00000007") + cert(0x00010001, ca, b"MS00000008") +
+            cert(0x00010001, ca, b"XS00000003"))
+
+
+def twlcfg(data, language, color, counter=5):
     """The DSi's own settings file: SHA-1, a counter, and from 88h on what the System Menu gives a program."""
     c = bytearray(data)
-    c[0x14:0x88] = bytes(0x6C) + bytes([1, 5, 0, 0]) + struct.pack("<I", 0x128)
+    c[0x14:0x88] = bytes(0x6C) + bytes([1, counter, 0, 0]) + struct.pack("<I", 0x128)
     c[0x88:0x1B0] = bytes(0x128)
     struct.pack_into("<I", c, 0x88, 0x0100000F)
     c[0x8D], c[0x8E], c[0x8F] = 0x4E, language, 26  # country, language, year
     c[0xCC] = color
     c[0xCE], c[0xCF] = 4, 15  # birthday
     c[0xD0:0xDA] = "Medic".encode("utf-16-le")
-    c[0x00:0x14] = hashlib.sha1(c[0x88:0x1B0]).digest()
-    return bytes(c)
+    return with_sha1(c, 0x88, 0x128)
 
 
 def build(name, unlaunch=False, damage=False):
@@ -101,7 +151,7 @@ def build(name, unlaunch=False, damage=False):
     run("mkfs.fat", "-F", "12", "-s", "32", "--offset=%d" % P1, img, str(P1N // 2))
     t0 = f"{img}@@{P0 * 512}"
     t1 = f"{img}@@{P1 * 512}"
-    for d in ["/sys", "/sys/log", "/shared1", "/shared2", "/title", "/ticket", "/tmp", "/import"]:
+    for d in ["/sys", "/sys/log", "/shared1", "/shared2", "/title", "/ticket", "/tmp", "/import", "/progress"]:
         run("mmd", "-i", t0, "::" + d)
     tmp = os.path.join(OUT, "_nandtmp")
 
@@ -110,33 +160,36 @@ def build(name, unlaunch=False, damage=False):
             f.write(data)
         run("mcopy", "-i", target, tmp, "::" + path)
 
-    hw = bytearray(rb(0x4000))
-    hw[0x90] = 1
-    hw[0x91:0x9D] = b"TW1234567890"
-    struct.pack_into("<I", hw, 0xA0, 0x484E4145)
-    put(t0, "/sys/HWINFO_S.dat", bytes(hw))
-    put(t0, "/sys/HWINFO_N.dat", rb(0x4000))
+    put(t0, "/sys/HWINFO_S.dat", hwinfo_s(rb(0x80)))
+    put(t0, "/sys/HWINFO_N.dat", hwinfo_n(rb(0x14)))
     if not damage:
-        put(t0, "/sys/TWLFontTable.dat", rb(120000))
-    put(t0, "/sys/cert.sys", rb(0xF40))
+        put(t0, "/sys/TWLFontTable.dat", font_table(rb))
+    put(t0, "/sys/cert.sys", cert_sys(rb))
     put(t0, "/sys/HWID.sgn", rb(0x100))
     put(t0, "/sys/dev.kp", b"")
     put(t0, "/sys/log/sysmenu.log", b"boot ok\r\nwarm boot\r\nERR 0x12 launcher\r\n")
-    cfg = rb(0x4000)
-    put(t0, "/shared1/TWLCFG0.dat", cfg if damage else twlcfg(cfg, 1, 11))
-    put(t0, "/shared1/TWLCFG1.dat", b"\xff" * 0x4000 if damage else rb(0x4000))
+    unused = b"\xff" * 0x4000  # what a real one is filled up with
+    put(t0, "/shared1/TWLCFG0.dat", twlcfg(unused, 1, 11))
+    put(t0, "/shared1/TWLCFG1.dat", bytes(0x4000) if damage else twlcfg(unused, 1, 11, 4))
     put(t0, "/shared2/0000", rb(5000))
     titles = [
-        (0x00030017, 0x484E4145, 0x0700, 0x00000002, 300000),  # launcher
-        (0x00030015, 0x484E4245, 0x0300, 0x00000004, 150000),  # settings
-        (0x0003000F, 0x484E4341, 0x0100, 0x00000001, 90000),   # wifi fw
+        (0x00030017, 0x484E4145, 0x0700, 0x00000002, 300000),  # System Menu (launcher)
+        (0x00030015, 0x484E4245, 0x0300, 0x00000004, 150000),  # System Settings
+        (0x00030015, 0x484E4645, 0x0600, 0x00000006, 80000),   # DSi Shop
+        (0x0003000F, 0x484E4341, 0x0100, 0x00000001, 90000),   # Wi-Fi firmware
+        (0x0003000F, 0x484E4841, 0x0100, 0x00000001, 60000),   # cartridge whitelist
         (0x0003000F, 0x484E4C45, 0x0900, 0x00000009, 0),       # version data (1.4.5U)
-        (0x00030005, 0x484E4545, 0x0200, 0x00000003, 70000),   # pictochat
+        (0x00030005, 0x484E4441, 0x0100, 0x00000001, 60000),   # DS Download Play
+        (0x00030005, 0x484E4541, 0x0000, 0x00000000, 70000),   # PictoChat
+        (0x00030005, 0x484E4945, 0x0300, 0x00000003, 90000),   # DSi Camera
+        (0x00030005, 0x484E4A45, 0x0200, 0x00000003, 50000),   # Nintendo Zone
+        (0x00030005, 0x484E4B45, 0x0100, 0x00000002, 60000),   # DSi Sound
         (0x00030004, 0x4B475545, 0x0000, 0x00000000, 400000),  # DSiWare
     ]
     cats = sorted({t[0] for t in titles})
     for c in cats:
         run("mmd", "-i", t0, f"::/title/{c:08x}")
+        run("mmd", "-i", t0, f"::/ticket/{c:08x}")
     for th, tl, ver, cid, size in titles:
         base = f"/title/{th:08x}/{tl:08x}"
         run("mmd", "-i", t0, "::" + base)
@@ -148,6 +201,7 @@ def build(name, unlaunch=False, damage=False):
         if damage and th == 0x00030004:
             content = content[:1000] + b"\x00" + content[1001:]
         put(t0, base + f"/content/{cid:08x}.app", content)
+        put(t0, f"/ticket/{th:08x}/{tl:08x}.tik", rb(0x2C4))
     run("mmd", "-i", t1, "::/photo")
     run("mmd", "-i", t1, "::/photo/DCIM")
     run("mmd", "-i", t1, "::/photo/DCIM/100NIN02")

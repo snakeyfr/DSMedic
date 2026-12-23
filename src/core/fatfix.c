@@ -1,6 +1,7 @@
 // DS Medic - FAT repairs for the Repair Mode (see fatfix.h).
 // SPDX-License-Identifier: MIT
 #include "fatfix.h"
+#include "dsinand.h"
 #include "lang.h"
 
 #include <ctype.h>
@@ -531,6 +532,12 @@ static uint8_t *load_twin(dm_fat *v, const char *twin, dm_fat_dirent *te, uint32
     {
         free(buf);
         WHY("The twin file %s is blank too.", twin);
+        return NULL;
+    }
+    if (!dm_dsi_settings_ok(buf, te->size))
+    {
+        free(buf);
+        WHY("The checksum of the twin file %s is wrong.", twin);
         return NULL;
     }
     return buf;

@@ -91,6 +91,103 @@ static void nand_advice(fix_item *it, const char *off)
                off);
 }
 
+// The two files with the DSi's settings. The DSi goes on with one of them and
+// repairs the other one itself, so that way goes first. Without both it
+// starts its first-time setup.
+static void build_settings(const dm_nand *n, bool rw, const dm_sysfile *const f[2])
+{
+    bool good[2] = { f[0]->state == DM_FILE_GOOD, f[1]->state == DM_FILE_GOOD };
+    if (!good[0] && !good[1])
+    {
+        fix_item *it = fix_add(FIX_TIP, ST_WARN, SEC_NAND, "NAND: both settings files damaged");
+        dm_strlcpy(it->problem,
+                   "The DSi keeps its settings in two files, TWLCFG0.dat and TWLCFG1.dat, and both are missing or damaged.",
+                   sizeof(it->problem));
+        dm_strlcpy(it->plan,
+                   "Turn the DSi off and on: its own menu starts the first-time setup (language, date, user name...) and "
+                   "writes new files. Games and photos stay. A NAND backup made before the problem would bring the old "
+                   "settings back.",
+                   sizeof(it->plan));
+        return;
+    }
+    if (good[0] && good[1])
+        return;
+    const dm_sysfile *bad = f[good[0]], *twin = f[!good[0]];
+    static const char *const k_short[] = { "", "missing", "blank", "damaged" };
+    static const char *const k_long[] = { "", "missing", "blank (erased)", "damaged (wrong checksum)" };
+    char title[48];
+    phrase(title, sizeof(title), "NAND: %s %s", short_name(bad->path), k_short[bad->state]);
+    // a file that still has something in it is never written over
+    bool fix = rw && bad->state != DM_FILE_DAMAGED;
+    fix_item *it = fix_add(fix ? FIX_NAND_TWIN : FIX_TIP, ST_WARN, SEC_NAND, title);
+    phrase(it->problem, sizeof(it->problem),
+           "%s is %s. The DSi has its settings twice and uses the good file %s, so nothing is lost.", bad->path,
+           k_long[bad->state], short_name(twin->path));
+    if (fix)
+    {
+        it->path = bad->path;
+        it->twin = twin->path;
+        phrase(it->plan, sizeof(it->plan),
+               bad->state == DM_FILE_BLANK
+                   ? "Copy the good file %s into this one, in the same place. Nothing else on the NAND is changed. The DSi "
+                     "also does this itself when you open System Settings in its own menu."
+                   : "Make the file again in /shared1, as a copy of %s. Nothing else on the NAND is changed. The DSi also "
+                     "does this itself when you open System Settings in its own menu.",
+               short_name(twin->path));
+    }
+    else
+    {
+        static const char k_itself[] = "Open System Settings in the DSi's own menu once: the DSi then writes both files "
+                                       "anew. Run the checks again after that.";
+        if (bad->state == DM_FILE_DAMAGED)
+            dm_strlcpy(it->plan, k_itself, sizeof(it->plan));
+        else
+            nand_advice(it, k_itself);
+    }
+}
+
+// The system's own files.
+static void build_nand_files(const dm_nand *n, bool rw)
+{
+    const dm_sysfile *settings[2];
+    int ns = 0;
+    for (int i = 0; i < n->nsys; i++)
+    {
+        const dm_sysfile *f = &n->sys[i];
+        if (f->need == DM_NEED_SETTINGS && ns < 2)
+            settings[ns++] = f;
+        if (f->need == DM_NEED_NONE || f->state == DM_FILE_GOOD)
+            continue;
+        static const char *const k_line[] = { "", "Missing: ", "Blank/erased: ", "Damaged: " };
+        static const char *const k_state[] = { "", "missing", "blank", "damaged" };
+        char text[64];
+        snprintf(text, sizeof(text), "%s%s", k_line[f->state], f->path);
+        cover(SEC_NAND, text);
+        if (f->need == DM_NEED_SETTINGS)
+            continue;
+        phrase(text, sizeof(text), "NAND: %s %s", short_name(f->path), k_state[f->state]);
+        fix_item *it = fix_add(FIX_TIP, ST_FAIL, SEC_NAND, text);
+        phrase(it->problem, sizeof(it->problem),
+               f->need == DM_NEED_START
+                   ? "The essential system file %s is %s. The DSi's own menu does not start without it."
+                   : "The font file %s is %s. The DSi's own menu starts without it, but System Settings and other programs "
+                     "in it stop with an error.",
+               f->path, k_state[f->state]);
+        // HWINFO_S and HWINFO_N are made for one console only; the font and the certificates are Nintendo's
+        dm_strlcpy(it->plan,
+                   strstr(f->path, "HWINFO")
+                       ? "This file is unique to each console, so DS Medic cannot rebuild it. Restore a NAND "
+                         "backup made before the problem (for example with SafeNANDManager), or ask for help "
+                         "with your DS Medic report."
+                       : "DS Medic has no copy of this file to rebuild it from. Restore a NAND backup made "
+                         "before the problem (for example with SafeNANDManager), or ask for help with your DS "
+                         "Medic report.",
+                   sizeof(it->plan));
+    }
+    if (ns == 2)
+        build_settings(n, rw, settings);
+}
+
 static void build_nand(void)
 {
     dm_nand *n = A.nand;
@@ -129,68 +226,7 @@ static void build_nand(void)
         else
             nand_advice(it, "Save your photos: More repair tools copies them to the card.");
     }
-    for (int i = 0; i < n->nsys; i++)
-    {
-        const dm_sysfile *f = &n->sys[i];
-        if (!f->required || (f->present && !f->blank))
-            continue;
-        char needle[64];
-        snprintf(needle, sizeof(needle), "%s%s", f->present ? "Blank/erased: " : "Missing: ", f->path);
-        cover(SEC_NAND, needle);
-        const char *twin = NULL;
-        if (strcmp(f->path, "/shared1/TWLCFG0.dat") == 0)
-            twin = "/shared1/TWLCFG1.dat";
-        else if (strcmp(f->path, "/shared1/TWLCFG1.dat") == 0)
-            twin = "/shared1/TWLCFG0.dat";
-        bool twin_ok = false;
-        for (int j = 0; twin && j < n->nsys; j++)
-            if (strcmp(n->sys[j].path, twin) == 0)
-                twin_ok = n->sys[j].present && !n->sys[j].blank;
-        char title[48];
-        phrase(title, sizeof(title), "NAND: %s %s", short_name(f->path), f->present ? "blank" : "missing");
-        if (twin && twin_ok && rw && n->main_rc == DM_FAT_OK)
-        {
-            fix_item *it = fix_add(FIX_NAND_TWIN, ST_FAIL, SEC_NAND, title);
-            it->path = f->path;
-            it->twin = twin;
-            phrase(it->problem, sizeof(it->problem),
-                   "%s is %s. The DSi keeps its settings in two copies (TWLCFG0 and TWLCFG1.dat). With only "
-                   "one good copy left, more damage could reset them or stop the console from starting.",
-                   f->path, f->present ? "blank (erased)" : "missing");
-            phrase(it->plan, sizeof(it->plan),
-                   "%s the file from its good twin %s: %s. Nothing else on the NAND is changed.",
-                   f->present ? "Rebuild" : "Recreate", short_name(twin),
-                   f->present ? "its contents are replaced with a copy of the twin, in the same place"
-                              : "a new file is made in /shared1 with the twin's contents");
-        }
-        else
-        {
-            fix_item *it = fix_add(FIX_TIP, ST_FAIL, SEC_NAND, title);
-            phrase(it->problem, sizeof(it->problem),
-                   "The essential system file %s is %s. The console may not start, or may lose settings.", f->path,
-                   f->present ? "blank (erased)" : "missing");
-            if (twin && !twin_ok)
-                dm_strlcpy(it->plan,
-                           "Both settings files are damaged, so there is no good copy to rebuild them from. Restore "
-                           "a NAND backup made before the problem (for example with SafeNANDManager), or ask for help "
-                           "with your DS Medic report.",
-                           sizeof(it->plan));
-            else if (twin)
-                nand_advice(it, "Change something in the DSi's System Settings (the user message, for example) and save it: "
-                                "the DSi then writes both files anew. Run the checks again after that.");
-            else
-                // the serial number files are signed for one console; the font and the certificates are Nintendo's
-                dm_strlcpy(it->plan,
-                           strstr(f->path, "HWINFO")
-                               ? "This file is unique to each console, so DS Medic cannot rebuild it. Restore a NAND "
-                                 "backup made before the problem (for example with SafeNANDManager), or ask for help "
-                                 "with your DS Medic report."
-                               : "DS Medic has no copy of this file to rebuild it from. Restore a NAND backup made "
-                                 "before the problem (for example with SafeNANDManager), or ask for help with your DS "
-                                 "Medic report.",
-                           sizeof(it->plan));
-        }
-    }
+    build_nand_files(n, rw);
 }
 
 static void build_card(void)

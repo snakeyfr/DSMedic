@@ -51,8 +51,8 @@ bool dm_fix_plan_lost(dm_fat *v, dm_changeset *cs, uint32_t *freed, dm_progress_
                       size_t wl);
 bool dm_fix_check_lost(dm_fat *v, char *why, size_t wl);
 
-// A missing or blank file that has an identical twin (the DSi keeps its
-// settings in TWLCFG0.dat and TWLCFG1.dat): the twin's contents are copied
+// A missing or blank settings file of the DSi, which has them twice
+// (TWLCFG0.dat and TWLCFG1.dat): the good twin's contents are copied
 // into the damaged file, or a new file is created next to it.
 bool dm_fix_plan_twin(dm_fat *v, dm_changeset *cs, const char *path, const char *twin, bool *creates, char *why,
                       size_t wl);

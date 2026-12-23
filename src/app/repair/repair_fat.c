@@ -305,13 +305,14 @@ static bool plan(fat_job *j)
 static bool ask(fat_job *j)
 {
     char risk[420], text[420];
+    const unsigned long sectors = dm_cs_changes(&j->cs);
     if (j->nand)
     {
         phrase(risk, sizeof(risk),
                "Not tested on a real DSi yet. This writes %lu {1?sector|sectors} of the NAND, the DSi's internal storage. If "
                "it goes wrong, the DSi may not start until a NAND backup is restored.\n\nDS Medic saves what is there now "
                "and puts it back when the repair fails, but cannot promise that.",
-               (unsigned long)j->cs.n);
+               sectors);
         const char *backup = nand_backup_checked();
         phrase(text, sizeof(text), "Checked backup: %-s\n\n%s\n\nKeep the DSi on until it is done.",
                backup ? backup : "?", bootguard_words());
@@ -325,7 +326,7 @@ static bool ask(fat_job *j)
                    sizeof(risk));
         phrase(text, sizeof(text),
                "%s\n\n%lu {2?sector|sectors} of the card will be changed.\n\nKeep the console on until it says it is done.",
-               j->it->title, (unsigned long)j->cs.n);
+               j->it->title, sectors);
     }
     if (app_warning(j->nand, "Start the repair?", risk, text, "Repair"))
         return true;

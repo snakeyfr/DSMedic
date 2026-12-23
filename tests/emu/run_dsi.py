@@ -66,9 +66,9 @@ def _check(c):
     c.section("Memory Test", "PASS", min_score=100)
     c.section("Setup Check", "WARN", min_score=95)  # there is no NAND backup on the card
     c.sec_text("NAND Health", r"\[PASS\] Partition table matches the DSi layout")
-    c.sec_text("NAND Health", r"\[PASS\] All 6 essential files present")
+    c.sec_text("NAND Health", r"\[PASS\] All 6 essential files are fine")
     c.sec_text("NAND Health", r"\[PASS\] HWINFO_S: region USA")
-    c.sec_text("NAND Health", r"\[PASS\] 5 system titles OK")
+    c.sec_text("NAND Health", r"\[PASS\] 11 system titles OK")
     c.sec_text("NAND Health", r"\[PASS\] Photo partition mounts \(3 photos\)")
     c.text(r"System version \.+ 1\.4\.5U")
     c.text(r"Serial \.+ TW\*{10}")

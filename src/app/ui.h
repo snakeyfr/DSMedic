@@ -135,7 +135,6 @@ typedef enum
     ICO_EXIT,
     ICO_NAND,
     ICO_SD,
-    ICO_SPEED,
     ICO_CHIP, // the firmware
     ICO_POWER,
     ICO_CLOCK,
@@ -146,12 +145,8 @@ typedef enum
     ICO_AUDIO,
     ICO_CAMERA,
     ICO_WIFI,
-    ICO_NETWORK,
     ICO_SETUP,
-    ICO_SLOTS,
     ICO_MORE,
-    ICO_FILE,
-    ICO_HISTORY,
     ICO_COUNT
 } ui_icon_id;
 void ui_icon(int scr, ui_icon_id id, int x, int y, uint16_t c, uint16_t bg);

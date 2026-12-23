@@ -4399,7 +4399,7 @@ msgstr ""
 #: src/app/repair/repair_io.c
 #: src/app/sysinfo.c
 #: src/app/tests_menu.c
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "NAND"
 msgstr ""
 
@@ -4956,6 +4956,74 @@ msgid ""
 msgstr ""
 
 #: src/app/repair/repair_list.c
+msgid "NAND: both settings files damaged"
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "The DSi keeps its settings in two files, TWLCFG0.dat and TWLCFG1.dat, and both are missing or damaged."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "Turn the DSi off and on: its own menu starts the first-time setup (language, date, user name...) and writes new files. Games and photos stay. A NAND backup made before the problem would bring the old settings back."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "blank (erased)"
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "damaged (wrong checksum)"
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "NAND: %s %s"
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "%s is %s. The DSi has its settings twice and uses the good file %s, so nothing is lost."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "Copy the good file %s into this one, in the same place. Nothing else on the NAND is changed. The DSi also does this itself when you open System Settings in its own menu."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "Make the file again in /shared1, as a copy of %s. Nothing else on the NAND is changed. The DSi also does this itself when you open System Settings in its own menu."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "Open System Settings in the DSi's own menu once: the DSi then writes both files anew. Run the checks again after that."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "Missing: "
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "Blank/erased: "
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "Damaged: "
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "The essential system file %s is %s. The DSi's own menu does not start without it."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "The font file %s is %s. The DSi's own menu starts without it, but System Settings and other programs in it stop with an error."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "This file is unique to each console, so DS Medic cannot rebuild it. Restore a NAND backup made before the problem (for example with SafeNANDManager), or ask for help with your DS Medic report."
+msgstr ""
+
+#: src/app/repair/repair_list.c
+msgid "DS Medic has no copy of this file to rebuild it from. Restore a NAND backup made before the problem (for example with SafeNANDManager), or ask for help with your DS Medic report."
+msgstr ""
+
+#: src/app/repair/repair_list.c
 msgid "FAT copies differ in"
 msgstr ""
 
@@ -4993,77 +5061,6 @@ msgstr ""
 
 #: src/app/repair/repair_list.c
 msgid "Save your photos: More repair tools copies them to the card."
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "Blank/erased: "
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "Missing: "
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "NAND: %s %s"
-msgstr ""
-
-#: src/app/repair/repair_list.c
-#: src/core/firmware.c
-msgid "blank"
-msgstr "vacío"
-
-#: src/app/repair/repair_list.c
-#: src/core/carts.c
-#: src/core/dsinand.c
-msgid "missing"
-msgstr "falta"
-
-#: src/app/repair/repair_list.c
-msgid "%s is %s. The DSi keeps its settings in two copies (TWLCFG0 and TWLCFG1.dat). With only one good copy left, more damage could reset them or stop the console from starting."
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "blank (erased)"
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "%s the file from its good twin %s: %s. Nothing else on the NAND is changed."
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "Rebuild"
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "Recreate"
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "its contents are replaced with a copy of the twin, in the same place"
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "a new file is made in /shared1 with the twin's contents"
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "The essential system file %s is %s. The console may not start, or may lose settings."
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "Both settings files are damaged, so there is no good copy to rebuild them from. Restore a NAND backup made before the problem (for example with SafeNANDManager), or ask for help with your DS Medic report."
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "Change something in the DSi's System Settings (the user message, for example) and save it: the DSi then writes both files anew. Run the checks again after that."
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "This file is unique to each console, so DS Medic cannot rebuild it. Restore a NAND backup made before the problem (for example with SafeNANDManager), or ask for help with your DS Medic report."
-msgstr ""
-
-#: src/app/repair/repair_list.c
-msgid "DS Medic has no copy of this file to rebuild it from. Restore a NAND backup made before the problem (for example with SafeNANDManager), or ask for help with your DS Medic report."
 msgstr ""
 
 #: src/app/repair/repair_list.c
@@ -5856,7 +5853,7 @@ msgid "FW console byte"
 msgstr ""
 
 #: src/app/sysinfo.c
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "System version"
 msgstr ""
 
@@ -5864,17 +5861,17 @@ msgstr ""
 #: src/core/board.c
 #: src/core/carts.c
 #: src/core/console.c
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "unknown"
 msgstr "desconocido"
 
 #: src/app/sysinfo.c
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Region"
 msgstr ""
 
 #: src/app/sysinfo.c
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Serial"
 msgstr ""
 
@@ -6115,6 +6112,7 @@ msgid "%lld (from HTTP Date)"
 msgstr ""
 
 #: src/app/sysinfo.c
+#: src/core/dsinand_files.c
 msgid "Root"
 msgstr ""
 
@@ -6137,7 +6135,7 @@ msgstr ""
 
 #: src/app/sysinfo.c
 #: src/core/dm_fat.c
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 #: src/core/storage.c
 msgid "%s (%lu sectors)"
 msgstr ""
@@ -6172,7 +6170,7 @@ msgid "needs DSi mode"
 msgstr ""
 
 #: src/app/sysinfo.c
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "eMMC size"
 msgstr ""
 
@@ -8943,9 +8941,12 @@ msgid "hiyaCFW found (SDNAND %s)"
 msgstr "hiyaCFW encontrado (SDNAND: %s)"
 
 #: src/core/carts.c
-#: src/core/dsinand.c
 msgid "present"
 msgstr "presente"
+
+#: src/core/carts.c
+msgid "missing"
+msgstr "falta"
 
 #: src/core/carts.c
 msgid "No NAND backup found on the card"
@@ -9542,7 +9543,7 @@ msgid "Usually left behind by a crash or power loss."
 msgstr ""
 
 #: src/core/dm_fat.c
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 #: src/core/storage.c
 msgid "%lu {1?cluster|clusters} marked bad"
 msgstr ""
@@ -9568,127 +9569,16 @@ msgid "File system structure is consistent"
 msgstr ""
 
 #: src/core/dsinand.c
-msgid "HNA"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "System Menu"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "HNB"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "System Settings"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "HNC"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "Wi-Fi Firmware"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "HND"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "DS Download Play"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "HNE"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "PictoChat"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "HNF"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "DSi Shop"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "HNG"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "DSi Browser"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "HNH"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "DS Cart Whitelist"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "HNI"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "DSi Camera"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "HNJ"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "Nintendo Zone"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "HNK"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "DSi Sound"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "HNL"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "Version Data"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "DSiWare %s"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "Title %s"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "2.0 (patched)"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "safe install"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "Verifying %s"
-msgstr ""
-
-#: src/core/dsinand.c
 msgid "Reading partition table"
 msgstr ""
 
 #: src/core/dsinand.c
 msgid "Counting free space"
+msgstr ""
+
+#: src/core/dsinand.c
+#: src/core/dsinand_files.c
+msgid "Checking system files"
 msgstr ""
 
 #: src/core/dsinand.c
@@ -9703,261 +9593,433 @@ msgstr ""
 msgid "Checking photo partition"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_files.c
+msgid "Root-CA00000001"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "Missing: %s"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "Blank/erased: %s"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "Damaged: %s"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "Essential system files"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "The DSi's own menu does not start without this file."
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "The DSi's own menu does not start without these files."
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "Without the font file, System Settings and other programs of the DSi stop with an error."
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "The DSi has its settings twice, and writes both files anew when you open System Settings."
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "Without both files the DSi starts its first-time setup. Games and photos stay."
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "All %d essential files are fine"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "Installed titles"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "System Menu (launcher) title not found"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "%s title not found"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "%s is not installed"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "%s: ticket missing"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "Without this title the DSi's own menu stops with an error."
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "Without these titles the DSi's own menu stops with an error."
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "The DSi's own menu does not start a title without its ticket."
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "%d system titles OK%s"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid " (SHA-1 verified)"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "DSiWare"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "%d installed, %d OK, %d damaged"
+msgstr ""
+
+#: src/core/dsinand_report.c
+msgid "%d {1?title|titles} checked by size only."
+msgstr ""
+
+#: src/core/dsinand_report.c
 msgid "3DS TWL NAND (NCSD) detected"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "DSi NAND checks do not apply to the 3DS."
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "3DS NCSD layout"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "eMMC size unknown"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "eMMC size %s (standard)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "eMMC size %s (non-standard)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Partition table unreadable (no 55AA signature)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Partition table differs from the DSi layout"
 msgstr ""
 
-#: src/core/dsinand.c
-msgid "A damaged MBR stops the DSi from booting."
+#: src/core/dsinand_report.c
+msgid "The DSi's own menu does not start with a damaged partition table."
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Partition table matches the DSi layout"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "MBR boot area is not empty (unusual)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "System partition (twln) cannot be read"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Error %d. The console may be bricked or the NAND keys are wrong (non-DSi console?)."
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "System partition mounts (%s)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 #: src/core/storage.c
 msgid "FAT copies differ in %ld {1?sector|sectors}"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Both FAT copies are identical"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Only %s free on the system partition"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "%s free (%lu blocks)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "System partition structure"
 msgstr ""
 
-#: src/core/dsinand.c
-msgid "Essential system files"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "Missing: %s"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "Blank/erased: %s"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "All %d essential files present"
-msgstr ""
-
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "HWINFO_S: region %s, launcher %08lX"
 msgstr ""
 
-#: src/core/dsinand.c
-msgid "Installed titles"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "System Menu (launcher) title not found"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "TMD missing"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "TMD damaged"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "content missing"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "size mismatch"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "read error"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "SHA-1 mismatch"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "%d system titles OK%s"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid " (SHA-1 verified)"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "DSiWare"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "%d installed, %d OK, %d damaged"
-msgstr ""
-
-#: src/core/dsinand.c
-msgid "%d {1?title|titles} checked by size only."
-msgstr ""
-
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Brick protection"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Unlaunch installed (%s)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Unlaunch is not installed"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Without Unlaunch a NAND problem can brick the console. Keep a NAND backup on your PC."
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Photo partition (twlp) cannot be read"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Photo partition mounts (%lu photos)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Photo FAT copies differ (%ld sectors)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Photo partition structure"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Launcher TID"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Partition 0"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Partition 1"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Partition 2"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Partition 3"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "twln free"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "%s of %s"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "twlp free"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Photos"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "Unlaunch"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "not installed"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "present (real)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "present (empty)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "absent"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "%lu bytes, %lu lines"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "last: %s"
 msgstr ""
 
-#: src/core/dsinand.c
-msgid " (blank)"
+#: src/core/dsinand_report.c
+msgid "present (blank)"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
+msgid "present (damaged)"
+msgstr ""
+
+#: src/core/dsinand_report.c
 msgid "Titles"
 msgstr ""
 
-#: src/core/dsinand.c
+#: src/core/dsinand_report.c
 msgid "%d system, %d DSiWare"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HNA"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "System Menu"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HNC"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "Wi-Fi Firmware"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HNL"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "Version Data"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HNI"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "DSi Camera"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HNB"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "System Settings"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HNF"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "DSi Shop"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HND"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "DS Download Play"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HNE"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "PictoChat"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HNK"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "DSi Sound"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HNH"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "DS Cart Whitelist"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HNJ"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "Nintendo Zone"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "HNG"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "DSi Browser"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "DSiWare %s"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "Title %s"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "TMD missing"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "TMD damaged"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "content missing"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "size mismatch"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "read error"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "SHA-1 mismatch"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "2.0 (patched)"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "safe install"
+msgstr ""
+
+#: src/core/dsinand_titles.c
+msgid "Verifying %s"
 msgstr ""
 
 #: src/core/extratests.c
@@ -10371,6 +10433,10 @@ msgid "The twin file %s is blank too."
 msgstr ""
 
 #: src/core/fatfix.c
+msgid "The checksum of the twin file %s is wrong."
+msgstr ""
+
+#: src/core/fatfix.c
 msgid "%s is a folder."
 msgstr ""
 
@@ -10727,6 +10793,10 @@ msgstr "válida"
 #: src/core/firmware.c
 msgid "CORRUPT"
 msgstr "DAÑADA"
+
+#: src/core/firmware.c
+msgid "blank"
+msgstr "vacío"
 
 #: src/core/firmware.c
 msgid " (bad)"
@@ -13614,6 +13684,38 @@ msgstr ""
 
 #: tools/fixes.txt
 msgid "Open System Settings, then Data Management, and delete DSiWare you do not use. A full system memory can stop the DSi from saving settings or photos."
+msgstr ""
+
+#: tools/fixes.txt
+msgid "Open System Settings once"
+msgstr ""
+
+#: tools/fixes.txt
+msgid "The DSi has its settings in two files. Open System Settings in its own menu once: it then writes both files anew. If both are damaged, the DSi starts its first-time setup instead. Games and photos stay."
+msgstr ""
+
+#: tools/fixes.txt
+msgid "The font file is damaged"
+msgstr ""
+
+#: tools/fixes.txt
+msgid "The DSi's own menu starts without it, but System Settings and other programs of the DSi stop with an error. A NAND backup made before the problem has the file. Ask for help with your DS Medic report before you restore one."
+msgstr ""
+
+#: tools/fixes.txt
+msgid "Install the title again"
+msgstr ""
+
+#: tools/fixes.txt
+msgid "The DSi's own menu does not start a title without its ticket. Install the title again, ticket included, with the tool that put it there. For one that came with the console, a NAND backup has it."
+msgstr ""
+
+#: tools/fixes.txt
+msgid "System Settings is missing"
+msgstr ""
+
+#: tools/fixes.txt
+msgid "The DSi's own menu starts without it and has an empty place there. A NAND backup made before it was gone has it. Ask for help with your DS Medic report before you restore one."
 msgstr ""
 
 #: tools/fixes.txt

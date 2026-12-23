@@ -502,12 +502,13 @@ __attribute__((unused)) static void test_nand_identity(void)
     CHECK_EQ(id.language, 1);
     CHECK_EQ(id.color, 11);
     tt_img_close(&img);
-    // its first settings file is broken (random data): the other copy, which is blank, does not count either
+    // one of its settings files is blank: the other one counts
     if (tt_img_open(&img, tt_path("dsinand_unl.img"), true))
     {
         tt_img_bd(&img, &bd);
         CHECK(dm_nand_identity(&bd, &id));
-        CHECK(id.hwinfo_ok && !id.settings_ok);
+        CHECK(id.hwinfo_ok && id.settings_ok);
+        CHECK_EQ(id.color, 11);
         tt_img_close(&img);
     }
     CHECK(!dm_nand_identity(NULL, &id));

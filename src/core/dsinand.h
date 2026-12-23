@@ -3,6 +3,15 @@
 // Works on the decrypted sector view of the NAND (libnds decrypts with the
 // console's AES keys on real hardware; the host tests use a plain image).
 // Strictly read-only.
+//
+//   dsinand.c         the check: partition table, both partitions, then
+//   dsinand_files.c   the system's own files, and
+//   dsinand_titles.c  the installed titles
+//   dsinand_report.c  what was found, in words and points
+//
+// Where the facts are from: GBATEK ("DSi SD/MMC Filesystem", "DSi SD/MMC
+// Firmware ..."), and what the DSi's own menu does with a damaged copy of its
+// files, tried out one by one in an emulator (System Menu 1.4.2).
 // SPDX-License-Identifier: MIT
 #ifndef DM_DSINAND_H
 #define DM_DSINAND_H
@@ -12,6 +21,15 @@
 #include "report.h"
 
 #define DM_NAND_MAX_TITLES 64
+
+// What the DSi does without one of its files or titles.
+typedef enum
+{
+    DM_NEED_NONE,     // nothing that anyone would notice
+    DM_NEED_SETTINGS, // one of the two settings files: it goes on with the other one and writes both anew
+    DM_NEED_PROGRAMS, // its own menu starts, but System Settings and other programs in it stop with an error
+    DM_NEED_START,    // its own menu does not start
+} dm_need;
 
 typedef struct
 {
@@ -28,7 +46,8 @@ typedef struct
     bool read_error;
     uint64_t content_size; // from TMD
     uint32_t file_size;    // actual
-    bool is_system;
+    bool ticket_missing;   // a program without its ticket: the DSi's own menu does not start it
+    bool is_system;        // came with the console
     bool unlaunch_safe_marker;
 } dm_title;
 
@@ -40,14 +59,20 @@ typedef struct
     char version[16];
 } dm_unlaunch;
 
+typedef enum
+{
+    DM_FILE_GOOD,
+    DM_FILE_MISSING,
+    DM_FILE_BLANK,   // starts with nothing but 00 or FF: erased
+    DM_FILE_DAMAGED, // its checksum or its layout is wrong
+} dm_file_state;
+
 typedef struct
 {
     const char *path;
-    bool required;
-    bool present;
+    dm_need need;
+    dm_file_state state;
     uint32_t size;
-    uint32_t expect_size; // 0 = any
-    bool blank;           // all 00 or all FF
 } dm_sysfile;
 
 typedef struct
@@ -75,7 +100,6 @@ typedef struct
     char serial[13];
     uint32_t launcher_tid; // low word (484E41xx)
     char region_letter;
-    bool hwinfo_n_ok;
     char sysver[16]; // System Menu version from the Version Data title ("1.4.5U"), "" = unknown
     // system files
     dm_sysfile sys[12];
@@ -91,6 +115,7 @@ typedef struct
     int n_dsiware;
     int n_system;
     bool launcher_found;
+    uint32_t gone; // built-in titles that are not there, a bit each: see dm_nand_builtin()
     dm_unlaunch unl;
     // photos
     uint32_t photo_count;
@@ -111,6 +136,12 @@ bool dm_nand_analyze(dm_nand *n, const dm_blockdev *dec, const uint8_t *raw_sect
 void dm_nand_report(const dm_nand *n, dm_section *health, dm_section *info, bool privacy);
 
 const char *dm_title_name(uint32_t tid_high, uint32_t tid_low, char *buf, size_t len);
+// What is wrong with a title: "content missing", for example. NULL = nothing.
+// half = it is there, but the DSi cannot even read what it is.
+const char *dm_title_problem(const dm_title *t, bool *half);
+// The titles that every DSi comes with: name and need of number i, or NULL
+// after the last one.
+const char *dm_nand_builtin(int i, dm_need *need);
 bool dm_tmd_parse(const uint8_t *tmd, uint32_t size, uint64_t *title_id, uint16_t *version, uint16_t *ncont,
                   uint32_t *content_id, uint64_t *content_size, uint8_t sha1[20]);
 void dm_unlaunch_detect(const uint8_t *tmd, uint32_t size, dm_unlaunch *u);
@@ -135,6 +166,8 @@ typedef struct
     uint8_t color;    // the favourite colour, 0..15
 } dm_nand_ident;
 bool dm_nand_identity(const dm_blockdev *dec, dm_nand_ident *out);
+// Is this a good settings file of a DSi (TWLCFG0.dat or TWLCFG1.dat)?
+bool dm_dsi_settings_ok(const uint8_t *file, uint32_t size);
 
 // Finds a file in the root folder of a NARC (Nitro archive): offset and
 // length inside the buffer.

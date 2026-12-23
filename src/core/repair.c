@@ -96,6 +96,15 @@ bool dm_cs_put(dm_changeset *cs, uint32_t sector, const uint8_t data[512])
     return true;
 }
 
+uint32_t dm_cs_changes(const dm_changeset *cs)
+{
+    uint8_t now[512];
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < cs->n; i++)
+        n += !dm_bd_read(cs->bd, cs->e[i].sector, 1, now) || memcmp(now, cs->e[i].data, 512) != 0;
+    return n;
+}
+
 static uint32_t fat_denorm(const dm_fat *v, uint32_t val)
 {
     if (v->type == DM_FS_FAT32)

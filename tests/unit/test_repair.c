@@ -1039,6 +1039,7 @@ static void test_fix_twin(void)
     dm_cs_init(&cs, &r.bd);
     CHECK(dm_fix_plan_twin(v, &cs, k_cfg1, k_cfg0, &creates, why, sizeof(why)));
     CHECK(!creates);
+    CHECK_EQ(dm_cs_changes(&cs), 32);
     CHECK_EQ(apply(&r, &cs, v, DM_DEV_NAND, &rep), DM_TX_OK);
     dm_cs_free(&cs);
     v = remount(&r, v);
@@ -1047,6 +1048,17 @@ static void test_fix_twin(void)
     // and undone, the blank file is back
     CHECK_EQ(undo(&r, &rep), DM_TX_ROLLED_BACK);
     CHECK(rig_pristine(&r));
+    // a twin with a wrong checksum is no good copy
+    v = remount(&r, v);
+    dm_fat_dirent te;
+    CHECK(dm_fat_lookup(v, k_cfg0, &te));
+    uint8_t other = 0x77;
+    poke(&r, dm_fat_clus_lba(v, te.cluster), 0x90, &other, 1);
+    v = remount(&r, v);
+    dm_cs_init(&cs, &r.bd);
+    CHECK(!dm_fix_plan_twin(v, &cs, k_cfg1, k_cfg0, &creates, why, sizeof(why)));
+    CHECK(strstr(why, "checksum") != NULL);
+    dm_cs_free(&cs);
     free(v);
     rig_close(&r);
 
