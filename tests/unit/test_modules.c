@@ -1013,7 +1013,7 @@ static void test_report_file(void)
     char *buf = NULL;
     size_t len = 0;
     FILE *f = open_memstream(&buf, &len);
-    dm_report_meta m = { .edition = "TWiLight Menu++ Edition", .console = "Nintendo DSi", .mode = "DSi mode",
+    dm_report_meta m = { .edition = "TWiLight Menu++ build", .console = "Nintendo DSi", .mode = "DSi mode",
                          .datetime = "2026-12-20 14:30", .privacy = true };
     CHECK(dm_report_write(f, &m, secs, 3));
     fclose(f);

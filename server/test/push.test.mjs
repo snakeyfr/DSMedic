@@ -3,11 +3,10 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { DOWNLOAD, FILES, PASSWORD, RELEASES, browser, deviceId, feedback, releases, report, rom, sha1, start, token, wrongTags, zip } from './harness.mjs';
+import { DOWNLOAD, FILES, PASSWORD, RELEASES, browser, deviceId, feedback, releases, report, rom, sha1, start, token, updateBlock, wrongTags, zip } from './harness.mjs';
 
-const EDITIONS = ['TWiLight Menu++', 'Flashcart'];
-const LIST = `[update]\nversion = 9.0.0\ndate = 2027-01-09\nnotes = The first\n` +
-  FILES.map((name, i) => `[file]\nedition = ${['twl', 'flashcart'][i]}\nfile = 9.0.0/${name}\nsize = 5000\nsha1 = ${sha1(Buffer.alloc(5000, i + 1))}\n`).join('');
+const NAMES = ['TWiLight Menu++', 'DSpico', 'Flashcart'];
+const LIST = updateBlock('9.0.0', 5000, (name) => sha1(Buffer.alloc(5000, FILES.indexOf(name) + 1)));
 
 let s;
 let b;
@@ -45,7 +44,7 @@ before(async () => {
 });
 after(() => s?.stop());
 
-const files = (version, more = {}) => Object.fromEntries(FILES.map((name, i) => [name, rom(key, { version, edition: EDITIONS[i], ...more })]));
+const files = (version, more = {}) => Object.fromEntries(FILES.map((name, i) => [name, rom(key, { version, edition: NAMES[i], ...more })]));
 const upload = (f) => b.done(b.upload('version', f));
 const push = (version, to, more = {}) => b.done(b.act({ act: 'version', version, to, notes: 'Something new', password: PASSWORD, ...more }));
 const TESTER = token();
@@ -97,10 +96,12 @@ test('a version goes to testers first, then to everyone, and can be taken back',
   assert.equal((await offered()).version, '9.0.0');
   const id = await deviceId(TESTER);
   await b.act({ act: 'tester-add', who: id, name: 'Tester' });
-  // one file after the other, or both, or a .zip
-  assert.match(await upload({ anything: files('9.1.0')[FILES[0]] }), /9\.1\.0 for TWiLight Menu\+\+ is here\. The file for Flashcart is still missing/);
-  assert.match(await push('9.1.0', 'everyone'), /Flashcart is missing/);
-  assert.match(await upload({ [FILES[1]]: files('9.1.0')[FILES[1]] }), /9\.1\.0 is here, for both editions/);
+  // one file after the other, or all of them, or a .zip
+  assert.match(await upload({ anything: files('9.1.0')[FILES[0]] }), /9\.1\.0 for TWiLight Menu\+\+ is here\. Still missing: DSpico and Flashcart\./);
+  assert.match(await push('9.1.0', 'everyone'), /Still missing: DSpico and Flashcart\. The website offers every build/);
+  assert.match(await upload({ [FILES[2]]: files('9.1.0')[FILES[2]] }), /9\.1\.0 for TWiLight Menu\+\+ and Flashcart is here\. Still missing: DSpico\./);
+  assert.match((await b.get('/admin/updates/9.1.0')).text, /<th>DSpico<\/th><td>Missing\./);
+  assert.match(await upload({ [FILES[1]]: files('9.1.0')[FILES[1]] }), /9\.1\.0 is here, all three builds/);
   const nothing = async () => {
     for (const who of [undefined, TESTER, token()]) assert.equal((await offered(who)).version, '9.0.0');
   };
@@ -133,7 +134,7 @@ test('a version goes to testers first, then to everyone, and can be taken back',
   // a number that is out cannot get other files, so a fix needs a new one
   assert.match(await upload(files('9.1.0', { fill: 9 })), /Consoles already got another DS Medic 9\.1\.0/);
   assert.match(await upload({ 'all.zip': zip({ 'readme.txt': Buffer.from('hi'), ...Object.fromEntries(Object.entries(files('9.1.0.1')).map(([n, x]) => ['DSMedic/' + n, x])) }) }),
-    /9\.1\.0\.1 is here, for both editions/);
+    /9\.1\.0\.1 is here, all three builds/);
   await push('9.1.0.1', 'testers');
   assert.equal((await offered(TESTER)).version, '9.1.0.1');
 
@@ -143,7 +144,7 @@ test('a version goes to testers first, then to everyone, and can be taken back',
   assert.deepEqual([all.test, all.files], [false, FILES.map((f) => '9.1.0/' + f)]);
   assert.equal((await get('/update/' + t.files[0])).status, 200, 'who asked before still gets it');
   assert.equal(sha1((await get('/update/9.1.0/' + FILES[1])).data), t.sha1[1]);
-  await upload(files('9.0.5'));
+  await upload(files('9.0.5', { word: 'Edition' })); // what they were called up to 1.3.2
   assert.match(await push('9.0.5', 'testers'), /Everyone already gets 9\.1\.0/);
 
   // it is not on GitHub, so the website hands it out, and counts it
@@ -171,7 +172,7 @@ test('a version goes to testers first, then to everyone, and can be taken back',
   for (const v of ['9.0.5', '9.1.0']) assert.match(await b.done(b.act({ act: 'version-delete', version: v })), /is deleted here/);
   const store = await s.store();
   assert.deepEqual((await store.all('SELECT version FROM versions')).map((x) => x.version), ['9.1.0.1']);
-  assert.equal((await store.all('SELECT DISTINCT sha1 FROM kept')).length, 4, 'and its files are gone');
+  assert.equal((await store.all('SELECT DISTINCT sha1 FROM kept')).length, 2 * FILES.length, 'and its files are gone');
 });
 
 test('a version of the project itself can be taken back and given out again', async () => {
@@ -208,7 +209,7 @@ test('a new release on GitHub can be pushed with one click', async () => {
   assert.match(await (await s.get('/')).text(), /href="https:\/\/github\.com\/snakeyfr\/DSMedic\/releases\/tag\/v9\.2\.0">Version 9\.2\.0</);
   assert.match(await b.done(b.act({ act: 'version-github' })), /no new version on GitHub/);
   // what the server fetched there is not on the counter
-  assert.deepEqual(await store.all("SELECT n FROM downloads WHERE place = 'server' AND file LIKE '9.2.0/%'"), [{ n: 1 }, { n: 1 }]);
+  assert.deepEqual(await store.all("SELECT n FROM downloads WHERE place = 'server' AND file LIKE '9.2.0/%'"), FILES.map(() => ({ n: 1 })));
 
   // and without GitHub's list, by its pages
   api = false;

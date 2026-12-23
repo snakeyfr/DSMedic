@@ -44,7 +44,12 @@ async function bundle(changeTools, updates) {
 // gives it. files: [tag, name, size, count] each.
 export const RELEASES = 'https://api.github.com/repos/snakeyfr/DSMedic/releases?per_page=100';
 export const DOWNLOAD = 'https://github.com/snakeyfr/DSMedic/releases/download/';
-export const FILES = ['DSMedic_TWL.nds', 'DSMedic_Flashcart.nds'];
+export const FILES = ['DSMedic_TWL.nds', 'DSMedic_DSpico.nds', 'DSMedic_Flashcart.nds'];
+export const BUILDS = ['twl', 'dspico', 'flashcart']; // the same, as the lists call them
+// One version in an updates list. sha1Of(name): its file's.
+export const updateBlock = (version, size, sha1Of, { names = FILES, date = '2027-01-09', notes = ['Better'] } = {}) =>
+  `[update]\nversion = ${version}\ndate = ${date}\n${notes.map((x) => `notes = ${x}\n`).join('')}` +
+  names.map((name) => `[file]\nedition = ${BUILDS[FILES.indexOf(name)]}\nfile = ${version}/${name}\nsize = ${size}\nsha1 = ${sha1Of(name)}\n`).join('') + '\n';
 export function releases(files) {
   const all = new Map();
   for (const [tag, name, size, count = 0] of files) {
@@ -76,12 +81,12 @@ export function madeUp(doc) {
 
 // A small file that says about itself what a DS Medic file does. key: of the
 // server that it talks to.
-export function rom(key, { version = '9.2.0', edition = 'TWiLight Menu++', title = 'DS Medic', fill = 0x11 } = {}) {
+export function rom(key, { version = '9.2.0', edition = 'TWiLight Menu++', title = 'DS Medic', word = 'build', fill = 0x11 } = {}) {
   const b = Buffer.alloc(0x6000, fill);
   b.writeUInt32LE(0x5000, 0x68); // the banner
   b.writeUInt32LE(b.length, 0x80);
   b.write(`DSMedic/${version} (Nintendo DS)\0${key}\0`, 0x4100, 'latin1');
-  b.fill(0, 0x5340, 0x5440).write(`${title}\nSystem Diagnostic\n${edition} Edition`, 0x5340, 'utf16le');
+  b.fill(0, 0x5340, 0x5440).write(`${title}\nSystem Diagnostic\n${edition} ${word}`, 0x5340, 'utf16le');
   let c = 0xffff;
   for (const x of b.subarray(0, 0x15e)) for (let i = 0, y = x; i < 8; i++, y >>= 1) c = (c ^ y) & 1 ? (c >> 1) ^ 0xa001 : c >> 1;
   b.writeUInt16LE(c, 0x15e);

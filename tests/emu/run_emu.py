@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """DS Medic emulator integration tests.
 
-Boots the real ROMs (DSMedic_Flashcart.nds and DSMedic_TWL.nds) in melonDS through
-tests/emu/emu_harness: DS mode on an emulated DS Lite (FreeBIOS, generated
+Boots the real ROMs (DSMedic_TWL.nds, DSMedic_DSpico.nds and DSMedic_Flashcart.nds)
+in melonDS through tests/emu/emu_harness: DS mode on an emulated DS Lite (FreeBIOS, generated
 firmware, direct boot) with a DLDI SD card that is synced with a folder. The
 same scripted user as the simulator scenarios (tests/sim/run_scenarios.py)
 drives the ROMs: the ROM names every screen it draws on the no$gba debug
@@ -202,12 +202,13 @@ def scenario(name, rom, card=None, jit=True, sd_image=None, desc="", args=(), sd
     return deco
 
 
-def common_basic(c, edition, storage=("PASS", "WARN"), storage_min=85):
+def common_basic(c, build, storage=("PASS", "WARN"), storage_min=85):
     c.exit_ok("powered off")
     c.no_emulator_errors()
-    c.reached("splash", "msg Basic Health Check", "DS Medic", "work", "results", "msg Report saved")
+    c.reached("splash", "DS Medic", "work", "results", "msg Report saved")
+    c.ok(not any(n.startswith(("msg Basic", "ask3 DSi")) for n in c.r.snaps), "after the first start it says no more")
     c.report_saved()
-    c.text(r"^Edition   : " + re.escape(edition) + "$")
+    c.text(r"^Build     : " + re.escape(build) + "$")
     c.text(r"^Console   : Nintendo DS Lite / emulator: melonDS \(DS mode \(Basic Health Check\)\)")
     c.text(r"^Generated : 2026-12-20 12:0\d \(console clock\)")
     c.overall(90)
@@ -222,7 +223,7 @@ def common_basic(c, edition, storage=("PASS", "WARN"), storage_min=85):
     c.text(r"Device \.+ Flashcart \(melonDS DLDI driver\)")
     # it finds its own file: the card's root and the path it was started with fit together
     c.text(r"^\s+Root \.+ fat:/$")
-    c.text(r"^Run from  : fat:/DSMedic_(Flashcart|TWL)\.nds$")
+    c.text(r"^Run from  : fat:/DSMedic_(TWL|DSpico|Flashcart)\.nds$")
     c.text(r"Model \.+ Nintendo DS Lite")
     c.text(r"Emulator \.+ melonDS detected")
     c.text(r"^\s+ITCM \.+ 32 KB, window 32 MB @ 00000000")
@@ -230,15 +231,32 @@ def common_basic(c, edition, storage=("PASS", "WARN"), storage_min=85):
     c.privacy()
 
 
-@scenario("pico_dslite_basic", "DSMedic_Flashcart.nds", sim.card_pico,
-          desc="Flashcart edition on a DS Lite: Basic Health Check, report, every System Info page, exit")
+@scenario("flash_dslite_basic", "DSMedic_Flashcart.nds", sim.card_r4,
+          desc="Flashcart build on a DS Lite: Basic Health Check, report, every System Info page, exit")
 def _(s):
     s.boot().quick_check().save_report()
     s.press("B").sysinfo().exit()
 
 
 def _check(c):
-    common_basic(c, "Flashcart Edition")
+    common_basic(c, "Flashcart build")
+    c.reached(*sim.INFO_PAGES, "ask Exit")
+    c.section("Setup Check", "PASS", "INFO")
+    c.text(r"Pico Launcher|_pico", present=False)  # this card is no DSpico, so it needs none of its files
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+@scenario("pico_dslite_basic", "DSMedic_DSpico.nds", sim.card_pico,
+          desc="DSpico build on a DS Lite: Basic Health Check, report, every System Info page, exit")
+def _(s):
+    s.boot().quick_check().save_report()
+    s.press("B").sysinfo().exit()
+
+
+def _check(c):
+    common_basic(c, "DSpico build")
     c.reached(*sim.INFO_PAGES, "ask Exit")
     c.section("Setup Check", "PASS", min_score=100)
     c.text(r"\[PASS\] Pico Launcher \(_picoboot\.nds\) OK")
@@ -251,7 +269,7 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_basic_interp", "DSMedic_Flashcart.nds", sim.card_pico, jit=False,
+@scenario("pico_dslite_basic_interp", "DSMedic_DSpico.nds", sim.card_pico, jit=False,
           desc="the same on melonDS's interpreter (no JIT): slower, closer timing")
 def _(s):
     s.boot().quick_check().save_report()
@@ -259,14 +277,14 @@ def _(s):
 
 
 def _check(c):
-    common_basic(c, "Flashcart Edition")
+    common_basic(c, "DSpico build")
 
 
 SCENARIOS[-1]["check"] = _check
 
 
 @scenario("twl_dslite_basic", "DSMedic_TWL.nds", sim.card_twl,
-          desc="TWiLight Menu++ edition on a DS Lite flashcart: basic check, Setup Check, slots")
+          desc="TWiLight Menu++ build on a DS Lite flashcart: basic check, Setup Check, slots")
 def _(s):
     s.boot().quick_check().save_report()
     s.press("B")
@@ -277,8 +295,8 @@ def _(s):
 
 def _check(c):
     # melonDS's own 64 MB card is FAT16 with 4 KB clusters: the TWiLight
-    # edition must give the nds-bootstrap advice
-    common_basic(c, "TWiLight Menu++ Edition", storage=("WARN",), storage_min=75)
+    # build must give the nds-bootstrap advice
+    common_basic(c, "TWiLight Menu++ build", storage=("WARN",), storage_min=75)
     c.text(r"\[WARN\] FAT16 - nds-bootstrap needs FAT32 for best results")
     c.text(r"\[WARN\] Cluster size 4\.0 KB - 32 KB recommended")
     c.reached("setup", "slots", "ask Exit")
@@ -291,7 +309,7 @@ SCENARIOS[-1]["check"] = _check
 
 
 @scenario("twl_dslite_fat32", "DSMedic_TWL.nds", sd_image="fat32.img",
-          desc="TWiLight edition on a well-prepared 2.2 GB FAT32 card: checks, storage speed test, fsck")
+          desc="TWiLight Menu++ build on a well-prepared 2.2 GB FAT32 card: checks, storage speed test, fsck")
 def _(s):
     s.boot().quick_check().save_report()
     s.press("B")
@@ -301,7 +319,7 @@ def _(s):
 
 
 def _check(c):
-    common_basic(c, "TWiLight Menu++ Edition", storage=("PASS",), storage_min=100)
+    common_basic(c, "TWiLight Menu++ build", storage=("PASS",), storage_min=100)
     c.text(r"File system \.+ FAT32")
     c.text(r"\[PASS\] Cluster size 32 KB \(recommended\)")
     c.text(r"\[PASS\] Partition aligned to 4 MB \(sector 8192\)")
@@ -318,7 +336,7 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_interactive", "DSMedic_Flashcart.nds", sim.card_pico,
+@scenario("pico_dslite_interactive", "DSMedic_DSpico.nds", sim.card_pico,
           desc="digitizer suite, buttons and hinge, display, speakers and mic, Wi-Fi scan, full report")
 def _(s):
     s.boot()
@@ -356,7 +374,7 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_network", "DSMedic_Flashcart.nds", sim.card_pico,
+@scenario("flash_dslite_network", "DSMedic_Flashcart.nds", sim.card_r4,
           desc="Network test: melonDS's access point lets the DS join but hands out no address")
 def _(s):
     s.boot()
@@ -382,12 +400,12 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_first_start", "DSMedic_Flashcart.nds", sim.card_pico, settings=None,
+@scenario("flash_dslite_first_start", "DSMedic_Flashcart.nds", sim.card_r4, settings=None,
           desc="a first start on a DS Lite: the diagnostics question (opt out), results in plain words, "
                "the clock accuracy test against the clock chip, Install Tools (cancelled), the changelog, "
                "Show IDs and hiding them again; settings.ini written through the card's FAT driver")
 def _(s):
-    s.until("msg Basic Health Check").press("A")
+    s.until("splash").shot("splash").until("msg Basic Health Check").shot("basic_notice").press("A")
     s.consent("B").until("DS Medic").shot("main_menu")
     s.quick_check().press("Y").until("results simple").shot("simple").press("B")
     s.menu("more").until("More Tests").press("A").until("ask3 Clock Accuracy").press("A")
@@ -434,7 +452,7 @@ EMU_FEEDBACK = "Hi from melonDS! 2 ideas: (a) more tests, (b) a faster scan?"
 EMU_FEEDBACK_SENT = EMU_FEEDBACK.replace(FW_NICK, "(hidden)")  # the console's nickname is hidden
 
 
-@scenario("pico_dslite_feedback", "DSMedic_Flashcart.nds", sim.card_pico,
+@scenario("flash_dslite_feedback", "DSMedic_Flashcart.nds", sim.card_r4,
           desc="Send Feedback on the real ROM, which cannot reach a server here: an idea typed with the stylus "
                "on the on-screen keyboard (Shift, symbols; the console's nickname in it is hidden), the QR code "
                "for a GitHub issue, and a copy saved through the card's FAT driver")
@@ -549,9 +567,9 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_repair_fat16", "DSMedic_Flashcart.nds", sd_image="fat16.img",
+@scenario("flash_dslite_repair_fat16", "DSMedic_Flashcart.nds", sd_image="fat16.img",
           sd_prep=lambda img: sim.card_faults(dict(sd=img), CARD_FAULTS["fat16"][0]),
-          desc="Flashcart edition: the same on a FAT16 card with files (FAT copies differ, dirty flag, lost "
+          desc="Flashcart build: the same on a FAT16 card with files (FAT copies differ, dirty flag, lost "
                "clusters); no file may change")
 def _(s):
     card_repairs(s, CARD_FAULTS["fat16"][2])
@@ -564,7 +582,7 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_repair_fw_clock", "DSMedic_Flashcart.nds", sim.card_pico, args=["--fw-bad-copy", "--rtc-reset"],
+@scenario("pico_dslite_repair_fw_clock", "DSMedic_DSpico.nds", sim.card_pico, args=["--fw-bad-copy", "--rtc-reset"],
           desc="Repair Mode on the real firmware flash and clock chip (emulated): damaged settings copy rebuilt "
                "(after the L+R+A warning and a firmware backup), reset clock set, Stuck Pixel Fixer run")
 def _(s):
@@ -643,7 +661,8 @@ def run_one(sc, harness, romdir, outroot):
 
 
 def run_script(sc, harness, romdir, out, sd, image, ctx):
-    s = sim.Script(basic=True)
+    # what it says first, before anything else: only at the first start on a DS Lite
+    s = sim.Script(basic=True, notice=None if "last_version=" in (sc["settings"] or "") else "basic")
     sc["script_fn"](s)
     script = os.path.join(out, "script.txt")
     with open(script, "w") as f:

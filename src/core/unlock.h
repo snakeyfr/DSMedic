@@ -45,7 +45,7 @@ uint8_t dm_features_read(const char *text);
 
 // What is sent in place of a serial number: 32 hex digits.
 void dm_serial_code(const char *serial, char out[33]);
-// What DS Medic says about itself. edition: "twl" or "flashcart"; token: from
+// What DS Medic says about itself. edition: "twl", "dspico" or "flashcart"; token: from
 // dm_device_token(); serial: "" when it is not known. Returns the length, 0
 // when it does not fit.
 size_t dm_hello(char *out, size_t len, const char *edition, const uint8_t token[32], const char *serial);

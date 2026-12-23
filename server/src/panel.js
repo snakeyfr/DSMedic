@@ -14,7 +14,7 @@ import { DAY, HOUR, LIMITS, MINUTE, SWITCHES, day } from './limits.js';
 import { updates } from './lists.js';
 import { PROJECT } from './pages.js';
 import { WHO, newOnGitHub, pushedVersion, pushedVersions } from './pushed.js';
-import { EDITIONS } from './rom.js';
+import { EDITIONS, missingFrom } from './rom.js';
 import { FEATURES, STATES, isSerial, stateOf } from './testers.js';
 import { NOTE, NOTES, compareVersions } from './text.js';
 
@@ -378,9 +378,9 @@ ${!store.on('updates') && html`<p class="note bad">Updates are turned off in <a 
 <h2>Push an update</h2>
 ${found && html`<div class="card"><p><b>DS Medic ${found.version} is on GitHub</b>, and no console gets it yet.</p>
 ${button(c, 'version-github', `Take ${found.version} from GitHub`)}</div>`}
-${upload(c, 'version', html`<p class="field"><label for="files">The two DS Medic files, or the .zip of a release</label>
+${upload(c, 'version', html`<p class="field"><label for="files">The three DS Medic files, or the .zip of a release</label>
 <input id="files" name="files" type="file" multiple required accept=".nds,.zip">
-<small>Choose DSMedic_TWL.nds and DSMedic_Flashcart.nds together. They say themselves which version they are.</small></p>
+<small>Choose ${Object.values(EDITIONS).map((x) => x.file).join(', ')} together. They say themselves which version they are.</small></p>
 <button>Upload</button>
 <p class="quiet">Nothing goes to a console yet: next you write what is new and choose who gets it. A release that you publish on GitHub shows
 up here by itself within ten minutes.</p>`)}
@@ -399,7 +399,7 @@ export function versionPage(c, version) {
   if (!u) return show('Not found', html`<h1>Not found</h1><p>There is no version ${version} here. <a href="/admin/updates">All versions</a></p>`, { ...c, status: 404 });
   const state = stateOfVersion(store, u);
   const own = updates.find((x) => x.version === version);
-  const missing = Object.keys(EDITIONS).filter((k) => !u.files.some((f) => f.edition === k));
+  const missing = u.pushed ? missingFrom(u.files) : [];
   const takeBack = state !== 'nobody' && html`<h2>Take it back</h2>
 <div class="acts">Consoles are not offered it any more${state === 'everyone' ? ', and the website goes back to the version before' : ''}. Those that have it already keep it.
 ${button(c, 'version-back', 'Take it back', { version }, 'bad')}</div>`;

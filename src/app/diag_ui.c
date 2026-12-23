@@ -115,7 +115,7 @@ void app_identity(void)
         return;
     A.ident_done = true;
     A.ident_region = -1;
-    if (!A.hw.dsi_mode)
+    if (!app_dsi())
         return;
     if (A.nand && A.nand_done && A.nand->hwinfo_ok)
     {

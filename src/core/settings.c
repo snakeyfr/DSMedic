@@ -84,6 +84,8 @@ void dm_settings_parse(dm_settings *s, const char *text)
                     s->ask_after_tests = b;
                 else if (!strcmp(k, "simple_view") && parse_bool(v, &b))
                     s->simple = b;
+                else if (!strcmp(k, "dsi_mode_notice") && parse_bool(v, &b))
+                    s->no_build_notice = !b;
                 else if (!strcmp(k, "server") && strlen(v) < sizeof(s->server) && printable_value(v))
                     dm_strlcpy(s->server, v, sizeof(s->server));
                 else if (!strcmp(k, "server_key")) // a wrong one is reported when it is used, never skipped
@@ -155,13 +157,14 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      "tester=%s\r\n"
                      "unlocked=%s\r\n"
                      "last_message=%lu\r\n"
+                     "%s"
                      "%s%s%s"
                      "%s%s%s"
                      "%s%s%s",
                      consent_word(s->diag_consent), s->ask_after_tests ? "on" : "off", s->simple ? "on" : "off",
                      s->theme, s->last_version, (unsigned long)s->uploads, (unsigned long)s->reports,
                      s->told_server ? "yes" : "no", consent_word(s->unlock), s->tester ? "yes" : "no", features,
-                     (unsigned long)s->last_message,
+                     (unsigned long)s->last_message, s->no_build_notice ? "dsi_mode_notice=off\r\n" : "",
                      s->have_secret ? "device_secret=" : "", sec, s->have_secret ? "\r\n" : "",
                      s->server[0] ? "server=" : "", s->server, s->server[0] ? "\r\n" : "",
                      s->server_key[0] ? "server_key=" : "", s->server_key, s->server_key[0] ? "\r\n" : "");

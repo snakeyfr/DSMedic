@@ -250,14 +250,14 @@ static void net_down(void)
 
 // Tells the server, with the network up. When that fails, the new version
 // tries again (update_tell_late), so nobody has to read about it.
-static void update_tell(const char *version)
+static void update_tell(const char *version, const char *edition)
 {
     app_server_info s;
     char body[32], why[160];
     if (A.con.emulator[0] || !app_server(&s, why, sizeof(why)) || !s.sealed)
         return; // an emulator is no DS, and a small server at home does not count
     work_tick(-1, "Adding one to the download counter...");
-    snprintf(body, sizeof(body), "%s " DM_EDITION_KEY, version);
+    snprintf(body, sizeof(body), "%s %s", version, edition);
     size_t len;
     int st;
     free(app_server_call("updated", body, strlen(body), 512, &len, &st, why, sizeof(why)));
@@ -288,7 +288,7 @@ void update_tell_late(void)
     }
     fclose(f);
     if (untold)
-        update_tell(DM_VERSION_STR);
+        update_tell(DM_VERSION_STR, DM_EDITION_KEY);
 }
 
 typedef enum
@@ -501,7 +501,7 @@ static bool nand_warning(const dm_tool *t)
 // A tool that writes the NAND when it runs: offer a NAND backup first.
 static bool backup_first(const dm_tool *t)
 {
-    if (!(t->writes_nand && A.hw.dsi_mode && !A.con.is_3ds && plat_bd_nand()))
+    if (!(t->writes_nand && app_dsi() && !A.con.is_3ds && plat_bd_nand()))
         return true;
     char bp[DM_PATH_MAX];
     if (nand_backup_find(bp, sizeof(bp)))
@@ -682,7 +682,7 @@ void tools_menu(void)
                               "looks for features unlocked for this console.\n\nEvery file is checked against the "
                               "list before it goes on the card, and an older copy is kept as .bak."
                             : "DS Medic downloads the list of tools from its server, with your Wi-Fi settings. Only "
-                              "the app's version and edition are sent.\n\nEvery file is checked against the list "
+                              "the app's version and build are sent.\n\nEvery file is checked against the list "
                               "before it goes on the card, and an older copy is kept as .bak.",
                         "Get the list", "Back"))
             return;
@@ -902,20 +902,23 @@ static bool is_test_copy(void)
 
 // Whether this copy of DS Medic can become the version that the server has: a
 // newer one, or the one for everyone after a test version that was taken back.
-static bool can_update(const dm_update *up)
+// The same version will do when it becomes another build.
+static bool can_update(const dm_update *up, const char *edition)
 {
     int cmp = dm_version_cmp(up->version, DM_VERSION_STR);
-    return (cmp > 0 || (cmp < 0 && is_test_copy())) && dm_update_file_for(up, DM_EDITION_KEY);
+    if (cmp == 0 ? !strcmp(edition, DM_EDITION_KEY) : cmp < 0 && !is_test_copy())
+        return false;
+    return dm_update_file_for(up, edition) != NULL;
 }
 
-// Downloads update.txt and reads it. false: why says why. When there is an
-// update, the connection stays up for its download.
-static bool fetch_update(dm_update *up, char *why, size_t wl)
+// Downloads update.txt and reads it. false: why says why. When it has
+// something for this copy, the connection stays up for its download.
+static bool fetch_update(dm_update *up, const char *title, const char *edition, char *why, size_t wl)
 {
     size_t len = 0;
     int st = 0;
     char *text = NULL, who[300];
-    if (net_up("Check for Updates", why, wl))
+    if (net_up(title, why, wl))
     {
         work_tick(-1, "Asking the DS Medic server...");
         size_t n = unlock_hello(who, sizeof(who)); // a tester is offered test versions too
@@ -930,7 +933,7 @@ static bool fetch_update(dm_update *up, char *why, size_t wl)
         ok = false;
     }
     free(text);
-    if (ok && can_update(up))
+    if (ok && can_update(up, edition))
     {
         app_wifi_keep();
         work_end();
@@ -940,49 +943,105 @@ static bool fetch_update(dm_update *up, char *why, size_t wl)
     return ok;
 }
 
+// Whether there is a server to ask. If not, the phone can look instead.
+static bool update_server(const char *title)
+{
+    char why[480];
+    app_server_info s;
+    if (app_server(&s, why, sizeof(why)))
+        return true;
+    size_t n = strlen(why);
+    snprintf(why + n, sizeof(why) - n,
+             "\n\nYour phone can look for updates: the releases page lists every version and what changed.");
+    if (ask_yes_no(title, why, "Show QR code", "Back"))
+        releases_qr();
+    return false;
+}
+
+// fetch_update() did not work.
+static void update_failed(const char *title, const char *why)
+{
+    if (!strcmp(why, "Cancelled"))
+    {
+        msg_box("Cancelled", "Nothing was downloaded.");
+        return;
+    }
+    app_error("%s: %s", title, why);
+    char t[600];
+    snprintf(t, sizeof(t), "%s.\n\nNothing was downloaded. The releases page on your phone lists every version too.",
+             why);
+    if (ask_yes_no("No update information", t, "Show QR code", "Back"))
+        releases_qr();
+}
+
+// Downloads f, a file of up, to path. back: from a test version to an older one.
+static inst_rc update_install(const char *title, const dm_update *up, const dm_update_file *f, const char *path,
+                              bool back, char *msg, size_t ml)
+{
+    char why[480];
+    dm_tool t;
+    memset(&t, 0, sizeof(t));
+    dm_strlcpy(t.id, "dsmedic", sizeof(t.id));
+    snprintf(t.name, sizeof(t.name), "DS Medic %s", up->version);
+    dm_strlcpy(t.version, up->version, sizeof(t.version));
+    dm_strlcpy(t.file, f->file, sizeof(t.file));
+    t.size = f->size;
+    memcpy(t.sha1, f->sha1, sizeof(t.sha1));
+    inst_rc rc;
+    if (net_up(title, why, sizeof(why)))
+        rc = install_one(&t, "update", path, msg, ml);
+    else
+    {
+        rc = strcmp(why, "Cancelled") ? INST_FAIL : INST_CANCEL;
+        snprintf(msg, ml, "%s.", why);
+    }
+    static const char *const k_log[] = { "installed", "already there", "FAILED", "cancelled" };
+    install_log(&t, path, rc == INST_FAIL ? msg : rc == INST_OK && back ? "put back" : k_log[rc]);
+    if (up->test && rc == INST_OK)
+        log_line(t.id, t.version, TEST_VERSION, "only for testers so far");
+    return rc;
+}
+
 void update_check(void)
 {
     top_update();
     char why[480];
-    app_server_info s;
-    if (!app_server(&s, why, sizeof(why)))
-    {
-        // no server: the phone can look instead
-        size_t n = strlen(why);
-        snprintf(why + n, sizeof(why) - n,
-                 "\n\nYour phone can look for updates: the releases page lists every version and what changed.");
-        if (ask_yes_no("Check for Updates", why, "Show QR code", "Back"))
-            releases_qr();
+    if (!update_server("Check for Updates"))
         return;
+    const char *name, *better = build_better(&name);
+    if (better)
+    {
+        char q[300], get[40];
+        snprintf(q, sizeof(q),
+                 "%s DS Medic, which checks more here.\n\nGet that one, or look for a newer Flashcart build?",
+                 app_on_dsi_sd() ? "For the console's own SD card there is the TWiLight Menu++ build of"
+                 : A.fc.dsi_mode ? "Your card is a DSpico. It has its own build of"
+                                 : "If your card is a DSpico, it has its own build of");
+        snprintf(get, sizeof(get), "Get the %s", name);
+        int c = ask_choice3("Check for Updates", q, get, "Look for a newer Flashcart build", "Back");
+        if (c == 0)
+            build_get(better, name);
+        if (c != 1)
+            return;
     }
     if (!ask_yes_no("Check for Updates",
                     A.set.unlock == DM_CONSENT_IN
                         ? "DS Medic asks its server for the newest version, with your Wi-Fi settings, and looks for "
                           "features unlocked for this console.\n\nNothing is installed until you say so."
                         : "DS Medic asks its server for the newest version, with your Wi-Fi settings. Only the app's "
-                          "version and edition are sent.\n\nNothing is installed until you say so.",
+                          "version and build are sent.\n\nNothing is installed until you say so.",
                     "Check now", "Back"))
         return;
     static dm_update up;
-    bool ok = fetch_update(&up, why, sizeof(why));
+    bool ok = fetch_update(&up, "Check for Updates", DM_EDITION_KEY, why, sizeof(why));
     top_update();
     if (!ok)
     {
-        if (!strcmp(why, "Cancelled"))
-        {
-            msg_box("Cancelled", "Nothing was downloaded.");
-            return;
-        }
-        app_error("Check for Updates: %s", why);
-        char t[600];
-        snprintf(t, sizeof(t), "%s.\n\nNothing was downloaded. The releases page on your phone lists every version too.",
-                 why);
-        if (ask_yes_no("No update information", t, "Show QR code", "Back"))
-            releases_qr();
+        update_failed("Check for Updates", why);
         return;
     }
     int cmp = dm_version_cmp(up.version, DM_VERSION_STR);
-    bool back = cmp < 0 && can_update(&up); // from a test version
+    bool back = cmp < 0 && can_update(&up, DM_EDITION_KEY); // from a test version
     if (cmp <= 0 && !back)
     {
         char t[200];
@@ -999,9 +1058,9 @@ void update_check(void)
     {
         char t[240];
         snprintf(t, sizeof(t),
-                 "DS Medic %s is out, but the server has no %s file for it, so this copy cannot update from it.",
+                 "DS Medic %s is out, but the server does not have its %s, so this copy cannot update from it.",
                  up.version, DM_EDITION_NAME);
-        msg_box("No file for this edition", t);
+        msg_box("No file for this build", t);
         return;
     }
     char path[DM_PATH_MAX], sz[16], q[420];
@@ -1058,29 +1117,10 @@ void update_check(void)
         msg_box("Can't update here", why);
         return;
     }
-    dm_tool t;
-    memset(&t, 0, sizeof(t));
-    dm_strlcpy(t.id, "dsmedic", sizeof(t.id));
-    snprintf(t.name, sizeof(t.name), "DS Medic %s", up.version);
-    dm_strlcpy(t.version, up.version, sizeof(t.version));
-    dm_strlcpy(t.file, f->file, sizeof(t.file));
-    t.size = f->size;
-    memcpy(t.sha1, f->sha1, sizeof(t.sha1));
     char msg[400];
-    inst_rc rc;
-    if (net_up("Check for Updates", why, sizeof(why)))
-        rc = install_one(&t, "update", path, msg, sizeof(msg));
-    else
-    {
-        rc = strcmp(why, "Cancelled") ? INST_FAIL : INST_CANCEL;
-        snprintf(msg, sizeof(msg), "%s.", why);
-    }
-    static const char *const k_log[] = { "installed", "already there", "FAILED", "cancelled" };
-    install_log(&t, path, rc == INST_FAIL ? msg : rc == INST_OK && back ? "put back" : k_log[rc]);
-    if (up.test && rc == INST_OK)
-        log_line(t.id, t.version, TEST_VERSION, "only for testers so far");
+    inst_rc rc = update_install("Check for Updates", &up, f, path, back, msg, sizeof(msg));
     if (rc == INST_OK && c == 0 && !back) // going back is no update
-        update_tell(up.version);
+        update_tell(up.version, DM_EDITION_KEY);
     net_down();
     top_update();
     char out[600];
@@ -1105,6 +1145,123 @@ void update_check(void)
         app_error("Update to %s: %s", up.version, msg);
         snprintf(out, sizeof(out), "%s.\n\nNothing on the card was changed: this version of DS Medic stays.", msg);
         msg_box("Not updated", out);
+        break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// another build of DS Medic, for the console or card it runs on
+
+const char *build_better(const char **name)
+{
+    if (!DM_DS_ONLY)
+        return NULL;
+    bool sd = app_on_dsi_sd();
+    if (!sd && !A.hw.dsi_mode && !A.fc.dsi_mode)
+        return NULL;
+    *name = sd ? "TWiLight Menu++ build" : "DSpico build";
+    return sd ? "twl" : "dspico";
+}
+
+// Where it goes: this copy's place. A copy with the usual name of its build
+// makes room for one with the usual name of the other build. *self: this copy,
+// "" when it is not known where that is.
+static void build_place(const char *file, char *path, size_t pl, char *self, size_t sl)
+{
+    if (!self_path(self, sl))
+    {
+        self[0] = 0;
+        snprintf(path, pl, "/DSMedic/Downloads/%s", file);
+        return;
+    }
+    const char *name = base_name(self);
+    if (strcasecmp(name, DM_EDITION_FILE) == 0)
+        snprintf(path, pl, "%.*s%s", (int)(name - self), self, file);
+    else
+        dm_strlcpy(path, self, pl);
+}
+
+// The other build is in place under its own name: this copy steps aside.
+static bool step_aside(const char *self)
+{
+    char full[DM_PATH_MAX], bak[DM_PATH_MAX + 8];
+    if (!full_path(self, full, sizeof(full)))
+        return false;
+    snprintf(bak, sizeof(bak), "%s.bak", full);
+    remove(bak);
+    return rename(full, bak) == 0;
+}
+
+void build_get(const char *edition, const char *name)
+{
+    char why[480], path[DM_PATH_MAX], self[DM_PATH_MAX], sz[16], msg[400], t[600];
+    top_update();
+    if (!update_server(name))
+        return;
+    if (app_cannot(DM_NEED_WRITE, why, sizeof(why)))
+    {
+        msg_box(name, why);
+        return;
+    }
+    static dm_update up;
+    bool ok = fetch_update(&up, name, edition, why, sizeof(why));
+    top_update();
+    if (!ok)
+    {
+        update_failed(name, why);
+        return;
+    }
+    if (!can_update(&up, edition))
+    {
+        snprintf(t, sizeof(t),
+                 "The DS Medic server does not have the %s yet.\n\nThe releases page on your phone lists every file.",
+                 name);
+        if (ask_yes_no(name, t, "Show QR code", "Back"))
+            releases_qr();
+        return;
+    }
+    const dm_update_file *f = dm_update_file_for(&up, edition);
+    dm_tool_size(sz, sizeof(sz), f->size);
+    build_place(base_name(f->file), path, sizeof(path), self, sizeof(self));
+    snprintf(t, sizeof(t),
+             "DS Medic %s, %s (%s).\n\nIt goes to %s and is checked first. %s\n\nIt counts as one download.", up.version,
+             name, sz, path, self[0] ? "This copy is kept as .bak." : "Copy it over your DS Medic file later.");
+    if (!ask_yes_no(name, t, "Get it", "Not now"))
+    {
+        app_wifi_off();
+        return;
+    }
+    inst_rc rc = update_install(name, &up, f, path, false, msg, sizeof(msg));
+    bool moved = strcmp(path, self) != 0;
+    if (rc == INST_OK || rc == INST_SAME)
+    {
+        moved = moved && self[0] && step_aside(self);
+        if (rc == INST_OK && self[0])
+            update_tell(up.version, edition);
+    }
+    net_down();
+    top_update();
+    switch (rc)
+    {
+    case INST_OK:
+    case INST_SAME:
+        if (!self[0])
+        {
+            snprintf(t, sizeof(t), "%s\n\nCopy it over your DS Medic file with a PC, or start it from there.", msg);
+            msg_box("Saved", t);
+            return;
+        }
+        snprintf(t, sizeof(t), "%s%s%s%s\n\nLeave DS Medic now and start %s?", msg, moved ? " This copy is now " : "",
+                 moved ? base_name(self) : "", moved ? ".bak." : "", base_name(path));
+        A.leave = ask_yes_no(name, t, "Leave", "Stay");
+        break;
+    case INST_CANCEL:
+        msg_box("Cancelled", "Nothing was changed.");
+        break;
+    default:
+        app_error("%s %s: %s", name, up.version, msg);
+        snprintf(t, sizeof(t), "%s.\n\nNothing on the card was changed: this copy of DS Medic stays.", msg);
+        msg_box("Not updated", t);
         break;
     }
 }

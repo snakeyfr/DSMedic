@@ -94,10 +94,10 @@ static void file_key(file_draft *d, const char *k, const char *v)
 {
     if (!strcmp(k, "edition"))
     {
-        if (!strcmp(v, "twl") || !strcmp(v, "flashcart"))
+        if (!strcmp(v, "twl") || !strcmp(v, "dspico") || !strcmp(v, "flashcart"))
             dm_strlcpy(d->f.edition, v, sizeof(d->f.edition));
         else
-            file_error(d, "a [file] block names an edition other than twl or flashcart");
+            file_error(d, "a [file] block names an edition other than twl, dspico or flashcart");
     }
     else if (!strcmp(k, "file"))
     {

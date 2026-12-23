@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LIMITS } from '../src/limits.js';
 import { TESTED, TESTS } from '../src/tests.js';
-import { DOWNLOAD, FILES, RELEASES, releases, sha1, start } from './harness.mjs';
+import { DOWNLOAD, FILES, RELEASES, releases, sha1, start, updateBlock } from './harness.mjs';
 
 const nds = (size, fill) => Buffer.alloc(size, fill);
 
@@ -18,9 +18,8 @@ const shieldsText = (n) => (n < 1000 ? String(n) : n < 9950 ? `${(n / 1000).toFi
 // request to a file, whatever it is for.
 async function countingServer(more = []) {
   const bytes = (name) => nds(5000, 1 + FILES.indexOf(name));
-  const text = `[update]\nversion = 9.0.0\ndate = 2027-01-09\nnotes = Better\n` +
-    [['twl', FILES[0]], ['flashcart', FILES[1]]].map(([ed, name]) => `[file]\nedition = ${ed}\nfile = 9.0.0/${name}\nsize = 5000\nsha1 = ${sha1(bytes(name))}\n`).join('');
-  const count = new Map([['v9.0.0 ' + FILES[0], 700], ['v9.0.0 ' + FILES[1], 500], ...more]);
+  const text = updateBlock('9.0.0', 5000, (name) => sha1(bytes(name)));
+  const count = new Map([['v9.0.0 ' + FILES[0], 700], ['v9.0.0 ' + FILES[1], 200], ['v9.0.0 ' + FILES[2], 300], ...more]);
   const up = (tag, name) => count.set(`${tag} ${name}`, (count.get(`${tag} ${name}`) || 0) + 1);
   const github = { api: 'up', pages: 'up' };
   const h = await start({
@@ -129,8 +128,9 @@ test('an update on a console counts once it is installed, not before', async () 
       assert.equal((await h.ask('updated', text, { ip })).status, text === '9.0.0 twl x' ? 200 : 400, JSON.stringify(text));
     assert.equal((await h.shown())[3], '2');
     assert.equal((await h.ask('updated', '9.0.0 flashcart', { ip: '192.0.2.203' })).status, 200);
+    assert.equal((await h.ask('updated', '9.0.0 dspico', { ip: '192.0.2.203' })).status, 200);
     assert.deepEqual(await h.store.all("SELECT file, n FROM downloads WHERE place = 'console' ORDER BY file"),
-      [{ file: '9.0.0/' + FILES[1], n: 1 }, { file: '9.0.0/' + FILES[0], n: 2 }]);
+      [{ file: '9.0.0/' + FILES[1], n: 1 }, { file: '9.0.0/' + FILES[2], n: 1 }, { file: '9.0.0/' + FILES[0], n: 2 }]);
     // nothing about the console is kept
     for (const table of ['meta', 'counts', 'used', 'downloads', 'reports', 'feedback'])
       assert.ok(!JSON.stringify(await h.store.all(`SELECT * FROM ${table}`)).includes('192.0.2'), table);
@@ -141,14 +141,14 @@ test('an update on a console counts once it is installed, not before', async () 
 
 test('what the server fetches for itself is not on the counter', async () => {
   const h = await countingServer();
-  const got = () => [h.count.get('v9.0.0 ' + FILES[0]) - 700, h.count.get('v9.0.0 ' + FILES[1]) - 500];
+  const got = () => FILES.map((name, i) => h.count.get('v9.0.0 ' + name) - [700, 200, 300][i]);
   try {
     assert.deepEqual(await h.shown(), ['1,200', '1,200', '0', '0']);
-    assert.deepEqual(got(), [1, 1], 'each file once, before a console asks for it');
+    assert.deepEqual(got(), [1, 1, 1], 'each file once, before a console asks for it');
     // two consoles at the same moment, and more of them later
     await Promise.all([h.fetchUpdate(FILES[0]), h.fetchUpdate(FILES[0])]);
     for (const name of [...FILES, ...FILES]) await h.fetchUpdate(name);
-    assert.deepEqual(got(), [1, 1]);
+    assert.deepEqual(got(), [1, 1, 1]);
     // whether GitHub has counted it yet or not
     assert.deepEqual(await h.shown(), ['1,200', '1,200', '0', '0']);
     assert.deepEqual(await h.shown(true), ['1,200', '1,200', '0', '0']);
@@ -157,12 +157,12 @@ test('what the server fetches for itself is not on the counter', async () => {
     for (let i = 2; i < 5; i++) {
       h.github.file = () => new Response(nds(5000, 77));
       assert.deepEqual(await h.shown(true), ['1,200', '1,200', '0', '0']);
-      assert.deepEqual(got(), [i, i]);
+      assert.deepEqual(got(), [i, i, i]);
     }
     h.github.file = null;
     assert.deepEqual(await h.shown(true), ['1,200', '1,200', '0', '0']);
     assert.deepEqual(await h.shown(true), ['1,200', '1,200', '0', '0']);
-    assert.deepEqual(got(), [5, 5]);
+    assert.deepEqual(got(), [5, 5, 5]);
   } finally {
     await h.stop();
   }
@@ -189,7 +189,7 @@ test('without GitHub\'s list the counter gets the sum from Shields.io', async ()
   const sum = () => [...h.count.values()].reduce((a, b) => a + b, 0);
   try {
     h.github.api = 'busy';
-    for (const name of FILES) h.count.set('v9.0.0 ' + name, 300); // Shields.io gives less than 1000 as it is
+    for (const name of FILES) h.count.set('v9.0.0 ' + name, 250); // Shields.io gives less than 1000 as it is
     const first = sum() - TESTED;
     assert.deepEqual((await h.shown()).slice(1), [first.toLocaleString('en-US'), '0', '0']);
     // a click and an update are still kept apart
@@ -201,7 +201,7 @@ test('without GitHub\'s list the counter gets the sum from Shields.io', async ()
     for (const [message, least] of [['1.2k', 1150], ['2k', 1950], ['12k', 11500], ['1.5M', 1450000], ['3k', 1450000]]) {
       h.github.shields = message;
       const [, github] = await h.shown(true);
-      assert.equal(github, Math.max(first, least - TESTED - 3).toLocaleString('en-US'), message); // the click, and the server's own two
+      assert.equal(github, Math.max(first, least - TESTED - 1 - FILES.length).toLocaleString('en-US'), message); // the click, and the server's own
     }
     // what is no number changes nothing
     const before = await h.shown();
@@ -237,7 +237,7 @@ test('without GitHub\'s list the server looks at the pages of the versions', asy
     h.count.delete('v9.0.0 ' + FILES[0]);
     await h.store.forgetReleases();
     assert.equal((await h.ask('get update.txt')).status, 404);
-    assert.deepEqual([n, h.count.get('v9.0.0 ' + FILES[1])], [701, 501], 'the server fetched each file once, and never just to look');
+    assert.deepEqual([n, h.count.get('v9.0.0 ' + FILES[1])], [701, 201], 'the server fetched each file once, and never just to look');
   } finally {
     await h.stop();
   }

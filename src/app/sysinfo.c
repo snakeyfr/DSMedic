@@ -66,7 +66,7 @@ static void page_console(dm_section *s)
     if (A.fw_read_ok)
         sec_kv(s, ST_NONE, "FW console byte", "%02X (%s)", A.fwi.console_type,
                dm_fw_console_type_name(A.fwi.console_type));
-    if (A.hw.dsi_mode)
+    if (app_dsi())
     {
         // read once from the NAND (serial, region, System Menu version)
         app_identity();
@@ -242,9 +242,10 @@ static void page_storage(dm_section *s)
 
 static void page_nand(dm_section *s)
 {
-    if (!A.hw.dsi_mode)
+    if (!app_dsi())
     {
-        sec_kv(s, ST_NONE, "NAND", "%s", A.con.dsi_family ? "needs DSi mode" : "none (DS/DS Lite)");
+        sec_kv(s, ST_NONE, "NAND", "%s",
+               !A.con.dsi_family ? "none (DS/DS Lite)" : DM_DS_ONLY ? "not in the Flashcart build" : "needs DSi mode");
         return;
     }
     sec_kv(s, ST_NONE, "eMMC size", "%lu sectors (%lu MB)", (unsigned long)A.hw.nand_sectors,
@@ -285,7 +286,7 @@ static void page_software(dm_section *s)
     sec_kv(s, ST_NONE, "Built", "%s %s", __DATE__, __TIME__);
     sec_kv(s, ST_NONE, "SDK", "%s", DM_SDK_VERSION);
     sec_kv(s, ST_NONE, "Wi-Fi library", "%s", plat_wifi_lib_version());
-    if (A.hw.dsi_mode)
+    if (app_dsi())
     {
         app_identity();
         sec_kv(s, ST_NONE, "DSi System Menu", "%s", A.ident_sysver[0] ? A.ident_sysver : "unknown");

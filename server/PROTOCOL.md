@@ -79,7 +79,7 @@ Medic never uses anything else from an answer that is not encrypted.
 | `get tools.txt` | | The tools list (`src/core/tools.h`) |
 | `get update.txt` | Nothing, or who asks ([below](#unlocked-features)) | The newest version for this console (`src/core/update.h`) |
 | `hello` | Who asks ([below](#unlocked-features)) | What is unlocked for this console, and a message |
-| `updated` | The version and edition that were installed, such as `1.3.1 twl` | `ok` |
+| `updated` | The version and the build that were installed, such as `1.3.1 twl` | `ok` |
 
 | Status | Meaning |
 |---|---|
@@ -96,8 +96,11 @@ Medic never uses anything else from an answer that is not encrypted.
 
 Sending the same report twice gives the same ID and stores it once, for when an answer got lost. A
 `forget` message works only once. A copy that somebody recorded and sends again later deletes nothing.
-An `updated` message counts once too. It is for the download counter, and only its version and edition
+An `updated` message counts once too. It is for the download counter, and only the version and the build
 are kept, as a number.
+
+There are three builds, and messages and lists call them `twl` (TWiLight Menu++), `dspico` (DSpico, from
+1.3.3 on) and `flashcart` (Flashcart).
 
 ## Files
 
@@ -183,7 +186,7 @@ text = of the new graph.
 
 A console that is not on the list gets `tester = no` and only what is unlocked for everyone. The server
 keeps nothing about it. For one that is on the list, it keeps when it asked, with which version and
-edition, and its device ID. `forget` deletes these.
+build, and its device ID. `forget` deletes these.
 
 The answer replaces what DS Medic knew before. So a feature that was taken away is gone after the next
 answer, and stays until then. DS Medic ignores features that it does not know. The message is optional.

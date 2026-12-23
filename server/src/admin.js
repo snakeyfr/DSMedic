@@ -14,7 +14,7 @@ import { html } from './html.js';
 import { DAY, HOUR, LIMITS, SWITCHES, addressKey } from './limits.js';
 import * as pages from './panel.js';
 import { WHO, addFiles, addFromGitHub, giveTo, newOnGitHub, removeVersion, setNotes } from './pushed.js';
-import { EDITIONS } from './rom.js';
+import { buildNames, missingFrom } from './rom.js';
 import { FEATURES, STATES, changeTester, putTester, removeTester, whoIs } from './testers.js';
 
 const COOKIE = '__Host-dsmedic';
@@ -358,11 +358,11 @@ async function upload(store, form, { address, now }) {
       const version = await addFiles(store, files, now);
       const { files: all } = pages.versionOf(store, version);
       store.did(`Uploaded DS Medic ${version}`, now);
-      const missing = Object.keys(EDITIONS).filter((k) => !all.some((f) => f.edition === k));
+      const missing = missingFrom(all);
       return {
         to: '/admin/updates/' + version,
-        text: missing.length ? `DS Medic ${version} for ${EDITIONS[all[0].edition].name} is here. The file for ${EDITIONS[missing[0]].name} is still missing.`
-          : `DS Medic ${version} is here, for both editions. Say what is new and choose who gets it.`,
+        text: missing.length ? `DS Medic ${version} for ${buildNames(all.map((f) => f.edition))} is here. Still missing: ${buildNames(missing)}.`
+          : `DS Medic ${version} is here, all three builds. Say what is new and choose who gets it.`,
       };
     }
     case 'file': {

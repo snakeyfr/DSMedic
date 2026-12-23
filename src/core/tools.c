@@ -433,7 +433,7 @@ dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *wh
         else if (env->dsi_family && !env->is_3ds)
             snprintf(why, len,
                      "%s goes on the DSi's own SD card, which DS Medic can't reach while running from %s.\n\nUse a "
-                     "supported card: the DSi's SD card, with DS Medic's TWiLight Menu++ Edition. Or save it on this "
+                     "supported card: the DSi's SD card, with DS Medic's TWiLight Menu++ build. Or save it on this "
                      "card and copy it over with a PC.",
                      t->name, here);
         else
@@ -471,8 +471,8 @@ dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *wh
         else
             snprintf(why, len,
                      "%s goes on a flashcart's microSD card, not the DSi's SD card.\n\nUse a supported card: %s%s, "
-                     "with DS Medic's Flashcart Edition. Or save it on this card and copy it over with a PC.",
-                     t->name, cards[0] ? "a " : "a flashcart", cards);
+                     "with DS Medic's %s build. Or save it on this card and copy it over with a PC.",
+                     t->name, cards[0] ? "a " : "a flashcart", cards, strstr(cards, "DSpico") ? "DSpico" : "Flashcart");
         return DM_TOOL_NEEDS_CARD;
     }
     if (t->card[0] && !env->on_dsi_sd)

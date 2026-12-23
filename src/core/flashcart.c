@@ -170,6 +170,13 @@ bool dm_flashcart_cannot(const dm_flashcart *fc, dm_fc_need need, bool dsi, bool
             return false;
         if (!dsi)
             snprintf(why, len, "A DS and a DS Lite have no NAND, cameras or SD card slot: only a DSi has them.");
+        else if (fc->ds_only)
+            snprintf(why, len,
+                     "This is the Flashcart build of DS Medic: it leaves out the DSi's NAND, cameras and SD slot. "
+                     "Use %s.",
+                     fc->dsi_mode ? "the DSpico build: with it, your card can reach them too"
+                                  : "a supported card: the DSi's SD card with DS Medic's TWiLight Menu++ build, or a "
+                                    "DSpico with its DSpico build");
         else if (!fc->present)
             snprintf(why, len,
                      "DS Medic was started in DS mode, so the DSi's NAND, cameras and SD slot are switched off. "
@@ -183,7 +190,7 @@ bool dm_flashcart_cannot(const dm_flashcart *fc, dm_fc_need need, bool dsi, bool
             snprintf(why, len,
                      "Not possible on your %s: it starts apps in DS mode only, where the DSi's NAND, cameras and SD "
                      "slot are switched off. Use a supported card: a DSpico (starts apps in DSi mode), or DS "
-                     "Medic's TWiLight Menu++ edition from the DSi's SD card.",
+                     "Medic's TWiLight Menu++ build from the DSi's SD card.",
                      fc->name);
         return true;
     case DM_NEED_SLOT2:
@@ -278,7 +285,7 @@ void dm_flashcart_check(const dm_flashcart *fc, const dm_vfs *fs, bool dsi, bool
         sec_kv(s, ST_NONE, "NAND, cameras", "not on a DS / DS Lite");
     else if (dm_flashcart_cannot(fc, DM_NEED_DSI, dsi, dsi_mode_now, why, sizeof(why)))
     {
-        sec_info(s, "NAND and cameras: not possible on this start");
+        sec_info(s, fc->ds_only ? "NAND and cameras: not in this build" : "NAND and cameras: not possible on this start");
         sec_note(s, "%s", why);
     }
     else
@@ -294,4 +301,6 @@ void dm_flashcart_check(const dm_flashcart *fc, const dm_vfs *fs, bool dsi, bool
         sec_kv(s, ST_PASS, "GBA slot test", "yes");
     if (fc->model && (fc->model->caps & DM_FC_FLASH))
         sec_info(s, "This card stores files on built-in flash: the SD card checks test that flash");
+    if (fc->ds_only && fc->dsi_mode && !dsi)
+        sec_info(s, "Your %s has its own build of DS Medic: it checks the card's menu files too", fc->name);
 }

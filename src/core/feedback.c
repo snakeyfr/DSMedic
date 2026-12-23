@@ -168,7 +168,7 @@ size_t dm_fb_text(const dm_feedback *f, const char *when, const char *project_ur
     else
         tput(&t, "Rating: not given\n");
     tput(&t, "\n%s\n\n", nz(f->text) ? f->text : "(no message)");
-    tput(&t, "DS Medic %s, %s edition\n", nz(f->app_version) ? f->app_version : "?",
+    tput(&t, "DS Medic %s, %s build\n", nz(f->app_version) ? f->app_version : "?",
          nz(f->edition) ? f->edition : "?");
     tput(&t, "Console: %s\n", con);
     if (nz(f->flashcart))

@@ -9,7 +9,7 @@
 //   test    = yes                only for testers so far (unlock.h)
 //   notes   = What changed       one line each, up to 8 lines
 //   [file]
-//   edition = twl | flashcart    which DS Medic build it is
+//   edition = twl | dspico | flashcart   which build of DS Medic it is
 //   file    = DSMedic_TWL.nds    on the server: <server>update/<file>
 //   size    = 638976             bytes
 //   sha1    = 40 hex digits
@@ -28,7 +28,7 @@
 
 typedef struct
 {
-    char edition[16]; // "twl" or "flashcart"
+    char edition[16]; // "twl", "dspico" or "flashcart"
     char file[64];
     uint32_t size;
     uint8_t sha1[20];
@@ -48,7 +48,7 @@ typedef struct
 
 // Reads update.txt. false: error says what is wrong with it.
 bool dm_update_parse(dm_update *u, const char *text, size_t len);
-// The file for an edition ("twl" or "flashcart"), or NULL.
+// The file of a build ("twl", "dspico" or "flashcart"), or NULL.
 const dm_update_file *dm_update_file_for(const dm_update *u, const char *edition);
 // A version number: 1 to 4 numbers (up to 4 digits each) between dots.
 bool dm_version_ok(const char *v);

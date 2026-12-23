@@ -8,15 +8,13 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { ask } from '../src/ask.js';
 import { LIMITS } from '../src/limits.js';
-import { DOWNLOAD, FILES, RELEASES, ROOT, browser, give, madeUp, releases, sha1, start } from './harness.mjs';
+import { DOWNLOAD, FILES, RELEASES, ROOT, browser, give, madeUp, releases, sha1, start, updateBlock } from './harness.mjs';
 
 const NOT_YET = 'The server is still getting its files. Try again in a few minutes.';
 
 // DS Medic's own files, made up, and the list of versions that goes with them.
 const bytes = (version, name) => Buffer.alloc(5000, `${version} ${name} `);
-const block = (version, names = FILES) =>
-  `[update]\nversion = ${version}\ndate = 2027-01-09\nnotes = ${version}\n` +
-  names.map((name) => `[file]\nedition = ${name === FILES[0] ? 'twl' : 'flashcart'}\nfile = ${version}/${name}\nsize = 5000\nsha1 = ${sha1(bytes(version, name))}\n`).join('') + '\n';
+const block = (version, names = FILES) => updateBlock(version, 5000, (name) => sha1(bytes(version, name)), { names, notes: [version] });
 
 // GitHub, with these versions of DS Medic on its releases page and these files
 // of other projects.
@@ -299,9 +297,9 @@ test('after a new start the files are still there, and new ones come at once', a
     // once a day it forgets what is on no list any more
     const store = await h.store();
     const kept = async () => (await store.all('SELECT count(DISTINCT sha1) AS n FROM kept'))[0].n;
-    assert.equal(await kept(), list.tools.length + 3);
+    assert.equal(await kept(), list.tools.length + FILES.length + 1);
     await store.cleanUp(Date.now());
-    assert.equal(await kept(), list.tools.length + 2);
+    assert.equal(await kept(), list.tools.length + FILES.length);
     assert.equal(version(await h.ask('get update.txt')), '9.0.0');
   } finally {
     await h.stop();

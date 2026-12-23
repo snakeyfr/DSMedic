@@ -43,6 +43,11 @@ static const char k_list[] = "# made by make_update.py\r\n"
                              "size = 638976\r\n"
                              "sha1 = 00112233445566778899AABBCCDDEEFF00112233\r\n"
                              "[file]\r\n"
+                             "edition = dspico\r\n"
+                             "file = DSMedic_DSpico.nds\r\n"
+                             "size = 639000\r\n"
+                             "sha1 = 0123456789abcdef0123456789abcdef01234567\r\n"
+                             "[file]\r\n"
                              "edition = flashcart\r\n"
                              "file = DSMedic_Flashcart.nds\r\n"
                              "size = 640000\r\n"
@@ -59,7 +64,7 @@ static void test_update_parse(void)
     CHECK_EQ(u.nnotes, 2);
     CHECK_STR(u.notes[0], "Faster checks on big cards");
     CHECK_STR(u.notes[1], "More flashcarts known"); // control characters are left out
-    CHECK_EQ(u.nfiles, 2);
+    CHECK_EQ(u.nfiles, 3);
     const dm_update_file *f = dm_update_file_for(&u, "twl");
     CHECK(f != NULL);
     if (f)
@@ -72,6 +77,8 @@ static void test_update_parse(void)
     }
     f = dm_update_file_for(&u, "flashcart");
     CHECK(f != NULL && f->size == 640000u && f->sha1[0] == 0xFF);
+    f = dm_update_file_for(&u, "dspico");
+    CHECK(f != NULL && f->size == 639000u && f->sha1[1] == 0x23 && !strcmp(f->file, "DSMedic_DSpico.nds"));
     CHECK(dm_update_file_for(&u, "other") == NULL);
     CHECK_STR(u.error, "");
 

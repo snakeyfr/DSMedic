@@ -15,7 +15,9 @@ static void splash_draw(const char *status, int beat)
     ui_gradient_v(SCR_TOP, 0, 0, SCR_W, SCR_H, C_HEADER, C_BG);
     ui_image_draw(SCR_TOP, &img_badge_big, (SCR_W - img_badge_big.w) / 2, 26);
     ui_image_draw(SCR_TOP, &img_logo, (SCR_W - img_logo.w) / 2, 92);
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 146, C_DIM, DM_EDITION_NAME);
+    int w = ui_text_width(&font_bold, DM_EDITION_NAME) + 16;
+    ui_round_rect(SCR_TOP, (SCR_W - w) / 2, 140, w, 17, C_PANEL);
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 142, DM_EDITION_COLOR, DM_EDITION_NAME);
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 160, C_DIMMER, "Version " DM_VERSION_STR);
 
     ui_clear(SCR_BOT, C_BG);
@@ -38,83 +40,142 @@ void settings_menu(void)
     static int sel = 0;
     for (;;)
     {
-        char l0[48], l1[48], l2[48], l3[48], l4[64], l5[48], l6[48], tl[40];
-        snprintf(l0, sizeof(l0), "Privacy mode: %s", A.privacy ? "ON" : "OFF");
-        snprintf(l1, sizeof(l1), "Thorough checks: %s", A.thorough ? "ON" : "OFF");
-        snprintf(l2, sizeof(l2), "Verify DSiWare in NAND: %s", A.hash_dsiware ? "ON" : "OFF");
-        snprintf(l3, sizeof(l3), "Diagnostics (%s)", A.set.diag_consent == DM_CONSENT_IN ? "ON" : "OFF");
+        enum
+        {
+            S_PRIVACY,
+            S_THOROUGH,
+            S_DIAG,
+            S_UNLOCK,
+            S_THEME,
+            S_VIEW,
+            S_DSIWARE, // the last: only a DSi has it
+            S_COUNT
+        };
+        char l[S_COUNT][64], tl[40];
+        snprintf(l[S_PRIVACY], sizeof(l[0]), "Privacy mode: %s", A.privacy ? "ON" : "OFF");
+        snprintf(l[S_THOROUGH], sizeof(l[0]), "Thorough checks: %s", A.thorough ? "ON" : "OFF");
+        snprintf(l[S_DIAG], sizeof(l[0]), "Diagnostics (%s)", A.set.diag_consent == DM_CONSENT_IN ? "ON" : "OFF");
+        snprintf(l[S_UNLOCK], sizeof(l[0]), "Unlocked features (%s)", A.set.unlock == DM_CONSENT_IN ? "ON" : "OFF");
         theme_label(tl, sizeof(tl));
-        snprintf(l4, sizeof(l4), "Colours: %s", tl);
-        snprintf(l5, sizeof(l5), "Results: %s", A.set.simple ? "In plain words" : "Detailed list");
-        snprintf(l6, sizeof(l6), "Unlocked features (%s)", A.set.unlock == DM_CONSENT_IN ? "ON" : "OFF");
-        menu_item items[] = {
-            { l0,
+        snprintf(l[S_THEME], sizeof(l[0]), "Colours: %s", tl);
+        snprintf(l[S_VIEW], sizeof(l[0]), "Results: %s", A.set.simple ? "In plain words" : "Detailed list");
+        snprintf(l[S_DSIWARE], sizeof(l[0]), "Verify DSiWare in NAND: %s", A.hash_dsiware ? "ON" : "OFF");
+        const menu_item items[S_COUNT] = {
+            [S_PRIVACY] = { l[S_PRIVACY],
               "ON: serial numbers, MAC address, IP address, network names and the user name are masked in reports "
               "(recommended when posting a report online).",
               -1, false, NULL },
-            { l1,
+            [S_THOROUGH] = { l[S_THOROUGH],
               "ON: the NAND and storage checks also walk every folder and verify every file chain (slower). The "
               "Full Report asks each time.",
               -1, false, NULL },
-            { l2,
-              "ON: the NAND Health check also hashes every installed DSiWare title, not only system titles. Slower "
-              "on a full NAND.",
-              -1, A.basic, "Only used in DSi mode." },
-            { l3,
+            [S_DIAG] = { l[S_DIAG],
               "Reports that help improve DS Medic: turn them on or off, see what they hold and where they go, or "
               "delete what this console sent.",
               -1, false, NULL },
-            { l6,
+            [S_UNLOCK] = { l[S_UNLOCK],
               "New features before everybody gets them, when the DS Medic server has unlocked them for this console. "
               "Turn them off here, or see the number they go by.",
               -1, false, NULL },
-            { l4,
+            [S_THEME] = { l[S_THEME],
               "Pick the colours of DS Medic. Console colour follows the favourite colour chosen in the console's own "
               "settings. The choice is kept on the card.",
               -1, false, NULL },
-            { l5,
+            [S_VIEW] = { l[S_VIEW],
               "In plain words: after the checks, one word for each part of the console (Good, Check this, "
               "Problem) and what to do. Y on the results switches too.",
               -1, false, NULL },
+            [S_DSIWARE] = { l[S_DSIWARE],
+              "ON: the NAND Health check also hashes every installed DSiWare title, not only system titles. Slower "
+              "on a full NAND.",
+              -1, A.basic, "Only used in DSi mode." },
         };
-        int c = menu_pick("Settings", items, (int)DM_ARRAY_LEN(items), &sel, NULL);
-        if (c < 0)
-            return;
-        if (c == 0)
-            app_privacy(!A.privacy);
-        else if (c == 1)
-            A.thorough = !A.thorough;
-        else if (c == 2)
-            A.hash_dsiware = !A.hash_dsiware;
-        else if (c == 3)
-            diag_settings_menu();
-        else if (c == 4)
-            unlock_menu();
-        else if (c == 5)
-            theme_menu();
-        else if (c == 6)
+        bool dsi = A.con.dsi_family && !DM_DS_ONLY;
+        switch (menu_pick("Settings", items, dsi ? S_COUNT : S_DSIWARE, &sel, NULL))
         {
+        case S_PRIVACY:
+            app_privacy(!A.privacy);
+            break;
+        case S_THOROUGH:
+            A.thorough = !A.thorough;
+            break;
+        case S_DIAG:
+            diag_settings_menu();
+            break;
+        case S_UNLOCK:
+            unlock_menu();
+            break;
+        case S_THEME:
+            theme_menu();
+            break;
+        case S_VIEW:
             A.set.simple = !A.set.simple;
             app_settings_save();
+            break;
+        case S_DSIWARE:
+            A.hash_dsiware = !A.hash_dsiware;
+            break;
+        default:
+            return;
         }
     }
 }
 
+// The Basic Health Check: at the first start with this card, or whenever a
+// start in DSi mode would do more.
 static void basic_notice(void)
 {
-    char t[400];
-    if (A.con.dsi_family)
+    char t[480];
+    bool more = A.con.dsi_family && !DM_DS_ONLY;
+    if (!A.basic || A.hw.dsi_mode || (!more && A.set.last_version[0]))
+        return;
+    if (more)
         snprintf(t, sizeof(t),
                  "This %s is running DS Medic in DS mode, so the DSi features (NAND, cameras, DSi SD slot) cannot "
                  "be reached.\n\nThe Basic Health Check is used. For the full check, start DS Medic in DSi mode "
-                 "(TWiLight Menu++ or Unlaunch).",
-                 A.con.short_name);
+                 "(%s).",
+                 A.con.short_name, A.fc.dsi_mode ? "your DSpico can do that" : "TWiLight Menu++ or Unlaunch");
+    else if (A.con.dsi_family)
+        snprintf(t, sizeof(t),
+                 "This is the Flashcart build: on your %s it checks everything that a DS has too.\n\n%s",
+                 A.con.short_name,
+                 A.fc.dsi_mode ? "Your card is a DSpico: its own build of DS Medic checks the whole console. "
+                                 "\"Updates\" on the start screen gets it."
+                               : "For the NAND, the cameras and the SD slot, start DS Medic's TWiLight Menu++ build "
+                                 "from the console's SD card, or the DSpico build from a DSpico.");
     else
         snprintf(t, sizeof(t),
                  "A %s was detected. It has no NAND, cameras or SD slot, so DS Medic uses the stripped-down Basic "
                  "Health Check, plus every test that applies to this console.",
                  A.con.name);
     msg_box("Basic Health Check", t);
+}
+
+// The Flashcart build in DSi mode: another build does more here, and is one
+// download away.
+static void build_notice(void)
+{
+    const char *name, *better = build_better(&name);
+    if (!better || !A.hw.dsi_mode || A.set.no_build_notice)
+        return;
+    bool sd = app_on_dsi_sd();
+    char t[400], get[40];
+    snprintf(t, sizeof(t), "DSi mode detected on %s. This Flashcart build only has the DS features.\n\n%s the %s: it "
+                           "has the DSi features too%s.",
+             sd ? "the console's own SD card" : "a flashcart",
+             sd              ? "Please get"
+             : A.fc.dsi_mode ? "Your card is a DSpico, so please get"
+                             : "If this is a DSpico, please get",
+             name, sd ? "" : ", and still works in DS mode");
+    snprintf(get, sizeof(get), "Get the %s", name);
+    int c = ask_choice3("DSi mode detected", t, get, "Don't show this again", "Not now");
+    if (c == 0)
+        build_get(better, name);
+    else if (c == 1)
+    {
+        A.set.no_build_notice = true;
+        app_settings_save();
+    }
 }
 
 int main(int argc, char **argv)
@@ -139,14 +200,17 @@ int main(int argc, char **argv)
         if (plat_in()->down & (K_A | K_B | K_START | K_TOUCH))
             break;
     }
-    if (A.basic)
-        basic_notice();
+    basic_notice();
     repair_startup_check(); // an interrupted repair is undone first
     bootguard_startup();    // then TWiLight Menu++'s autorun is turned off again
-    diag_startup();         // first start: the diagnostics question
-    unlock_startup();
-    whats_new_startup();    // after an update: what changed
-    home_menu();
+    build_notice();
+    if (!A.leave)
+    {
+        diag_startup(); // first start: the diagnostics question
+        unlock_startup();
+        whats_new_startup(); // after an update: what changed
+        home_menu();
+    }
     plat_exit();
     return 0;
 }

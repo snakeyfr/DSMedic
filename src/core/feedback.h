@@ -34,7 +34,7 @@ typedef struct
 typedef struct
 {
     const char *app_version;     // "1.2.0"
-    const char *edition;         // "TWiLight", "Flashcart"
+    const char *edition;         // which build: "TWiLight", "DSpico", "Flashcart"
     int kind;                    // DM_FB_*
     int rating;                  // 1..5, 0 when not given
     const char *text;            // from dm_fb_clean

@@ -128,7 +128,9 @@ static struct
     long net_kbps;      // simulated download speed (KB/s of virtual time), 0 = 200
     char dldi_name[48]; // --dldi NAME IO FEATURES: another flashcart's driver
     char dldi_io[5];
-    long dldi_features; // -1: the edition's default
+    long dldi_features; // -1: the build's default
+    bool on_sd;         // --on-sd: a build for flashcarts, started from the DSi's own SD card
+    char self[128];     // --self fat:/PATH: where this copy of DS Medic is on the card
 } O;
 
 static bool prof_dsi_mode(void)
@@ -837,7 +839,8 @@ static void usage(void)
         "[--touch-dead X0 Y0 X1 Y1] [--rtc-stopped] [--wifi-fail] [--no-wfc] [--net-local] [--net-portal] [--dhcp-fail] "
         "[--builtin-server URL] [--builtin-key HEX] [--net-real] [--server-fail] [--net-trouble LIST] [--server-status N] "
         "[--server-says TEXT] [--server-deleted N] [--server-outer N] [--server-forged] [--server-chunked] "
-        "[--server-cut] [--fixes FILE] [--fixes-cut] [--dldi NAME IO FEATURES] "
+        "[--server-cut] [--fixes FILE] [--fixes-cut] [--dldi NAME IO FEATURES] [--on-sd] "
+        "[--self fat:/PATH] "
         "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--battery-sag N] [--temp TENTHS] [--io-us N] [--cpu-us N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
         "[--corrupt-write N[:K]] [--cut-power N] [--fail-restore] [--rtc-reset] [--rtc-invalid] [--rtc-write-fail] "
         "[--fw-bad-copy] [--fw-write-fail] [--card-free-mb N] [--fault NAME]");
@@ -1025,6 +1028,10 @@ void plat_init(int argc, char **argv)
             memcpy(O.dldi_io, io, strlen(io) < 4 ? strlen(io) : 4);
             O.dldi_features = strtol(NEXT(), NULL, 0);
         }
+        else if (strcmp(a, "--on-sd") == 0)
+            O.on_sd = true;
+        else if (strcmp(a, "--self") == 0)
+            dm_strlcpy(O.self, NEXT(), sizeof(O.self));
         else if (strcmp(a, "--card-free-mb") == 0)
             O.card_free_mb = atol(NEXT());
         else
@@ -1650,17 +1657,20 @@ const char *plat_root(void)
 // The simulated card is the root of both "sd:/" and "fat:/".
 bool plat_self_path(char *out, size_t len)
 {
-    const char *a = prof_dsi_mode() ? "sd:/_nds/DSMedic.nds" : "fat:/DSMedic.nds", *c = strstr(a, ":/");
+    const char *a = O.self[0]         ? O.self
+                    : prof_dsi_mode() ? "sd:/_nds/DSMedic.nds"
+                                      : "fat:/DSMedic.nds",
+               *c = strstr(a, ":/");
     int n = c ? snprintf(out, len, "%s", c + 1) : 0;
     return n > 1 && (size_t)n < len;
 }
 
 static bool twl_sd(void)
 {
-#ifdef DM_EDITION_PICO
-    return false;
-#else
+#ifdef DM_EDITION_TWL
     return prof_dsi_mode();
+#else
+    return prof_dsi_mode() && O.on_sd;
 #endif
 }
 
@@ -1818,7 +1828,7 @@ void plat_dldi(dm_dldi_info *d)
     }
     else
     {
-#ifdef DM_EDITION_PICO
+#ifdef DM_EDITION_DSPICO
         dm_strlcpy(d->name, "DSpico", sizeof(d->name));
         memcpy(d->io_type, "PICO", 4);
 #else

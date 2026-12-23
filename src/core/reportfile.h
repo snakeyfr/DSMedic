@@ -9,7 +9,7 @@
 
 typedef struct
 {
-    const char *edition;  // "TWiLight Menu++ Edition"
+    const char *edition;  // which build: "TWiLight Menu++ build"
     const char *console;  // "Nintendo DSi / DSi XL"
     const char *mode;     // "DSi mode"
     const char *datetime; // "2026-12-20 14:03"

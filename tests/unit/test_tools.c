@@ -174,7 +174,7 @@ static void test_tools_check(void)
     // Unlaunch from a flashcart: the DSi's SD card is out of reach
     CHECK_EQ(dm_tool_check(unl, &dsi_fc, why, sizeof(why)), DM_TOOL_NEEDS_DSI_SD);
     CHECK(strstr(why, "can't reach while running from R4i Gold") != NULL);
-    CHECK(strstr(why, "Use a supported card: the DSi's SD card, with DS Medic's TWiLight Menu++ Edition") != NULL);
+    CHECK(strstr(why, "Use a supported card: the DSi's SD card, with DS Medic's TWiLight Menu++ build") != NULL);
     // ... on a DS Lite or a 3DS: never
     CHECK_EQ(dm_tool_check(unl, &lite, why, sizeof(why)), DM_TOOL_WRONG_CONSOLE);
     CHECK(strstr(why, "This console is a Nintendo DS Lite") != NULL);
@@ -182,7 +182,7 @@ static void test_tools_check(void)
     CHECK(strstr(why, "never be used on a 3DS") != NULL);
     // flashcart files from the DSi's SD card
     CHECK_EQ(dm_tool_check(pico, &dsi_sd, why, sizeof(why)), DM_TOOL_NEEDS_CARD);
-    CHECK(strstr(why, "Flashcart Edition") != NULL);
+    CHECK(strstr(why, "with DS Medic's Flashcart build") != NULL);
     CHECK_EQ(dm_tool_check(pico, &dsi_fc, why, sizeof(why)), DM_TOOL_OK);
     CHECK_EQ(dm_tool_check(boot, &none, why, sizeof(why)), DM_TOOL_NO_STORAGE);
     // a tool for some flashcarts only
@@ -195,7 +195,7 @@ static void test_tools_check(void)
     CHECK(strstr(why, "Pico Launcher is for a DSpico or Ace3DS+ only, and DS Medic is running from R4i Gold") != NULL);
     CHECK(strstr(why, "Use a supported card: a DSpico or Ace3DS+.") != NULL);
     CHECK_EQ(dm_tool_check(pl, &dsi_sd, why, sizeof(why)), DM_TOOL_NEEDS_CARD);
-    CHECK(strstr(why, "Use a supported card: a DSpico or Ace3DS+, with DS Medic's Flashcart Edition") != NULL);
+    CHECK(strstr(why, "Use a supported card: a DSpico or Ace3DS+, with DS Medic's DSpico build") != NULL);
     CHECK_EQ(dm_tool_check(pico, &dsi_sd, why, sizeof(why)), DM_TOOL_NEEDS_CARD);
     CHECK(strstr(why, "Use a supported card: a flashcart, with") != NULL);
 

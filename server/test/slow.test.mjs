@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FILES, RELEASES, give, madeUp, releases, sha1, start } from './harness.mjs';
+import { FILES, RELEASES, give, madeUp, releases, sha1, start, updateBlock } from './harness.mjs';
 
 const NOT_YET = 'The server is still getting its files. Try again in a few minutes.';
 
@@ -15,7 +15,7 @@ test('a new server answers in time, also when GitHub does not', async () => {
   const silence = new Promise((done) => (speak = done));
   const h = await start({
     changeTools: (doc) => ((files = madeUp(doc)), doc),
-    updates: '[update]\nversion = 9.0.0\n' + FILES.map((name, i) => `[file]\nedition = ${['twl', 'flashcart'][i]}\nfile = 9.0.0/${name}\nsize = 5000\nsha1 = ${sha1(data)}\n`).join(''),
+    updates: updateBlock('9.0.0', 5000, () => sha1(data)),
     github: async (url, request) => {
       await silence;
       if (url === RELEASES) return releases(FILES.map((name) => ['v9.0.0', name, 5000]));

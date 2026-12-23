@@ -37,8 +37,9 @@ if LIVE:
     sys.argv.remove("--live")
 SCENARIOS = E.SCENARIOS
 SCENARIOS.clear()
-PICO = ("DSMedic_Flashcart.nds", R.card_pico)
 TWL = ("DSMedic_TWL.nds", R.card_twl)
+PICO = ("DSMedic_DSpico.nds", R.card_pico)
+FLASH = ("DSMedic_Flashcart.nds", R.card_r4)
 
 
 def to_live(host):
@@ -235,8 +236,8 @@ if not LIVE:
 
 # ---------------------------------------------------------------------------
 
-def reports(name, edition):
-    @E.scenario(name, *edition, settings=None, prep=online(),
+def reports(name, build):
+    @E.scenario(name, *build, settings=None, prep=online(),
                 desc="First start, a test and a full report, both sent, then Delete my data")
     def _(s):
         s.until("msg Basic Health Check").press("A").consent("A").until("DS Medic")
@@ -251,15 +252,16 @@ def reports(name, edition):
     def _check(c):
         check_online(c, ["box", "box"] * 2 + ["box"])  # each report, then: is anything unlocked?
         full = max((len(q) for q, _ in c.r.ctx["net"].seen), default=0)
-        c.ok(full > 4000, f"the full report went out whole ({full} bytes)")
+        c.ok(full > 3000, f"the full report went out whole ({full} bytes)")
         if not LIVE:
             c.ok(c.r.ctx["server"].reports() == [], "the server deleted both reports")
 
     SCENARIOS[-1]["check"] = _check
 
 
-reports("online_reports_pico", PICO)
 reports("online_reports_twl", TWL)
+reports("online_reports_pico", PICO)
+reports("online_reports_flash", FLASH)
 
 
 # ---------------------------------------------------------------------------
@@ -332,8 +334,8 @@ SCENARIOS[-1]["check"] = _check
 # ---------------------------------------------------------------------------
 
 if not LIVE:
-    @E.scenario("online_feedback", *PICO, prep=online(files=RS.release(TOOLS), updates=UPDATES),
-                desc="Feedback typed on the touch screen arrives as it was typed; then the Flashcart edition's update")
+    @E.scenario("online_feedback", *FLASH, prep=online(files=RS.release(TOOLS), updates=UPDATES),
+                desc="Feedback typed on the touch screen arrives as it was typed; then the Flashcart build's update")
     def _(s):
         s.boot().simple("firmware", "firmware")
         s.menu("feedback").until("Send Feedback").press("A").until("How is DS Medic?").press("DOWN").press("A")
@@ -353,8 +355,8 @@ if not LIVE:
         if rows:
             c.ok((rows[0]["kind"], rows[0]["rating"]) == ("problem", 4), "kind and rating")
             c.ok([r["id"] for r in json.loads(rows[0]["body"])["results"]] == ["firmware"], "with the test's result")
-        c.ok(on_card(c, PICO[0]) == R.update_files()["flashcart"], "DS Medic 9.9.0 took this copy's place")
-        c.ok(is_itself(c, PICO[0] + ".bak", PICO[0]), "the old copy is kept")
+        c.ok(on_card(c, FLASH[0]) == R.update_files()["flashcart"], "DS Medic 9.9.0 took this copy's place")
+        c.ok(is_itself(c, FLASH[0] + ".bak", FLASH[0]), "the old copy is kept")
 
     SCENARIOS[-1]["check"] = _check
 
@@ -362,7 +364,7 @@ if not LIVE:
 
     TROUBLE = [cut_off, silence, blocked, half]
 
-    @E.scenario("online_trouble", *PICO, settings=R.SETTINGS_ON, prep=online(TROUBLE),
+    @E.scenario("online_trouble", *FLASH, settings=R.SETTINGS_ON, prep=online(TROUBLE),
                 desc="The connection breaks, nobody answers, a filter blocks it, half an answer is lost: each time "
                      "the report waits on the card. Then all of them arrive, each once")
     def _(s):
@@ -461,11 +463,11 @@ if not LIVE:
         s.exit()
 
     def _check(c):
-        check_online(c, ["box", "box"] * 3 + ["/update/9.9.0/DSMedic_Flashcart.nds"])
+        check_online(c, ["box", "box"] * 3 + ["/update/9.9.0/DSMedic_DSpico.nds"])
         net = [r for _, d in c.r.ctx["server"].reports() for r in d["results"] if r["id"] in ("net", "network")]
         text = json.dumps(net)
         c.ok("Internet: FULL" in text and "No IP address" not in text, "the Network Test found the whole internet")
-        c.ok(on_card(c, PICO[0]) == R.update_files()["flashcart"], "DS Medic 9.9.0 took this copy's place")
+        c.ok(on_card(c, PICO[0]) == R.update_files()["dspico"], "DS Medic 9.9.0 took this copy's place")
 
     SCENARIOS[-1]["check"] = _check
 

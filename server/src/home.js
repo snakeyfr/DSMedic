@@ -45,13 +45,18 @@ const CHECKS = [
   ['Game slots', 'the DS slot, and the GBA slot of a DS or DS Lite'],
 ];
 
-// The two files. Their addresses are the server's own, so that it can count
-// the downloads. GitHub gives the file (index.js).
+// The files, by build: { twl, dspico, flashcart }. Their addresses are the
+// server's own, so that it can count the downloads. GitHub gives the file
+// (index.js). A release without a file for the DSpico, until 1.3.2: the one for
+// flashcarts is right for it.
 function files(release) {
-  return Object.entries(BUTTONS).map(([name, edition]) => {
+  const all = {};
+  for (const [name, edition] of Object.entries(BUTTONS)) {
     const f = release?.files.find((x) => x.edition === edition);
-    return { name, url: `/get/${name}`, size: f ? `${Math.round(f.size / 1024)} KB` : '' };
-  });
+    all[edition] = { name, url: `/get/${name}`, size: f ? `${Math.round(f.size / 1024)} KB` : '' };
+  }
+  if (!all.dspico.size) all.dspico = all.flashcart;
+  return all;
 }
 
 const day = (date) =>
@@ -80,28 +85,33 @@ const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 const size = (n) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 // The three ways to get started. Each has the file that fits, so nobody has to
-// know what the two editions are. The last one: the file for a flashcart, where
-// only the DSpico is compatible.
-const start = (twl, cart) => [
+// know what the builds are. The last one: the file for a flashcart, where only
+// the DSpico is compatible, or its own file for a DSpico in a DS.
+const start = ({ twl, dspico, flashcart }) => [
   ['DSi or DSi XL', 'With TWiLight Menu++ or Unlaunch, DS Medic checks everything, also the NAND and the cameras.', twl,
     ['Copy it to the SD card, for example into <b>roms/nds</b>.', 'Start it from TWiLight Menu++.'],
-    html`No homebrew yet? The <a href="https://dsi.cfw.guide/">DSi guide</a> shows how.`, cart],
-  ['DS or DS Lite', 'With a flashcart: an R4, Acekard, DSTT, DSpico, SuperCard, EZ-Flash or one of 40 more.', cart,
+    html`No homebrew yet? The <a href="https://dsi.cfw.guide/">DSi guide</a> shows how.`, ONLY_PICO, dspico],
+  ['DS or DS Lite', dspico === flashcart ? 'With a flashcart: an R4, Acekard, DSTT, DSpico, SuperCard, EZ-Flash or one of 40 more.'
+    : 'With a flashcart: an R4, Acekard, DSTT, SuperCard, EZ-Flash or one of 40 more.', flashcart,
     ["Copy it to the flashcart's microSD card.", "Start it from the card's menu."],
-    'You get the Basic Health Check, with every test that works on a DS.'],
+    'You get the Basic Health Check, with every test that works on a DS.', ...(dspico === flashcart ? [] : [OWN_PICO, dspico])],
   ['3DS or 2DS', 'With TWiLight Menu++, which starts DS Medic in DSi mode.', twl,
     ['Copy it to the SD card, for example into <b>roms/nds</b>.', 'Start it from TWiLight Menu++.'],
-    'It checks everything except the NAND, which is different on a 3DS.', cart],
+    'It checks everything except the NAND, which is different on a 3DS.', ONLY_PICO, dspico],
 ];
+const ONLY_PICO = html`<h4>On a flashcart</h4>
+<p class="quiet">Only compatible with the <b>DSpico</b>. Copy it to its microSD card and start it from its menu.</p>`;
+const OWN_PICO = html`<h4>On a DSpico</h4>
+<p class="quiet">This card has a file of its own, which checks the card's menu files too.</p>`;
 const button = (file, look = 'button') => html`<a class="${look}" href="${file.url}" rel="nofollow">Download <span>${file.name}${file.size && `, ${file.size}`}</span></a>`;
 
-const QUESTIONS = [
+const questions = (three) => [
   ['Can it brick my console?', html`The checks only read. A repair writes, but only after you confirm it, with a backup and a charged battery, and it is undone if
 something fails. Writing to the NAND is never free of risk all the same, so DS Medic warns you each time and leaves the choice to you.`],
-  ['Why does my DSi get the Basic Health Check?', html`It runs in DS mode, where no app can reach the NAND, the SD card slot or the cameras. Start <b>DSMedic_TWL.nds</b> from
-TWiLight Menu++ or Unlaunch for the full check.`],
-  ['Which flashcarts work?', html`On a DS or DS Lite, more than 40: R4, Acekard, DSTT, DSpico, SuperCard, EZ-Flash and others. On a DSi, DSi XL, 3DS or 2DS, the file for
-flashcarts is only compatible with the <b>DSpico</b>. With any other card, use TWiLight Menu++ on the SD card of the console.`],
+  ['Why does my DSi get the Basic Health Check?', html`It runs in DS mode, where no app can reach the NAND, the SD card slot or the cameras${three ? ', or it runs the file for flashcarts, which leaves them out' : ''}.
+Start <b>DSMedic_TWL.nds</b> from TWiLight Menu++ or Unlaunch for the full check.`],
+  ['Which flashcarts work?', html`On a DS or DS Lite, more than 40: R4, Acekard, DSTT, DSpico, SuperCard, EZ-Flash and others. On a DSi, DSi XL, 3DS or 2DS, DS Medic is
+only compatible with the <b>DSpico</b> as a flashcart. With any other card, use TWiLight Menu++ on the SD card of the console.`],
   ['Do I need the internet?', html`No. Only updates, tools, new tips, unlocked features, reports and feedback use it, over the Wi-Fi settings that are saved on
 your console.`],
   ['How do I update?', html`Choose <b>Check for Updates</b> in the app. If version 1.3.0 or 1.3.1 says that the server did not answer, copy the new file to your card
@@ -117,7 +127,9 @@ DM-7K3F-9QXC) in an <a href="${PROJECT}/issues">issue on GitHub</a>. Please do n
 // downloads: the counter. Both are null when not known. news and files: from
 // the admin page (all of it: store.js, front).
 export function home(origin, { release, downloads, news = [], files: more = [] }) {
-  const [twl, cart] = files(release);
+  const all = files(release);
+  const { twl, dspico, flashcart } = all;
+  const three = dspico !== flashcart;
   const changes = release?.notes.length > 0; // the same words that DS Medic shows before it updates itself
   const version = release && `Version ${release.version}`;
   return page('DS Medic: health check and repair for Nintendo DSi and DS', html`<div class="hero">
@@ -126,7 +138,8 @@ export function home(origin, { release, downloads, news = [], files: more = [] }
 <p class="lead">DS Medic is a free homebrew app for the Nintendo DSi, DSi XL, DS and DS Lite. It tests your console from the
 battery to the cameras, gives it a score out of 100, and repairs many of the problems it finds.</p>
 <p class="get"><a class="button" href="${twl.url}" rel="nofollow">Download for TWiLight Menu++ <span>DSi, DSi XL, 3DS and 2DS</span></a>
-<a class="button" href="${cart.url}" rel="nofollow">Download for flashcarts <span>DS and DS Lite. DSi, 3DS, 2DS: DSpico only</span></a></p>
+${three && html`<a class="button" href="${dspico.url}" rel="nofollow">Download for DSpico <span>DSi, DSi XL, DS, DS Lite, 3DS and 2DS</span></a>
+`}<a class="button" href="${flashcart.url}" rel="nofollow">Download for flashcarts <span>DS and DS Lite${three ? '' : '. DSi, 3DS, 2DS: DSpico only'}</span></a></p>
 <p class="quiet under">${release && html`${release.github ? html`<a href="${PROJECT}/releases/tag/v${release.version}">${version}</a>` : version}, ${day(release.date)}. `}${changes
 && html`<a href="#new">What's new?</a> `}<a href="#download">Which file do I need?</a></p>
 ${counterRow(downloads)}
@@ -145,17 +158,16 @@ ${news.map((x) => html`<article class="card"><h3>${x.title} <span class="quiet">
 `)}`}
 <h2 id="download">Which console do you have?</h2>
 <div class="two ways">
-${start(twl, cart).map(([console, about, file, steps, note, pico]) => html`<section class="card">
+${start(all).map(([console, about, file, steps, note, also, other]) => html`<section class="card">
 <h3>${console}</h3>
 <p class="quiet">${about}</p>
 <ol>
 <li>${button(file)}</li>
 ${steps.map((x) => html`<li>${x.split(/<b>(.*?)<\/b>/).map((part, i) => (i % 2 ? html`<b>${part}</b>` : part))}</li>
 `)}</ol>
-<p class="quiet small">${note}</p>${pico && html`
-<div class="also"><h4>On a flashcart</h4>
-<p class="quiet">Only compatible with the <b>DSpico</b>. Copy it to its microSD card and start it from its menu.</p>
-${button(pico, 'button plain')}</div>`}
+<p class="quiet small">${note}</p>${also && html`
+<div class="also">${also}
+${button(other, 'button plain')}</div>`}
 </section>
 `)}</div>
 ${more.length > 0 && html`
@@ -205,7 +217,7 @@ ${CHECKS.map(([what, about]) => html`<li><b>${what}</b> <span class="quiet">${ab
 </div>
 
 <h2 id="questions">Questions</h2>
-${QUESTIONS.map(([q, a]) => html`<details class="card"><summary>${q}</summary>
+${questions(three).map(([q, a]) => html`<details class="card"><summary>${q}</summary>
 <p>${a}</p></details>
 `)}
 <h2 id="made">Made with the help of AI, and made well</h2>

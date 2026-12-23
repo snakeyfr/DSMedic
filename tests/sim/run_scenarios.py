@@ -13,8 +13,8 @@ privacy masking.
 
     run_scenarios.py BINDIR OUTDIR [--only a,b] [--list] [--jobs N] [--keep]
 
-BINDIR holds dsmedic_sim_twl and dsmedic_sim_pico, OUTDIR receives one folder
-per scenario (screenshots, results.tsv, sections.txt, the card folder) plus
+BINDIR holds the three builds (dsmedic_sim_twl, _pico for the DSpico and _flash
+for the Flashcart build), OUTDIR receives one folder per scenario (screenshots, results.tsv, sections.txt, the card folder) plus
 summary.txt. The disk images come from tests/tools/mkimages.py and
 mknand.py (make testimg).
 """
@@ -141,6 +141,7 @@ TESTS = ["nand", "storage", "speed", "firmware", "power", "clock", "memory", "to
 LISTS = {"reports": ["report", "diag", "share", "feedback", "history"],
          "about": ["about_app", "changelog", "website", "github"]}
 TITLES = {"tests": "All Tests", "reports": "Reports", "about": "About"}
+SETTINGS_LINES = ["privacy", "thorough", "diag", "unlock", "theme", "view", "dsiware"]
 
 
 def home_tile(name):
@@ -154,10 +155,22 @@ INFO_PAGES = ["i_console", "i_cpu", "i_fw", "i_wifi", "i_power", "i_clock", "i_s
               "i_regs", "i_soft"]
 
 
+def start_notice(edition, profile, card):
+    """What DS Medic says first when it starts: "basic" (the Basic Health Check, and why), "build" (another build does
+    more here) or None. The rules are in src/app/app.c."""
+    p = os.path.join(card, "DSMedic", "settings.ini")
+    ini = open(p, errors="replace").read() if os.path.exists(p) else ""
+    if profile in ("dsi", "3ds"):
+        return "build" if edition == "flash" and "dsi_mode_notice=off" not in ini else None
+    seen = re.search(r"^last_version=\S", ini, re.M)
+    return "basic" if not seen or (profile == "dsi-dsmode" and edition != "flash") else None
+
+
 class Script:
-    def __init__(self, basic, dsi_dsmode=False, unlocked=""):
+    def __init__(self, basic, dsi_dsmode=False, unlocked="", notice=None):
         self.lines = []
-        # a DSi in DS mode shows NAND and Cameras too, dimmed: they say why they can't run
+        self.notice = notice
+        # a DSi in DS mode shows NAND and Cameras too, dimmed: they say why they can't run (not in the Flashcart build)
         self.tests = [t for t in TESTS if not (t in ("nand", "cameras") and basic and not dsi_dsmode) and
                       (t != "files" or "files" in unlocked)]
         self.group = None  # the screen between the start screen and what runs: "tests", "reports" or "about"
@@ -200,8 +213,10 @@ class Script:
 
     # -- flows --------------------------------------------------------------
     def boot(self):
-        if self.basic:
+        if self.notice == "basic":
             self.until("msg Basic Health Check").shot("basic_notice").press("A")
+        elif self.notice == "build":
+            self.until("ask3 DSi mode detected").shot("build_notice").press("B")
         return self.until("DS Medic").shot("main_menu")
 
     def tile(self, screen, name):
@@ -238,6 +253,13 @@ class Script:
         for _ in range(LISTS[group].index(name)):
             self.press("DOWN")
         return self.press("A")
+
+    def setting(self, name, open_it=True):
+        """Settings: to one of its lines, and A."""
+        self.menu("settings").until("Settings").press("LEFT")
+        for _ in range(SETTINGS_LINES.index(name)):
+            self.press("DOWN")
+        return self.press("A") if open_it else self
 
     def view_back(self, sec, shot=None, limit=None):
         self.until(sec, limit)
@@ -1211,16 +1233,17 @@ SCENARIOS[-1]["check"] = _check
 
 
 # ---------------------------------------------------------------------------
-# Other flashcarts: the Flashcart edition finds the card by its DLDI driver
-# and says what can't be done with it ("Use a supported card: ...")
+# Other flashcarts: DS Medic finds the card by its DLDI driver and says what
+# can't be done with it ("Use a supported card: ...")
 
 R4_DLDI = ["--dldi", "R4(DS) - Revolution for DS (v3)", "R4TF", "0x23"]
 
 
 # FC1 -----------------------------------------------------------------------
 @scenario("pico_dsi_dsmode_r4", "pico", "dsi-dsmode", card_r4, basic=True, args=R4_DLDI,
-          desc="An original R4 on a DSi (DS mode only): NAND Health and Cameras are listed dimmed and explain "
-               "which cards can; Setup Check names the card and finds the R4 kernel's files")
+          desc="The DSpico build on an original R4 in a DSi (DS mode only): NAND Health and Cameras are listed dimmed "
+               "and explain which cards can; Setup Check names the card, finds the R4 kernel's files and says which "
+               "build is made for it")
 def _(s):
     s.boot()
     s.menu("nand").until("msg NAND Health").shot("nand_not_possible").press("A")
@@ -1233,6 +1256,7 @@ def _check(c):
     c.exit_ok()
     c.shot_text("nand_not_possible", r"Not possible on your Original R4 / M3 Simply")
     c.shot_text("nand_not_possible", r"Use a supported card: a DSpico")
+    c.sec_text("Setup Check", r"The Flashcart build of DS Medic is the one for\s+this card")
     c.not_ran("nand")
     c.not_ran("camera")
     c.sec_text("Setup Check", r"Card \.+ Original R4 / M3 Simply")
@@ -1248,7 +1272,7 @@ SCENARIOS[-1]["check"] = _check
 
 
 # FC2 -----------------------------------------------------------------------
-@scenario("pico_dslite_supercard", "pico", "dslite", card_r4, basic=True,
+@scenario("flash_dslite_supercard", "flash", "dslite", card_r4, basic=True,
           args=["--dldi", "SuperCard (SD Card)", "SCSD", "0x13"],
           desc="A SuperCard in the GBA slot of a DS Lite: the GBA slot can't be tested while DS Medic runs from it")
 def _(s):
@@ -1271,7 +1295,7 @@ SCENARIOS[-1]["check"] = _check
 
 
 # FC3 -----------------------------------------------------------------------
-@scenario("pico_dslite_readonly", "pico", "dslite", card_r4, basic=True,
+@scenario("flash_dslite_readonly", "flash", "dslite", card_r4, basic=True,
           args=["--dldi", "NEO Flash MK5 (NAND Flash)", "MK5N", "0x21"],
           desc="A card whose driver can only read: the report and the speed test say so instead of failing")
 def _(s):
@@ -1487,7 +1511,7 @@ SCENARIOS[-1]["check"] = _check
 # R1c -----------------------------------------------------------------------
 @scenario("pico_dsi_repair_nand", "pico", "dsi", card_pico, nand="dsinand_unl.img", writable=True,
           prep=nand_backup_prep,
-          desc="Flashcart edition in DSi mode: no TWiLight autorun from a flashcart, so boot protection is a "
+          desc="DSpico build in DSi mode: no TWiLight autorun from a flashcart, so boot protection is a "
                "recommendation (Unlaunch is installed: hold A+B), then the NAND repair")
 def _(s):
     s.boot().quick_check(offer="A")
@@ -2020,7 +2044,7 @@ def decode_qr(c, name):
 def diag_settings(s, item):
     """Main menu -> Settings -> Diagnostics -> its item (0 on or off, 1 ask after tests, 2 where your data
     goes, 3 view data, 4 delete my data)."""
-    s.menu("settings").until("Settings").press("DOWN").press("DOWN").press("DOWN").press("A").until("Diagnostics")
+    s.setting("diag").until("Diagnostics")
     for _ in range(item):
         s.press("DOWN")
     return s.press("A")
@@ -2318,7 +2342,7 @@ def _check(c):
     c.exit_ok()
     c.shot_text("whats_new", r"The full list: About > What's New / Changelog")
     c.shot_text("goes_online", r"looks for features unlocked for this console\. Settings > Unlocked features turns that off")
-    c.shot_text("goes_online", r"An installed update is counted: only its version and edition are sent")
+    c.shot_text("goes_online", r"An installed update is counted: only its version and build are sent")
     c.shot_text("goes_online", r"own server", present=False)
     c.ok("unlocked_features=on" in settings_of(c), "unlocked features: on, as diagnostics are")
     c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
@@ -2330,9 +2354,9 @@ SCENARIOS[-1]["check"] = _check
 # W1c -----------------------------------------------------------------------
 @scenario("pico_whats_new_from_131", "pico", "dslite", card_pico, basic=True,
           settings="diagnostics=on\r\nask_after_tests=off\r\nlast_version=1.3.1\r\ntold_server=on\r\n",
-          desc="Updated from 1.3.1, on a DS Lite: \"What's new\" does not repeat what 1.3.1 said")
+          desc="Updated from 1.3.1, on a DS Lite: \"What's new\" does not repeat what 1.3.1 said, nor what the Basic "
+               "Health Check is")
 def _(s):
-    s.until("msg Basic Health Check").press("A")
     s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
     s.until("msg What goes online").shot("goes_online").press("A").until("DS Medic")
     return s.exit()
@@ -2394,10 +2418,7 @@ SCENARIOS[-1]["check"] = _check
                "is green from the first frame")
 def _(s):
     s.boot()
-    s.menu("settings").until("Settings")
-    for _ in range(5):
-        s.press("DOWN")
-    s.shot("colours_console").press("A").until("Colours").shot("list")
+    s.setting("theme", open_it=False).shot("colours_console").press("A").until("Colours").shot("list")
     s.press("DOWN").until("Colours").shot("colours_pink").press("B").until("Settings").shot("colours_kept")
     s.press("A").until("Colours")
     for _ in range(5):
@@ -3056,7 +3077,7 @@ def _check(c):
     log = open(mtl).read() if os.path.exists(mtl) else ""
     c.ok("7 tool(s)" in log and "left out not-there: no file missing.nds" in log,
          "make_tools_list.py lists 7 tools and leaves out the one the server does not have")
-    c.shot_text("tools_intro", r"downloads the list of tools from its server.* Only the app's version and edition are sent")
+    c.shot_text("tools_intro", r"downloads the list of tools from its server.* Only the app's version and build are sent")
     c.shot_text("tools_list", r"GodMode9i")
     c.shot_text("tools_list", r"96 KB\. Not on the card yet")
     c.shot_text("ask_install", r"GodMode9i 3\.6\.0")
@@ -3086,7 +3107,7 @@ def _check(c):
     c.ok(card_bytes(c, "UNLAUNCH.DSI") == server_file(c, "unlaunch/UNLAUNCH.DSI"), "UNLAUNCH.DSI is the server's file")
     # a file for a DSpico, not for the DSi's SD card
     c.shot_text("list_pico", r"for another card")
-    c.shot_text("pico_not_here", r"Use a supported card: a DSpico, with DS Medic's Flashcart Edition")
+    c.shot_text("pico_not_here", r"Use a supported card: a DSpico, with DS Medic's DSpico build")
     c.shot_text("pico_not_here", r"Save it here")
     c.file("_pico/picoLoader7.bin", present=False)
     # downloads that do not match the list change nothing
@@ -3132,7 +3153,8 @@ def _check(c):
     c.exit_ok()
     c.shot_text("list_unlaunch", r"Changes the NAND when you run it\. 36 KB\. For another card")
     c.shot_text("unlaunch_not_here", r"can't reach while running from DSpico")
-    c.shot_text("unlaunch_not_here", r"Use a supported card: the DSi's SD card, with DS Medic's TWiLight Menu\+\+")
+    c.shot_text("unlaunch_not_here",
+                r"Use a supported card: the DSi's SD card, with DS Medic's TWiLight Menu\+\+ build")
     c.shot_text("ask_save_here", r"It goes to /DSMedic/Downloads/UNLAUNCH\.DSI")
     c.shot_text("nand_warning", r"DS Medic is NOT responsible")
     c.shot_text("saved_here", r"installed at /DSMedic/Downloads/UNLAUNCH\.DSI and checked")
@@ -3347,10 +3369,14 @@ SELF_DS = "DSMedic.nds"
 
 def update_files():
     return {"twl": nds_image("DSMEDICNEW", "DSMN", 0x02, 0x20000),
-            "flashcart": nds_image("DSMEDICNEWF", "DSMF", 0x00, 0x22000)}
+            "dspico": nds_image("DSMEDICNEWP", "DSMP", 0x02, 0x21000),
+            "flashcart": nds_image("DSMEDICNEWF", "DSMF", 0x02, 0x22000)}
 
 
-def update_server(self_rel, editions=("twl", "flashcart"), version=NEW_VERSION):
+RELEASE = {"twl": "DSMedic_TWL.nds", "dspico": "DSMedic_DSpico.nds", "flashcart": "DSMedic_Flashcart.nds"}
+
+
+def update_server(self_rel, editions=tuple(RELEASE), version=NEW_VERSION):
     """prep: the server's update/ folder and update.txt, made by tools/make_update.py from the release's
     files, and the card's own (older) copy of DS Medic at self_rel."""
     def prep(ctx):
@@ -3358,7 +3384,7 @@ def update_server(self_rel, editions=("twl", "flashcart"), version=NEW_VERSION):
         rel = os.path.join(ctx["out"], "release")
         files = []
         for ed in editions:
-            name = "DSMedic_TWL.nds" if ed == "twl" else "DSMedic_Flashcart.nds"
+            name = RELEASE[ed]
             put(rel, name, update_files()[ed])
             files.append(os.path.join(rel, name))
         p = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "make_update.py"), "--data", data,
@@ -3371,7 +3397,7 @@ def update_server(self_rel, editions=("twl", "flashcart"), version=NEW_VERSION):
     return prep
 
 
-def check_update_list(c, version=NEW_VERSION, n=2):
+def check_update_list(c, version=NEW_VERSION, n=3):
     p = os.path.join(c.r.dir, "make_update.txt")
     text = open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else ""
     c.ok(f"update.txt: DS Medic {version}, {n} file(s)" in text, f"make_update.py wrote the list ({text[-80:]!r})")
@@ -3469,7 +3495,7 @@ SCENARIOS[-1]["check"] = _check
 
 
 # U4 ------------------------------------------------------------------------
-@scenario("pico_dslite_update_save", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_SERVER,
+@scenario("flash_dslite_update_save", "flash", "dslite", card_r4, basic=True, settings=SETTINGS_SERVER,
           prep=update_server(SELF_DS), args=TOOLS_ARGS,
           desc="Check for Updates on a flashcart: the Flashcart file is saved in DSMedic/Downloads (Y), the "
                "running copy is left alone")
@@ -3515,19 +3541,19 @@ SCENARIOS[-1]["check"] = _check
 
 
 # U6 ------------------------------------------------------------------------
-@scenario("pico_dslite_update_no_file", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_SERVER,
+@scenario("flash_dslite_update_no_file", "flash", "dslite", card_r4, basic=True, settings=SETTINGS_SERVER,
           prep=update_server(SELF_DS, editions=("twl",)), args=TOOLS_ARGS,
           desc="Check for Updates on a flashcart when the server only has the TWiLight file: says so")
 def _(s):
     s.boot()
-    check_update(s).until("msg No file for this edition", 20000).shot("no_file").press("A")
+    check_update(s).until("msg No file for this build", 20000).shot("no_file").press("A")
     return s.exit()
 
 
 def _check(c):
     c.exit_ok()
     check_update_list(c, n=1)
-    c.shot_text("no_file", r"no Flashcart Edition file for it")
+    c.shot_text("no_file", r"DS Medic 9\.9\.0 is out, but the server does not have its Flashcart build")
     c.ok(card_bytes(c, SELF_DS) == OLD_SELF, "nothing changed")
 
 
@@ -3571,7 +3597,7 @@ SCENARIOS[-1]["check"] = _check
 # N2 ------------------------------------------------------------------------
 @scenario("pico_update_reconnect", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_SERVER,
           prep=update_server(SELF_DS), args=TOOLS_ARGS + ["--net-trouble", "dead,ok,silent,ok"],
-          desc="Check for Updates on a flashcart: nobody takes the connection, and later nobody answers; each time a "
+          desc="Check for Updates on a DSpico: nobody takes the connection, and later nobody answers; each time a "
                "new Wi-Fi connection helps. The answer to \"Update?\" takes longer than a minute: the connection "
                "does not wait that long")
 def _(s):
@@ -3585,10 +3611,10 @@ def _check(c):
     c.exit_ok()
     c.shot_text("waited", r"DS Medic 9\.9\.0 is out")
     c.shot_text("updated", r"is installed at /DSMedic\.nds and checked")
-    get = "get update/DSMedic_Flashcart.nds: "
+    get = "get update/DSMedic_DSpico.nds: "
     c.wifi(["on", "no connection", "off", "on", "get update.txt: ok", "off", "on", get + "silent", "off", "on",
             get + "ok", "off"])
-    c.ok(card_bytes(c, SELF_DS) == update_files()["flashcart"], "the card's DS Medic is now the new Flashcart file")
+    c.ok(card_bytes(c, SELF_DS) == update_files()["dspico"], "the card's DS Medic is now the new DSpico file")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -4086,7 +4112,6 @@ SCENARIOS[-1]["check"] = _check
           args=BUILTIN, args2=BUILTIN, prep=waiting_reports("dslite", 1),
           desc="The same on a DS Lite with one report waiting: \"No, delete it\"; diagnostics stay on")
 def _(s):
-    s.until("msg Basic Health Check").press("A")
     s.until("ask3 Diagnostics").shot("notice").press("Y")
     s.until("msg What's new in " + VERSION).press("A").until("msg What goes online").press("A").until("DS Medic")
     return s.exit()
@@ -4227,7 +4252,7 @@ SCENARIOS[-1]["check"] = _check
 
 
 # S5d -----------------------------------------------------------------------
-@scenario("dslite_own_server_blocked", "pico", "dslite", card_pico, basic=True,
+@scenario("dslite_own_server_blocked", "flash", "dslite", card_r4, basic=True,
           settings=SETTINGS_ON + "server=http://dsm.home:8080/\r\n", args=["--server-outer", "403"],
           desc="A server of the user's own, without a key, behind a filter: the filter's page is too big to keep, "
                "but its status says enough")
@@ -4593,7 +4618,7 @@ def _(s):
     s.add("charger on").wait(70).shot("menu_charging")
     s.press("DOWN").until("DS Medic").press("UP").until("DS Medic").shot("menu_drawn_again")
     s.add("charger off").wait(70).shot("menu_unplugged")
-    s.menu("settings").until("Settings").press("DOWN").press("DOWN").press("DOWN").press("A").until("Diagnostics")
+    s.setting("diag").until("Diagnostics")
     s.press("DOWN").press("DOWN").press("DOWN").press("DOWN").press("A").until("ask Delete my data")
     s.shot("msg_start").wait(3700).shot("msg_later").press("B").until("Diagnostics").press("B").until("Settings")
     s.press("B")
@@ -4752,7 +4777,8 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
-@scenario("pico_dslite_no_driver", "pico", "dslite", card_pico, basic=True, args=["--dldi", "Default (No interface)", "DLDI", "0"],
+@scenario("flash_dslite_no_driver", "flash", "dslite", card_r4, basic=True,
+          args=["--dldi", "Default (No interface)", "DLDI", "0"],
           desc="A flashcart that gave DS Medic no driver: there is no card then, and Setup Check says why and what "
                "to do")
 def _(s):
@@ -5300,10 +5326,7 @@ def serial_code(serial):
 
 def to_unlock(s):
     """Settings > Unlocked features."""
-    s.menu("settings").until("Settings").press("LEFT")
-    for _ in range(4):
-        s.press("DOWN")
-    return s.press("A").until("Unlocked features")
+    return s.setting("unlock").until("Unlocked features")
 
 
 def check_now(s):
@@ -5351,7 +5374,7 @@ def _check(c):
     c.shot_text("tests_after", r"\bFiles\b.* beta\b", run=first)
     q = hellos(c, 2, run=first)
     for h in q:
-        c.ok(h.get("version") == VERSION and h.get("edition") == "twl", "it says the version and the edition")
+        c.ok(h.get("version") == VERSION and h.get("edition") == "twl", "it says the version and the build")
         c.ok(re.fullmatch(r"[0-9a-f]{64}", h.get("token", "")) is not None, "its token")
         c.ok(h.get("serial") == serial_code(SERIAL), "and the code of its serial number, as the server makes it")
         c.ok(sorted(h) == ["edition", "serial", "token", "version"], f"and nothing else ({sorted(h)})")
@@ -5577,8 +5600,8 @@ def _check(c):
     c.shot_text("come", r"File Check, in All Tests")
     c.shot_text("tests", r"\bFiles\b.* beta\b")
     q = hellos(c, 1)
-    c.ok(q and sorted(q[0]) == ["edition", "token", "version"] and q[0]["edition"] == "flashcart",
-         "no serial number, and the flashcart edition")
+    c.ok(q and sorted(q[0]) == ["edition", "token", "version"] and q[0]["edition"] == "dspico",
+         "no serial number, and the DSpico build")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -5798,10 +5821,7 @@ SCENARIOS[-1]["check"] = _check
           desc="The two tester colours are at the end of the list of colours; the next start has the one chosen from "
                "the first frame")
 def _(s):
-    s.boot().menu("settings").until("Settings")
-    for _ in range(5):
-        s.press("DOWN")
-    s.press("A").until("Colours").press("UP").until("Colours").shot("last").press("UP").until("Colours").shot("aurora")
+    s.boot().setting("theme").until("Colours").press("UP").until("Colours").shot("last").press("UP").until("Colours").shot("aurora")
     s.press("A").until("Settings").shot("chosen").press("B")
     return s.exit()
 
@@ -5902,6 +5922,353 @@ def recompress_png(path):
 # runner
 
 
+# ---------------------------------------------------------------------------
+# The three builds: the Flashcart build has what a DS has, and says so when it
+# finds itself in DSi mode; the right build is one download away
+
+FLASH_SELF = "Apps/DSMedic_Flashcart.nds"
+FLASH_AT = ["--self", "fat:/" + FLASH_SELF]
+DSPICO_DLDI = ["--dldi", "DSpico", "PICO", "0x23"]
+
+
+# TB1 -----------------------------------------------------------------------
+@scenario("flash_dslite_basic", "flash", "dslite", card_r4, basic=True, settings=None,
+          desc="The Flashcart build on a DS Lite, first start: what the Basic Health Check is, then everything that a "
+               "DS has. The next start says nothing first")
+def _(s):
+    s.until("msg Basic Health Check").shot("basic_notice").press("A").consent("B").until("DS Medic").shot("home")
+    s.quick_check("basic_results").save_report()
+    s.press("B")
+    s.sysinfo()
+    s.buttons()
+    s.until("input").press("B")
+    s.touch_all(dsi_mode=False)
+    s.display()
+    s.audio()
+    s.wifi_scan()
+    s.network()
+    s.simple("about_app", "about", "about")
+    s.full_report(exists="A")
+    return s.exit()
+
+
+def _second(s):
+    return s.boot().exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    r = c.r.first
+    c.shot_text("basic_notice", r"A Nintendo DS Lite was detected\. It has no NAND, cameras or SD slot", run=r)
+    c.shot_text("home", r"DS mode . Flashcart build . Basic", run=r)
+    c.shot_text("about", r"DS Medic " + re.escape(VERSION) + r", Flashcart build .* This build is for flashcarts: it checks what a DS",
+                run=r)
+    for sid in ("nand", "camera"):
+        c.ok(not r.sec[sid]["ran"], f"{sid}: not run")
+    for sid in ("storage", "firmware", "power", "clock", "memory", "setup", "input", "touch", "display", "audio", "wifi",
+                "network"):
+        c.ok(r.sec[sid]["ran"] and (r.sec[sid]["status"] in ("PASS", "INFO") or r.sec[sid]["score"] >= 90),
+             f"{sid}: fine ({r.sec[sid]['status']} {r.sec[sid]['score']})")
+    c.card_text("DSMedic/DSMedic_Report.txt", r"^Build +: Flashcart build")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# TB2 -----------------------------------------------------------------------
+@scenario("flash_dsi_notice", "flash", "dsi", card_r4, basic=True, nand="dsinand_unl.img", args2=[],
+          desc="The Flashcart build in DSi mode: the notice names the DSpico build. Here it checks what a DS has: "
+               "nothing of the NAND (which has a fault) or the cameras. \"Don't show this again\" lasts")
+def _(s):
+    s.until("ask3 DSi mode detected").shot("notice").press("Y").until("DS Medic").shot("home")
+    s.tile("home", "tests").until("All Tests").shot("tests").press("B")
+    s.quick_check("basic_results").press("B")
+    s.simple("setup", "setup", "setup")
+    s.sysinfo()
+    s.menu("settings").until("Settings").shot("settings").press("B")
+    s.menu("repair").until("msg Repair Mode").press("A").until("repair list").shot("repair").press("B")
+    return s.exit()
+
+
+def _second(s):
+    return s.boot().exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    r = c.r.first
+    c.ok(r.head.get("basic") == "1" and r.head.get("dsi_mode") == "1", "the Basic Health Check, in DSi mode")
+    c.shot_text("notice", r"DSi mode detected on a flashcart\. This Flashcart build only has the DS features\. If this is a "
+                          r"DSpico, please get the DSpico build: it has the DSi features too, and still works in DS mode\.",
+                run=r)
+    c.shot_text("notice", r"A: Get the DSpico build Y: Don't show this again B: Not now", run=r)
+    c.shot_text("home", r"DSi mode . Flashcart build . Basic", run=r)
+    c.shot_text("tests", r"NAND|Camera", present=False, run=r)
+    c.shot_text("setup", r"NAND and cameras: not in this build", run=r)
+    c.shot_text("sysinfo_nand", r"NAND\.* ?not in the Flashcart build", run=r)
+    c.shot_text("settings", r"DSiWare", present=False, run=r)
+    c.shot_text("repair", r"NAND", present=False, run=r)
+    for sid in ("nand", "camera"):
+        c.ok(not r.sec[sid]["ran"], f"{sid}: not run")
+    c.card_text("DSMedic/settings.ini", r"^dsi_mode_notice=off")
+    c.ok(not any("build_notice" in x for x in c.r.screens), "the next start does not say it again")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# TB3 -----------------------------------------------------------------------
+@scenario("flash_dsi_get_dspico", "flash", "dsi", card_pico, basic=True, settings=SETTINGS_SERVER,
+          prep=update_server(FLASH_SELF, version=VERSION), args=TOOLS_ARGS + DSPICO_DLDI + FLASH_AT,
+          desc="The notice on a DSpico, whose driver says that it is one: Get the DSpico build. It is put next to this "
+               "copy, which becomes a .bak, and DS Medic ends so that it can be started")
+def _(s):
+    s.until("ask3 DSi mode detected").shot("notice").press("A")
+    s.until("ask DSpico build", 20000).shot("get").press("A")
+    return s.until("ask DSpico build", 20000).shot("got").press("A").wait(200)
+
+
+def _check(c):
+    c.exit_ok()
+    check_update_list(c, VERSION)
+    c.shot_text("notice", r"Your card is a DSpico, so please get the DSpico build: it has the DSi features too")
+    c.shot_text("get", r"DS Medic " + re.escape(VERSION) + r", DSpico build \(132 KB\)\. It goes to "
+                       r"/Apps/DSMedic_DSpico\.nds and is checked first\. This copy is kept as \.bak\. It counts as one "
+                       r"download")
+    c.shot_text("got", r"is installed at /Apps/DSMedic_DSpico\.nds and checked.* This copy is now "
+                       r"DSMedic_Flashcart\.nds\.bak\. Leave DS Medic now and start DSMedic_DSpico\.nds\?")
+    c.ok(card_bytes(c, "Apps/DSMedic_DSpico.nds") == update_files()["dspico"], "the DSpico build is on the card")
+    c.ok(card_bytes(c, FLASH_SELF + ".bak") == OLD_SELF, "this copy is kept as .bak")
+    c.file(FLASH_SELF, present=False)
+    c.ok(re.search(rf"dsmedic {re.escape(VERSION)} -> /Apps/DSMedic_DSpico\.nds: installed", install_log(c)) is not None,
+         "install_log.txt")
+    check_tool_gets(c, ["update.txt", "update/DSMedic_DSpico.nds"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# TB4 -----------------------------------------------------------------------
+@scenario("flash_dsi_get_same_place", "flash", "dsi", card_r4, basic=True, settings=SETTINGS_SERVER,
+          prep=update_server(SELF_DSI), args=TOOLS_ARGS,
+          desc="The same for a copy with a name of its own and a newer version on the server: it takes this copy's "
+               "place. Stay goes on to the start screen")
+def _(s):
+    s.until("ask3 DSi mode detected").press("A")
+    s.until("ask DSpico build", 20000).shot("get").press("A")
+    s.until("ask DSpico build", 20000).shot("got").press("B").until("DS Medic")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("get", r"DS Medic 9\.9\.0, DSpico build \(132 KB\)\. It goes to /_nds/DSMedic\.nds")
+    c.shot_text("got", r"The old copy is kept as DSMedic\.nds\.bak\. Leave DS Medic now and start DSMedic\.nds\?")
+    c.ok(card_bytes(c, SELF_DSI) == update_files()["dspico"], "the DSpico build has this copy's place")
+    c.ok(card_bytes(c, SELF_DSI + ".bak") == OLD_SELF, "this copy is kept as .bak")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# TB5 -----------------------------------------------------------------------
+@scenario("flash_dsi_get_missing", "flash", "dsi", card_r4, basic=True, settings=SETTINGS_SERVER,
+          prep=update_server(SELF_DSI, editions=("twl", "flashcart"), version=VERSION), args=TOOLS_ARGS, args2=[],
+          desc="The server does not have the DSpico build, and at the next start there is no server: the releases page "
+               "opens on the phone instead, and nothing is changed")
+def _(s):
+    s.until("ask3 DSi mode detected").press("A")
+    s.until("ask DSpico build", 20000).shot("missing").press("A").until("qr").shot("releases_qr").press("B")
+    s.until("DS Medic")
+    return s.exit()
+
+
+def _between(ctx):
+    put(ctx["card"], "DSMedic/settings.ini", SETTINGS_OFF.encode())
+
+
+SCENARIOS[-1]["between"] = _between
+
+
+def _second(s):
+    s.until("ask3 DSi mode detected").press("A")
+    s.until("ask DSpico build").shot("no_server").press("B").until("DS Medic")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("missing", r"The DS Medic server does not have the DSpico build yet\. The releases page on your phone lists "
+                           r"every file", run=c.r.first)
+    c.ok(any("releases_qr" in x for x in c.r.first.screens), "the releases page as a QR code")
+    c.shot_text("no_server", r"This copy of DS Medic has no server built in")
+    c.ok(card_bytes(c, SELF_DSI) == OLD_SELF, "nothing changed")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# TB6 -----------------------------------------------------------------------
+@scenario("flash_dsi_on_sd", "flash", "dsi", card_twl, basic=True, settings=SETTINGS_SERVER,
+          prep=update_server("_nds/DSMedic_Flashcart.nds", version=VERSION),
+          args=TOOLS_ARGS + ["--on-sd", "--self", "sd:/_nds/DSMedic_Flashcart.nds"],
+          desc="The Flashcart build started from the DSi's own SD card: the notice names the TWiLight Menu++ build, and "
+               "so do Updates")
+def _(s):
+    s.boot().simple("setup", "setup", "setup")
+    s.menu("updates").until("ask3 Check for Updates").shot("updates").press("A")
+    s.until("ask TWiLight Menu++ build", 20000).shot("get").press("A")
+    return s.until("ask TWiLight Menu++ build", 20000).shot("got").press("A").wait(200)
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("build_notice", r"DSi mode detected on the console's own SD card\. This Flashcart build only has the DS "
+                                r"features\. Please get the TWiLight Menu\+\+ build: it has the DSi features too\.")
+    c.sec_text("Setup Check", r"TWiLight main menu")       # what is on the card is TWiLight's
+    c.shot_text("updates", r"For the console's own SD card there is the TWiLight Menu\+\+ build of DS Medic, which checks "
+                           r"more here\. Get that one, or look for a newer Flashcart build\?")
+    c.ok(card_bytes(c, "_nds/DSMedic_TWL.nds") == update_files()["twl"], "the TWiLight Menu++ build is on the card")
+    c.file("_nds/DSMedic_Flashcart.nds", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# TB7 -----------------------------------------------------------------------
+@scenario("flash_dslite_dspico", "flash", "dslite", card_pico, basic=True, settings=SETTINGS_SERVER,
+          prep=update_server(FLASH_SELF, version=VERSION), args=TOOLS_ARGS + DSPICO_DLDI + FLASH_AT,
+          desc="The Flashcart build on a DSpico in a DS Lite: Setup Check and Updates name the DSpico build; Updates "
+               "still looks for a newer Flashcart build, and gets the DSpico build")
+def _(s):
+    s.boot().simple("setup", "setup", "setup")
+    s.menu("updates").until("ask3 Check for Updates").shot("updates").press("B")
+    s.menu("updates").until("ask3 Check for Updates").press("Y").until("ask Check for Updates").press("A")
+    s.until("msg Up to date", 20000).shot("up_to_date").press("A")
+    s.menu("updates").until("ask3 Check for Updates").press("A").until("ask DSpico build", 20000).press("A")
+    return s.until("ask DSpico build", 20000).shot("got").press("A").wait(200)
+
+
+def _check(c):
+    c.exit_ok()
+    c.sec_text("Setup Check", r"Your DSpico has its own build of DS Medic: it checks the card's menu\s+files too")
+    c.sec_text("Setup Check", r"Pico Loader ARM9", present=False)
+    c.shot_text("updates", r"Your card is a DSpico\. It has its own build of DS Medic, which checks more here\.")
+    c.shot_text("updates", r"A: Get the DSpico build Y: Look for a newer Flashcart build B: Back")
+    c.shot_text("up_to_date", r"You have the newest version")
+    c.ok(card_bytes(c, "Apps/DSMedic_DSpico.nds") == update_files()["dspico"], "the DSpico build is on the card")
+    check_tool_gets(c, ["update.txt", "update.txt", "update/DSMedic_DSpico.nds"])
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# TB8 -----------------------------------------------------------------------
+@scenario("flash_dsi_dsmode", "flash", "dsi-dsmode", card_r4, basic=True, settings=None, args=R4_DLDI, args2=DSPICO_DLDI,
+          desc="The Flashcart build on a DSi in DS mode, first start: it says which builds check the whole console, on a "
+               "DSpico that Updates gets the right one; NAND and Cameras are not listed")
+def _(s):
+    s.until("msg Basic Health Check").shot("first").press("A").consent("B").until("DS Medic")
+    s.tile("home", "tests").until("All Tests").shot("tests").press("B")
+    s.simple("setup", "setup", "setup")
+    return s.exit()
+
+
+def _between(ctx):
+    os.remove(os.path.join(ctx["card"], "DSMedic", "settings.ini"))
+
+
+SCENARIOS[-1]["between"] = _between
+
+
+def _second(s):
+    s.until("msg Basic Health Check").shot("first_dspico").press("A").consent("B").until("DS Medic")
+    return s.exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("first", r"This is the Flashcart build: on your DSi it checks everything that a DS has too\. For the NAND, the "
+                         r"cameras and the SD slot, start DS Medic's TWiLight Menu\+\+ build from the console's SD card, or "
+                         r"the DSpico build from a DSpico\.", run=c.r.first)
+    c.shot_text("tests", r"NAND|Camera", present=False, run=c.r.first)
+    c.shot_text("setup", r"Original R4 / M3 Simply", run=c.r.first)
+    c.shot_text("first_dspico", r"Your card is a DSpico: its own build of DS Medic checks the whole console\. \"Updates\" on "
+                                r"the start screen gets it\.")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# TB9 -----------------------------------------------------------------------
+@scenario("flash_dsi_interrupted_nand", "pico", "dsi", card_pico, nand="dsinand_unl.img", writable=True,
+          prep=nand_backup_prep, args=["--cut-power", "1"], args2=[],
+          desc="The power fails while the DSpico build repairs the NAND, and the Flashcart build is started next: it says "
+               "which build puts the NAND back, and leaves the undo data alone")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    s.until("warning strong").press("L+R+A")
+    s.until("msg NAND backup found").press("A")
+    s.until("msg Boot protection").press("A")
+    s.until("ask Start the repair?").press("A")
+    return s.wait(2000)  # the power cut ends the run
+
+
+def _second(s):
+    s.until("msg Interrupted repair").shot("interrupted").press("A")
+    return s.boot().exit()
+
+
+SCENARIOS[-1]["script2"] = _second
+SCENARIOS[-1]["edition2"] = "flash"
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("interrupted", r"Its undo data is kept on the card\. Start the TWiLight Menu\+\+ or DSpico build of DS "
+                               r"Medic in DSi mode so it can put the original data back\.")
+    c.ok(any(f == "undo.jnl" and os.path.getsize(os.path.join(c.r.card, "DSMedic", f)) > 0
+             for f in os.listdir(os.path.join(c.r.card, "DSMedic"))), "the undo data is still there")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# TB10 ----------------------------------------------------------------------
+@scenario("pico_dsi_on_sd", "pico", "dsi", card_twl, args=["--on-sd"],
+          desc="The DSpico build started from the DSi's own SD card checks the whole console, and TWiLight Menu++'s "
+               "files instead of a DSpico's")
+def _(s):
+    s.boot().quick_check().press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.head("basic", 0)
+    c.status("nand", "PASS", min_score=95)
+    c.status("setup", "PASS", min_score=95)
+    c.sec_text("Setup Check", r"TWiLight main menu")
+    c.sec_text("Setup Check", r"Pico Loader", present=False)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
 def run_one(sc, bindir, outroot):
     out = os.path.join(outroot, sc["name"])
     shutil.rmtree(out, ignore_errors=True)
@@ -5931,13 +6298,14 @@ def run_one(sc, bindir, outroot):
         if nand:
             imgs["nand_orig"] = sparse_copy(nand, os.path.join(out, "img", "nand_orig.img"))
     imgs.update({k: v for k, v in (("sd", sd), ("nand", nand)) if v})
-    exe = os.path.join(bindir, "dsmedic_sim_" + sc["edition"])
     env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0:abort_on_error=0:halt_on_error=1",
                UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
 
-    def sim(run_out, script_fn, args):
+    def sim(run_out, script_fn, args, edition=sc["edition"]):
         os.makedirs(run_out, exist_ok=True)
-        script = script_fn(Script(sc["basic"], sc["profile"] == "dsi-dsmode", sc.get("unlocked", "")))
+        exe = os.path.join(bindir, "dsmedic_sim_" + edition)
+        script = script_fn(Script(sc["basic"], sc["profile"] == "dsi-dsmode" and edition != "flash",
+                                  sc.get("unlocked", ""), start_notice(edition, sc["profile"], card)))
         with open(os.path.join(run_out, "script.txt"), "w") as f:
             f.write(script.text())
         cmd = [exe, "--profile", sc["profile"], "--out", run_out, "--root", card, "--script",
@@ -5970,7 +6338,7 @@ def run_one(sc, bindir, outroot):
         first = Run(sc, os.path.join(out, "run1"), code1, 0, err1)
         if sc.get("between"):
             sc["between"](ctx)
-        code, err = sim(out, sc["script2"], sc["args2"] or [])
+        code, err = sim(out, sc["script2"], sc["args2"] or [], sc.get("edition2", sc["edition"]))
         err = err1 + err
     else:
         code, err = sim(out, sc["script_fn"], sc["args"])

@@ -1,14 +1,15 @@
 # DS Medic - build file
 #
-#   make            build both editions (needs BlocksDS)
-#   make twl        TWiLight Menu++ edition  -> build/DSMedic_TWL.nds
-#   make pico       Flashcart edition        -> build/DSMedic_Flashcart.nds
+#   make            build all three (needs BlocksDS)
+#   make twl        TWiLight Menu++ build  -> build/DSMedic_TWL.nds
+#   make pico       DSpico build           -> build/DSMedic_DSpico.nds
+#   make flash      Flashcart build        -> build/DSMedic_Flashcart.nds
 #   make test       host unit tests (gcc + AddressSanitizer)
 #   make sim        UI simulator scenarios (host, screenshots in build/sim)
 #   make server-test  the public server's tests, and the app against it (Node)
 #   make emu        the real ROMs in melonDS; make armtest: unit tests in it
 #   make emu-online the real ROMs online in melonDS, with the server's code
-#   make check      test + sim + both ROMs; make check-all: all of the above
+#   make check      test + sim + the ROMs; make check-all: all of the above
 #   make dist       release zip
 #
 #   make SERVER=http://example.com/ SERVER_KEY=<64 hex digits>
@@ -68,23 +69,29 @@ PLAT_SRC := src/plat/plat_ds.c
 ARM7_SRC := arm7/source/main.c arm7/source/wifi.c src/core/hwinfo.c
 ARM9_SRC := $(CORE_SRC) $(APP_SRC) $(PLAT_SRC) $(MONO_SRC)
 
-ICON     := assets/icon.png
-BANNER_TWL  := DS Medic;System Diagnostic;TWiLight Menu++ Edition
-BANNER_PICO := DS Medic;System Diagnostic;Flashcart Edition
+# the three builds: src/app/app.h says what each is for
+ICON_TWL   := assets/icon.png
+ICON_PICO  := assets/icon_dspico.png
+ICON_FLASH := assets/icon_flashcart.png
+BANNER_TWL   := DS Medic;System Diagnostic;TWiLight Menu++ build
+BANNER_PICO  := DS Medic;System Diagnostic;DSpico build
+BANNER_FLASH := DS Medic;System Diagnostic;Flashcart build
 
-ROM_TWL  := build/DSMedic_TWL.nds
-ROM_PICO := build/DSMedic_Flashcart.nds
+ROM_TWL   := build/DSMedic_TWL.nds
+ROM_PICO  := build/DSMedic_DSpico.nds
+ROM_FLASH := build/DSMedic_Flashcart.nds
 
-.PHONY: all twl pico test sim server-test emu emu-online armtest check check-all dist clean assets testimg fixes
+.PHONY: all twl pico flash test sim server-test emu emu-online armtest check check-all dist clean assets testimg fixes
 
-all: twl pico
+all: twl pico flash
 
 twl: $(ROM_TWL)
 pico: $(ROM_PICO)
+flash: $(ROM_FLASH)
 
 , := ,
 
-# ---- ARM7 (shared by both editions) ----------------------------------------------
+# ---- ARM7 (the same in every build) ----------------------------------------------
 ARM7_OBJ := $(patsubst %.c,build/arm7/obj/%.o,$(ARM7_SRC))
 
 build/arm7/obj/%.o: %.c
@@ -97,7 +104,7 @@ ARM7_WRAP := Wifi_NTR_Start Wifi_NTR_Stop Wifi_TWL_Stop
 build/arm7/arm7.elf: $(ARM7_OBJ)
 	$(CC) $(ARM7ARCH) -Wl,--gc-sections $(addprefix -Wl$(,)--wrap=,$(ARM7_WRAP)) $^ $(LIBDIRS) $(LIBS7) -o $@
 
-# ---- ARM9 per edition ---------------------------------------------------------------
+# ---- ARM9 per build -----------------------------------------------------------------
 # and these through src/plat/plat_ds.c: IPv6 stays off, and DSWiFi's own thread
 # takes lwIP's lock
 ARM9_WRAP := wifi_get_ip6 dhcp6_enable_stateless netif_create_ip6_linklocal_address \
@@ -131,21 +138,22 @@ build/server.txt: FORCE
 FORCE:
 
 $(eval $(call EDITION,twl,-DDM_EDITION_TWL))
-$(eval $(call EDITION,pico,-DDM_EDITION_PICO))
+$(eval $(call EDITION,pico,-DDM_EDITION_DSPICO))
+$(eval $(call EDITION,flash,-DDM_EDITION_FLASHCART))
 -include $(ARM7_OBJ:.o=.d)
 
-# unit code 2 = runs on DS and DSi (DSi-enhanced header)
-$(ROM_TWL): build/twl/arm9.elf build/arm7/arm7.elf $(ICON)
-	@$(PYTHON) tests/tools/check_wraps.py $(NM) build/arm7/arm7.elf $(ARM7_WRAP)
-	@$(PYTHON) tests/tools/check_wraps.py $(NM) build/twl/arm9.elf $(ARM9_WRAP)
-	$(NDSTOOL) -c $@ -7 build/arm7/arm7.elf -9 build/twl/arm9.elf -b $(ICON) "$(BANNER_TWL)" -uc 2
-	$(SIZE) build/twl/arm9.elf build/arm7/arm7.elf
-
-$(ROM_PICO): build/pico/arm9.elf build/arm7/arm7.elf $(ICON)
-	@$(PYTHON) tests/tools/check_wraps.py $(NM) build/arm7/arm7.elf $(ARM7_WRAP)
-	@$(PYTHON) tests/tools/check_wraps.py $(NM) build/pico/arm9.elf $(ARM9_WRAP)
-	$(NDSTOOL) -c $@ -7 build/arm7/arm7.elf -9 build/pico/arm9.elf -b $(ICON) "$(BANNER_PICO)" -uc 2
-	$(SIZE) build/pico/arm9.elf
+# unit code 2 = runs on DS and DSi (DSi-enhanced header). The Flashcart build
+# has it too: started in DSi mode, it can say which build does more there.
+define ROM
+$(ROM_$(1)): build/$(2)/arm9.elf build/arm7/arm7.elf $(ICON_$(1))
+	@$$(PYTHON) tests/tools/check_wraps.py $$(NM) build/arm7/arm7.elf $$(ARM7_WRAP)
+	@$$(PYTHON) tests/tools/check_wraps.py $$(NM) build/$(2)/arm9.elf $$(ARM9_WRAP)
+	$$(NDSTOOL) -c $$@ -7 build/arm7/arm7.elf -9 build/$(2)/arm9.elf -b $(ICON_$(1)) "$(BANNER_$(1))" -uc 2
+	$$(SIZE) build/$(2)/arm9.elf build/arm7/arm7.elf
+endef
+$(eval $(call ROM,TWL,twl))
+$(eval $(call ROM,PICO,pico))
+$(eval $(call ROM,FLASH,flash))
 
 # ---- generated assets (fonts, logo, icon) ---------------------------------------------
 assets:
@@ -199,9 +207,11 @@ build/host/dsmedic_sim_$(1): $$(SIM_$(1)_OBJ)
 -include $$(SIM_$(1)_OBJ:.o=.d)
 endef
 $(eval $(call SIMULATOR,twl,-DDM_EDITION_TWL))
-$(eval $(call SIMULATOR,pico,-DDM_EDITION_PICO))
+$(eval $(call SIMULATOR,pico,-DDM_EDITION_DSPICO))
+$(eval $(call SIMULATOR,flash,-DDM_EDITION_FLASHCART))
+SIMS := $(foreach b,twl pico flash,build/host/dsmedic_sim_$(b))
 
-sim: build/host/dsmedic_sim_twl build/host/dsmedic_sim_pico testimg
+sim: $(SIMS) testimg
 	$(PYTHON) tests/sim/run_scenarios.py build/host build/sim
 
 # The public server (server/): its own tests, then the app's real code against
@@ -209,7 +219,7 @@ sim: build/host/dsmedic_sim_twl build/host/dsmedic_sim_pico testimg
 server/node_modules:
 	cd server && npm ci --no-audit --no-fund
 
-server-test: build/host/dsmedic_sim_twl build/host/dsmedic_sim_pico testimg | server/node_modules
+server-test: $(SIMS) testimg | server/node_modules
 	cd server && npm test --silent
 	$(PYTHON) tests/sim/run_server.py build/host build/server_test
 
@@ -257,9 +267,9 @@ build/armtest/obj/%.o: %.c
 
 build/armtest/obj/$(MONO)/%.o: ARM9ARCH += -marm
 
-build/armtest.nds: $(ARMTEST_OBJ) build/arm7/arm7.elf $(ICON)
+build/armtest.nds: $(ARMTEST_OBJ) build/arm7/arm7.elf $(ICON_TWL)
 	$(CC) $(ARM9ARCH) -Wl,--gc-sections $(ARMTEST_OBJ) $(LIBDIRS) $(LIBS9) -o build/armtest/arm9.elf
-	$(NDSTOOL) -c $@ -7 build/arm7/arm7.elf -9 build/armtest/arm9.elf -b $(ICON) "DS Medic;Unit tests;" -uc 0
+	$(NDSTOOL) -c $@ -7 build/arm7/arm7.elf -9 build/armtest/arm9.elf -b $(ICON_TWL) "DS Medic;Unit tests;" -uc 0
 
 -include $(ARMTEST_OBJ:.o=.d)
 

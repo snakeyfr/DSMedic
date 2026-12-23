@@ -20,12 +20,14 @@ static void test_settings_file(void)
     CHECK_EQ(s.unlock, DM_CONSENT_UNSET);
     CHECK(!s.tester && !s.features && !s.last_message);
 
-    CHECK(!s.simple);
+    CHECK(!s.simple && !s.no_build_notice);
+    char first[800];
+    CHECK(dm_settings_format(&s, first, sizeof(first)) > 0 && !strstr(first, "dsi_mode_notice"));
     dm_settings_parse(&s, "; comment\r\ndiagnostics = on\r\nask_after_tests=off\ntheme=mint\r\nsimple_view=on\r\n"
                           "device_secret=00112233445566778899aabbccddeeff\r\nuploads=7\r\nreports=12\r\n"
                           "server=http://example.com/dsm/\r\nlast_version=1.2.0\r\nbogus line\r\nunknown=1\r\n"
                           "told_server=yes\r\nunlocked_features=on\r\ntester=yes\r\nlast_message=12\r\n"
-                          "unlocked=history later files\r\n"
+                          "unlocked=history later files\r\ndsi_mode_notice=off\r\n"
                           "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d\r\n");
     CHECK_EQ(s.diag_consent, DM_CONSENT_IN);
     CHECK(!s.ask_after_tests);
@@ -44,6 +46,7 @@ static void test_settings_file(void)
     CHECK(s.tester);
     CHECK_EQ(s.features, 1u << DM_FEAT_HISTORY | 1u << DM_FEAT_FILES);
     CHECK_EQ(s.last_message, 12);
+    CHECK(s.no_build_notice);
 
     // round trip
     char buf[800];
@@ -258,7 +261,7 @@ static void fill_input(dm_diag_input *in, dm_section *secs[], int nsecs, dm_sect
 {
     memset(in, 0, sizeof(*in));
     in->app_version = "1.2.0";
-    in->edition = "TWiLight Menu++ Edition";
+    in->edition = "TWiLight Menu++ build";
     in->trigger = "menu";
     in->session = 0x1A2B3C4D;
     in->seq = 1;

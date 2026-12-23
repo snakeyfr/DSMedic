@@ -151,10 +151,12 @@ for (const path of ['', 'privacy']) {
 const picture = await get(pages + 'downloads.svg');
 const title = /<title>DS Medic: ([^<]*)<\/title>/.exec(await picture.text())?.[1];
 say(picture.status === 200 && /^image\/svg/.test(picture.headers.get('Content-Type')) && title, `the download counter: ${picture.status}, ${title}`);
-for (const name of ['DSMedic_TWL.nds', 'DSMedic_Flashcart.nds']) {
+for (const name of ['DSMedic_TWL.nds', 'DSMedic_DSpico.nds', 'DSMedic_Flashcart.nds']) {
   const r = await get(pages + 'get/' + name, { method: 'HEAD' }); // HEAD is not counted
   const to = r.headers.get('Location') || '';
-  say(r.status === 302 && /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\//.test(to) && to.endsWith('/' + name), `get/${name}: ${r.status} to ${to}`);
+  // up to 1.3.2, a DSpico has the file for flashcarts
+  const right = to.endsWith('/' + name) || (name === 'DSMedic_DSpico.nds' && to.endsWith('/DSMedic_Flashcart.nds'));
+  say(r.status === 302 && /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\//.test(to) && right, `get/${name}: ${r.status} to ${to}`);
 }
 const admin = await get(pages + 'admin');
 const words = (await admin.text()).replace(/<(style|title)[^>]*>.*?<\/\1>|<[^>]+>/gs, ' ').replace(/\s+/g, ' ').trim();

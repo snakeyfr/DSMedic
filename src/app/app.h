@@ -37,14 +37,32 @@
 // also on the website and the GitHub page.
 #define DM_CHECKS_TEXT "11,000"
 
-#ifdef DM_EDITION_PICO
-#define DM_EDITION_NAME "Flashcart Edition"
+// Three builds of the same program, one for each way to start it:
+//   twl        from the SD card of a DSi, 3DS or 2DS (TWiLight Menu++, Unlaunch): everything
+//   dspico     from a DSpico, which starts programs in DSi mode too: everything on a DSi, and what a DS has
+//              everywhere else
+//   flashcart  from any other flashcart. Those start programs in DS mode, so it leaves out what only a DSi has
+#if defined(DM_EDITION_DSPICO)
+#define DM_EDITION_NAME "DSpico build"
+#define DM_EDITION_SHORT "DSpico"
+#define DM_EDITION_KEY "dspico" // as the DS Medic server knows it
+#define DM_EDITION_FILE "DSMedic_DSpico.nds"
+#define DM_EDITION_COLOR RGB15C(0x4F, 0xDC, 0x9A) // its name on the first screen; the ROM icon has it too
+#define DM_DS_ONLY 0
+#elif defined(DM_EDITION_FLASHCART)
+#define DM_EDITION_NAME "Flashcart build"
 #define DM_EDITION_SHORT "Flashcart"
-#define DM_EDITION_KEY "flashcart" // as the DS Medic server knows it
+#define DM_EDITION_KEY "flashcart"
+#define DM_EDITION_FILE "DSMedic_Flashcart.nds"
+#define DM_EDITION_COLOR RGB15C(0xFF, 0x9A, 0x55)
+#define DM_DS_ONLY 1
 #else
-#define DM_EDITION_NAME "TWiLight Menu++ Edition"
+#define DM_EDITION_NAME "TWiLight Menu++ build"
 #define DM_EDITION_SHORT "TWiLight"
 #define DM_EDITION_KEY "twl"
+#define DM_EDITION_FILE "DSMedic_TWL.nds"
+#define DM_EDITION_COLOR RGB15C(0x6E, 0xB4, 0xFF)
+#define DM_DS_ONLY 0
 #endif
 
 #ifndef DM_SDK_VERSION
@@ -100,9 +118,10 @@ typedef struct
     dm_fw_info fwi;
     bool fw_read_ok;
     bool identified; // app_identify() has run
+    bool leave;      // DS Medic is to end, for the user to start another build
     dm_console con;
     dm_flashcart fc; // the card DS Medic runs from
-    bool basic;      // stripped-down health check (DS mode)
+    bool basic;      // stripped-down health check: DS mode, or the Flashcart build
     bool privacy;    // mask identifiers in the report
     bool thorough;   // chkdsk / hashes of every title in the full report
     bool hash_dsiware;
@@ -165,6 +184,14 @@ typedef struct
 } dm_app;
 
 extern dm_app A;
+
+// Whether what only a DSi has (NAND, cameras) can be checked: in DSi mode, by
+// a build that has it. In the Flashcart build this is never the case, so the
+// compiler leaves the code out.
+static inline bool app_dsi(void)
+{
+    return !DM_DS_ONLY && A.hw.dsi_mode;
+}
 
 // ---- app_ui.c: shared drawing and dialogs --------------------------------------
 void top_header(void);
@@ -465,6 +492,13 @@ void tools_menu(void);
 // version and puts it over this copy after checking it; with no server, a
 // QR code opens the releases page on a phone.
 void update_check(void);
+// The build of DS Medic that does more than this one here ("twl", "dspico"),
+// and its name. NULL: there is none. Only the Flashcart build has one, on a
+// DSpico, in DSi mode or on the console's own SD card.
+const char *build_better(const char **name);
+// Gets another build from the server, in this copy's place. A.leave is set
+// when it is there and the user wants to start it.
+void build_get(const char *edition, const char *name);
 // Tells the DS Medic server that an update to this version was installed, if
 // it does not know yet, for its download counter. For right after the user
 // had it asked for something, with the network still up.

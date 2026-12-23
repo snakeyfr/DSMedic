@@ -1,13 +1,13 @@
 // DS Medic - boot protection for NAND repairs.
 //
 // A NAND repair that is stopped by a power cut is undone the next time DS
-// Medic starts. So that it does start, the TWiLight Menu++ edition (run from
+// Medic starts. So that it does start, the TWiLight Menu++ build (run from
 // the DSi's SD card) can turn on TWiLight Menu++'s autorun for itself while
 // the repair runs: TWiLight then starts DS Medic at power-on (holding B
 // skips it). The settings file is saved byte for byte first and put back
 // right after the repair, or at the next start if the power failed.
 //
-// Elsewhere (the Flashcart edition, or TWiLight from a flashcart) this is not
+// Elsewhere (the DSpico build, or TWiLight from a flashcart) this is not
 // possible safely, so DS Medic only recommends Unlaunch, which can start the
 // console from the SD card even when the NAND does not boot.
 // SPDX-License-Identifier: MIT
@@ -71,7 +71,7 @@ static bool autorun_possible(void)
     char p[DM_PATH_MAX];
     twlm_path(p, sizeof(p));
     FILE *f;
-    if (!A.hw.dsi_mode || !app_on_dsi_sd() || !dm_twlm_path_ok(A.hw.argv0) || !(f = fopen(p, "rb")))
+    if (!app_dsi() || !app_on_dsi_sd() || !dm_twlm_path_ok(A.hw.argv0) || !(f = fopen(p, "rb")))
         return false;
     fclose(f);
     return true;

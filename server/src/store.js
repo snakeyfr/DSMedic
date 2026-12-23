@@ -664,7 +664,10 @@ export class Store extends DurableObject {
   // A download button of the website: counts it, and says where the file is.
   // person: whether it is somebody's download. goes: whether GitHub counts it.
   button(name, ip, person, goes) {
-    const f = this.onSite()?.files.find((x) => x.edition === BUTTONS[name]);
+    const files = this.onSite()?.files || [];
+    const f = files.find((x) => x.edition === BUTTONS[name]) ||
+      // until 1.3.2 the file for flashcarts was the one for a DSpico too
+      (BUTTONS[name] === 'dspico' && files.find((x) => x.edition === 'flashcart')) || null;
     const file = f ? f.name : 'latest/' + name;
     const here = f && !f.url; // a pushed version that is not on GitHub
     if (goes && !(person && this.countDownload(here ? 'site' : 'website', file, addressKey(ip), Date.now())) && !here) this.notGitHubs(file);

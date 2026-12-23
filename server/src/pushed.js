@@ -13,7 +13,7 @@ import { digest, hex } from './bytes.js';
 import { Refused } from './check.js';
 import { day } from './limits.js';
 import { getRelease, releaseFile, updates } from './lists.js';
-import { EDITIONS, readRom, unzip } from './rom.js';
+import { EDITIONS, buildNames, missingFrom, readRom, unzip } from './rom.js';
 import { NOTE, NOTES, compareVersions, noteLines } from './text.js';
 
 export const WHO = { nobody: 'Nobody', testers: 'Testers', everyone: 'Everyone' };
@@ -46,13 +46,13 @@ export function updateText(u) {
 // ---- adding one --------------------------------------------------------------------------------
 
 // Takes one version's files, [{ name, bytes }], also inside a .zip, and keeps
-// them. Which version and editions they are, they say themselves. Returns the
+// them. Which version and builds they are, they say themselves. Returns the
 // version's number.
 export async function addFiles(store, given, now, { github = false, notes = [] } = {}) {
   const files = [];
   for (const f of given) files.push(...(/\.zip$/i.test(f.name) ? await unzip(f.name, f.bytes) : [f]));
-  if (!files.length) refuse('Choose the DS Medic files first: DSMedic_TWL.nds and DSMedic_Flashcart.nds, or the .zip that holds them.');
-  const read = new Map(); // by edition
+  if (!files.length) refuse(`Choose the DS Medic files first: ${Object.values(EDITIONS).map((x) => x.file).join(', ')}, or the .zip that holds them.`);
+  const read = new Map(); // by build
   for (const { name, bytes } of files) {
     const f = { ...readRom(name, bytes, store.publicKey()), size: bytes.length, sha1: hex(await digest('SHA-1', bytes)), bytes };
     const other = [...read.values()].find((x) => x.version !== f.version);
@@ -68,7 +68,7 @@ export async function addFiles(store, given, now, { github = false, notes = [] }
   if (old?.given && old.files.some((f) => read.has(f.edition) && read.get(f.edition).sha1 !== f.sha1))
     refuse(`Consoles already got another DS Medic ${version}, and would never take this one. A new one needs a higher number.`);
   for (const f of read.values()) store.keep(f, f.bytes);
-  const all = [...(old?.files || []).filter((f) => !read.has(f.edition)), ...read.values()].sort((a, b) => (a.edition < b.edition ? 1 : -1));
+  const all = Object.keys(EDITIONS).map((k) => read.get(k) || old?.files.find((f) => f.edition === k)).filter(Boolean);
   store.sql.exec(
     `INSERT INTO versions (version, at, date, notes, who, given, secret, github, files) VALUES (?, ?, ?, ?, 'nobody', 0, ?, ?, ?)
      ON CONFLICT (version) DO UPDATE SET files = excluded.files, github = max(github, excluded.github)`,
@@ -121,8 +121,8 @@ export function giveTo(store, version, to, now) {
   if (!u) return;
   if (to !== 'nobody') {
     if (!u.notes.length) refuse('Write what is new first: consoles show it before they update.');
-    const missing = Object.keys(EDITIONS).find((k) => !u.files.some((f) => f.edition === k));
-    if (to === 'everyone' && missing) refuse(`The file for ${EDITIONS[missing].name} is missing. The website offers both, so add it first.`);
+    const missing = missingFrom(u.files);
+    if (to === 'everyone' && missing.length) refuse(`Still missing: ${buildNames(missing)}. The website offers every build, so add it first.`);
     const newest = store.newest();
     if (newest && newest.version !== version && compareVersions(newest.version, version) >= 0)
       refuse(`Everyone already gets ${newest.version}, which is not older than ${version}. No console would take it.`);

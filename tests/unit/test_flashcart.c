@@ -157,6 +157,20 @@ static void test_fc_cannot(void)
     CHECK(dm_flashcart_cannot(&r4, DM_NEED_DSI, false, false, why, sizeof(why)));
     CHECK(strstr(why, "only a DSi") != NULL);
 
+    // the Flashcart build is without them, and names the builds that have them
+    dm_flashcart ds_only = r4;
+    ds_only.ds_only = true;
+    CHECK(dm_flashcart_cannot(&ds_only, DM_NEED_DSI, true, false, why, sizeof(why)));
+    CHECK(strstr(why, "This is the Flashcart build") && strstr(why, "TWiLight Menu++ build, or a DSpico with its DSpico"));
+    CHECK(strlen(why) + 1 < sizeof(why));
+    ds_only = pico;
+    ds_only.ds_only = true;
+    CHECK(dm_flashcart_cannot(&ds_only, DM_NEED_DSI, true, false, why, sizeof(why)));
+    CHECK(strstr(why, "Use the DSpico build: with it, your card can reach them too.") != NULL);
+    CHECK(dm_flashcart_cannot(&ds_only, DM_NEED_DSI, false, false, why, sizeof(why)));
+    CHECK(strstr(why, "only a DSi") != NULL);
+    CHECK(!dm_flashcart_cannot(&ds_only, DM_NEED_WRITE, true, false, why, sizeof(why)));
+
     // the GBA slot
     CHECK(!dm_flashcart_cannot(&r4, DM_NEED_SLOT2, false, false, why, sizeof(why)));
     CHECK(dm_flashcart_cannot(&sc, DM_NEED_SLOT2, false, false, why, sizeof(why)));

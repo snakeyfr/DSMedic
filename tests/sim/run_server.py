@@ -412,6 +412,9 @@ ZIP, INSIDE = packed("nds-bootstrap-release.nds", BOOTSTRAP)
 GITHUB = "https://github.com/"
 
 
+FILES = {"twl": "DSMedic_TWL.nds", "dspico": "DSMedic_DSpico.nds", "flashcart": "DSMedic_Flashcart.nds"}
+
+
 def sums(blob):
     return dict(size=len(blob), sha1=hashlib.sha1(blob).hexdigest())
 
@@ -426,7 +429,7 @@ def test_tools():
 
 def test_updates(version="9.9.0"):
     text = f"[update]\nversion = {version}\ndate = 2027-01-15\nnotes = Faster checks on big cards\n"
-    for ed, name in (("twl", "DSMedic_TWL.nds"), ("flashcart", "DSMedic_Flashcart.nds")):
+    for ed, name in FILES.items():
         s = sums(R.update_files()[ed])
         text += f"[file]\nedition = {ed}\nfile = {version}/{name}\nsize = {s['size']}\nsha1 = {s['sha1']}\n"
     return text
@@ -437,7 +440,7 @@ def release(tools, version="9.9.0"):
     by = {t["id"]: t for t in tools["tools"]}
     out = {f"{GITHUB}{t['repo']}/releases/download/{t['tag']}/{t['asset']}": blob
            for t, blob in ((by["godmode9i"], GM9I), (by["nds-bootstrap-release"], ZIP))}
-    for ed, name in (("twl", "DSMedic_TWL.nds"), ("flashcart", "DSMedic_Flashcart.nds")):
+    for ed, name in FILES.items():
         out[f"{GITHUB}snakeyfr/DSMedic/releases/download/v{version}/{name}"] = R.update_files()[ed]
     return out
 
@@ -566,8 +569,33 @@ SCENARIOS[-1]["script2"] = _second
 def _check(c):
     c.exit_ok()
     check_wire(c, ["box", "box", "box", "box"])
-    c.ok(counted(c) == {f"{R.VERSION}/DSMedic_Flashcart.nds": 1}, f"one update on a DS counted ({counted(c)})")
+    c.ok(counted(c) == {f"{R.VERSION}/DSMedic_DSpico.nds": 1}, f"one update on a DS counted ({counted(c)})")
     c.ok(told(c)[-1] == f"{R.VERSION} -> download counter: told" and len(told(c)) == 3, f"the log: {told(c)}")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+
+
+@scenario("server_get_dspico", "flash", "dsi", R.card_pico, basic=True, args=list(REAL) + R.DSPICO_DLDI + R.FLASH_AT,
+          prep=real(files=release(test_tools(), R.VERSION), updates=test_updates(R.VERSION),
+                    more=lambda ctx: put(ctx["card"], R.FLASH_SELF, R.OLD_SELF)),
+          desc="The Flashcart build in DSi mode on a DSpico: the right build comes from the server and counts as one "
+               "update, of that build")
+def _(s):
+    s.until("ask3 DSi mode detected").press("A").until("ask DSpico build", 20000).press("A")
+    return s.until("ask DSpico build", 40000).shot("got").press("A").wait(200)
+
+
+def _check(c):
+    c.exit_ok()
+    c.ok(R.card_bytes(c, "Apps/DSMedic_DSpico.nds") == R.update_files()["dspico"], "the DSpico build is on the card")
+    check_wire(c, ["box", f"/update/{R.VERSION}/DSMedic_DSpico.nds", "box"])
+    c.ok(counted(c) == {f"{R.VERSION}/DSMedic_DSpico.nds": 1}, f"one update of the DSpico build counted ({counted(c)})")
+    c.ok(told(c) == [f"{R.VERSION} -> /Apps/DSMedic_DSpico.nds: installed", f"{R.VERSION} -> download counter: told"],
+         f"the log: {told(c)}")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -783,14 +811,14 @@ SCENARIOS[-1]["check"] = _check
 # ---------------------------------------------------------------------------
 
 
-def ds_medic(version, edition, key):
+def ds_medic(version, build, key):
     """A small file that says about itself what a DS Medic file does (as server/test/harness.mjs makes them)."""
     b = bytearray(b"\x11" * 0x6000)
     b[0x68:0x6C] = (0x5000).to_bytes(4, "little")  # the banner
     b[0x80:0x84] = len(b).to_bytes(4, "little")
     text = f"DSMedic/{version} (Nintendo DS)\0{key}\0".encode()
     b[0x4100:0x4100 + len(text)] = text
-    b[0x5340:0x5440] = f"DS Medic\nSystem Diagnostic\n{edition} Edition".encode("utf-16-le").ljust(0x100, b"\0")
+    b[0x5340:0x5440] = f"DS Medic\nSystem Diagnostic\n{build} build".encode("utf-16-le").ljust(0x100, b"\0")
     b[0x15E:0x160] = R.crc16(bytes(b[:0x15E])).to_bytes(2, "little")
     return bytes(b)
 
@@ -803,8 +831,8 @@ def pushed(ctx):
     put(ctx["card"], R.SELF_DSI, R.OLD_SELF)
     sv = ctx["server"]
     paths = {}
-    for name, edition in (("DSMedic_TWL.nds", "TWiLight Menu++"), ("DSMedic_Flashcart.nds", "Flashcart")):
-        put(ctx["out"], "pushed/" + name, ds_medic(NEXT, edition, ctx["key"]))
+    for name, build in zip(FILES.values(), ("TWiLight Menu++", "DSpico", "Flashcart")):
+        put(ctx["out"], "pushed/" + name, ds_medic(NEXT, build, ctx["key"]))
         paths[name] = os.path.join(ctx["out"], "pushed", name)
     ctx["said"] = [sv.upload("version", paths),
                    sv.admin("version", version=NEXT, to="testers", notes="A graph of the scores\nFaster checks"),
@@ -837,7 +865,7 @@ SCENARIOS[-1]["script2"] = _second
 def _check(c):
     c.exit_ok()
     ctx = c.r.ctx
-    c.ok("for both editions" in (ctx["said"][0] or "") and "Testers are offered" in (ctx["said"][1] or "") and
+    c.ok("all three builds" in (ctx["said"][0] or "") and "Testers are offered" in (ctx["said"][1] or "") and
          "is taken back" in (ctx["said"][3] or ""), f"the admin page: {ctx['said']}")
     c.shot_text("test", r"DS Medic 9\.9\.0\.2 is a test version, only for testers so far", run=c.r.first)
     c.shot_text("test", r"A graph of the scores .*Faster checks", run=c.r.first)

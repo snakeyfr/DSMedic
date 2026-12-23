@@ -79,5 +79,7 @@ typedef struct
 } dm_setup_opts;
 
 void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s);
+// The files of TWiLight Menu++ on a flashcart that has it (it runs DS games there without nds-bootstrap).
+void dm_twlm_on_flashcart(const dm_vfs *fs, dm_section *s);
 
 #endif // DM_CARTS_H

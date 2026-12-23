@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { LIMITS, DAY } from '../src/limits.js';
-import { DOWNLOAD, FILES, RELEASES, ROOT, deviceId, feedback, releases, report, start, token } from './harness.mjs';
+import { DOWNLOAD, FILES, RELEASES, ROOT, deviceId, feedback, releases, report, start, token, updateBlock } from './harness.mjs';
 
 const HEX = (b) => Buffer.from(b).toString('hex');
 let s;
@@ -177,26 +177,22 @@ test('pages are for people: over https, without scripts, and honest about the da
 const values = (page, name) => [...new Set([...page.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'g'))].map((m) => m[1]))];
 const PROJECT = 'https://github.com/snakeyfr/DSMedic';
 
+// The part of the home page for each kind of console: { file, note, other }.
+// file: the one that fits. note and other: what it says below about another
+// card, and the file for that.
+function waysOf(page) {
+  const ways = page.slice(page.indexOf('id="download"'), page.indexOf('id="features"'));
+  return Object.fromEntries([...ways.matchAll(/<section class="card">\s*<h3>([^<]+)<\/h3>(.*?)<\/section>/gs)].map(([, console, card]) => {
+    const [, note, other] = /<div class="also"><h4>(.*?)<\/p>.*?<a class="button plain" href="\/get\/([^"]+)"/s.exec(card) || [];
+    return [console, { file: /<ol>\s*<li><a class="button" href="\/get\/([^"]+)" rel="nofollow">Download <span>\1, 646 KB<\/span>/.exec(card)?.[1], note, other }];
+  }));
+}
+
 test('the home page offers the newest release that is out', async () => {
-  const block = (version, date) => `[update]
-version = ${version}
-date    = ${date}
-notes   = Better than before ${version}
-notes   = Fixed: "A" & <b>
-[file]
-edition = twl
-file    = ${version}/DSMedic_TWL.nds
-size    = 661504
-sha1    = ${'a'.repeat(40)}
-[file]
-edition = flashcart
-file    = ${version}/DSMedic_Flashcart.nds
-size    = 661504
-sha1    = ${'b'.repeat(40)}
-`;
+  const block = (version, date) => updateBlock(version, 661504, () => 'a'.repeat(40), { date, notes: ['Better than before ' + version, 'Fixed: "A" & <b>'] });
   let looked = 0;
   const h = await start({
-    updates: block('9.1.0', '2027-02-03') + '\n' + block('9.0.0', '2027-01-09'),
+    updates: block('9.1.0', '2027-02-03') + block('9.0.0', '2027-01-09'),
     github: (url) => {
       looked++;
       return url === RELEASES ? releases(FILES.map((name) => ['v9.0.0', name, 661504])) : new Response('no', { status: 404 });
@@ -214,17 +210,15 @@ sha1    = ${'b'.repeat(40)}
       const r = await h.get(`/get/${file}`);
       assert.deepEqual([r.status, r.headers.get('Location')], [302, `${DOWNLOAD}v9.0.0/${file}`]);
     }
-    assert.deepEqual([...page.matchAll(/<h3>([^<]+)<\/h3>\s*<p class="quiet">[^<]*<\/p>\s*<ol>\s*<li><a class="button" href="\/get\/([^"]+)" rel="nofollow">Download <span>\2, 646 KB<\/span><\/a>/g)].map((m) => [m[1], m[2]]),
-      [['DSi or DSi XL', FILES[0]], ['DS or DS Lite', FILES[1]], ['3DS or 2DS', FILES[0]]], 'each console with the file that fits');
-    // on the others, the file for flashcarts is for the DSpico only, and the page says so next to it
-    const ways = page.slice(page.indexOf('id="download"'), page.indexOf('id="features"'));
-    const cards = [...ways.matchAll(/<section class="card">\s*<h3>([^<]+)<\/h3>(.*?)<\/section>/gs)].map((m) => [m[1], m[2]]);
-    for (const [console, card] of cards) {
-      const also = /<h4>On a flashcart<\/h4>\s*<p class="quiet">Only compatible with the <b>DSpico<\/b>\..*?<a class="button plain" href="\/get\/([^"]+)"/s.exec(card)?.[1];
-      assert.equal(also, console === 'DS or DS Lite' ? undefined : FILES[1], console);
-    }
-    assert.equal(cards.length, 3);
-    assert.match(page, /<summary>Which flashcarts work\?<\/summary>\s*<p>[^<]*On a DSi, DSi XL, 3DS or 2DS, the file for\s+flashcarts is only compatible with the <b>DSpico<\/b>/);
+    // each console with the file that fits. On a DSi, 3DS or 2DS, the DSpico is the only flashcart that is
+    // compatible, and the page says so next to its file
+    const ways = waysOf(page);
+    assert.deepEqual(Object.entries(ways).map(([console, w]) => [console, w.file, w.other]),
+      [['DSi or DSi XL', FILES[0], FILES[1]], ['DS or DS Lite', FILES[2], FILES[1]], ['3DS or 2DS', FILES[0], FILES[1]]]);
+    for (const console of ['DSi or DSi XL', '3DS or 2DS'])
+      assert.match(ways[console].note, /^On a flashcart<\/h4>\s*<p class="quiet">Only compatible with the <b>DSpico<\/b>\./);
+    assert.match(ways['DS or DS Lite'].note, /^On a DSpico<\/h4>/);
+    assert.match(page, /<summary>Which flashcarts work\?<\/summary>\s*<p>[^<]*On a DSi, DSi XL, 3DS or 2DS, DS Medic is\s+only compatible with the <b>DSpico<\/b>/);
     const before = looked;
     for (let i = 0; i < 5; i++) await (await h.get('/')).text();
     assert.equal(looked, before, 'not every visitor makes the server ask GitHub');
@@ -242,6 +236,26 @@ sha1    = ${'b'.repeat(40)}
     for (const file of FILES) assert.equal((await b.get(`/get/${file}`)).headers.get('Location'), `${PROJECT}/releases/latest/download/${file}`);
   } finally {
     await b.stop();
+  }
+});
+
+test('a release without a file for the DSpico: the one for flashcarts is right for it', async () => {
+  const two = [FILES[0], FILES[2]]; // as it was until 1.3.2
+  const h = await start({
+    updates: updateBlock('9.0.0', 661504, () => 'a'.repeat(40), { names: two }),
+    github: (url) => (url === RELEASES ? releases(two.map((name) => ['v9.0.0', name, 661504])) : new Response('no', { status: 404 })),
+  });
+  try {
+    const page = await (await h.get('/')).text();
+    assert.match(page, />Version 9\.0\.0<\/a>/);
+    assert.ok(!page.includes(FILES[1]) && !page.includes('Download for DSpico') && page.includes('DSi, 3DS, 2DS: DSpico only'));
+    const ways = waysOf(page);
+    assert.deepEqual(Object.values(ways).map((w) => [w.file, w.other]), [[two[0], two[1]], [two[1], undefined], [two[0], two[1]]]);
+    // somebody has the address all the same
+    assert.equal((await h.get('/get/' + FILES[1])).headers.get('Location'), `${DOWNLOAD}v9.0.0/${FILES[2]}`);
+    assert.deepEqual((await (await h.store()).all("SELECT file, n FROM downloads WHERE place = 'website'")), [{ file: '9.0.0/' + FILES[2], n: 1 }]);
+  } finally {
+    await h.stop();
   }
 });
 

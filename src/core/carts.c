@@ -183,6 +183,25 @@ static bool find_nand_backup(const dm_vfs *fs, char *name, size_t len)
     return false;
 }
 
+static bool check_twlm(const dm_vfs *fs, dm_section *s)
+{
+    bool dir;
+    if (!fs_exists(fs, "/_nds/TWiLightMenu", NULL, &dir) || !dir)
+        return false;
+    check_nds(fs, s, "/_nds/TWiLightMenu/main.srldr", "TWiLight main menu", true, 20);
+    check_file(fs, s, "/_nds/TWiLightMenu/settings.ini", "TWiLight settings", false, 3, 1);
+    return true;
+}
+
+void dm_twlm_on_flashcart(const dm_vfs *fs, dm_section *s)
+{
+    bool dir;
+    if (!fs_exists(fs, "/_nds/TWiLightMenu", NULL, &dir) || !dir)
+        return;
+    sec_head(s, "TWiLight Menu++");
+    check_twlm(fs, s);
+}
+
 void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
 {
     bool dir;
@@ -223,16 +242,11 @@ void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
     if (o->target == DM_TARGET_TWL)
     {
         sec_head(s, "TWiLight Menu++");
-        bool twl = fs_exists(fs, "/_nds/TWiLightMenu", NULL, &dir) && dir;
+        bool twl = check_twlm(fs, s);
         if (!twl)
         {
             sec_warn(s, 10, "TWiLight Menu++ folder not found");
             sec_note(s, "Expected /_nds/TWiLightMenu on the SD card.");
-        }
-        else
-        {
-            check_nds(fs, s, "/_nds/TWiLightMenu/main.srldr", "TWiLight main menu", true, 20);
-            check_file(fs, s, "/_nds/TWiLightMenu/settings.ini", "TWiLight settings", false, 3, 1);
         }
         // NAND, Unlaunch and hiyaCFW only exist on a DSi
         bool dsi = (o->dsi_family || o->dsi_mode) && !o->is_3ds;

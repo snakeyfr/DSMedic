@@ -35,6 +35,7 @@ typedef struct
     bool can_read, can_write;
     bool slot2;                // runs from the GBA slot
     bool dsi_mode;             // the card can start apps in DSi mode
+    bool ds_only;              // set by the app: this is the Flashcart build, without what only a DSi has
 } dm_flashcart;
 
 // Known cards, in the order they are matched.
@@ -55,7 +56,7 @@ typedef enum
 
 // Why this card can't do something, ending with the cards that can ("Use a
 // supported card: ..."); empty when it can. dsi: the console is a DSi.
-// dsi_mode_now: DS Medic already runs in DSi mode.
+// dsi_mode_now: DS Medic already runs in DSi mode and uses it.
 bool dm_flashcart_cannot(const dm_flashcart *fc, dm_fc_need need, bool dsi, bool dsi_mode_now, char *why,
                          size_t len);
 

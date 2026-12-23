@@ -135,7 +135,7 @@ static const char *short_name(const char *path)
 static void build_nand(void)
 {
     dm_nand *n = A.nand;
-    bool rw = !A.con.is_3ds && !n->is_3ds && n->mbr_layout_ok && A.hw.dsi_mode;
+    bool rw = !A.con.is_3ds && !n->is_3ds && n->mbr_layout_ok;
     const char *no_rw = A.con.is_3ds || n->is_3ds
                             ? "On a 3DS, repair the DSi part of the NAND from the 3DS side (for example with "
                               "GodMode9) instead."
@@ -498,7 +498,7 @@ static void build_tools(bool pixel_problem)
                    "get it working again. Has a photosensitivity warning. Nothing on the console is changed.",
                    sizeof(it->plan));
     }
-    if (A.hw.dsi_mode && !A.con.is_3ds && plat_bd_nand())
+    if (app_dsi() && !A.con.is_3ds && plat_bd_nand())
     {
         it = fx_add(FX_TOOL_BACKUP, ST_NONE, SEC_NAND, "Make a NAND backup");
         dm_strlcpy(it->plan,
@@ -513,7 +513,7 @@ static void build_tools(bool pixel_problem)
              "Downloads the newest fixes list from the DS Medic server with your Wi-Fi settings, so the tips here "
              "show the latest advice. %s\n%s",
              A.set.unlock == DM_CONSENT_IN ? "It also looks for features unlocked for this console."
-                                           : "Only the app's version and edition are sent.",
+                                           : "Only the app's version and build are sent.",
              d);
     it = fx_add(FX_TOOL_INSTALL, ST_NONE, -1, "Install tools");
     dm_strlcpy(it->plan,
@@ -537,7 +537,7 @@ static void fx_build(void)
 {
     g_nfx = 0;
     g_ncov = 0;
-    if (A.nand_done && A.nand && A.sec[SEC_NAND].ran)
+    if (app_dsi() && A.nand_done && A.nand && A.sec[SEC_NAND].ran)
         build_nand();
     if (A.stor_done && A.stor && A.stor->rc == DM_FAT_OK && A.sec[SEC_STORAGE].ran)
         build_card();
@@ -1094,8 +1094,8 @@ static bool fx_target_get(const fx_item *it, fx_target *t, char *why, size_t wl)
     {
         if (!A.nand)
             return false;
-        t->rw = plat_bd_nand_rw();
-        t->ro = plat_bd_nand();
+        t->rw = app_dsi() ? plat_bd_nand_rw() : NULL;
+        t->ro = app_dsi() ? plat_bd_nand() : NULL;
         t->device = DM_DEV_NAND;
         pv = it->kind == FX_NAND_PHOTO_FATSYNC ? &A.nand->photo : &A.nand->main;
     }
@@ -1482,7 +1482,7 @@ static const char k_nand_risk[] =
 
 static bool nand_preflight(void)
 {
-    if (!A.hw.dsi_mode || !plat_bd_nand_rw())
+    if (!app_dsi() || !plat_bd_nand_rw())
     {
         show_result(ST_INFO, "DSi mode needed", "NAND repairs need DS Medic running in DSi mode. Nothing was changed.");
         return false;

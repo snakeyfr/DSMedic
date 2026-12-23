@@ -216,9 +216,10 @@ static void list_tests(void)
 {
     // on a DSi in DS mode, the DSi-only tests say why they are missing
     static char why_dsi[320];
-    bool dsi_off = A.basic && A.con.dsi_family && !A.con.is_3ds && app_cannot(DM_NEED_DSI, why_dsi, sizeof(why_dsi));
+    bool dsi_off = !DM_DS_ONLY && A.basic && A.con.dsi_family && !A.con.is_3ds &&
+                   app_cannot(DM_NEED_DSI, why_dsi, sizeof(why_dsi));
     g_ntests = 0;
-    if (!A.basic)
+    if (app_dsi())
         add_test(M_NAND, ICO_NAND, "NAND", "NAND Health",
                  "Reads the whole internal NAND (read-only): partitions, file systems, system files, title hashes, "
                  "Unlaunch and bricking risks.",
@@ -255,7 +256,7 @@ static void list_tests(void)
              "Test patterns for dead pixels, colour faults and flicker, plus a backlight test.", SEC_DISPLAY);
     add_test(M_AUDIO, ICO_AUDIO, "Audio", "Audio",
              "Left/right speaker tones, a frequency sweep and a microphone test.", SEC_AUDIO);
-    if (!A.basic)
+    if (app_dsi())
         add_test(M_CAMERAS, ICO_CAMERA, "Cameras", "Cameras",
                  "Live preview of the inner and outer cameras with frame rate and image checks.", SEC_CAMERA);
     else if (dsi_off)
@@ -266,11 +267,14 @@ static void list_tests(void)
              "Connects with your saved settings and tests the router, DNS, internet servers, web access and "
              "download speed.",
              SEC_NETWORK);
-    add_test(M_SETUP, ICO_SETUP, "Setup", "Setup Check",
-#ifdef DM_EDITION_PICO
-             "Checks your flashcart: which card it is, its driver, its menu files (Pico Launcher on a DSpico) and "
-             "what works with it.",
+#if defined(DM_EDITION_DSPICO)
+    add_test(M_SETUP, ICO_SETUP, "DSpico", "Setup Check: your DSpico",
+             "Checks your DSpico: its driver, the Pico Launcher and Pico Loader files, and what works with it.",
+#elif defined(DM_EDITION_FLASHCART)
+    add_test(M_SETUP, ICO_SETUP, "Flashcart", "Setup Check: your flashcart",
+             "Checks your flashcart: which card it is, its driver, its menu's files and what works with it.",
 #else
+    add_test(M_SETUP, ICO_SETUP, "TWiLight", "Setup Check: TWiLight Menu++",
              "Checks the TWiLight Menu++ setup: _nds folder, settings, nds-bootstrap, Unlaunch and common mistakes.",
 #endif
              SEC_SETUP);
@@ -353,6 +357,17 @@ static void about(void)
     sec_head(&s, "DS Medic " DM_VERSION_STR ", " DM_EDITION_NAME);
     sec_add(&s, ST_NONE, LN_TEXT, "A health checker and repair tool for the DS, DS Lite, DSi and DSi XL, inspired by "
                                   "WiiMedic. Free and open source.");
+    sec_add(&s, ST_NONE, LN_TEXT,
+#if defined(DM_EDITION_DSPICO)
+            "This build is for a DSpico: every check on a DSi in DSi mode, the Basic Health Check in DS mode, and the "
+            "Pico Launcher files on the card.");
+#elif defined(DM_EDITION_FLASHCART)
+            "This build is for flashcarts: it checks what a DS and a DS Lite have, on a DSi too, and which card you "
+            "use. It is without the parts for a DSi's NAND and cameras, which leaves more memory free.");
+#else
+            "This build is for a console's own SD card, started from TWiLight Menu++ or Unlaunch: every check, with "
+            "the NAND, the cameras and the TWiLight Menu++ files.");
+#endif
     sec_head(&s, "Made with the help of AI, and made well");
     sec_add(&s, ST_NONE, LN_TEXT, "Some of DS Medic was made with Claude, an AI assistant. It is really well made: "
                                   "more than " DM_CHECKS_TEXT " automatic checks run before a version comes out, on "
@@ -542,7 +557,11 @@ void home_menu(void)
         else if (c < 0)
             continue; // B does nothing here
         else if (k_home_ids[c] != M_EXIT)
+        {
             open_item(k_home_ids[c]);
+            if (A.leave)
+                return;
+        }
         else if (ask_yes_no("Exit", "Leave DS Medic and return to the loader?", "Exit", "Stay"))
             return;
     }

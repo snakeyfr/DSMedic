@@ -255,13 +255,14 @@ bool repair_resume(bool at_start)
     repair_journal_close();
 
     char t[420];
-    const dm_blockdev *bd = ji.device == DM_DEV_NAND ? plat_bd_nand_rw() : plat_bd_card_rw();
+    const dm_blockdev *bd = ji.device != DM_DEV_NAND ? plat_bd_card_rw() : app_dsi() ? plat_bd_nand_rw() : NULL;
     if (!bd || (ji.device == DM_DEV_NAND && A.con.is_3ds))
     {
         snprintf(t, sizeof(t),
-                 "A repair of the %s was interrupted:\n%s\n\nIts undo data is kept on the card. Start DS Medic in "
-                 "DSi mode (from TWiLight Menu++ or Unlaunch) so it can put the original data back.",
-                 dev_name(ji.device), ji.title);
+                 "A repair of the %s was interrupted:\n%s\n\nIts undo data is kept on the card. Start %s in DSi "
+                 "mode so it can put the original data back.",
+                 dev_name(ji.device), ji.title,
+                 DM_DS_ONLY ? "the TWiLight Menu++ or DSpico build of DS Medic" : "DS Medic");
         msg_box("Interrupted repair", t);
         return false;
     }
@@ -423,7 +424,7 @@ bool nand_backup_find(char *path, size_t len)
 
 bool nand_backup_make(char *path, size_t len)
 {
-    const dm_blockdev *nb = plat_bd_nand();
+    const dm_blockdev *nb = app_dsi() ? plat_bd_nand() : NULL;
     if (!nb || !plat_root()[0])
     {
         msg_box("NAND backup", "The NAND cannot be read here (DSi mode is needed).");

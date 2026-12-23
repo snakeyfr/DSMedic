@@ -4,7 +4,9 @@
 # Produces, from fonts installed on the build machine:
 #   src/app/gen/assets.c   bitmap fonts (X11 misc-fixed, public domain),
 #                          the DS Medic logo and small icons (BGR555)
-#   assets/icon.png        32x32 16-colour ROM banner icon
+#   assets/icon.png        32x32 16-colour ROM banner icon of the TWiLight Menu++
+#                          build; icon_dspico.png and icon_flashcart.png are the
+#                          others' (each has its own colour, to tell them apart)
 #   assets/logo_preview.png  preview of the logo for the README
 #
 # The artwork is drawn pink (BASE_HUE), the colour the palette in
@@ -36,11 +38,14 @@ PINK_DARK = (0xB8, 0x1E, 0x6E)
 WHITE = (0xFF, 0xF4, 0xFA)
 BASE_HUE = 331  # UI_BASE_HUE in src/app/ui.h
 ICON_HUE = 212  # the blue of the "Blue" theme in src/app/theme.c
+# file: its hue, and how bright it is next to the pink
+ICONS = {"icon.png": (ICON_HUE, 1.0), "icon_dspico.png": (152, 0.72), "icon_flashcart.png": (22, 0.94)}
 
 
-def hue_shift(rgb, dh):
-    """Turns a colour's hue by dh degrees, keeping saturation and value."""
+def hue_shift(rgb, dh, bright=1.0):
+    """Turns a colour's hue by dh degrees, keeping its saturation. bright: for strong colours only."""
     h, s, v = colorsys.rgb_to_hsv(*(c / 255.0 for c in rgb[:3]))
+    v *= 1 - (1 - bright) * min(1.0, 2 * s)
     r, g, b = colorsys.hsv_to_rgb((h + dh / 360.0) % 1.0, s, v)
     return (round(r * 255), round(g * 255), round(b * 255))
 
@@ -242,7 +247,7 @@ def emit_image(out, cname, im, bg):
 # ROM icon (32x32, 16 colours)
 # --------------------------------------------------------------------------
 
-def make_icon(path):
+def make_icon(path, hue, bright):
     S = 32 * SS
     im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -276,7 +281,7 @@ def make_icon(path):
     newpal = list(key)
     keep = [c for c in colors if c != key]
     for c in keep:
-        newpal += list(hue_shift(c, ICON_HUE - BASE_HUE))
+        newpal += list(hue_shift(c, hue - BASE_HUE, bright))
     while len(newpal) < 16 * 3:
         newpal += [0, 0, 0]
     out.putpalette(newpal + [0] * (768 - len(newpal)))
@@ -324,7 +329,8 @@ def main():
             prev.putpixel((x, y), hue_shift(prev.getpixel((x, y)), ICON_HUE - BASE_HUE))
     prev = prev.resize((prev.size[0] * 3, prev.size[1] * 3), Image.NEAREST)
     prev.save(os.path.join(ROOT, "assets", "logo_preview.png"))
-    make_icon(os.path.join(ROOT, "assets", "icon.png"))
+    for name, look in ICONS.items():
+        make_icon(os.path.join(ROOT, "assets", name), *look)
     print("wrote", out_c, "logo", logo.size)
 
 

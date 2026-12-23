@@ -112,7 +112,8 @@ is a different one, and you have to add the console again.
 
 ### Push an update
 
-1. Open **Updates** and upload `DSMedic_TWL.nds` and `DSMedic_Flashcart.nds`, or the release's `.zip`.
+1. Open **Updates** and upload `DSMedic_TWL.nds`, `DSMedic_DSpico.nds` and `DSMedic_Flashcart.nds`, or
+   the release's `.zip`.
    If you published a release on GitHub, there is a button that gets it from there instead.
 2. Write what is new, a line for each thing. **Push to testers** offers it to testers only.
 3. When it works well, open it again and choose **Push to everyone**. The home page then shows it too.

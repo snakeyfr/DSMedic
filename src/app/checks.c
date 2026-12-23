@@ -61,6 +61,7 @@ void app_identify(void)
     plat_dldi(&dl);
     // in DSi mode with no card at all, the empty driver is not a flashcart's fault either
     dm_flashcart_identify(&dl, app_on_dsi_sd() || (A.hw.dsi_mode && !plat_root()[0] && !dm_dldi_patched(&dl)), &A.fc);
+    A.fc.ds_only = DM_DS_ONLY;
 
     uint32_t size = 256 * 1024;
     if (A.hw.arm7_ok && A.hw.a7.fw_ok)
@@ -77,12 +78,12 @@ void app_identify(void)
     if (A.fw_read_ok)
         dm_fw_parse(A.fw, size, &A.fwi);
     dm_console_identify(&A.hw, A.fw_read_ok ? &A.fwi : NULL, &A.con);
-    // DSi-mode features (NAND, cameras, DSi SD) are unavailable in DS mode:
+    // What only a DSi has (NAND, cameras, SD slot) is switched off in DS mode, and not in the Flashcart build:
     // run the stripped-down Basic Health Check there.
-    A.basic = !A.hw.dsi_mode;
+    A.basic = !app_dsi();
     // The serial number (read-only, from the NAND) tells a DSi from a DSi XL,
     // and the Wi-Fi module byte tells the board revision.
-    if (A.hw.dsi_mode)
+    if (app_dsi())
         app_identity();
     app_board_update();
     battery_load_log();
@@ -149,10 +150,12 @@ static void nand_page(void)
 bool run_nand(bool thorough)
 {
     dm_section *h = sec_begin(SEC_NAND);
-    if (!A.hw.dsi_mode)
+    if (!app_dsi())
     {
         sec_unscored(h);
-        if (A.con.dsi_family)
+        if (A.con.dsi_family && DM_DS_ONLY)
+            sec_skip(h, "The Flashcart build does not check the NAND");
+        else if (A.con.dsi_family)
         {
             sec_skip(h, "NAND access needs DSi mode");
             sec_note(h, "This console is a DSi/3DS running DS Medic in DS mode. Launch it from TWiLight Menu++ "
@@ -214,12 +217,13 @@ bool run_nand(bool thorough)
 // ---------------------------------------------------------------------------
 // storage
 
-static dm_target edition_target(void)
+// What the card is set up for: TWiLight Menu++ on the console's own SD card, or a flashcart's menu.
+static dm_target card_target(void)
 {
-#ifdef DM_EDITION_PICO
-    return DM_TARGET_PICO;
-#else
+#ifdef DM_EDITION_TWL
     return DM_TARGET_TWL;
+#else
+    return app_on_dsi_sd() ? DM_TARGET_TWL : DM_TARGET_PICO;
 #endif
 }
 
@@ -262,7 +266,7 @@ bool run_storage(bool chkdsk)
         return false;
     }
     sec_kv(s, ST_NONE, "Device", "%s", plat_root_name());
-    dm_storage_report(A.stor, s, edition_target());
+    dm_storage_report(A.stor, s, card_target());
     if (A.hw.a7.sd_cid_ok && app_on_dsi_sd())
     {
         sec_head(s, "Card identity");
@@ -602,7 +606,7 @@ void run_setup(void)
     if (!plat_root()[0])
     {
         if (A.fc.present && !A.fc.patched)
-            dm_flashcart_check(&A.fc, NULL, dsi, A.hw.dsi_mode, s); // says why there is none
+            dm_flashcart_check(&A.fc, NULL, dsi, app_dsi(), s); // says why there is none
         else
             sec_fail(s, 40, "No file system available");
         sec_end(s);
@@ -617,7 +621,7 @@ void run_setup(void)
     dm_vfs fs = { vfs_stat, vfs_read, vfs_list, &c };
     dm_setup_opts o;
     memset(&o, 0, sizeof(o));
-    o.target = edition_target();
+    o.target = card_target();
     o.dsi_mode = A.hw.dsi_mode;
     o.dsi_family = A.con.dsi_family;
     o.is_3ds = A.con.is_3ds;
@@ -625,12 +629,20 @@ void run_setup(void)
     o.unlaunch_installed = A.nand_done && A.nand->unl.installed;
     o.dldi_name = A.hw.dldi_present ? A.hw.dldi_name : NULL;
     sec_kv(s, ST_NONE, "Running from", "%s", plat_root_name());
-    dm_flashcart_check(&A.fc, &fs, dsi, A.hw.dsi_mode, s);
-    // the DSpico's own files: on a DSpico, or an unlisted card with Pico Launcher on it
-    uint32_t psz;
-    bool pdir = false;
-    bool dspico = !strcmp(A.fc.io, "PICO") || (!A.fc.model && vfs_stat(&c, "/_picoboot.nds", &psz, &pdir) && !pdir);
-    if (o.target != DM_TARGET_PICO || dspico)
+    dm_flashcart_check(&A.fc, &fs, dsi, app_dsi(), s);
+    if (o.target == DM_TARGET_PICO)
+    {
+        // the files of a DSpico: on a DSpico, or on an unlisted card that has Pico Launcher
+        uint32_t psz;
+        bool pdir = false;
+        bool dspico = !strcmp(A.fc.io, "PICO") || (!A.fc.model && vfs_stat(&c, "/_picoboot.nds", &psz, &pdir) && !pdir);
+        if (dspico && !DM_DS_ONLY)
+            dm_setup_check(&fs, &o, s);
+        else if (A.fc.model && !DM_DS_ONLY)
+            sec_info(s, "The Flashcart build of DS Medic is the one for this card");
+        dm_twlm_on_flashcart(&fs, s);
+    }
+    else
         dm_setup_check(&fs, &o, s);
     if (c.dir)
         closedir(c.dir);
@@ -1106,7 +1118,7 @@ int quick_check_run(int *ids)
     ids[n++] = SEC_STORAGE;
     if (!run_storage(false))
         return n;
-    if (!A.basic)
+    if (app_dsi())
     {
         ids[n++] = SEC_NAND;
         if (!run_nand(false))
@@ -1151,7 +1163,7 @@ void full_report(void)
         return;
     if (!run_storage(thorough))
         return;
-    if (!A.basic && !run_nand(thorough))
+    if (app_dsi() && !run_nand(thorough))
         return;
     run_setup();
     run_slots();

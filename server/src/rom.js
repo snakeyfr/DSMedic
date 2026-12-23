@@ -1,16 +1,22 @@
-// DS Medic server - what a DS Medic file (.nds) says about itself: its edition,
-// its version and which server it talks to. So nobody has to type that when
+// DS Medic server - what a DS Medic file (.nds) says about itself: which build
+// it is, its version and which server it talks to. So nobody has to type that when
 // they push an update, and no other file can be pushed by mistake.
 // SPDX-License-Identifier: MIT
 import { concat, readBytes } from './bytes.js';
 import { Refused } from './check.js';
 import { LIMITS } from './limits.js';
 
-// The names that consoles, the releases page and the website use.
+// The three builds, by the names that consoles, the releases page and the
+// website use. Until 1.3.2 there was none for the DSpico.
 export const EDITIONS = {
   twl: { file: 'DSMedic_TWL.nds', name: 'TWiLight Menu++' },
+  dspico: { file: 'DSMedic_DSpico.nds', name: 'DSpico' },
   flashcart: { file: 'DSMedic_Flashcart.nds', name: 'Flashcart' },
 };
+// Their names in a sentence, for example "DSpico and Flashcart".
+export const buildNames = (keys) => keys.map((k) => EDITIONS[k].name).join(', ').replace(/, ([^,]*)$/, ' and $1');
+// The builds that are not among files.
+export const missingFrom = (files) => Object.keys(EDITIONS).filter((k) => !files.some((f) => f.edition === k));
 
 const latin1 = new TextDecoder('latin1');
 const utf16 = new TextDecoder('utf-16le');

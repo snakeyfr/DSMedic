@@ -14,6 +14,10 @@ typedef struct
 } cl_version;
 
 static const char *const k_v133[] = {
+    "Three builds now: TWiLight Menu++, DSpico and Flashcart. The DSpico has its own, with everything that a DSi can "
+    "do in DSi mode, and in DS mode it works as before.",
+    "The Flashcart build is only for DS mode now, and smaller. When it finds itself in DSi mode, it says so and can "
+    "get the right build for you.",
     "Fixed: on a DSi that runs DS Medic from its own SD card, Setup Check said that there was no card driver, and "
     "took 40 points off. It took DS Medic's own empty driver for the one of a flashcart.",
     "Run again works in the results of a health check too, and says when a check ran again, also when the result is "
@@ -227,7 +231,7 @@ void whats_new_startup(void)
                               G_BULLET " DS Medic has its own server now. What you send goes to it encrypted.");
     if (count_new)
         w += (size_t)snprintf(t + w, sizeof(t) - w, "%s\n",
-                              G_BULLET " An installed update is counted: only its version and edition are sent.");
+                              G_BULLET " An installed update is counted: only its version and build are sent.");
     if (w)
         msg_box("What goes online", t);
 }

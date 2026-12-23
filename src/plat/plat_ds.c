@@ -124,13 +124,13 @@ static void find_root(void)
     g_root[0] = '\0';
     if (!g_fat_ok)
         return;
-#ifdef DM_EDITION_PICO
-    // The Flashcart edition always prefers the flashcart's card.
-    if (!try_root("fat:/") && isDSiMode())
-        try_root("sd:/");
-#else
+#ifdef DM_EDITION_TWL
     if (!isDSiMode() || !try_root("sd:/"))
         try_root("fat:/");
+#else
+    // The builds for flashcarts always prefer the flashcart's card.
+    if (!try_root("fat:/") && isDSiMode())
+        try_root("sd:/");
 #endif
 }
 

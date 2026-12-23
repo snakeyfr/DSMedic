@@ -808,7 +808,7 @@ static bool camera_preview(int which, dm_cam_result *r)
 static void cameras_run(void)
 {
     dm_section *s = sec_begin(SEC_CAMERA);
-    if (!A.hw.dsi_mode)
+    if (!app_dsi())
     {
         sec_skip(s, "Cameras need DSi mode");
         sec_unscored(s);

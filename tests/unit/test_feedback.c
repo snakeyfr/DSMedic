@@ -157,7 +157,7 @@ static void test_fb_text(void)
                      "stops after 10 seconds.\n\n",
                   strlen("DS Medic feedback\nWritten: 2026-12-21 10:04\nKind: Problem\nRating: 4 of 5\n\nThe touch "
                          "test stops after 10 seconds.\n\n")) == 0);
-    CHECK(strstr(t, "DS Medic 1.2.0, TWiLight edition\n") != NULL);
+    CHECK(strstr(t, "DS Medic 1.2.0, TWiLight build\n") != NULL);
     CHECK(strstr(t, "Console: Nintendo DSi, System Menu 1.4.5U, DSi mode\n") != NULL);
     CHECK(strstr(t, "Flashcart") == NULL);
     CHECK(strstr(t, "\nTest results:\n  nand         PASS 100\n  battery      WARN 70\n") != NULL);

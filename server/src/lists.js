@@ -137,8 +137,8 @@ export async function getRelease(name, counted) {
 // GitHub counts every request to a release's file as a download, also one that
 // only asks how big it is. So nothing here asks for a file just to look.
 
-// The files of the website's download buttons, /get/<name>, and their edition.
-export const BUTTONS = { 'DSMedic_TWL.nds': 'twl', 'DSMedic_Flashcart.nds': 'flashcart' };
+// The files of the website's download buttons, /get/<name>, and which build each is.
+export const BUTTONS = { 'DSMedic_TWL.nds': 'twl', 'DSMedic_DSpico.nds': 'dspico', 'DSMedic_Flashcart.nds': 'flashcart' };
 export const latest = (name) => `${GITHUB}${PROJECT}/releases/latest/download/${name}`;
 
 // What is on the project's releases page: tag -> { files, text, test }, with

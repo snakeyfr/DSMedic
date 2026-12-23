@@ -7,8 +7,9 @@ Layout of the zip:
 
     DSMedic_v<VERSION>/
         README.md, LICENSE
-        Flashcart/DSMedic_Flashcart.nds   for flashcarts (DSpico, R4, Acekard, DSTT, ...)
         TWiLightMenu/DSMedic_TWL.nds      for TWiLight Menu++ / Unlaunch
+        DSpico/DSMedic_DSpico.nds         for the DSpico, in DSi mode and DS mode
+        Flashcart/DSMedic_Flashcart.nds   for other flashcarts (R4, Acekard, DSTT, ...), DS mode
         screenshots/                      from the simulator and emulator runs
         sample-reports/                   reports written during the tests
         test-results/                     unit, simulator and emulator summaries
@@ -17,7 +18,7 @@ Layout of the zip:
 Run "make check-all" first so the test results and screenshots are current;
 missing ones are skipped with a warning.
 
-The two .nds files are also copied to dist/, and their sizes and SHA-1s go
+The three .nds files are also copied to dist/, and their sizes and SHA-1s go
 into the version's block in server/content/update.txt, from which the public
 server offers the update. No two builds are the same (System Info shows the
 build time), so publish exactly the files from dist/, and push update.txt.
@@ -34,9 +35,10 @@ import zipfile
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 B = os.path.join(ROOT, "build")
 
-ROMS = [("build/DSMedic_Flashcart.nds", "Flashcart/DSMedic_Flashcart.nds"),
-        ("build/DSMedic_TWL.nds", "TWiLightMenu/DSMedic_TWL.nds")]
-EDITIONS = {"twl": "build/DSMedic_TWL.nds", "flashcart": "build/DSMedic_Flashcart.nds"}
+# by build, as the updates list calls them: (file, its place in the zip)
+ROMS = {"twl": ("build/DSMedic_TWL.nds", "TWiLightMenu/DSMedic_TWL.nds"),
+        "dspico": ("build/DSMedic_DSpico.nds", "DSpico/DSMedic_DSpico.nds"),
+        "flashcart": ("build/DSMedic_Flashcart.nds", "Flashcart/DSMedic_Flashcart.nds")}
 UPDATES = os.path.join(ROOT, "server", "content", "update.txt")
 
 # (source under build/, name in the zip). sim = DS Medic code run by the PC
@@ -68,7 +70,7 @@ SHOTS = [
     ("sim/twl_repair_clock/*_clock_editor_changed.png", "23_repair_mode_clock.png"),
     ("sim/twl_repair_pixels/*_pixel_settings.png", "24_stuck_pixel_fixer_settings.png"),
     ("sim/twl_repair_pixels/*_pixel_place.png", "25_stuck_pixel_fixer_place.png"),
-    ("emu/out/pico_dslite_basic/*_basic_notice.png", "30_dslite_dspico_basic_notice_melonDS.png"),
+    ("emu/out/flash_dslite_first_start/*_basic_notice.png", "30_dslite_basic_notice_melonDS.png"),
     ("emu/out/pico_dslite_basic/*_quick_results.png", "31_dslite_basic_health_check_melonDS.png"),
     ("emu/out/pico_dslite_basic/*_sysinfo_console.png", "32_dslite_system_info_melonDS.png"),
     ("emu/out/pico_dslite_interactive/*_touch_accuracy.png", "33_dslite_touch_accuracy_melonDS.png"),
@@ -95,12 +97,13 @@ SHOTS = [
     ("sim/twl_feedback_send/*_keyboard_typed.png", "54_send_feedback_keyboard.png"),
     ("sim/twl_feedback_send/*_review.png", "55_send_feedback_review.png"),
     ("sim/pico_dslite_feedback_no_server/*_issue_qr.png", "56_send_feedback_qr_code.png"),
+    ("sim/flash_dsi_notice/*_build_notice.png", "63_flashcart_build_in_dsi_mode.png"),
     ("sim/twl_whats_new/*_whats_new.png", "57_whats_new.png"),
     ("sim/twl_server_first_start/*_where.png", "60_where_your_data_goes.png"),
     ("sim/twl_server_first_start/*_delete_ask.png", "61_delete_my_data.png"),
     ("sim/twl_server_lists/*_qr_twilight.png", "62_install_tools_web_page.png"),
-    ("emu/out/pico_dslite_feedback/*_typed.png", "58_dslite_send_feedback_melonDS.png"),
-    ("emu/out/pico_dslite_feedback/*_issue_qr.png", "59_dslite_feedback_qr_melonDS.png"),
+    ("emu/out/flash_dslite_feedback/*_typed.png", "58_dslite_send_feedback_melonDS.png"),
+    ("emu/out/flash_dslite_feedback/*_issue_qr.png", "59_dslite_feedback_qr_melonDS.png"),
 ]
 
 REPORTS = [
@@ -108,12 +111,13 @@ REPORTS = [
     ("sim/twl_dsi_faults/card/DSMedic/DSMedic_Report.txt", "DSi_with_faults_simulated.txt"),
     ("sim/twl_repair_card/card/DSMedic/DSMedic_Report.txt", "DSi_after_Repair_Mode_simulated.txt"),
     ("sim/twl_repair_card/card/DSMedic/repair_log.txt", "DSi_repair_log_simulated.txt"),
-    ("emu/out/pico_dslite_basic/sd/DSMedic/DSMedic_Report.txt", "DSLite_Flashcart_real_ROM_in_melonDS.txt"),
+    ("emu/out/pico_dslite_basic/sd/DSMedic/DSMedic_Report.txt", "DSLite_DSpico_real_ROM_in_melonDS.txt"),
+    ("emu/out/flash_dslite_basic/sd/DSMedic/DSMedic_Report.txt", "DSLite_Flashcart_real_ROM_in_melonDS.txt"),
     ("emu/out/pico_dslite_interactive/sd/DSMedic/DSMedic_Report.txt", "DSLite_full_report_real_ROM_in_melonDS.txt"),
     ("emu/out/twl_dslite_repair_card/sd/DSMedic/DSMedic_Report.txt",
      "DSLite_after_Repair_Mode_real_ROM_in_melonDS.txt"),
     ("sim/twl_diag_upload/card/DSMedic/diagnostics_last.json", "DSi_diagnostics_report_sent_simulated.json"),
-    ("emu/out/pico_dslite_feedback/sd/DSMedic/feedback/feedback_0001.txt",
+    ("emu/out/flash_dslite_feedback/sd/DSMedic/feedback/feedback_0001.txt",
      "DSLite_feedback_saved_real_ROM_in_melonDS.txt"),
 ]
 
@@ -145,7 +149,7 @@ def put_update(version):
         print("warning: this build has no server built in, so server/content/update.txt was left alone", file=sys.stderr)
         return
     files = ""
-    for edition, path in EDITIONS.items():
+    for edition, (path, _) in ROMS.items():
         with open(os.path.join(ROOT, path), "rb") as f:
             data = f.read()
         files += (f"[file]\nedition = {edition}\nfile    = {version}/{os.path.basename(path)}\nsize    = {len(data)}\n"
@@ -185,13 +189,13 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, top + ".zip")
     missing = []
-    for src, _ in ROMS:
+    for src, _ in ROMS.values():
         if not os.path.exists(os.path.join(ROOT, src)):
             print(f"error: {src} is missing - run make first", file=sys.stderr)
             return 1
     put_update(version)  # first: the zip holds the source too
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for src, dst in ROMS:
+        for src, dst in ROMS.values():
             z.write(os.path.join(ROOT, src), f"{top}/{dst}")
             shutil.copyfile(os.path.join(ROOT, src), os.path.join(out_dir, os.path.basename(src)))
         z.write(os.path.join(ROOT, "README.md"), f"{top}/README.md")

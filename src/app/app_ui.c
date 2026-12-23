@@ -591,7 +591,7 @@ bool app_cannot(dm_fc_need need, char *why, size_t len)
     why[0] = 0;
     if (need == DM_NEED_WRITE && (app_on_dsi_sd() || !plat_root()[0]))
         return false; // the DSi's own SD card, or no card at all (said elsewhere)
-    return dm_flashcart_cannot(&A.fc, need, A.con.dsi_family && !A.con.is_3ds, A.hw.dsi_mode, why, len);
+    return dm_flashcart_cannot(&A.fc, need, A.con.dsi_family && !A.con.is_3ds, app_dsi(), why, len);
 }
 
 const char *sec_short_status(const dm_section *s, char *buf, size_t len)

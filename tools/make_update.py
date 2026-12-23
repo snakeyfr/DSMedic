@@ -2,7 +2,8 @@
 """Puts a DS Medic release on your DS Medic server for Check for Updates.
 
     make_update.py --data DIR --zip DSMedic_v1.3.0.zip [--notes TEXT ...]
-    make_update.py --data DIR --nds build/DSMedic_TWL.nds build/DSMedic_Flashcart.nds --version 1.3.0
+    make_update.py --data DIR --nds build/DSMedic_TWL.nds build/DSMedic_DSpico.nds build/DSMedic_Flashcart.nds \
+                   --version 1.3.3
 
 Copies the release's .nds files to DIR/update/ and writes DIR/update.txt with
 their sizes and SHA-1s, which tools/diag_server.py then serves:
@@ -14,8 +15,8 @@ From a release zip (dist/DSMedic_v<version>.zip, or the one on the releases
 page) the version comes from the zip's name. --notes lines (up to 8) are shown
 on the console before it updates; without them the console shows none.
 
-Only the two DS Medic files are taken from a zip, by name, and nothing in it
-is run or unpacked anywhere else. Standard library only.
+Only the DS Medic files are taken from a zip, by name, and nothing in it is
+run or unpacked anywhere else. Standard library only.
 SPDX-License-Identifier: MIT
 """
 import argparse
@@ -29,7 +30,9 @@ import zipfile
 MAX_SIZE = 16 * 1024 * 1024  # as the console (src/core/update.h)
 MAX_NOTES = 8
 VERSION = re.compile(r"^\d{1,4}(\.\d{1,4}){0,3}$")
-NAMES = {"DSMedic_TWL.nds": "twl", "DSMedic_Flashcart.nds": "flashcart", "DSMedic_Pico.nds": "flashcart"}
+FILES = {"twl": "DSMedic_TWL.nds", "dspico": "DSMedic_DSpico.nds", "flashcart": "DSMedic_Flashcart.nds"}
+NAMES = {name: ed for ed, name in FILES.items()}
+NAMES["DSMedic_Pico.nds"] = "flashcart"  # version 1.0.0's name for it
 
 
 def die(msg):
@@ -41,11 +44,7 @@ def edition_of(name):
     if base in NAMES:
         return NAMES[base]
     low = base.lower()
-    if low.endswith(".nds") and "twl" in low:
-        return "twl"
-    if low.endswith(".nds") and ("flashcart" in low or "pico" in low):
-        return "flashcart"
-    return None
+    return next((ed for ed in FILES if low.endswith(".nds") and ed in low), None)
 
 
 def from_zip(path):
@@ -62,7 +61,7 @@ def from_zip(path):
             ed = NAMES[base]
             if ed in found:
                 die(f"the zip has two {ed} files")
-            found[ed] = ("DSMedic_Flashcart.nds" if ed == "flashcart" else base, z.read(info))
+            found[ed] = (FILES[ed], z.read(info))
     return found, (m.group(1) if m else None)
 
 
@@ -71,14 +70,15 @@ def from_files(paths):
     for p in paths:
         ed = edition_of(p)
         if not ed:
-            die(f"{p}: cannot tell the edition from the name (want ...TWL....nds or ...Flashcart....nds)")
+            die(f"{p}: cannot tell the build from the name (want ...TWL....nds, ...DSpico....nds or "
+                "...Flashcart....nds)")
         if ed in found:
             die(f"two {ed} files given")
         size = os.path.getsize(p)
         if size <= 0 or size > MAX_SIZE:
             die(f"{p}: size {size} is not allowed")
         with open(p, "rb") as f:
-            found[ed] = ("DSMedic_Flashcart.nds" if ed == "flashcart" else "DSMedic_TWL.nds", f.read())
+            found[ed] = (FILES[ed], f.read())
     return found
 
 
@@ -123,7 +123,7 @@ def main():
              "# as <prefix>update.txt; the files below are in update/.",
              "[update]", f"version = {version}", f"date = {date}"]
     lines += [f"notes = {n}" for n in notes]
-    for ed in ("twl", "flashcart"):
+    for ed in FILES:
         if ed not in found:
             continue
         name, data = found[ed]

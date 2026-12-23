@@ -27,6 +27,7 @@ typedef struct
     char theme[16];        // colour theme name ("console", "pink", ...)
     char last_version[16]; // version whose "What's new" was shown
     bool simple;           // results in plain words first (the simple view)
+    bool no_build_notice;  // Flashcart build: "DSi mode detected" is not shown any more
     int unlock;            // unlocked features on or off (dm_consent); not chosen yet: as diagnostics
     bool tester;           // what the DS Medic server said last: this console is on its list,
     uint8_t features;      // and may use these (unlock.h)
