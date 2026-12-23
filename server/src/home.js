@@ -128,9 +128,8 @@ follow the <a href="https://dsi.cfw.guide/">DSi guide</a> first, or get a flashc
 </section>
 </div>
 <p class="quiet">Most flashcarts run in DS mode, where no app can reach a DSi's NAND, SD card slot or cameras. Already have
-DS Medic 1.3.0 or newer? <b>Check for Updates</b> in the app gets the next one. If that fails in 1.3.0 or 1.3.1, wait 6
-minutes at <b>Update available</b> before you choose Update, or copy the new file to your card.
-<a href="${PROJECT}/releases">All versions</a> are on GitHub.</p>
+DS Medic 1.3.0 or newer? <b>Check for Updates</b> in the app gets the next one. If that fails in 1.3.0 or 1.3.1, copy
+the new file to your card instead. <a href="${PROJECT}/releases">All versions</a> are on GitHub.</p>
 
 ${news && html`<h2 id="new">New in ${release.version}</h2>
 <ul class="news">

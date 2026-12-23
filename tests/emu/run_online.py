@@ -192,6 +192,7 @@ def check_online(c, want, bad=()):
     cannot be read on the way. bad: the numbers of the requests that got no real answer (the first is 0)."""
     c.exit_ok("powered off")
     c.no_emulator_errors()
+    c.ok("IPv6 from the DS" not in c.r.log, "IPv6 stays off")
     net = c.r.ctx["net"]
     seen = [(q, a) for q, a in net.seen if b"\r\nHost: " + net.host.encode() + b"\r\n" in q]
     lines = [q.split(b"\r\n", 1)[0].decode() for q, _ in seen]

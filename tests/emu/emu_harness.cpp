@@ -474,6 +474,8 @@ u16 MP_RecvReplies(u8 *, u64, u16, void *) { return 0; }
 
 int Net_SendPacket(u8 *data, int len, void *)
 {
+    if (len > 0x0D && data[0x0C] == 0x86 && data[0x0D] == 0xDD)
+        fprintf(stderr, "[net] IPv6 from the DS\n"); // run_online.py looks for it
     return g_net ? g_net->SendPacket(data, len) : len;
 }
 

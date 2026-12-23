@@ -8,7 +8,7 @@
 version = 1.3.2
 date    = 2026-12-23
 notes   = Fixed: Update could fail with "The DS Medic server did not answer" on networks with IPv6
-notes   = Still on 1.3.0 or 1.3.1? Wait 6 minutes at "Update available", then choose Update
+notes   = Still on 1.3.0 or 1.3.1? If Update fails, copy the new file to your card, just this once
 notes   = The same fix for Install Tools, reports, feedback and the online fixes
 notes   = Fixed: a rare crash, freeze or lost connection while DS Medic is online
 notes   = If the connection hiccups, DS Medic tries again by itself

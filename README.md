@@ -253,8 +253,10 @@ server can't be reached, a QR code opens the
 [releases page](https://github.com/snakeyfr/DSMedic/releases) on your phone.
 
 **If 1.3.0 or 1.3.1 says "The DS Medic server did not answer"**, your network probably uses IPv6,
-which those versions do not handle well. Open Check for Updates, wait 6 minutes at *Update available*
-and then choose Update. Or copy the new file to your card. Version 1.3.2 fixes this.
+which those versions do not handle well. Copy the new file to your card, just this once: version 1.3.2
+fixes this, and later updates work from the app again. No computer at hand? On some networks this
+helps: open Check for Updates, leave the DS open at *Update available* for 6 minutes, and then choose
+Update.
 
 ## The DS Medic server
 
@@ -398,7 +400,7 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
   and an access point on the PC, to the real server code: reports, Delete my data, Install Tools,
   the fixes list, updates and feedback, one after the other. The connection breaks, nobody
   answers or a filter answers instead, and no report may get lost. One of the networks is a home
-  network with IPv6 and a slow router. 10 scenarios, 124 checks. Needs Node.js too.
+  network with IPv6 and a slow router. 10 scenarios, 134 checks. Needs Node.js too.
 * `make armtest`: the unit tests that need no disk images, **on the DS's own processor** in melonDS,
   with the time and memory that the encryption takes there. 57 test cases, 3609 checks.
 
