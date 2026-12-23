@@ -164,7 +164,8 @@ int plat_wifi_wfc_count(void);
 void plat_wifi_scan_start(void);
 void plat_wifi_off(void); // radio off (scan finished)
 void plat_wifi_scan_get(dm_scan *sc);
-// Connection state machine (WFC settings). Returns 0 in progress, 1 done, -1 failed.
+// Connection state machine (WFC settings). Returns 0 in progress, 1 connected
+// and with an IPv4 address, -1 failed.
 int plat_net_connect_start(void);
 int plat_net_connect_poll(dm_net_result *r);
 void plat_net_disconnect(void);
@@ -180,8 +181,13 @@ int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t bu
 // answer to sink() piece by piece as it arrives. While nothing arrives, sink
 // gets (NULL, 0) now and then so the screen can update. sink returns false to
 // stop, e.g. when the answer is complete. Gives up after idle_ms without
-// data. Returns the bytes received, or -1 when there was no connection or no
-// answer.
+// data. Returns the bytes received, or what went wrong before the first one.
+enum
+{
+    PLAT_NET_NO_ANSWER = -1,     // connected, but nothing came back
+    PLAT_NET_NO_CONNECTION = -2, // so nothing was sent
+    PLAT_NET_NO_NAME = -3,       // the name has no address (DNS); nothing was sent
+};
 typedef bool (*plat_sink_fn)(void *ctx, const void *data, uint32_t len);
 int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
                         plat_sink_fn sink, void *ctx, uint32_t idle_ms);

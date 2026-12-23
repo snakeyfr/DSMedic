@@ -174,7 +174,7 @@ static bool fb_send(const dm_feedback *f, char *id, size_t idlen, char *why, siz
     }
     else if (cr == -2)
         dm_strlcpy(why, "Cancelled", wl);
-    plat_net_disconnect();
+    app_wifi_off();
     work_end();
     if (!ok)
         app_error("Feedback: %s", why);

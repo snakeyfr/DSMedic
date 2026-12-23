@@ -183,6 +183,8 @@ bool app_warning(bool strong, const char *title, const char *risk, const char *o
 // on the bottom one. false: it does not fit in a QR code.
 bool qr_screen(const char *title, const char *payload, const char *explain, const char *below);
 bool work_tick(int pct, const char *what); // false = cancelled with B
+const char *work_what(void);               // what it says now
+void work_cancel(void);                    // B was seen somewhere else
 bool work_progress_cb(void *ctx, int pct, const char *what);
 void work_end(void);
 void msg_box(const char *title, const char *text);
@@ -341,12 +343,34 @@ void diag_menu(void);
 void diag_settings_menu(void);
 // Summary of the results as a QR code on the top screen.
 void diag_share_qr(void);
-// Connects with the saved Wi-Fi settings, showing progress on the work screen.
-// 0 = connected, -1 = failed (err says why), -2 = cancelled with B.
-int app_wifi_connect(char *err, size_t len);
 // The user's own text with private parts hidden (names, network names,
 // addresses, serial numbers), as in diagnostics reports.
 void app_scrub(const char *in, char *out, size_t len);
+
+// ---- online.c: the Wi-Fi connection, and requests that are tried again ----------------
+// Connects with the saved Wi-Fi settings, showing progress on the work screen.
+// 0 = connected, with an address; -1 = failed (err says why); -2 = cancelled
+// with B. End it with app_wifi_off(), also when it failed.
+int app_wifi_connect(char *err, size_t len);
+void app_wifi_off(void);
+// Leaves the connection up while the user is asked something, for the
+// app_wifi_connect() after it. app_wifi_idle(), called while the question
+// waits, ends it after a minute or when the lid is closed.
+void app_wifi_keep(void);
+void app_wifi_idle(void);
+typedef enum
+{
+    AGAIN_NEVER,    // one try has to do
+    AGAIN_UNSENT,   // again when it did not go out
+    AGAIN_ALWAYS,   // also when no answer came: a question, which changes nothing
+} app_again;
+// plat_net_stream() to the server, with the network up. When it fails, it is
+// tried again after a second, and once more over a new connection. Returns the
+// bytes received; less than 0 when there was no answer (why says so).
+int32_t app_exchange(const dm_url *u, const char *head, const void *body, uint32_t n, app_again again,
+                     plat_sink_fn sink, void *ctx, char *why, size_t wl);
+// Before something is asked again: says so and waits a second. false = cancelled with B.
+bool app_try_again(void);
 
 // ---- server.c: the DS Medic server and random numbers ------------------------------
 #define DM_USER_AGENT "DSMedic/" DM_VERSION_STR " (Nintendo DS)"

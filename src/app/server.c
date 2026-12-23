@@ -28,8 +28,6 @@
 #define DM_SERVER_KEY ""
 #endif
 
-#define IDLE_MS 20000 // how long the server may stay silent
-
 // ---------------------------------------------------------------------------
 // randomness
 
@@ -216,11 +214,14 @@ static void refused(const char *op, int status, const char *text, char *why, siz
         unsealed(status, why, wl);
 }
 
-char *app_server_call(const char *op, const void *body, size_t n, size_t max, size_t *len, int *status, char *why,
-                      size_t wl)
+// One request and its answer. *again: it was a question, and asking it once
+// more may help.
+static char *call(const char *op, const void *body, size_t n, size_t max, size_t *len, int *status, bool *again,
+                  char *why, size_t wl)
 {
     *len = 0;
     *status = 0;
+    *again = false;
     if (wl)
         why[0] = 0;
     app_server_info s;
@@ -264,23 +265,30 @@ char *app_server_call(const char *op, const void *body, size_t n, size_t max, si
         return NULL;
     }
 
+    // the download counter is not worth waiting for
+    app_again tries = get ? AGAIN_ALWAYS : !strcmp(op, "updated") ? AGAIN_NEVER : AGAIN_UNSENT;
     dm_http_in_init(&g_in);
-    int32_t got = plat_net_stream(u.host, u.port, head, s.sealed ? box : body, (uint32_t)(type ? blen : 0), sink, &a,
-                                  IDLE_MS);
+    int32_t got = app_exchange(&u, head, s.sealed ? box : body, (uint32_t)(type ? blen : 0), tries, sink, &a, why, wl);
     free(box);
     char *text = NULL;
     size_t tl = 0;
     a.buf[a.n] = 0;
-    if (a.cancelled)
+    if (a.cancelled || (got < 0 && get && !work_tick(-1, NULL)))
         snprintf(why, wl, "Cancelled");
     else if (got < 0)
-        snprintf(why, wl, "The DS Medic server did not answer");
+        ; // why says it
     else if (a.other || (a.too_big && (g_in.status < 200 || g_in.status > 299)))
+    {
         unsealed(g_in.status, why, wl);
+        *again = get && g_in.status >= 500;
+    }
     else if (a.too_big)
         snprintf(why, wl, "The server's answer is too big for the DS");
     else if (!dm_http_in_finish(&g_in))
+    {
         snprintf(why, wl, "%s", g_in.error);
+        *again = get;
+    }
     else if (!s.sealed)
     {
         *status = g_in.status;
@@ -310,6 +318,23 @@ char *app_server_call(const char *op, const void *body, size_t n, size_t max, si
     text = (char *)a.buf;
     if (*status < 200 || *status > 299)
         refused(op, *status, text, why, wl);
+    *again = get && *status >= 500;
     *len = tl;
     return text;
+}
+
+char *app_server_call(const char *op, const void *body, size_t n, size_t max, size_t *len, int *status, char *why,
+                      size_t wl)
+{
+    bool again;
+    char *text = call(op, body, n, max, len, status, &again, why, wl);
+    if (!again)
+        return text;
+    free(text);
+    if (app_try_again())
+        return call(op, body, n, max, len, status, &again, why, wl);
+    *len = 0;
+    *status = 0;
+    snprintf(why, wl, "Cancelled");
+    return NULL;
 }

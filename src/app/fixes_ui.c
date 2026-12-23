@@ -154,7 +154,7 @@ bool fixes_online(void)
     }
     else if (cr == -2)
         dm_strlcpy(why, "Cancelled", sizeof(why));
-    plat_net_disconnect();
+    app_wifi_off();
     work_end();
 
     int n = 0;

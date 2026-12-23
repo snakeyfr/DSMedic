@@ -32,7 +32,7 @@ a flashcart (R4, Acekard, DSTT, DSpico, SuperCard and 40 more). The
   <a href="https://dsmedic.excellent-lavender.workers.dev/#download"><img src="https://dsmedic.excellent-lavender.workers.dev/downloads.svg" alt="Download counter: all downloads, those on GitHub and on the website, and updates on a DS"></a>
 </p>
 
-> This page describes version 1.3.1. Versions before 1.3.0 have no server built in, so with them
+> This page describes version 1.3.2. Versions before 1.3.0 have no server built in, so with them
 > nothing is sent anywhere.
 
 **Made with the help of AI:** Claude, an AI assistant, helped write the code, the tests and the
@@ -252,6 +252,10 @@ the new version and edition, which adds one to the download counter at the top o
 server can't be reached, a QR code opens the
 [releases page](https://github.com/snakeyfr/DSMedic/releases) on your phone.
 
+**If 1.3.0 or 1.3.1 says "The DS Medic server did not answer"**, your network probably uses IPv6,
+which those versions do not handle well. Open Check for Updates, wait 6 minutes at *Update available*
+and then choose Update. Or copy the new file to your card. Version 1.3.2 fixes this.
+
 ## The DS Medic server
 
 DS Medic has its own server, and its address is built into the app. You have nothing to set up, and
@@ -293,7 +297,7 @@ For the home server the address is `http://<your computer's address>:8080/dsmedi
 | `POST feedback` | Stores feedback in `<data>/feedback/` (read it with `--feedback`) |
 | `GET fixes.txt` | The online fixes list for Repair Mode's tips (starter list: `tools/fixes.txt`) |
 | `GET tools.txt`, `tools/<file>` | Install Tools. Make the list with `tools/make_tools_list.py` from `tools/tools.in` |
-| `GET update.txt`, `update/<file>` | Check for Updates. Make it from a release with `tools/make_update.py --zip DSMedic_v1.3.1.zip` |
+| `GET update.txt`, `update/<file>` | Check for Updates. Make it from a release with `tools/make_update.py --zip DSMedic_v1.3.2.zip` |
 
 It logs no IP addresses and no feedback text. If others use your server, keep its data private: DS
 Medic promises its users that their data is never shared or used against them.
@@ -380,10 +384,10 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
   (a stopped clock, bad firmware CRCs, a damaged NAND, a bad digitizer, a dead camera or mic, no
   Wi-Fi, a captive portal, a worn battery, a blocked or silent server, damaged downloads...)
   and checks the verdicts, the saved reports, what is sent, privacy masking, and text that does
-  not fit. 108 scenarios, 1653 checks.
+  not fit. 115 scenarios, 1758 checks.
 * `make server-test`: the **server's own tests** in Cloudflare's runtime (64 tests), and then the
   app's real code with the real server code. Something in between listens, changes messages and sends
-  them again. 11 scenarios, 199 checks. Needs Node.js 22 or later.
+  them again. 11 scenarios, 213 checks. Needs Node.js 22 or later.
 * `make emu`: the **emulator tests** boot the real `.nds` files in
   [melonDS](https://melonds.kuribo64.net/) (DS mode on an emulated DS Lite, with a DLDI SD card)
   and drive them with the same scripted user. They check the screens reached, the files the ROM
@@ -393,8 +397,8 @@ build with `make SERVER=http://.../ SERVER_KEY=...`.
 * `make emu-online`: the real `.nds` files **go online** in melonDS, through the DS's own Wi-Fi code
   and an access point on the PC, to the real server code: reports, Delete my data, Install Tools,
   the fixes list, updates and feedback, one after the other. The connection breaks, nobody
-  answers or a filter answers instead, and no report may get lost. 7 scenarios, 91 checks. Needs
-  Node.js too.
+  answers or a filter answers instead, and no report may get lost. One of the networks is a home
+  network with IPv6 and a slow router. 10 scenarios, 124 checks. Needs Node.js too.
 * `make armtest`: the unit tests that need no disk images, **on the DS's own processor** in melonDS,
   with the time and memory that the encryption takes there. 57 test cases, 3609 checks.
 

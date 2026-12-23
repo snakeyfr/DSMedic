@@ -62,7 +62,7 @@ def to_live(host):
 class Internet:
     """What the DS finds online. Requests for the DS Medic server go to server(), a connection to it. The others
     get what those web sites say. seen: every (request, answer). trouble: what happens instead to the first
-    requests for the server, one after the other: trouble(net, conn, request)."""
+    requests for the server, one after the other: trouble(net, conn, request), or None where nothing goes wrong."""
 
     def __init__(self, host, server, trouble=()):
         self.host, self.server = host, server
@@ -106,8 +106,9 @@ class Internet:
             entry[1] = self.site(host)
             conn.sendall(entry[1])
             return
-        if self.trouble:
-            self.trouble.pop(0)(self, conn, data)
+        how = self.trouble.pop(0) if self.trouble else None
+        if how:
+            how(self, conn, data)
             return
         for more in self.ask(data):
             entry[1] += more
@@ -160,9 +161,10 @@ def half(net, conn, request):
     conn.sendall(answer[:-20])
 
 
-def online(trouble=(), **server):
+def online(trouble=(), home=False, **server):
     """prep: the internet with the DS Medic server in it (server: what RS.serve takes). On this PC the server has
-    a key of its own, which settings.ini on the card names."""
+    a key of its own, which settings.ini on the card names. home: behind a router like many at home, with IPv6,
+    and slower to give the DS an address than the DS is to ask for something."""
     def prep(ctx):
         if LIVE:
             host = urllib.parse.urlsplit(E.SERVER.split()[0]).hostname
@@ -181,13 +183,13 @@ def online(trouble=(), **server):
             with open(ini, "a", newline="") as f:
                 f.write(f"server=http://dsmedic.test/\r\nserver_key={srv.key}\r\n")
         ctx["net"] = net
-        ctx["args"] = ["--net", str(net.port)]
+        ctx["args"] = ["--net6" if home else "--net", str(net.port)]
     return prep
 
 
-def check_online(c, want, trouble=0):
+def check_online(c, want, bad=()):
     """It ended well, and asked the server for this in this order ("box" or a path). Whatever goes to it in a box
-    cannot be read on the way. trouble: so many had no real answer."""
+    cannot be read on the way. bad: the numbers of the requests that got no real answer (the first is 0)."""
     c.exit_ok("powered off")
     c.no_emulator_errors()
     net = c.r.ctx["net"]
@@ -195,7 +197,9 @@ def check_online(c, want, trouble=0):
     lines = [q.split(b"\r\n", 1)[0].decode() for q, _ in seen]
     asked = ["POST /box HTTP/1.1" if w == "box" else f"GET {w} HTTP/1.1" for w in want]
     c.ok(lines == asked, f"requests {lines} == {asked}")
-    for q, a in seen[trouble:]:
+    for i, (q, a) in enumerate(seen):
+        if i in bad:
+            continue
         c.ok(a.startswith(b"HTTP/1.1 200 "), f"the server took it ({a[:40]!r})")
         if q.startswith(b"POST /box "):
             body, back = q.split(b"\r\n\r\n", 1)[1], a.split(b"\r\n\r\n", 1)[-1]
@@ -370,7 +374,7 @@ if not LIVE:
 
     def _check(c):
         n = len(TROUBLE)
-        check_online(c, ["box"] * (n + n + 1), trouble=n)
+        check_online(c, ["box"] * (n + n + 1), bad=range(n))
         why = re.findall(r"not sent: (.*)", on_card(c, "DSMedic/diag_log.txt").decode().replace("\r", ""))
         c.ok(why == ["The DS Medic server did not answer"] * 2 +
              ["This Wi-Fi was blocked on the way to the server. Try another Wi-Fi, or try again later",
@@ -398,6 +402,69 @@ if not LIVE:
     def _check(c):
         check_online(c, [])
         c.ok(os.listdir(os.path.join(c.r.sd, "DSMedic", "outbox")) != [], "the report waits on the card")
+        c.ok("not sent: The DS Medic server could not be reached" in on_card(c, "DSMedic/diag_log.txt").decode(),
+             "it says why")
+
+    SCENARIOS[-1]["check"] = _check
+
+    # -----------------------------------------------------------------------
+
+    @E.scenario("online_again", *TWL, prep=online([cut_off, silence, None, half], files=RS.release(TOOLS),
+                                                  tools=TOOLS, updates=UPDATES),
+                desc="Check for Updates: the connection breaks, then nobody answers, then half of the download is lost. "
+                     "Each time it is tried again, and the update is installed")
+    def _(s):
+        s.boot()
+        R.check_update(s).until("ask3 Update available", 40000).press("A")
+        s.until("msg Updated", 60000).shot("updated").press("A")
+        s.exit()
+
+    def _check(c):
+        update = "/update/9.9.0/DSMedic_TWL.nds"
+        check_online(c, ["box"] * 3 + [update] * 2, bad=(0, 1, 3))
+        c.ok(on_card(c, TWL[0]) == R.update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
+        c.ok(is_itself(c, TWL[0] + ".bak", TWL[0]), "the old copy is kept")
+
+    SCENARIOS[-1]["check"] = _check
+
+    # -----------------------------------------------------------------------
+    # DSWiFi keeps its IPv6 address from one connection to the next, and calls itself connected as soon as it has
+    # one. In 1.3.0 and 1.3.1 everything but the first online action of a run failed there.
+
+    @E.scenario("online_home_twl", *TWL, prep=online(home=True, files=RS.release(TOOLS), tools=TOOLS, updates=UPDATES),
+                desc="At home, with IPv6 and a slow router: Check for Updates, Update, checked once more, and a tool")
+    def _(s):
+        s.boot()
+        R.check_update(s).until("ask3 Update available", 20000).press("A")
+        s.until("msg Updated", 60000).shot("updated").press("A")
+        R.check_update(s).until("ask3 Update available", 20000).press("B")
+        s.menu("tools").until("ask Install Tools").press("A").until("Install Tools", 20000).shot("list")
+        s.press("DOWN").press("A").until("ask Install?").press("A").until("msg Installed", 60000).press("A")
+        s.until("Install Tools").press("B")
+        s.exit()
+
+    def _check(c):
+        check_online(c, ["box", "/update/9.9.0/DSMedic_TWL.nds", "box", "box", "/tools/GodMode9i-3.10.0.nds"])
+        c.ok(on_card(c, TWL[0]) == R.update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
+
+    SCENARIOS[-1]["check"] = _check
+
+    @E.scenario("online_home_pico", *PICO, settings=R.SETTINGS_ON,
+                prep=online(home=True, files=RS.release(TOOLS), updates=UPDATES),
+                desc="At home, with IPv6 and a slow router: a report, the Network Test, another report, and the update")
+    def _(s):
+        s.boot().simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
+        s.network().upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
+        R.check_update(s).until("ask3 Update available", 20000).press("A")
+        s.until("msg Updated", 60000).shot("updated").press("A")
+        s.exit()
+
+    def _check(c):
+        check_online(c, ["box", "box", "box", "/update/9.9.0/DSMedic_Flashcart.nds"])
+        net = [r for _, d in c.r.ctx["server"].reports() for r in d["results"] if r["id"] in ("net", "network")]
+        text = json.dumps(net)
+        c.ok("Internet: FULL" in text and "No IP address" not in text, "the Network Test found the whole internet")
+        c.ok(on_card(c, PICO[0]) == R.update_files()["flashcart"], "DS Medic 9.9.0 took this copy's place")
 
     SCENARIOS[-1]["check"] = _check
 

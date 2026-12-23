@@ -13,6 +13,22 @@ typedef struct
     const char *const *items;
 } cl_version;
 
+static const char *const k_v132[] = {
+    "Fixed: after the first online action, the next ones could fail with \"The DS Medic server did not answer\". "
+    "Check for Updates found a new version, for example, but Update could not get it. This happened on home networks "
+    "that use IPv6, with updates, tools, reports, feedback and the fixes list.",
+    "Fixed: now and then DS Medic crashed, froze or lost the connection while it was online. Two parts of the Wi-Fi "
+    "code could work on the same packets at the same time.",
+    "If the connection hiccups, DS Medic tries again by itself: after a second, and then over a new Wi-Fi "
+    "connection. A download that arrives damaged or cut off is fetched once more.",
+    "Check for Updates stays connected for up to a minute while you decide, so Update starts at once.",
+    "When something goes wrong online, DS Medic says what: the server's address could not be looked up, the server "
+    "could not be reached, or it did not answer.",
+    "B also cancels while DS Medic connects to the server or sends something. The screen stood still there before.",
+    "Fixed: a Network Test after something else online could say that the network gives no IP address.",
+    NULL,
+};
+
 static const char *const k_v131[] = {
     "Fixed: a check stopped with B could still give a result, and a wrong one. The NAND check could call healthy "
     "titles missing or damaged, the speed test and the cameras counted as failed, and the memory and audio tests as "
@@ -114,6 +130,7 @@ static const char *const k_v100[] = {
 };
 
 static const cl_version k_versions[] = {
+    { "1.3.2", "December 2026", k_v132 },
     { "1.3.1", "December 2026", k_v131 },
     { "1.3.0", "December 2026", k_v130 },
     { "1.2.0", "December 2026", k_v120 },
@@ -160,6 +177,12 @@ static bool used_before(void)
     return false;
 }
 
+#define ONLINE_FIXED \
+    G_BULLET " Updates, tools and reports no longer fail on home networks with IPv6.\n" G_BULLET \
+             " A rare crash while online is fixed.\n" G_BULLET \
+             " If the connection hiccups, DS Medic tries again by itself.\n" G_BULLET \
+             " Messages say what went wrong online.\n"
+
 void whats_new_startup(void)
 {
     if (!strcmp(A.set.last_version, DM_VERSION_STR))
@@ -167,17 +190,16 @@ void whats_new_startup(void)
     // after an update only: a first start has nothing "new"
     bool updated = A.set.last_version[0] != 0 || used_before();
     bool had_server = A.set.last_version[0] && dm_version_cmp(A.set.last_version, "1.3.0") >= 0;
+    bool counted = had_server && dm_version_cmp(A.set.last_version, "1.3.1") >= 0;
     dm_strlcpy(A.set.last_version, DM_VERSION_STR, sizeof(A.set.last_version));
     app_settings_save();
     if (!updated)
         return;
     msg_box("What's new in " DM_VERSION_STR,
-            had_server ? G_BULLET " A check stopped with B no longer gives a wrong result.\n" G_BULLET
-                                  " The clock and the battery keep up.\n" G_BULLET
-                                  " Long lists of results scroll.\n" G_BULLET " Privacy mode hides more.\n" G_BULLET
-                                  " An installed update is counted: only its version and edition are sent.\n\n"
-                                  "The full list is in What's New / Changelog in the menu."
-                       : G_BULLET " DS Medic has its own server now: updates, tools, fixes and feedback just work.\n"
+            counted      ? ONLINE_FIXED "\nThe full list is in What's New / Changelog in the menu."
+            : had_server ? ONLINE_FIXED G_BULLET " An installed update is counted: only its version and edition are "
+                                                 "sent.\n\nThe full list is in What's New / Changelog in the menu."
+                         : G_BULLET " DS Medic has its own server now: updates, tools, fixes and feedback just work.\n"
                          G_BULLET " What you send is encrypted, and only sent when you say so.\n" G_BULLET
                          " Settings > Diagnostics: where your data goes, and Delete my data.\n" G_BULLET
                          " The DSi's two motherboards told apart.\n\nThe full list is in What's New / Changelog in "

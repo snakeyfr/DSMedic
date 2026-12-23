@@ -17,6 +17,7 @@
 #include <nds.h>
 #include <nds/arm9/dldi.h>
 #include <nds/arm9/sdmmc.h>
+#include <nds/cothread.h>
 
 #include <dswifi9.h>
 #include <netdb.h>
@@ -1018,6 +1019,93 @@ void plat_cam_stop(void)
 static bool g_wifi_ok, g_wifi_dsi;
 static uint64_t g_conn_t0;
 
+#define JOIN_US 30000000ull    // for joining an access point and getting an address
+#define ADDRESS_US 15000000ull // for the address alone, however long joining took
+#define CONNECT_MS 10000u      // for a server to take a connection
+
+// DS Medic only uses IPv4, so IPv6 stays off: the linker puts these in place
+// of DSWiFi's and lwIP's own functions (ARM9_WRAP in the Makefile). With IPv6
+// on, DSWiFi calls itself connected as soon as it has an address of that kind.
+// It keeps one from connection to connection, so from the second one on it was
+// "connected" before the router had given the console an IPv4 address, and
+// nothing could be reached yet. DHCPv6 would also put its name servers in the
+// place of the router's IPv4 ones.
+bool __wrap_wifi_get_ip6(struct in6_addr *addr);
+signed char __wrap_dhcp6_enable_stateless(void *netif);
+void __wrap_netif_create_ip6_linklocal_address(void *netif, unsigned char from_mac);
+
+bool __wrap_wifi_get_ip6(struct in6_addr *addr)
+{
+    (void)addr;
+    return false;
+}
+
+signed char __wrap_dhcp6_enable_stateless(void *netif)
+{
+    (void)netif;
+    return 0; // ERR_OK
+}
+
+void __wrap_netif_create_ip6_linklocal_address(void *netif, unsigned char from_mac)
+{
+    (void)netif;
+    (void)from_mac;
+}
+
+// DSWiFi 2.0.2 gives received packets to lwIP, and runs lwIP's timers, from a
+// thread of its own without taking lwIP's lock. Since libnds 2.0 any interrupt
+// can bring that thread in, also while another one is in the middle of lwIP's
+// lists. Now and then a packet was freed twice that way, and DS Medic crashed
+// or the connection broke. These functions stand in for the ones DSWiFi calls:
+// they take the lock first, unless the thread has it already, like lwIP's own
+// thread when it runs the timers.
+extern comutex_t lock_tcpip_core;
+static volatile cothread_t g_lwip_thread; // the thread that has the lock
+
+void __real_sys_mutex_lock(comutex_t *mutex);
+void __wrap_sys_mutex_lock(comutex_t *mutex);
+void __real_sys_mutex_unlock(comutex_t *mutex);
+void __wrap_sys_mutex_unlock(comutex_t *mutex);
+signed char __real_ethernet_input(void *packet, void *netif);
+signed char __wrap_ethernet_input(void *packet, void *netif);
+void __real_sys_check_timeouts(void);
+void __wrap_sys_check_timeouts(void);
+
+void __wrap_sys_mutex_lock(comutex_t *mutex)
+{
+    __real_sys_mutex_lock(mutex);
+    if (mutex == &lock_tcpip_core)
+        g_lwip_thread = cothread_get_current();
+}
+
+void __wrap_sys_mutex_unlock(comutex_t *mutex)
+{
+    if (mutex == &lock_tcpip_core)
+        g_lwip_thread = 0;
+    __real_sys_mutex_unlock(mutex);
+}
+
+signed char __wrap_ethernet_input(void *packet, void *netif)
+{
+    bool had = g_lwip_thread == cothread_get_current();
+    if (!had)
+        __wrap_sys_mutex_lock(&lock_tcpip_core);
+    signed char err = __real_ethernet_input(packet, netif);
+    if (!had)
+        __wrap_sys_mutex_unlock(&lock_tcpip_core);
+    return err;
+}
+
+void __wrap_sys_check_timeouts(void)
+{
+    bool had = g_lwip_thread == cothread_get_current();
+    if (!had)
+        __wrap_sys_mutex_lock(&lock_tcpip_core);
+    __real_sys_check_timeouts();
+    if (!had)
+        __wrap_sys_mutex_unlock(&lock_tcpip_core);
+}
+
 bool plat_wifi_init(void)
 {
     if (g_wifi_ok)
@@ -1148,24 +1236,26 @@ int plat_net_connect_poll(dm_net_result *r)
     }
     if (r->associated)
         conn_signal(r);
-    if (st != ASSOCSTATUS_ASSOCIATED)
+    struct in_addr gw, mask, dns1, dns2, ip = { 0 };
+    if (st == ASSOCSTATUS_ASSOCIATED)
+        ip = Wifi_GetIPInfo(&gw, &mask, &dns1, &dns2);
+    if (ip.s_addr == 0 || ip.s_addr == INADDR_NONE)
     {
-        if (dm_time_us() - g_conn_t0 > 30000000ull)
+        // Whatever DSWiFi says: without an address nothing can be reached.
+        uint64_t us = dm_time_us() - g_conn_t0;
+        if (us > JOIN_US && (!r->associated || us > r->assoc_ms * 1000ull + ADDRESS_US))
         {
-            dm_strlcpy(r->error, st == ASSOCSTATUS_ACQUIRINGDHCP ? "DHCP timed out" : "connection timed out",
-                       sizeof(r->error));
+            dm_strlcpy(r->error, r->associated ? "DHCP timed out" : "connection timed out", sizeof(r->error));
             return -1;
         }
         return 0;
     }
-    struct in_addr gw, mask, dns1, dns2;
-    struct in_addr ip = Wifi_GetIPInfo(&gw, &mask, &dns1, &dns2);
     ip_to_bytes(ip.s_addr, r->ip);
     ip_to_bytes(gw.s_addr, r->gw);
     ip_to_bytes(mask.s_addr, r->mask);
     ip_to_bytes(dns1.s_addr, r->dns1);
     ip_to_bytes(dns2.s_addr, r->dns2);
-    r->dhcp_ok = ip.s_addr != 0;
+    r->dhcp_ok = true;
     return 1;
 }
 
@@ -1198,7 +1288,28 @@ bool plat_net_dns(const char *host, uint8_t ip[4], uint32_t *ms)
     return true;
 }
 
-static int tcp_connect(const uint8_t ip[4], uint16_t port, uint32_t timeout_ms, uint32_t *ms, bool *refused)
+// While the network is waited for, the screen goes on: sink gets (NULL, 0)
+// ten times a second (plat_net_stream in plat.h).
+typedef struct
+{
+    plat_sink_fn sink;
+    void *ctx;
+    uint64_t last;
+} net_wait;
+
+// Lets the network work. false: sink wants to stop.
+static bool net_waiting(net_wait *w)
+{
+    cothread_yield();
+    if (!w || dm_time_us() - w->last < 100000)
+        return true;
+    bool go = w->sink(w->ctx, NULL, 0);
+    w->last = dm_time_us();
+    return go;
+}
+
+static int tcp_connect(const uint8_t ip[4], uint16_t port, uint32_t timeout_ms, uint32_t *ms, bool *refused,
+                       net_wait *w)
 {
     *refused = false;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -1241,12 +1352,11 @@ static int tcp_connect(const uint8_t ip[4], uint16_t port, uint32_t timeout_ms, 
             }
             break;
         }
-        if (dm_time_us() - t0 > (uint64_t)timeout_ms * 1000)
+        if (dm_time_us() - t0 > (uint64_t)timeout_ms * 1000 || !net_waiting(w))
         {
             closesocket(fd);
             return -1;
         }
-        cothread_yield();
     }
     *ms = (uint32_t)((dm_time_us() - t0) / 1000);
     return fd;
@@ -1255,7 +1365,7 @@ static int tcp_connect(const uint8_t ip[4], uint16_t port, uint32_t timeout_ms, 
 int plat_net_tcp(const uint8_t ip[4], uint16_t port, uint32_t timeout_ms, uint32_t *ms)
 {
     bool refused;
-    int fd = tcp_connect(ip, port, timeout_ms, ms, &refused);
+    int fd = tcp_connect(ip, port, timeout_ms, ms, &refused, NULL);
     if (fd < 0)
         return refused ? 0 : -1;
     shutdown(fd, SHUT_RDWR);
@@ -1283,7 +1393,7 @@ static bool parse_ipv4(const char *s, uint8_t ip[4])
     return *s == 0;
 }
 
-static bool send_all(int fd, const void *data, uint32_t len, uint64_t t0, uint32_t timeout_ms)
+static bool send_all(int fd, const void *data, uint32_t len, uint64_t t0, uint32_t timeout_ms, net_wait *w)
 {
     const char *p = data;
     uint32_t sent = 0;
@@ -1292,11 +1402,15 @@ static bool send_all(int fd, const void *data, uint32_t len, uint64_t t0, uint32
         uint32_t part = len - sent > 1024 ? 1024 : len - sent;
         int n = send(fd, p + sent, part, 0);
         if (n > 0)
+        {
             sent += (uint32_t)n;
-        else if (dm_time_us() - t0 > (uint64_t)timeout_ms * 1000)
+            continue;
+        }
+        if (n < 0 && errno != EWOULDBLOCK && errno != EAGAIN && errno != EINPROGRESS && errno != ENOMEM &&
+            errno != ENOBUFS)
+            return false; // the connection is gone
+        if (dm_time_us() - t0 > (uint64_t)timeout_ms * 1000 || !net_waiting(w))
             return false;
-        else
-            cothread_yield();
     }
     return true;
 }
@@ -1354,7 +1468,7 @@ int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t bu
         return -1;
     uint64_t t0 = dm_time_us();
     bool refused;
-    int fd = tcp_connect(ip, 80, timeout_ms, &conn_ms, &refused);
+    int fd = tcp_connect(ip, 80, timeout_ms, &conn_ms, &refused, NULL);
     if (fd < 0)
         return -1;
     char req[256];
@@ -1362,7 +1476,7 @@ int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t bu
                        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: DSMedic/" DM_VERSION_STR
                        " (Nintendo DS)\r\nAccept: */*\r\nConnection: close\r\n\r\n",
                        path, host);
-    if (len < 0 || len >= (int)sizeof(req) || !send_all(fd, req, (uint32_t)len, t0, timeout_ms))
+    if (len < 0 || len >= (int)sizeof(req) || !send_all(fd, req, (uint32_t)len, t0, timeout_ms, NULL))
     {
         closesocket(fd);
         return -1;
@@ -1379,18 +1493,18 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
     uint8_t ip[4];
     uint32_t dns_ms, conn_ms;
     if (!parse_ipv4(host, ip) && !plat_net_dns(host, ip, &dns_ms))
-        return -1;
-    uint64_t t0 = dm_time_us();
+        return PLAT_NET_NO_NAME;
+    net_wait w = { sink, ctx, 0 };
     bool refused;
-    int fd = tcp_connect(ip, port, idle_ms, &conn_ms, &refused);
+    int fd = tcp_connect(ip, port, DM_MIN(idle_ms, CONNECT_MS), &conn_ms, &refused, &w);
     if (fd < 0)
-        return -1;
-    int32_t got = -1;
-    if (send_all(fd, head, (uint32_t)strlen(head), t0, idle_ms) &&
-        (!body || !body_len || send_all(fd, body, body_len, dm_time_us(), idle_ms)))
+        return PLAT_NET_NO_CONNECTION;
+    int32_t got = PLAT_NET_NO_ANSWER;
+    if (send_all(fd, head, (uint32_t)strlen(head), dm_time_us(), idle_ms, &w) &&
+        (!body || !body_len || send_all(fd, body, body_len, dm_time_us(), idle_ms, &w)))
     {
         static char chunk[2048];
-        uint64_t last = dm_time_us(), poke = last;
+        uint64_t last = dm_time_us();
         uint32_t total = 0;
         bool any = false;
         for (;;)
@@ -1408,17 +1522,11 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
             }
             if (n == 0 || (errno != EWOULDBLOCK && errno != EAGAIN))
                 break; // closed, or an error
-            if (now - last > (uint64_t)idle_ms * 1000)
+            if (now - last > (uint64_t)idle_ms * 1000 || !net_waiting(&w))
                 break;
-            if (now - poke > 100000)
-            {
-                poke = now;
-                if (!sink(ctx, NULL, 0))
-                    break;
-            }
-            cothread_yield();
         }
-        got = any ? (int32_t)total : -1;
+        if (any)
+            got = (int32_t)total;
     }
     shutdown(fd, SHUT_RDWR);
     closesocket(fd);

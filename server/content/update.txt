@@ -5,6 +5,27 @@
 # one only once its files are on the project's releases page.
 
 [update]
+version = 1.3.2
+date    = 2026-12-23
+notes   = Fixed: Update could fail with "The DS Medic server did not answer" on networks with IPv6
+notes   = Still on 1.3.0 or 1.3.1? Wait 6 minutes at "Update available", then choose Update
+notes   = The same fix for Install Tools, reports, feedback and the online fixes
+notes   = Fixed: a rare crash, freeze or lost connection while DS Medic is online
+notes   = If the connection hiccups, DS Medic tries again by itself
+notes   = Messages say what went wrong online, and B stops a slow connection
+notes   = Fixed: a second Network Test could say that there is no IP address
+[file]
+edition = twl
+file    = 1.3.2/DSMedic_TWL.nds
+size    = 718848
+sha1    = 8fb1ad3ee61e2db169c1f522a8f4460ce58b83c1
+[file]
+edition = flashcart
+file    = 1.3.2/DSMedic_Flashcart.nds
+size    = 718848
+sha1    = a294d203612c74017a887a450297c116b84ff032
+
+[update]
 version = 1.3.1
 date    = 2026-12-22
 notes   = Fixed: a check stopped with B could give a wrong result (NAND, speed, cameras and more)

@@ -20,7 +20,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-VERSION      := 1.3.1
+VERSION      := 1.3.2
 
 # ---- toolchain -------------------------------------------------------------
 WONDERFUL_TOOLCHAIN ?= /opt/wonderful
@@ -31,6 +31,7 @@ export BLOCKSDS BLOCKSDSEXT WONDERFUL_TOOLCHAIN
 
 CC       := $(ARM_NONE_EABI_PATH)arm-none-eabi-gcc
 SIZE     := $(ARM_NONE_EABI_PATH)arm-none-eabi-size
+NM       := $(ARM_NONE_EABI_PATH)arm-none-eabi-nm
 NDSTOOL  := $(BLOCKSDS)/tools/ndstool/ndstool
 HOSTCC   ?= gcc
 HOSTCXX  ?= g++
@@ -81,6 +82,8 @@ all: twl pico
 twl: $(ROM_TWL)
 pico: $(ROM_PICO)
 
+, := ,
+
 # ---- ARM7 (shared by both editions) ----------------------------------------------
 ARM7_OBJ := $(patsubst %.c,build/arm7/obj/%.o,$(ARM7_SRC))
 
@@ -89,12 +92,17 @@ build/arm7/obj/%.o: %.c
 	$(CC) $(COMMON) $(ARM7ARCH) -DARM7 $(INC) -MMD -MP -c $< -o $@
 
 # these calls inside DSWiFi go through arm7/source/wifi.c
-ARM7_WRAP := -Wl,--wrap=Wifi_NTR_Start,--wrap=Wifi_NTR_Stop,--wrap=Wifi_TWL_Stop
+ARM7_WRAP := Wifi_NTR_Start Wifi_NTR_Stop Wifi_TWL_Stop
 
 build/arm7/arm7.elf: $(ARM7_OBJ)
-	$(CC) $(ARM7ARCH) -Wl,--gc-sections $(ARM7_WRAP) $^ $(LIBDIRS) $(LIBS7) -o $@
+	$(CC) $(ARM7ARCH) -Wl,--gc-sections $(addprefix -Wl$(,)--wrap=,$(ARM7_WRAP)) $^ $(LIBDIRS) $(LIBS7) -o $@
 
 # ---- ARM9 per edition ---------------------------------------------------------------
+# and these through src/plat/plat_ds.c: IPv6 stays off, and DSWiFi's own thread
+# takes lwIP's lock
+ARM9_WRAP := wifi_get_ip6 dhcp6_enable_stateless netif_create_ip6_linklocal_address \
+             ethernet_input sys_check_timeouts sys_mutex_lock sys_mutex_unlock
+
 define EDITION
 $(1)_OBJ := $$(patsubst %.c,build/$(1)/obj/%.o,$$(ARM9_SRC))
 
@@ -108,7 +116,7 @@ build/$(1)/obj/src/app/server.o: build/server.txt
 build/$(1)/obj/$(MONO)/%.o: ARM9ARCH += -marm
 
 build/$(1)/arm9.elf: $$($(1)_OBJ)
-	$$(CC) $$(ARM9ARCH) -Wl,--gc-sections -Wl,-Map,build/$(1)/arm9.map $$^ $$(LIBDIRS) $$(LIBS9) -o $$@
+	$$(CC) $$(ARM9ARCH) -Wl,--gc-sections $(addprefix -Wl$(,)--wrap=,$(ARM9_WRAP)) -Wl,-Map,build/$(1)/arm9.map $$^ $$(LIBDIRS) $$(LIBS9) -o $$@
 
 -include $$($(1)_OBJ:.o=.d)
 endef
@@ -128,10 +136,14 @@ $(eval $(call EDITION,pico,-DDM_EDITION_PICO))
 
 # unit code 2 = runs on DS and DSi (DSi-enhanced header)
 $(ROM_TWL): build/twl/arm9.elf build/arm7/arm7.elf $(ICON)
+	@$(PYTHON) tests/tools/check_wraps.py $(NM) build/arm7/arm7.elf $(ARM7_WRAP)
+	@$(PYTHON) tests/tools/check_wraps.py $(NM) build/twl/arm9.elf $(ARM9_WRAP)
 	$(NDSTOOL) -c $@ -7 build/arm7/arm7.elf -9 build/twl/arm9.elf -b $(ICON) "$(BANNER_TWL)" -uc 2
 	$(SIZE) build/twl/arm9.elf build/arm7/arm7.elf
 
 $(ROM_PICO): build/pico/arm9.elf build/arm7/arm7.elf $(ICON)
+	@$(PYTHON) tests/tools/check_wraps.py $(NM) build/arm7/arm7.elf $(ARM7_WRAP)
+	@$(PYTHON) tests/tools/check_wraps.py $(NM) build/pico/arm9.elf $(ARM9_WRAP)
 	$(NDSTOOL) -c $@ -7 build/arm7/arm7.elf -9 build/pico/arm9.elf -b $(ICON) "$(BANNER_PICO)" -uc 2
 	$(SIZE) build/pico/arm9.elf
 
@@ -218,6 +230,7 @@ $(MELONDS_LIB):
 build/emu/Net_Slirp.o: $(MELONDS_LIB)
 	@mkdir -p build/emu
 	$(HOSTCXX) -std=gnu++17 -O2 -w $(MELONDS_DEF) $(MELONDS_INC) -Dgetaddrinfo=harness_getaddrinfo \
+		-include $(MELONDS)/src/net/libslirp/src/libslirp.h -Dslirp_new=harness_slirp_new \
 		-c $(MELONDS)/src/net/Net_Slirp.cpp -o $@
 
 build/emu/emu_harness: tests/emu/emu_harness.cpp build/emu/Net_Slirp.o $(MELONDS_LIB)

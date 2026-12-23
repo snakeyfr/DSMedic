@@ -481,13 +481,13 @@ SCENARIOS[-1]["check"] = _check
 
 
 def damaged(ctx):
-    """prep: a file arrives damaged the first time."""
+    """prep: a file arrives damaged the first two times (DS Medic asks for it once more by itself)."""
     files = []
 
     def change(n, request, answer):
         if answer and request.startswith(b"GET /update/"):
             files.append(n)
-            if len(files) == 1:
+            if len(files) <= 2:
                 answer = flip(answer, len(answer) - 9)
         return request, answer
     ctx["wire"].change = change
@@ -496,7 +496,7 @@ def damaged(ctx):
 @scenario("server_not_counted", "twl", "dsi", R.card_twl, args=REAL,
           prep=real(files=release(test_tools()), updates=test_updates(),
                     more=lambda ctx: (put(ctx["card"], R.SELF_DSI, R.OLD_SELF), damaged(ctx))),
-          desc="What is no update on the download counter: looking for one, a download that arrived damaged, and "
+          desc="What is no update on the download counter: looking for one, a download that arrived damaged twice, and "
                "one that was only saved in DSMedic/Downloads")
 def _(s):
     s.boot()
@@ -512,7 +512,8 @@ def _check(c):
     c.shot_text("update", r"counts as one download")
     c.shot_text("damaged", r"SHA-1 differs")
     c.ok(R.card_bytes(c, R.SELF_DSI) == R.OLD_SELF, "the running copy is unchanged")
-    check_wire(c, ["box", "box", "/update/9.9.0/DSMedic_TWL.nds", "box", "/update/9.9.0/DSMedic_TWL.nds"])
+    file = "/update/9.9.0/DSMedic_TWL.nds"
+    check_wire(c, ["box", "box", file, file, "box", file])
     c.ok(counted(c) == {}, f"no update counted ({counted(c)})")
     c.ok(len(told(c)) == 2 and told(c)[0].startswith("9.9.0 -> /_nds/DSMedic.nds: The download does not match") and
          told(c)[1] == "9.9.0 -> /DSMedic/Downloads/DSMedic_TWL.nds: installed", f"the log: {told(c)}")
@@ -570,7 +571,7 @@ def tools_off(ctx):
     """prep: the tools are switched off on the admin page when a console wants one that it was just offered."""
     def change(n, request, answer):
         if answer is None and request.startswith(b"GET /tools/"):
-            ctx["server"].sql("INSERT INTO meta VALUES ('on.tools', '0')")
+            ctx["server"].sql("INSERT OR REPLACE INTO meta VALUES ('on.tools', '0')")
         return request, answer
     ctx["wire"].change = change
 

@@ -108,6 +108,7 @@ static struct
     const char *builtin_server, *builtin_key; // as if built into the app
     bool net_real;           // requests go to a real server on this PC
     bool server_fail;        // no answer from the server
+    const char *trouble;     // what goes wrong with the first requests, one word for each
     int server_status;       // status of its answers to what is sent (200)
     const char *server_says; // the error text that goes with it
     int server_deleted;      // how many reports it says it deleted
@@ -130,6 +131,8 @@ static bool prof_dsi_mode(void)
 {
     return O.prof == P_DSI || O.prof == P_3DS;
 }
+
+static void net_finish(void);
 
 static void die(const char *fmt, ...)
 {
@@ -452,6 +455,7 @@ static void finish(int code, const char *why)
         dm_report_write(f, &m, list, n);
         fclose(f);
     }
+    net_finish();
     save_shot(code == 0 ? "final" : "aborted");
     fflush(stdout);
     exit(code);
@@ -818,7 +822,7 @@ static void usage(void)
     die("usage: dsmedic_sim --profile dsi|dsi-dsmode|dslite|ds|3ds --out DIR --root DIR [--script F] [--sd IMG] "
         "[--nand IMG] [--snap-all] [--max-frames N] [--touch-noise N] [--touch-offset DX DY] "
         "[--touch-dead X0 Y0 X1 Y1] [--rtc-stopped] [--wifi-fail] [--no-wfc] [--net-local] [--net-portal] [--dhcp-fail] "
-        "[--builtin-server URL] [--builtin-key HEX] [--net-real] [--server-fail] [--server-status N] "
+        "[--builtin-server URL] [--builtin-key HEX] [--net-real] [--server-fail] [--net-trouble LIST] [--server-status N] "
         "[--server-says TEXT] [--server-deleted N] [--server-outer N] [--server-forged] [--server-chunked] "
         "[--server-cut] [--fixes FILE] [--fixes-cut] [--dldi NAME IO FEATURES] "
         "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--battery-sag N] [--temp TENTHS] [--io-us N] [--cpu-us N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
@@ -962,6 +966,8 @@ void plat_init(int argc, char **argv)
             O.fw_write_fail = true;
         else if (strcmp(a, "--server-fail") == 0)
             O.server_fail = true;
+        else if (strcmp(a, "--net-trouble") == 0)
+            O.trouble = NEXT();
         else if (strcmp(a, "--server-status") == 0)
             O.server_status = atoi(NEXT());
         else if (strcmp(a, "--server-says") == 0)
@@ -1469,9 +1475,15 @@ void plat_led(int mode)
     (void)mode;
 }
 
+static bool g_awake; // the lid does not put the console to sleep
+
 void plat_sleep_allowed(bool allow)
 {
-    (void)allow;
+    // The switch does not count: the inner one of two would switch sleeping
+    // on again in the middle of what the outer one guards.
+    if (!allow && g_awake)
+        die("sleeping is switched off twice");
+    g_awake = !allow;
 }
 
 uint32_t plat_heap_free(void)
@@ -2035,6 +2047,32 @@ void plat_cam_stop(void)
 
 static bool g_wifi;
 static uint32_t g_scan_start, g_conn_start;
+static enum { NET_OFF, NET_JOINING, NET_ON } g_net;
+
+// wifi_log.txt: when the console went online and off again, and what it asked
+// for meanwhile.
+static void wifi_log(const char *fmt, ...)
+{
+    char path[600];
+    snprintf(path, sizeof(path), "%s/wifi_log.txt", O.out);
+    FILE *f = fopen(path, "a");
+    if (!f)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fputc('\n', f);
+    fclose(f);
+}
+
+static void net_finish(void)
+{
+    if (g_net != NET_OFF)
+        wifi_log("left on");
+    if (g_awake)
+        wifi_log("kept awake");
+}
 
 bool plat_wifi_init(void)
 {
@@ -2098,6 +2136,9 @@ int plat_net_connect_start(void)
 {
     if (!g_wifi || O.no_wfc)
         return -1;
+    if (g_net != NET_OFF)
+        die("connecting while there is a connection already");
+    g_net = NET_JOINING;
     g_conn_start = g_frames;
     uint16_t jitter = 0;
     if (O.net_real && getrandom(&jitter, sizeof(jitter), 0) == sizeof(jitter))
@@ -2135,11 +2176,17 @@ int plat_net_connect_poll(dm_net_result *r)
     memcpy(r->mask, mask, 4);
     memcpy(r->dns1, gw, 4);
     r->dhcp_ok = true;
+    if (g_net != NET_ON)
+        wifi_log("on");
+    g_net = NET_ON;
     return 1;
 }
 
 void plat_net_disconnect(void)
 {
+    if (g_net == NET_ON)
+        wifi_log("off");
+    g_net = NET_OFF;
 }
 
 bool plat_net_dns(const char *host, uint8_t ip[4], uint32_t *ms)
@@ -2339,6 +2386,41 @@ static uint8_t *in_chunks(const uint8_t *b, size_t n, size_t *len)
     return out;
 }
 
+// Nothing arrives for a while, and the app's screen goes on. false: it stopped waiting.
+static bool quiet(plat_sink_fn sink, void *ctx, uint32_t ms)
+{
+    for (uint32_t t = 0; t < ms; t += 100)
+    {
+        g_us += 100000;
+        if (!sink(ctx, NULL, 0))
+            return false;
+    }
+    return true;
+}
+
+// The next word of --net-trouble:
+//   name     the server's name cannot be looked up
+//   dead     nobody takes the connection
+//   refused  the same, but at once
+//   silent   the request arrives, and no answer comes back
+//   closed   the same, but the connection ends at once
+//   cut      the answer stops halfway
+//   bad      one byte of the answer arrives changed
+//   busy     an error page with status 503 comes back
+//   ok       nothing goes wrong
+static void next_trouble(char *word, size_t len)
+{
+    const char *p = O.trouble ? O.trouble : "";
+    size_t n = strcspn(p, ",");
+    snprintf(word, len, "%.*s", (int)n, p);
+    O.trouble = p[n] ? p + n + 1 : NULL;
+    static const char *const k_words[] = { "", "name", "dead", "refused", "silent", "closed", "cut", "bad", "busy", "ok" };
+    for (size_t i = 0; i < DM_ARRAY_LEN(k_words); i++)
+        if (!strcmp(word, k_words[i]))
+            return;
+    die("--net-trouble does not know '%s'", word);
+}
+
 // --net-real: to a server on this PC, over a real connection.
 static int32_t net_real(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
                         plat_sink_fn sink, void *ctx, uint32_t idle_ms)
@@ -2350,8 +2432,12 @@ static int32_t net_real(const char *host, uint16_t port, const char *head, const
     struct timeval tv = { .tv_sec = 0, .tv_usec = 100000 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     int32_t got = -1;
-    if (connect(fd, (struct sockaddr *)&a, sizeof(a)) == 0 &&
-        send(fd, head, strlen(head), MSG_NOSIGNAL) == (ssize_t)strlen(head) &&
+    if (connect(fd, (struct sockaddr *)&a, sizeof(a)) != 0)
+    {
+        close(fd);
+        return PLAT_NET_NO_CONNECTION;
+    }
+    if (send(fd, head, strlen(head), MSG_NOSIGNAL) == (ssize_t)strlen(head) &&
         (!body_len || send(fd, body, body_len, MSG_NOSIGNAL) == (ssize_t)body_len))
     {
         got = 0;
@@ -2373,15 +2459,30 @@ static int32_t net_real(const char *host, uint16_t port, const char *head, const
         }
     }
     close(fd);
-    return got > 0 ? got : -1;
+    return got > 0 ? got : PLAT_NET_NO_ANSWER;
 }
 
 int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const void *body, uint32_t body_len,
                         plat_sink_fn sink, void *ctx, uint32_t idle_ms)
 {
+    if (g_net != NET_ON)
+        die("a request without a connection");
     bool local = strncmp(host, "192.168.", 8) == 0 || strncmp(host, "10.", 3) == 0;
-    if (O.net_local && !local)
-        return -1;
+    char trouble[16];
+    next_trouble(trouble, sizeof(trouble));
+    if ((O.net_local && !local) || !strcmp(trouble, "name"))
+    {
+        g_us += 7000000; // the lookup's tries; the screen stands still
+        wifi_log("no name");
+        return PLAT_NET_NO_NAME;
+    }
+    if (!strcmp(trouble, "refused") || !strcmp(trouble, "dead"))
+    {
+        if (trouble[0] == 'd')
+            quiet(sink, ctx, 10000);
+        wifi_log("no connection");
+        return PLAT_NET_NO_CONNECTION;
+    }
     g_nreq++;
     if (O.net_real)
     {
@@ -2421,14 +2522,20 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
         plain_op(head, op, sizeof(op));
     }
     free(box);
-    if (O.server_fail)
-        return -1;
+    wifi_log("%s%s%s", op, trouble[0] ? ": " : "", trouble);
+    if (O.server_fail || !strcmp(trouble, "silent") || !strcmp(trouble, "closed"))
+    {
+        if (trouble[0] == 's')
+            quiet(sink, ctx, idle_ms);
+        return PLAT_NET_NO_ANSWER;
+    }
 
     // answer it
     uint8_t *data = NULL;
     size_t n = 0;
-    int st = O.server_outer ? O.server_outer : sealed && !sealed_op ? 421 : server_answer(op, &data, &n);
-    if (O.server_outer)
+    int outer = strcmp(trouble, "busy") ? O.server_outer : 503;
+    int st = outer ? outer : sealed && !sealed_op ? 421 : server_answer(op, &data, &n);
+    if (outer)
     {
         // a page of something on the way, as big as such pages are
         static const char page[] = "<!DOCTYPE html><html><head><title>Hello</title>";
@@ -2438,10 +2545,11 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
         memcpy(data, page, sizeof(page) - 1);
     }
     const char *name = !strncmp(op, "get tools/", 10) ? op + 10 : !strncmp(op, "get update/", 11) ? op + 11 : "";
-    bool cut = O.server_cut || (name[0] && !strcmp(name, O.tools_cut)) || (O.fixes_cut && !strcmp(op, "get fixes.txt"));
-    if (n && name[0] && !strcmp(name, O.tools_bad))
+    bool cut = O.server_cut || (name[0] && !strcmp(name, O.tools_cut)) ||
+               (O.fixes_cut && !strcmp(op, "get fixes.txt")) || !strcmp(trouble, "cut");
+    if (n && ((name[0] && !strcmp(name, O.tools_bad)) || !strcmp(trouble, "bad")))
         data[n / 3] ^= 0x5A;
-    if (sealed && data && !O.server_outer)
+    if (sealed && data && !outer)
     {
         uint8_t nonce[24], *all = malloc(n + 64);
         memset(nonce, g_nreq, sizeof(nonce));

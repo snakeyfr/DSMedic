@@ -648,56 +648,6 @@ static void diag_view(const char *trigger)
     sec_free(&s);
 }
 
-// Connects with the saved Wi-Fi settings (see app.h).
-int app_wifi_connect(char *err, size_t len)
-{
-    work_tick(-1, "Starting Wi-Fi...");
-    if (!plat_wifi_init())
-    {
-        dm_strlcpy(err, "Wi-Fi did not start", len);
-        return -1;
-    }
-    if (plat_wifi_wfc_count() <= 0)
-    {
-        dm_strlcpy(err, "No saved Wi-Fi connection was found", len);
-        return -1;
-    }
-    if (plat_net_connect_start() < 0)
-    {
-        dm_strlcpy(err, "The Wi-Fi connection could not start", len);
-        return -1;
-    }
-    dm_net_result r;
-    memset(&r, 0, sizeof(r));
-    r.ap_signal_pct = -1;
-    uint64_t t0 = dm_time_us();
-    for (;;)
-    {
-        int rc = plat_net_connect_poll(&r);
-        app_entropy(&r, sizeof(r)); // when it answered, and what
-        if (rc > 0)
-            return 0;
-        if (rc < 0)
-        {
-            snprintf(err, len, "%s", r.error[0] ? r.error
-                                     : r.associated ? "The access point gave no address"
-                                                    : "Could not connect to the access point");
-            return -1;
-        }
-        if (!work_tick(-1, r.associated ? "Getting an address from the access point..."
-                                        : "Connecting to your access point..."))
-            return -2;
-        plat_frame();
-        if (plat_in()->down & K_B)
-            return -2;
-        if (dm_time_us() - t0 > 60ull * 1000000)
-        {
-            dm_strlcpy(err, "The access point did not answer in time", len);
-            return -1;
-        }
-    }
-}
-
 typedef enum
 {
     POST_OK,
@@ -833,7 +783,7 @@ static bool diag_send(const char *trigger, bool once)
         ok = cur_sent && waiting == 0;
         work_tick(100, "Done");
     }
-    plat_net_disconnect();
+    app_wifi_off();
     work_end();
 
     if (sent)
@@ -1140,7 +1090,7 @@ static void delete_my_data(void)
         free(answer);
         work_tick(100, "Done");
     }
-    plat_net_disconnect();
+    app_wifi_off();
     work_end();
     top_diag_info();
     if (gone < 0)

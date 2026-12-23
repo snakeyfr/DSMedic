@@ -8,7 +8,7 @@
 //
 //   emu_harness ROM.nds OUTDIR [--sd DIR | --sd-image FILE] [--script FILE]
 //                              [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]
-//                              [--net PORT]
+//                              [--net PORT | --net6 PORT]
 //
 // --sd DIR uses a fresh FAT image (--sd-size MB, default 64) synced with the
 // folder DIR; --sd-image FILE uses an existing card image as it is (it is
@@ -17,7 +17,10 @@
 // --net PORT gives melonDS's access point a network (DHCP, DNS and TCP by
 // libslirp). Nothing leaves this PC: every name leads here, and every TCP
 // connection to PORT, whatever address and port the DS asked for. Without it
-// the DS can join the access point but gets no address.
+// the DS can join the access point but gets no address. --net6 is more like
+// the network at home: its router takes half a second for each step of giving
+// the DS an address, and it has IPv6 too, so the DS also gives itself an IPv6
+// address, a few seconds later.
 //
 // Script commands (one per line, '#' comments):
 //   wait N                 run N frames
@@ -39,6 +42,7 @@
 // unexpectedly, 6 frame limit reached.
 // SPDX-License-Identifier: MIT
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cmath>
@@ -70,6 +74,7 @@
 #include "RTC.h"
 #include "SPI.h"
 #include "net/Net_Slirp.h"
+#include <libslirp.h>
 
 namespace fs = std::filesystem;
 using namespace melonDS;
@@ -97,11 +102,32 @@ static void snap_seen(const char *name)
 // --net: what is behind melonDS's access point
 
 static std::unique_ptr<Net_Slirp> g_net;
-static std::deque<std::vector<u8>> g_net_in; // for the DS
+struct NetPacket
+{
+    long due; // frame
+    std::vector<u8> data;
+};
+static std::deque<NetPacket> g_net_in; // for the DS
 static int g_net_port;
+static bool g_net6;
+static long g_frame;
 
-// Net_Slirp.cpp and libslirp are compiled to call these two instead of
-// getaddrinfo and connect.
+// Net_Slirp.cpp and libslirp are compiled to call these three instead of
+// slirp_new, getaddrinfo and connect.
+extern "C" Slirp *harness_slirp_new(const SlirpConfig *cfg, const SlirpCb *cb, void *opaque)
+{
+    SlirpConfig c = *cfg;
+    if (g_net6)
+    {
+        c.in6_enabled = true;
+        c.vprefix_len = 64;
+        inet_pton(AF_INET6, "fd00::", &c.vprefix_addr6);
+        inet_pton(AF_INET6, "fd00::2", &c.vhost6);
+        inet_pton(AF_INET6, "fd00::3", &c.vnameserver6);
+    }
+    return slirp_new(&c, cb, opaque);
+}
+
 extern "C" int harness_getaddrinfo(const char *, const char *, const struct addrinfo *, struct addrinfo **res)
 {
     static struct sockaddr_in here;
@@ -124,10 +150,22 @@ extern "C" int harness_connect(int fd, const struct sockaddr *, socklen_t)
     return connect(fd, reinterpret_cast<struct sockaddr *>(&here), sizeof(here));
 }
 
-static void net_start(int port)
+static void net_in(const u8 *data, int len)
+{
+    NetPacket p{ g_frame, { data, data + len } };
+    if (p.data[0] == 0x33 && p.data[1] == 0x33) // for everyone, in IPv6: melonDS's access point only knows FF:FF:...
+        std::fill_n(p.data.begin(), 6, 0xFF);
+    // IPv4, UDP, from port 67: the router hands out an address
+    if (g_net6 && len > 0x24 && data[0x0C] == 8 && data[0x0D] == 0 && data[0x17] == 17 && data[0x23] == 67)
+        p.due += 30;
+    g_net_in.push_back(std::move(p));
+}
+
+static void net_start(int port, bool net6)
 {
     g_net_port = port;
-    g_net = std::make_unique<Net_Slirp>([](const u8 *data, int len) { g_net_in.emplace_back(data, data + len); });
+    g_net6 = net6;
+    g_net = std::make_unique<Net_Slirp>(net_in);
 }
 
 // ---------------------------------------------------------------------------
@@ -444,12 +482,13 @@ int Net_RecvPacket(u8 *data, void *)
     if (!g_net)
         return 0;
     g_net->RecvCheck();
-    if (g_net_in.empty())
+    auto p = std::find_if(g_net_in.begin(), g_net_in.end(), [](const NetPacket &x) { return x.due <= g_frame; });
+    if (p == g_net_in.end())
         return 0;
-    std::vector<u8> p = std::move(g_net_in.front());
-    g_net_in.pop_front();
-    memcpy(data, p.data(), p.size());
-    return (int)p.size();
+    int len = (int)p->data.size();
+    memcpy(data, p->data.data(), p->data.size());
+    g_net_in.erase(p);
+    return len;
 }
 
 void Camera_Start(int, void *) {}
@@ -694,6 +733,7 @@ struct Options
     bool fw_bad_copy = false; // settings copy B damaged (its CRC no longer matches)
     bool rtc_reset = false;   // the clock lost power: 2000-01-01 00:00, 12-hour mode
     int net_port = 0;
+    bool net6 = false;
 };
 
 static void usage()
@@ -701,7 +741,7 @@ static void usage()
     fprintf(stderr,
             "usage: emu_harness ROM.nds OUTDIR [--sd DIR | --sd-image FILE] [--script FILE]\n"
             "                   [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]\n"
-            "                   [--fw-bad-copy] [--rtc-reset] [--net PORT]\n");
+            "                   [--fw-bad-copy] [--rtc-reset] [--net PORT | --net6 PORT]\n");
     exit(2);
 }
 
@@ -735,8 +775,11 @@ static Options parse_args(int argc, char **argv)
             o.fw_bad_copy = true;
         else if (a == "--rtc-reset")
             o.rtc_reset = true;
-        else if (a == "--net")
+        else if (a == "--net" || a == "--net6")
+        {
+            o.net6 = a == "--net6";
             o.net_port = std::stoi(next());
+        }
         else if (a.size() > 1 && a[0] == '-')
             usage();
         else
@@ -798,7 +841,7 @@ private:
             return false;
         nds.SetKeyMask(0xFFF & ~held);
         nds.RunFrame();
-        frames++;
+        g_frame = ++frames;
         return !g_stopped;
     }
 
@@ -989,7 +1032,7 @@ int main(int argc, char **argv)
     }
 
     if (o.net_port)
-        net_start(o.net_port);
+        net_start(o.net_port, o.net6);
 
     NDSArgs args;
     if (!o.jit)

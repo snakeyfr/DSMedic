@@ -373,6 +373,10 @@ class Run:
         sp = os.path.join(outdir, "screens.txt")
         self.screens = open(sp).read().split() if os.path.exists(sp) else []
 
+    def wifi_log(self):
+        p = os.path.join(self.dir, "wifi_log.txt")
+        return open(p).read().splitlines() if os.path.exists(p) else []
+
 
 class Checker:
     def __init__(self, run):
@@ -387,7 +391,18 @@ class Checker:
         first = self.r.first
         if first and "--cut-power" not in self.r.sc["args"]:
             self.ok(first.code == 0, f"first start: exit code 0 (got {first.code}: {first.head.get('why', '')})")
+        for run in (first, self.r):
+            log = run.wifi_log() if run and run.code == 0 else []
+            if log:
+                self.ok("left on" not in log and "kept awake" not in log,
+                        f"the connection is closed, and the console may sleep again ({log[-2:]})")
         return self.ok(self.r.code == 0, f"simulator exit code 0 (got {self.r.code}: {self.r.head.get('why', '')})")
+
+    def wifi(self, want, run=None):
+        """The connection: when it went "on" and "off", what was asked for meanwhile, and what went wrong
+        (--net-trouble), in this order."""
+        got = (run or self.r).wifi_log()
+        return self.ok(got == want, f"the connection: {got} == {want}")
 
     def head(self, key, value):
         got = self.r.head.get(key)
@@ -2204,7 +2219,7 @@ def _(s):
     s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
     s.until("DS Medic").menu("changelog")
     s.until("changelog").shot("changelog")
-    for _ in range(12):  # to the last page (paging stops there)
+    for _ in range(14):  # to the last page (paging stops there)
         s.press("RIGHT")
     s.shot("changelog_2").press("B")
     return s.exit()
@@ -2215,7 +2230,7 @@ def _check(c):
     c.shot_text("whats_new", r"DS Medic has its own server now")
     c.shot_text("whats_new", r"What's New / Changelog in the menu")
     c.shot_text("changelog", r"Version " + re.escape(VERSION) + r", this one")
-    c.shot_text("changelog", r"Fixed: a check stopped with B could still give a result, and a wrong one")
+    c.shot_text("changelog", r"Fixed: after the first online action, the next ones could fail")
     c.shot_text("changelog_2", r"Version 1\.0\.0 \(December 2026\)")
     st = settings_of(c)
     c.ok("last_version=" + VERSION in st, f"settings.ini: last_version={VERSION}")
@@ -2237,9 +2252,30 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"A check stopped with B no longer gives a wrong result")
+    c.shot_text("whats_new", r"Updates, tools and reports no longer fail on home networks with IPv6")
     c.shot_text("whats_new", r"An installed update is counted: only its version and edition are sent")
     c.shot_text("whats_new", r"What's New / Changelog in the menu")
+    c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# W1c -----------------------------------------------------------------------
+@scenario("pico_whats_new_from_131", "pico", "dslite", card_pico, basic=True,
+          settings="diagnostics=on\r\nask_after_tests=off\r\nlast_version=1.3.1\r\ntold_server=on\r\n",
+          desc="Updated from 1.3.1, on a DS Lite: \"What's new\" does not repeat what 1.3.1 said")
+def _(s):
+    s.until("msg Basic Health Check").press("A")
+    s.until("msg What's new in " + VERSION).shot("whats_new").press("A").until("DS Medic")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("whats_new", r"DS Medic tries again by itself")
+    c.shot_text("whats_new", r"What's New / Changelog in the menu")
+    c.shot_text("whats_new", r"is counted", present=False)
     c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
 
 
@@ -2335,6 +2371,8 @@ SCENARIOS[-1]["check"] = _check
 
 FIXES_ONLINE = os.path.join(HERE, "fixes_online.txt")
 SETTINGS_SERVER = SETTINGS_OFF + f"server={SERVER}\r\n"
+# the public key of the simulator's pretend server (src/plat/plat_host.c)
+SERVER_KEY = "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d"
 
 
 def repair_from_menu(s):
@@ -2909,7 +2947,7 @@ def install_log(c):
           args=TOOLS_ARGS + ["--tools-bad", "broken.nds", "--tools-cut", "cutoff.nds"],
           desc="Install Tools: the list from the DS Medic server; a new tool; the same tool again (no download); "
                "a newer nds-bootstrap over the card's (kept as .bak); the Unlaunch installer; a DSpico file "
-               "refused on the DSi's SD card; a damaged and a cut-off download change nothing")
+               "refused on the DSi's SD card; a download that arrives damaged or cut off twice changes nothing")
 def _(s):
     s.boot()
     s.menu("tools").until("ask Install Tools").shot("tools_intro").press("A")
@@ -2991,7 +3029,7 @@ def _check(c):
                 r"cutoff - -> /cutoff\.nds: The connection was cut off"):
         c.ok(re.search(pat, log) is not None, f"install_log.txt: {pat}")
     check_tool_gets(c, ["tools.txt", "tools/godmode9i/GodMode9i.nds", "tools/nds-bootstrap/nds-bootstrap-release.nds",
-                        "tools/unlaunch/UNLAUNCH.DSI", "tools/broken.nds", "tools/cutoff.nds"])
+                        "tools/unlaunch/UNLAUNCH.DSI"] + ["tools/broken.nds"] * 2 + ["tools/cutoff.nds"] * 2)
 
 
 SCENARIOS[-1]["check"] = _check
@@ -3328,6 +3366,7 @@ def _check(c):
     c.ok(re.search(r"dsmedic 9\.9\.0 -> /_nds/DSMedic\.nds: already there", log), "install_log.txt: already there")
     c.ok("counter" not in log, "a small server at home is not asked to count")
     check_tool_gets(c, ["update.txt", "update/DSMedic_TWL.nds", "update.txt"])
+    c.wifi(["on", "get update.txt", "get update/DSMedic_TWL.nds", "off", "on", "get update.txt", "off"])
 
 
 SCENARIOS[-1]["check"] = _check
@@ -3336,7 +3375,7 @@ SCENARIOS[-1]["check"] = _check
 # U3 ------------------------------------------------------------------------
 @scenario("twl_update_bad", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, prep=update_server(SELF_DSI),
           args=TOOLS_ARGS + ["--tools-bad", "DSMedic_TWL.nds"],
-          desc="Check for Updates: the download arrives damaged; its SHA-1 differs, so the running copy stays")
+          desc="Check for Updates: the download arrives damaged twice; its SHA-1 differs, so the running copy stays")
 def _(s):
     s.boot()
     check_update(s).until("ask3 Update available", 20000).press("A")
@@ -3417,6 +3456,170 @@ def _check(c):
     check_update_list(c, n=1)
     c.shot_text("no_file", r"no Flashcart Edition file for it")
     c.ok(card_bytes(c, SELF_DS) == OLD_SELF, "nothing changed")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# ---------------------------------------------------------------------------
+# Trouble on the way (--net-trouble): what is tried again, over which
+# connection, and what DS Medic says when nothing helps
+
+# N1 ------------------------------------------------------------------------
+@scenario("twl_update_again", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, prep=update_server(SELF_DSI),
+          args=TOOLS_ARGS + ["--net-trouble", "refused,ok,cut,ok"],
+          desc="Check for Updates: the server cannot be reached at first, then the download is cut off; each is "
+               "tried again over the same connection, and the update is installed")
+def _(s):
+    s.boot()
+    check_update(s).until("work again", 20000).wait(10).shot("again")
+    s.until("ask3 Update available", 20000).press("A")
+    s.until("work again", 20000).wait(10).shot("again_file")
+    s.until("msg Updated", 20000).shot("updated").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("again", r"Trying again\.\.\.")
+    c.shot_text("again_file", r"Trying again\.\.\.")
+    c.shot_text("updated", r"is installed at /_nds/DSMedic\.nds and checked")
+    c.wifi(["on", "no connection", "get update.txt: ok", "get update/DSMedic_TWL.nds: cut",
+            "get update/DSMedic_TWL.nds: ok", "off"])
+    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is now the new TWiLight file")
+    c.ok(card_bytes(c, SELF_DSI + ".bak") == OLD_SELF, "the old copy is kept")
+    c.file(SELF_DSI + ".dmtmp", present=False)
+    c.ok(install_log(c).count("DSMedic.nds: ") == 1, "install_log.txt has it once")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N2 ------------------------------------------------------------------------
+@scenario("pico_update_reconnect", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_SERVER,
+          prep=update_server(SELF_DS), args=TOOLS_ARGS + ["--net-trouble", "dead,ok,silent,ok"],
+          desc="Check for Updates on a flashcart: nobody takes the connection, and later nobody answers; each time a "
+               "new Wi-Fi connection helps. The answer to \"Update?\" takes longer than a minute: the connection "
+               "does not wait that long")
+def _(s):
+    s.boot()
+    check_update(s).until("ask3 Update available", 20000).wait(61 * 60).shot("waited").press("A")
+    s.until("msg Updated", 20000).shot("updated").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("waited", r"DS Medic 9\.9\.0 is out")
+    c.shot_text("updated", r"is installed at /DSMedic\.nds and checked")
+    get = "get update/DSMedic_Flashcart.nds: "
+    c.wifi(["on", "no connection", "off", "on", "get update.txt: ok", "off", "on", get + "silent", "off", "on",
+            get + "ok", "off"])
+    c.ok(card_bytes(c, SELF_DS) == update_files()["flashcart"], "the card's DS Medic is now the new Flashcart file")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N3 ------------------------------------------------------------------------
+@scenario("twl_update_lid", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, prep=update_server(SELF_DSI),
+          args=TOOLS_ARGS,
+          desc="Check for Updates: the lid is closed while DS Medic asks \"Update?\", which ends the connection; Update "
+               "makes a new one. Checked again, \"Not now\" ends it at once")
+def _(s):
+    s.boot()
+    check_update(s).until("ask3 Update available", 20000).add("lid close").wait(30).add("lid open").wait(5)
+    s.press("A").until("msg Updated", 20000).press("A")
+    check_update(s).until("ask3 Update available", 20000).press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.wifi(["on", "get update.txt", "off", "on", "get update/DSMedic_TWL.nds", "off", "on", "get update.txt", "off"])
+    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is now the new TWiLight file")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N4 ------------------------------------------------------------------------
+@scenario("twl_update_gives_up", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, prep=update_server(SELF_DSI),
+          args=TOOLS_ARGS + ["--net-trouble", "refused,refused,refused,name,name,silent,silent,busy,busy,refused"],
+          desc="Check for Updates when nothing helps: the server cannot be reached, its name cannot be looked up, it "
+               "does not answer, it has a problem; DS Medic says which it was. B stops the next try")
+def _(s):
+    s.boot()
+    for shot in ("not_reached", "no_name", "no_answer", "busy"):
+        check_update(s).until("ask No update information", 20000).shot(shot).press("B")
+    check_update(s).until("work again", 20000).press("B").until("msg Cancelled", 200).shot("cancelled").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("not_reached", r"The DS Medic server could not be reached\. Nothing was downloaded")
+    c.shot_text("no_name", r"The DS Medic server's address could not be looked up \(DNS\)\.")
+    c.shot_text("no_answer", r"The DS Medic server did not answer\.")
+    c.shot_text("busy", r"The server has a problem right now \(error 503\)")
+    c.shot_text("cancelled", r"Nothing was downloaded")
+    c.wifi(["on", "no connection", "no connection", "off", "on", "no connection", "off"] +
+           ["on", "no name", "off", "on", "no name", "off"] +
+           ["on", "get update.txt: silent", "off", "on", "get update.txt: silent", "off"] +
+           ["on", "get update.txt: busy", "get update.txt: busy", "off", "on", "no connection", "off"])
+    c.ok(card_bytes(c, SELF_DSI) == OLD_SELF, "the card's DS Medic is unchanged")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N5 ------------------------------------------------------------------------
+@scenario("twl_diag_again", "twl", "dsi", card_twl,
+          settings=f"diagnostics=on\r\nask_after_tests=on\r\nlast_version={VERSION}\r\nserver={SERVER}\r\n",
+          args=["--net-trouble", "refused,refused,ok,silent"],
+          desc="A report that could not go out is tried again. One that went out but got no answer may have arrived: "
+               "it waits on the card and goes with the next, never twice in a row")
+def _(s):
+    s.boot().simple("clock", "clock").upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
+    s.simple("firmware", "firmware").upload_prompt("A").until("msg Not sent", 20000).shot("no_answer").press("A")
+    s.simple("clock", "clock").upload_prompt("A").until("msg Diagnostics sent", 20000).shot("sent_both").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.wifi(["on", "no connection", "no connection", "off", "on", "upload: ok", "off", "on", "upload: silent", "off",
+            "on", "upload", "upload", "off"])
+    c.shot_text("no_answer", r"The DS Medic server did not answer\. The report is saved on the card")
+    c.shot_text("sent_both", r"2 reports were sent \(1 had been waiting\)")
+    trig = [(json.loads(b).get("upload") or {}).get("trigger") for _, b in uploads(c.r.dir)]
+    c.ok(trig == ["after-test:clock", "after-test:firmware", "after-test:firmware", "after-test:clock"],
+         f"what went out, in order ({trig})")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# N6 ------------------------------------------------------------------------
+@scenario("twl_list_again", "twl", "dsi", card_twl, args=["--builtin-server", "http://dsmedic.example/",
+                                                          "--builtin-key", SERVER_KEY, "--fixes", FIXES_ONLINE,
+                                                          "--net-trouble", "closed,cut,ok,busy,ok"],
+          desc="The fixes list from the built-in server: no answer, then half of one, then the list. The next time an "
+               "error page comes first. Each time it is asked for again, and nothing is said about it")
+def _(s):
+    s.boot()
+    repair_from_menu(s)
+    online_check(s, "online_detail", "Fixes list updated", "updated")
+    online_check(s, "online_detail", "Fixes list updated", "updated_again")
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    get = "get fixes.txt: "
+    c.wifi(["on", get + "closed", get + "cut", get + "ok", "off", "on", get + "busy", get + "ok", "off"])
+    c.ok(card_bytes(c, "DSMedic/fixes.txt") == open(FIXES_ONLINE, "rb").read(), "the list is on the card, whole")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -3660,8 +3863,6 @@ SCENARIOS[-1]["check"] = _check
 # The DS Medic server built into the app: everything goes to it encrypted, and
 # only its own answers count
 
-# the public key of the simulator's pretend server (src/plat/plat_host.c)
-SERVER_KEY = "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d"
 BUILTIN = ["--builtin-server", "http://dsmedic.example/", "--builtin-key", SERVER_KEY]
 
 

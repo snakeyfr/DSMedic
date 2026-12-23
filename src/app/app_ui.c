@@ -287,6 +287,17 @@ bool work_tick(int pct, const char *what)
     return !W.cancelled;
 }
 
+const char *work_what(void)
+{
+    return W.what;
+}
+
+void work_cancel(void)
+{
+    if (!W.locked)
+        W.cancelled = true;
+}
+
 bool work_progress_cb(void *ctx, int pct, const char *what)
 {
     (void)ctx;
@@ -480,6 +491,7 @@ bool ask_yes_no(const char *title, const char *text, const char *yes, const char
     for (;;)
     {
         top_refresh();
+        app_wifi_idle();
         plat_frame();
         const plat_input *in = plat_in();
         if (in->down)
@@ -514,6 +526,7 @@ int ask_choice3(const char *title, const char *text, const char *a, const char *
     for (;;)
     {
         top_refresh();
+        app_wifi_idle();
         plat_frame();
         const plat_input *in = plat_in();
         if (in->down)

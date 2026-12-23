@@ -17,7 +17,6 @@
 #include "update.h"
 
 #define LIST_MAX (48 * 1024)
-#define IDLE_MS 20000
 
 static dm_tools *g_list; // the list last downloaded in this session
 static int g_sel;
@@ -167,12 +166,10 @@ static bool http_get(const char *name, stream_ctx *c, char *why, size_t wl)
         snprintf(why, wl, "The server address is not valid");
         return false;
     }
-    if (plat_net_stream(u.host, u.port, head, NULL, 0, stream_sink, c, IDLE_MS) < 0 && !c->cancelled)
-    {
-        snprintf(why, wl, "The DS Medic server did not answer");
-        return false;
-    }
-    return true;
+    if (app_exchange(&u, head, NULL, 0, AGAIN_ALWAYS, stream_sink, c, why, wl) >= 0)
+        return true;
+    c->cancelled |= !work_tick(-1, NULL);
+    return c->cancelled;
 }
 
 static bool file_write(void *ctx, const void *d, uint32_t n)
@@ -236,7 +233,7 @@ static bool net_up(const char *title, char *why, size_t wl)
 
 static void net_down(void)
 {
-    plat_net_disconnect();
+    app_wifi_off();
     work_end();
 }
 
@@ -307,6 +304,73 @@ typedef enum
     INST_CANCEL, // nothing was changed
 } inst_rc;
 
+typedef enum
+{
+    GOT_FILE = 0, // whole, and the one on the list
+    GOT_OTHER,    // not whole, or not that one: asking once more may help
+    GOT_NOTHING,
+    GOT_CANCEL,
+} got_rc;
+
+// Downloads a tool from <server><name> to the file tmp and checks it.
+static got_rc download(const dm_tool *t, const char *name, const char *tmp, char *msg, size_t ml)
+{
+    FILE *f = fopen(tmp, "wb");
+    if (!f)
+    {
+        snprintf(msg, ml, "A file could not be made on the card (is it write-protected?)");
+        return GOT_NOTHING;
+    }
+    static char fbuf[16384];
+    setvbuf(f, fbuf, _IOFBF, sizeof(fbuf));
+    stream_ctx *c = &g_dl;
+    memset(c, 0, sizeof(*c));
+    c->what = t->name;
+    c->expect = t->size ? t->size : 1;
+    dm_dl_init(&c->dl, t->size, file_write, f);
+    char why[96] = "";
+    uint8_t sha[20];
+    bool reached = http_get(name, c, why, sizeof(why));
+    bool wrote = fclose(f) == 0;
+    bool ok = reached && dm_dl_finish(&c->dl, sha);
+    int st = c->dl.http.status;
+    if (c->cancelled)
+        return GOT_CANCEL;
+    if (!reached)
+    {
+        snprintf(msg, ml, "%s", why);
+        return GOT_NOTHING;
+    }
+    if (!wrote || (c->dl.error && !strcmp(c->dl.error, "Stopped")))
+    {
+        snprintf(msg, ml, "The file could not be written to the card");
+        return GOT_NOTHING;
+    }
+    if (st == 404)
+    {
+        snprintf(msg, ml, "The server lists %s, but does not have the file %s", t->name, name);
+        return GOT_NOTHING;
+    }
+    if (!ok)
+    {
+        snprintf(msg, ml, "%s", c->dl.error ? c->dl.error : "The download failed");
+        return st >= 500 || c->dl.error == c->dl.http.error ? GOT_OTHER : GOT_NOTHING;
+    }
+    if (c->dl.http.body != t->size)
+    {
+        snprintf(msg, ml, "The download has %lu bytes, but the list says %lu: it was cut off or is another version",
+                 (unsigned long)c->dl.http.body, (unsigned long)t->size);
+        return GOT_OTHER;
+    }
+    if (memcmp(sha, t->sha1, 20))
+    {
+        snprintf(msg, ml, "The download does not match the list (its SHA-1 differs): it is damaged or another "
+                          "version, so it was not used");
+        return GOT_OTHER;
+    }
+    return GOT_FILE;
+}
+
 // Downloads one tool from <server><dir>/<file> to `path` (on DS Medic's card)
 // and puts it in place.
 static inst_rc install_one(const dm_tool *t, const char *dir, const char *path, char *msg, size_t ml)
@@ -342,57 +406,17 @@ static inst_rc install_one(const dm_tool *t, const char *dir, const char *path, 
         return INST_FAIL;
     }
     make_dirs(full);
-    FILE *f = fopen(tmp, "wb");
-    if (!f)
-    {
-        snprintf(msg, ml, "A file could not be made on the card (is it write-protected?)");
-        return INST_FAIL;
-    }
-    static char fbuf[16384];
-    setvbuf(f, fbuf, _IOFBF, sizeof(fbuf));
-    stream_ctx *c = &g_dl;
-    memset(c, 0, sizeof(*c));
-    c->what = t->name;
-    c->expect = t->size ? t->size : 1;
-    dm_dl_init(&c->dl, t->size, file_write, f);
     char name[96];
     snprintf(name, sizeof(name), "%s/%s", dir, t->file);
-    char why[96] = "";
-    bool reached = http_get(name, c, why, sizeof(why));
-    bool wrote = fclose(f) == 0;
-    bool ok = reached && dm_dl_finish(&c->dl, sha);
-    if (c->cancelled)
+    got_rc got = download(t, name, tmp, msg, ml);
+    if (got == GOT_OTHER)
+        got = app_try_again() ? download(t, name, tmp, msg, ml) : GOT_CANCEL;
+    if (got != GOT_FILE)
     {
         remove(tmp);
-        snprintf(msg, ml, "Cancelled. Nothing was changed.");
-        return INST_CANCEL;
-    }
-    if (!ok || !wrote)
-    {
-        remove(tmp);
-        if (!reached)
-            snprintf(msg, ml, "%s", why);
-        else if (c->dl.http.status == 404)
-            snprintf(msg, ml, "The server lists %s, but does not have the file %s", t->name, name);
-        else if (!wrote || (c->dl.error && !strcmp(c->dl.error, "Stopped")))
-            snprintf(msg, ml, "The file could not be written to the card");
-        else
-            snprintf(msg, ml, "%s", c->dl.error ? c->dl.error : "The download failed");
-        return INST_FAIL;
-    }
-    if (c->dl.http.body != t->size)
-    {
-        remove(tmp);
-        snprintf(msg, ml, "The download has %lu bytes, but the list says %lu: it was cut off or is another version",
-                 (unsigned long)c->dl.http.body, (unsigned long)t->size);
-        return INST_FAIL;
-    }
-    if (memcmp(sha, t->sha1, 20))
-    {
-        remove(tmp);
-        snprintf(msg, ml, "The download does not match the list (its SHA-1 differs): it is damaged or another "
-                          "version, so it was not used");
-        return INST_FAIL;
+        if (got == GOT_CANCEL)
+            snprintf(msg, ml, "Cancelled. Nothing was changed.");
+        return got == GOT_CANCEL ? INST_CANCEL : INST_FAIL;
     }
     // put it in place, keeping the old copy
     if (exists)
@@ -859,7 +883,14 @@ static bool self_path(char *out, size_t len)
     return n >= 6 && strcasecmp(out + n - 4, ".nds") == 0 && dm_tool_file_ok(out + 1);
 }
 
-// Downloads update.txt and reads it. false: why says why.
+// Whether this copy of DS Medic can become the version that the server has.
+static bool can_update(const dm_update *up)
+{
+    return dm_version_cmp(up->version, DM_VERSION_STR) > 0 && dm_update_file_for(up, EDITION_KEY);
+}
+
+// Downloads update.txt and reads it. false: why says why. When there is an
+// update, the connection stays up for its download.
 static bool fetch_update(dm_update *up, char *why, size_t wl)
 {
     size_t len = 0;
@@ -872,7 +903,6 @@ static bool fetch_update(dm_update *up, char *why, size_t wl)
         if (st == 200)
             update_tell_late();
     }
-    net_down();
     bool ok = st == 200;
     if (ok && !dm_update_parse(up, text, len))
     {
@@ -880,6 +910,13 @@ static bool fetch_update(dm_update *up, char *why, size_t wl)
         ok = false;
     }
     free(text);
+    if (ok && can_update(up))
+    {
+        app_wifi_keep();
+        work_end();
+    }
+    else
+        net_down();
     return ok;
 }
 
@@ -967,11 +1004,15 @@ void update_check(void)
     }
     top_update();
     if (c < 0)
+    {
+        app_wifi_off();
         return;
+    }
     if (c == 1)
         snprintf(path, sizeof(path), "/DSMedic/Downloads/%s", base_name(f->file));
     if (app_cannot(DM_NEED_WRITE, why, sizeof(why)))
     {
+        app_wifi_off();
         msg_box("Can't update here", why);
         return;
     }
