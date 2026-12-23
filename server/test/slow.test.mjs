@@ -34,13 +34,18 @@ test('a new server answers in time, also when GitHub does not', async () => {
       const r = await h.get('/tools/GodMode9i-3.10.0.nds');
       return [r.status, await r.text()];
     };
+    // read at once: an answer that waits unread is thrown away when Node cleans up its memory
+    const home = async () => {
+      const r = await h.get('/');
+      return [r.status, await r.text()];
+    };
     const [update, tools, tool, page] = await Promise.all([
-      took(15_000, () => h.ask('get update.txt')), took(15_000, () => h.ask('get tools.txt')), took(15_000, file), took(4000, () => h.get('/'))]);
+      took(15_000, () => h.ask('get update.txt')), took(15_000, () => h.ask('get tools.txt')), took(15_000, file), took(4000, home)]);
     assert.deepEqual([update.status, update.json?.error], [503, NOT_YET]);
     assert.deepEqual([tools.status, tools.json?.error], [503, NOT_YET]);
     assert.deepEqual(tool, [502, "The project's download page did not answer. Try again later.\n"]);
-    assert.equal(page.status, 200);
-    await page.text();
+    assert.equal(page[0], 200);
+    assert.match(page[1], /<h1/);
     // GitHub is back
     speak();
     await (await h.store()).forgetReleases();
