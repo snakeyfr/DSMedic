@@ -255,7 +255,7 @@ test('every page is put together right, in every state', async () => {
   }
   assert.ok(seen.size > 25, `${seen.size} pages: ${[...seen].join(' ')}`);
   const out = browser(s);
-  for (const path of ['/admin', '/nothing', '/privacy']) assert.deepEqual(wrongTags((await out.get(path)).text), [], path);
+  for (const path of ['/admin', '/nothing', '/privacy', '/ai']) assert.deepEqual(wrongTags((await out.get(path)).text), [], path);
 });
 
 test('wrong tags are found', () => {

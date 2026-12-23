@@ -164,6 +164,12 @@ test('pages are for people: over https, without scripts, and honest about the da
   const privacy = await (await s.get('/privacy')).text();
   for (const words of ['serial number', '180 days', 'never shared', 'Delete my data', 'IP address is not stored'])
     assert.ok(privacy.includes(words), words);
+  const ai = await s.get('/ai');
+  assert.equal(ai.status, 200);
+  assert.ok(ai.headers.get('Content-Security-Policy').startsWith("default-src 'none'"));
+  const answer = await ai.text();
+  for (const words of ['Yes. Claude, an AI assistant,', 'The checks only read', 'only been tested on simulated consoles', '/issues">Open an issue', 'href="https://ds.example/ai"'])
+    assert.ok(answer.includes(words), words);
   const plain = await s.mf.dispatchFetch('http://ds.example/privacy', { redirect: 'manual' });
   assert.deepEqual([plain.status, plain.headers.get('Location')], [301, 'https://ds.example/privacy']);
   const admin = await s.mf.dispatchFetch('http://ds.example/admin/login', { method: 'POST', body: 'password=x', redirect: 'manual' });

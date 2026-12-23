@@ -4,7 +4,7 @@
 //   GET  /tools/<file>     official tool and update files; DS Medic checks each
 //   GET  /update/<v>/<f>   one against the encrypted lists before it uses it
 //   GET  /key              this server's public key
-//   GET  / and /privacy    pages for people. Their pictures never get here:
+//   GET  /, /privacy, /ai  pages for people. Their pictures never get here:
 //                          Cloudflare hands out docs/ by itself (wrangler.jsonc)
 //   GET  /get/<file>       the website's download buttons: counted, then GitHub
 //                          gives the file
@@ -21,7 +21,7 @@ import { counterPicture } from './counter.js';
 import { home } from './home.js';
 import { LIMITS } from './limits.js';
 import { BUTTONS, latest, updates } from './lists.js';
-import { icon, notFound, privacy, robots, style } from './pages.js';
+import { ai, icon, notFound, privacy, robots, style } from './pages.js';
 import { looksSealed } from './seal.js';
 import { Store } from './store.js';
 
@@ -31,7 +31,7 @@ const NO_STORE = { 'Cache-Control': 'no-store, no-transform' };
 const text = (status, message, headers = {}) =>
   new Response(message + '\n', { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...NO_STORE, ...headers } });
 
-const PAGES = { '/privacy': privacy, '/style.css': style, '/icon.svg': icon, '/robots.txt': robots };
+const PAGES = { '/privacy': privacy, '/ai': ai, '/style.css': style, '/icon.svg': icon, '/robots.txt': robots };
 const OLD = ['/upload', '/feedback', '/fixes.txt', '/tools.txt', '/update.txt'];
 
 const theStore = (env) => env.STORE.get(env.STORE.idFromName('main'));
@@ -121,7 +121,7 @@ export default {
       if (get && path === '/') return home(url.origin, await front(env));
       if (get && path === '/downloads.svg') return counterPicture((await front(env)).downloads);
       if (get && path.startsWith('/get/') && Object.hasOwn(BUTTONS, path.slice(5))) return await button(request, env, path.slice(5));
-      if (get && Object.hasOwn(PAGES, path)) return PAGES[path]();
+      if (get && Object.hasOwn(PAGES, path)) return PAGES[path](url.origin);
       return notFound();
     } catch {
       return text(503, 'The server has a problem. Try again later.');

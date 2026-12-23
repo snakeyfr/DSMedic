@@ -1,6 +1,6 @@
 // DS Medic server - the public pages except the home page (home.js): what
-// happens to the data consoles send. DS Medic shows the same promises on the
-// console.
+// happens to the data consoles send, and how DS Medic was made. DS Medic says
+// the same on the console.
 // SPDX-License-Identifier: MIT
 import { html, page } from './html.js';
 import { LIMITS } from './limits.js';
@@ -14,8 +14,8 @@ export const NAV = html`<nav class="site" aria-label="DS Medic"><a href="/#downl
 class="wide" href="/privacy">Privacy</a><a href="${PROJECT}">GitHub</a></nav>`;
 export const FOOT = html`<footer>
 <p><a href="${PROJECT}">Source code</a> <a href="${PROJECT}/issues">Report a problem</a> <a href="/privacy">Your data and privacy</a></p>
-<p class="quiet">DS Medic is free and open source, this website and its server included. Some of it was made with the help of AI,
-<a href="/#made">and made well</a>. It is a homebrew project and has nothing to do with Nintendo.</p>
+<p class="quiet">DS Medic is free and open source, this website and its server included. It was <a href="/ai">made with the help of AI</a>,
+and made well. It is a homebrew project and has nothing to do with Nintendo.</p>
 </footer>
 `;
 
@@ -70,6 +70,49 @@ issue</a> with the ID that DS Medic showed (it looks like DM-7K3F-9QXC). Please 
 <p>In DS Medic, open <b>Settings</b>. <b>Diagnostics</b> turns the reports off, and <b>Unlocked features</b> turns off the check for them.
 Everything else keeps working.</p>`,
 { headers: PUBLIC, nav: NAV, foot: FOOT });
+
+// What a link to one of the pages looks like in a chat or on social media.
+export const preview = (origin, path, title, about, picture) => html`<meta name="description" content="${about}">
+<link rel="canonical" href="${origin}${path}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DS Medic">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${about}">
+<meta property="og:url" content="${origin}${path}">
+<meta property="og:image" content="${origin}/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${picture}">
+<meta name="twitter:card" content="summary_large_image">
+`;
+
+// The answer for everybody who asks, or complains: a page to link to.
+export const ai = (origin) => page('Was DS Medic made with AI?', html`<h1>Was DS Medic made with AI?</h1>
+<p class="lead">Yes. Claude, an AI assistant, helped write the app, its tests, its texts and this website. A person decides what DS Medic does, and
+puts out every version.</p>
+<h2>How it is checked</h2>
+<ul>
+<li>More than 11,000 automatic checks run before a version comes out: on a computer, on simulated consoles, and with the real files in an emulator.</li>
+<li>The tests of the repairs cut the power at every single write. Afterwards everything has to be repaired, or exactly as it was.</li>
+<li>It runs on real consoles, and what people report from theirs is what the next version fixes first.</li>
+<li>All of it is open: anybody can read <a href="${PROJECT}">the source code</a> of the app, this website and its server, see
+<a href="${PROJECT}#testing">how it is tested</a>, and look through <a href="${PROJECT}/commits/main">every change</a>. Each one that Claude helped with says so.</li>
+</ul>
+<h2>What that means for your console</h2>
+<ul>
+<li>The checks only read. They never write to the NAND or the firmware.</li>
+<li>A repair writes, but only after you confirm it. For the NAND it needs a backup first, and it is undone if a write fails.</li>
+<li>The repairs of the NAND have only been tested on simulated consoles so far. Keep that backup, and only use one if you need it.</li>
+<li>There is no AI inside DS Medic. Its results come from fixed rules, and the checks need no internet.</li>
+</ul>
+<h2>If you would rather not use it</h2>
+<p>That is fine. Not everybody wants software that AI helped to make. This page is here so that you know before you download it.</p>
+<h2>Did it get something wrong?</h2>
+<p>Then please say what happened. <a href="${PROJECT}/issues">Open an issue on GitHub</a>, or choose <b>Send Feedback</b> in the app.
+What it said and what you expected is all it takes.</p>`,
+{ headers: PUBLIC, nav: NAV, foot: FOOT, head: preview(origin, '/ai', 'Was DS Medic made with AI?',
+  'Yes, and here is how it is checked, what that means for your console, and where to say so if it gets something wrong.',
+  'DS Medic on a DSi: overall health 99 out of 100, EXCELLENT') });
 
 export const notFound = () => page('Not found - DS Medic', html`<h1>Nothing here</h1><p><a href="/">Go to the home page</a></p>`,
   { status: 404, nav: NAV, foot: FOOT });

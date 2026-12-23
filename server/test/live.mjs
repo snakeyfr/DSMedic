@@ -137,7 +137,7 @@ say(old.status === 426, `a report that is not encrypted: ${old.status} ${(await 
 // as a stream, because fetch sends other bodies again by itself after a 421
 const junk = await get(base + 'box', { method: 'POST', body: new Blob(['DSM1', randomBytes(200)]).stream(), duplex: 'half' });
 say(junk.status === 421, `a message for another server: ${junk.status} ${(await junk.text()).trim()}`);
-for (const path of ['', 'privacy']) {
+for (const path of ['', 'privacy', 'ai']) {
   const r = await get(pages + path);
   const page = await r.text();
   say(r.status === 200 && /DS Medic/.test(page), `${pages}${path}: ${r.status}`);

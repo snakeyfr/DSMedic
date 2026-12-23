@@ -36,8 +36,10 @@ more. On a DSi, 3DS or 2DS it is only compatible with the DSpico. The
 > This page describes version 1.3.2. Versions before 1.3.0 have no server built in, so with them
 > nothing is sent anywhere.
 
-**Made with the help of AI:** Claude, an AI assistant, helped write the code, the tests and the
-texts of DS Medic. [Testing](#testing) shows how every version is tested.
+> [!NOTE]
+> **AI notice:** DS Medic was made with the help of AI. Claude, an AI assistant, helped write the
+> code, the tests, the texts and the website. A person decides what DS Medic does, and puts out every
+> version. [How that works and how it is checked](#made-with-the-help-of-ai)
 
 Built with BlocksDS (libnds, DSWiFi). MIT licence.
 
@@ -53,7 +55,8 @@ Built with BlocksDS (libnds, DSWiFi). MIT licence.
 * [The DS Medic server](#the-ds-medic-server)
 * [Safety and privacy](#safety-and-privacy)
 * [FAQ](#faq)
-* [Building](#building) and [Testing](#testing)
+* [Made with the help of AI](#made-with-the-help-of-ai)
+* [Building](#building), [Testing](#testing) and [Helping](CONTRIBUTING.md)
 
 ## Features
 
@@ -360,6 +363,25 @@ before 1.3.0 had no server built in, so with them reports stayed on the card.
 
 **Why does the server's address start with `http://`?** The DS cannot use `https://`. DS Medic does
 the encryption itself, so your data is protected all the same.
+
+## Made with the help of AI
+
+DS Medic says so openly, so that you can decide for yourself. Claude, an AI assistant, helped write
+the app, its tests, its texts and the website, and the
+[list of changes](https://github.com/snakeyfr/DSMedic/commits/main) names it wherever it did.
+
+* **It is really well tested.** More than 11,000 automatic checks run before a version comes out: on a
+  computer, on simulated consoles, and with the real files in an emulator. The tests of the repairs cut
+  the power at every single write. [Testing](#testing) has the details, and you can run them yourself.
+* **The checks only read.** They never write to the NAND or the firmware. A repair does, but only after
+  you confirm it. For the NAND it needs a backup first, and it is undone if a write fails.
+* **It is honest about its limits.** The repairs of the NAND have only been tested on simulated
+  consoles so far, so keep that backup.
+* **There is no AI inside DS Medic.** Its results come from fixed rules that anybody can read here.
+
+You would rather not use software that AI helped to make? That is fine. If it gets something wrong on
+your console, please [say so](CONTRIBUTING.md). The
+[website](https://dsmedic.excellent-lavender.workers.dev/ai) has a short answer to link to.
 
 ## Building
 

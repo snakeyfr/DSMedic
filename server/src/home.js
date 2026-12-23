@@ -6,7 +6,7 @@ import { counterRow } from './counter.js';
 import { html, page } from './html.js';
 import { LIMITS } from './limits.js';
 import { BUTTONS } from './lists.js';
-import { FOOT, NAV, PROJECT } from './pages.js';
+import { FOOT, NAV, preview, PROJECT } from './pages.js';
 
 const ABOUT =
   'Free homebrew app that tests a Nintendo DSi, DSi XL, DS or DS Lite, gives it a health score and repairs many problems. For TWiLight Menu++ and flashcarts.';
@@ -61,21 +61,6 @@ function files(release) {
 
 const day = (date) =>
   new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-
-// What a link to this page looks like in a chat or on social media.
-const head = (origin) => html`<meta name="description" content="${ABOUT}">
-<link rel="canonical" href="${origin}/">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="DS Medic">
-<meta property="og:title" content="Health check and repair for your DSi and DS">
-<meta property="og:description" content="${ABOUT}">
-<meta property="og:url" content="${origin}/">
-<meta property="og:image" content="${origin}/social.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="DS Medic on a DSi: overall health 99 out of 100, EXCELLENT">
-<meta name="twitter:card" content="summary_large_image">
-`;
 
 // Text from the admin page: its https:// links work, the rest stays text.
 const linked = (text) =>
@@ -143,6 +128,7 @@ ${three && html`<a class="button" href="${dspico.url}" rel="nofollow">Download f
 <p class="quiet under">${release && html`${release.github ? html`<a href="${PROJECT}/releases/tag/v${release.version}">${version}</a>` : version}, ${day(release.date)}. `}${changes
 && html`<a href="#new">What's new?</a> `}<a href="#download">Which file do I need?</a></p>
 ${counterRow(downloads)}
+<p class="notice"><b>AI notice:</b> DS Medic was made with the help of AI. <a href="/ai">How it is checked, and what that means for you</a></p>
 </div>
 <div class="ds">
 <div class="half"><img src="${shot('02_quick_health_check')}" width="256" height="192"
@@ -221,10 +207,12 @@ ${questions(three).map(([q, a]) => html`<details class="card"><summary>${q}</sum
 <p>${a}</p></details>
 `)}
 <h2 id="made">Made with the help of AI, and made well</h2>
-<p>Some of DS Medic was made with Claude, an AI assistant, and so was some of this website. Both are really well made, and you can check that for yourself:</p>
+<p>Claude, an AI assistant, helped to make DS Medic and this website. Both are really well made, and you can check that for yourself:</p>
 <ul class="news">
 <li>More than 11,000 automatic checks run before a version comes out: on a computer, on simulated consoles, and with the real files in an emulator.</li>
 <li>The tests of the repairs cut the power at every single write. Afterwards everything has to be repaired, or exactly as it was.</li>
 <li>All of it is open: the app, this website and its server. Anybody can read <a href="${PROJECT}">the source code</a> and <a href="${PROJECT}#testing">how it is tested</a>.</li>
-</ul>`, { headers: { 'Cache-Control': 'no-cache' }, nav: NAV, head: head(origin), foot: FOOT }); // no-cache: the counter goes on
+</ul>
+<p><a href="/ai">Was DS Medic made with AI?</a> has the whole answer, also to link to.</p>`, { headers: { 'Cache-Control': 'no-cache' }, nav: NAV, foot: FOOT,
+    head: preview(origin, '/', 'Health check and repair for your DSi and DS', ABOUT, 'DS Medic on a DSi: overall health 99 out of 100, EXCELLENT') }); // no-cache: the counter goes on
 }

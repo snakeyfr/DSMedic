@@ -141,6 +141,8 @@ footer p:first-child a { margin-right: 18px; }
 .get .button { font-size: 17px; line-height: 1.35; padding: 11px 20px 12px; margin: 0; }
 .get span, .ways .button span { display: block; font-size: 14px; font-weight: 400; color: #dbe8ff; }
 .under a[href^="#"] { white-space: nowrap; margin-right: 12px; }
+.notice { max-width: 560px; margin: 18px 0 0; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; color: var(--quiet); font-size: 15px; }
+.notice b { color: var(--text); }
 
 /* the download counter: the number above, what it counts below */
 .count { display: flex; flex-wrap: wrap; gap: 14px 0; margin: 24px 0 0; }
