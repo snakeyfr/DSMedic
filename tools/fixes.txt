@@ -43,6 +43,15 @@ text = cards up to 32 GB). Copy the files back.
 
 [fix]
 section = storage
+contains = Fake card: | keeps nothing that is written | on the card lost
+title = Move to another card
+text = Copy everything you can to a PC now and use another card. A fake card
+text = loses what is saved above its real size, and a failing one can stop
+text = any day. H2testw (Windows) or F3 (macOS, Linux) on a PC can confirm it.
+text = Buy cards of a known brand from a shop you trust.
+
+[fix]
+section = storage
 contains = past the end | larger than its partition
 title = Partition bigger than the card
 text = The partition is bigger than the card: the card may be fake (it claims
@@ -468,9 +477,17 @@ text = routers block older devices or need WEP/WPA2 settings the DS can use.
 section = *
 contains = No NAND backup
 title = Make a NAND backup
-text = A NAND backup can bring back a DSi whose system memory gets damaged.
-text = Use "Make a NAND backup" in Repair Mode, then copy the backup to a PC
-text = and keep it safe. Make a new one after big changes.
+text = A NAND backup can bring back a DSi whose internal memory gets damaged.
+text = Repair Mode can make one, in DSi mode. Copy it to a PC and keep it
+text = safe. Make a new one after big changes.
+
+[fix]
+section = *
+contains = NAND backup not complete
+title = Make a new NAND backup
+text = A backup that was cut short cannot bring a DSi back. Delete the file
+text = and make a new one in Repair Mode, in DSi mode. The card needs 250 MB of
+text = free space.
 
 [fix]
 section = setup

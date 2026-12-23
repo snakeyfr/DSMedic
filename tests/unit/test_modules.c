@@ -169,7 +169,7 @@ static void test_bench_and_scan(void)
     sec_init(&s, "scan", "Scan", 5);
     dm_surface_report(&r, &s, "card", false);
     sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "3 unreadable sector(s), first at 12345"), ST_FAIL);
+    CHECK_EQ(tt_find(&s, "3 unreadable sectors, first at 12345"), ST_FAIL);
     sec_free(&s);
     tt_img_close(&img);
     uint32_t st = 1, st2 = 1;
@@ -183,10 +183,30 @@ static void test_bench_and_scan(void)
 static void test_battery(void)
 {
     dm_battery b;
+    // on the charger the gauge of a DSi says nothing about the battery
     dm_battery_decode(0x8F, true, &b);
     CHECK_EQ(b.level, 15);
     CHECK(b.charging);
-    CHECK_EQ(b.bars, 4);
+    CHECK_EQ(b.bars, -1);
+    CHECK_EQ(b.percent_approx, -1);
+    CHECK(dm_battery_ok_for_nand(&b));
+    dm_battery_decode(0x81, true, &b);
+    CHECK_EQ(b.bars, -1);
+    CHECK(dm_battery_ok_for_nand(&b));
+    // 70% or more: 3 or 4 bars
+    static const struct
+    {
+        uint8_t raw;
+        int bars;
+        bool ok;
+    } k_gauge[] = { { 0x0F, 4, true }, { 0x0B, 3, true }, { 0x07, 2, false }, { 0x03, 1, false }, { 0x01, 0, false }, { 0x00, 0, false } };
+    for (size_t i = 0; i < DM_ARRAY_LEN(k_gauge); i++)
+    {
+        dm_battery_decode(k_gauge[i].raw, true, &b);
+        CHECK_EQ(b.bars, k_gauge[i].bars);
+        CHECK(!b.charging);
+        CHECK(dm_battery_ok_for_nand(&b) == k_gauge[i].ok);
+    }
     dm_battery_decode(0x07, true, &b);
     CHECK_EQ(b.bars, 2);
     dm_battery_decode(0x01, true, &b);
@@ -868,7 +888,7 @@ static void test_net(void)
     sec_init(&s, "wifi", "Wi-Fi", 10);
     dm_wifi_scan_report(&sc, &s, false);
     sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "Wi-Fi radio works: 3 network(s) found"), ST_PASS);
+    CHECK_EQ(tt_find(&s, "Wi-Fi radio works: 3 networks found"), ST_PASS);
     CHECK(tt_find(&s, "11.........") < 0);
     CHECK(tt_find(&s, "11...1.......") >= 0);
     sec_free(&s);

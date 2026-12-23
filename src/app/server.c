@@ -20,6 +20,7 @@
 
 #include "app.h"
 #include "seal.h"
+#include "lang.h"
 
 #ifndef DM_SERVER_URL
 #define DM_SERVER_URL "" // make SERVER=http://.../ SERVER_KEY=<64 hex digits>
@@ -135,9 +136,9 @@ bool app_server_where(char *out, size_t len)
     }
     const char *how = s.sealed ? "encrypted " : "";
     if (s.own)
-        snprintf(out, len, "%sto your own server (%s)", how, s.host);
+        phrase(out, len, "%sto your own server (%s)", how, s.host);
     else
-        snprintf(out, len, "%sto the DS Medic server", how);
+        phrase(out, len, "%sto the DS Medic server", how);
     return true;
 }
 
@@ -192,15 +193,15 @@ static void unsealed(int status, char *why, size_t wl)
     if (way)
         snprintf(why, wl, "%s", way);
     else if (status == 421)
-        snprintf(why, wl, "The server needs a newer DS Medic: get it on the GitHub page");
+        phrase(why, wl, "The server needs a newer DS Medic: get it on the GitHub page");
     else if (status == 429)
-        snprintf(why, wl, "The server got too many requests from your connection. Try again in a few minutes");
+        phrase(why, wl, "The server got too many requests from your connection. Try again in a few minutes");
     else if (status == 413)
-        snprintf(why, wl, "The server says this is too big");
+        phrase(why, wl, "The server says this is too big");
     else if (status >= 500)
-        snprintf(why, wl, "The server has a problem right now (error %d). Try again later", status);
+        phrase(why, wl, "The server has a problem right now (error %d). Try again later", status);
     else
-        snprintf(why, wl, "The server answered with error %d", status);
+        phrase(why, wl, "The server answered with error %d", status);
 }
 
 // The server's own words for what went wrong, else what the status means.
@@ -209,7 +210,7 @@ static void refused(const char *op, int status, const char *text, char *why, siz
     if (dm_diag_answer_error(text, why, wl))
         return;
     if (status == 404 && !strncmp(op, "get ", 4))
-        snprintf(why, wl, "The server has no %s yet", op + 4);
+        phrase(why, wl, "The server has no %s yet", op + 4);
     else
         unsealed(status, why, wl);
 }
@@ -254,10 +255,10 @@ static char *call(const char *op, const void *body, size_t n, size_t max, app_ag
                        : 0;
     }
     if (!a.buf || (s.sealed && !box))
-        snprintf(why, wl, "Not enough memory");
+        phrase(why, wl, "Not enough memory");
     else if ((s.sealed && !blen) || !app_server_url(name, &u) ||
              !dm_http_head(&u, type, blen, DM_USER_AGENT, head, sizeof(head)))
-        snprintf(why, wl, "The server's address or key cannot be used");
+        phrase(why, wl, "The server's address or key cannot be used");
     if (why[0])
     {
         free(a.buf);
@@ -272,7 +273,7 @@ static char *call(const char *op, const void *body, size_t n, size_t max, app_ag
     size_t tl = 0;
     a.buf[a.n] = 0;
     if (a.cancelled || (got < 0 && question && !work_tick(-1, NULL)))
-        snprintf(why, wl, "Cancelled");
+        phrase(why, wl, "Cancelled");
     else if (got < 0)
         ; // why says it
     else if (a.other || (a.too_big && (g_in.status < 200 || g_in.status > 299)))
@@ -281,7 +282,7 @@ static char *call(const char *op, const void *body, size_t n, size_t max, app_ag
         *again = question && g_in.status >= 500;
     }
     else if (a.too_big)
-        snprintf(why, wl, "The server's answer is too big for the DS");
+        phrase(why, wl, "The server's answer is too big for the DS");
     else if (!dm_http_in_finish(&g_in))
     {
         snprintf(why, wl, "%s", g_in.error);
@@ -301,7 +302,7 @@ static char *call(const char *op, const void *body, size_t n, size_t max, app_ag
         if (st < 0)
         {
             text = NULL;
-            snprintf(why, wl, "The answer did not come from the DS Medic server, so it was not used");
+            phrase(why, wl, "The answer did not come from the DS Medic server, so it was not used");
         }
         else
             *status = st;
@@ -333,7 +334,7 @@ char *app_server_ask(const char *op, const void *body, size_t n, size_t max, app
         return call(op, body, n, max, tries, len, status, &again, why, wl);
     *len = 0;
     *status = 0;
-    snprintf(why, wl, "Cancelled");
+    phrase(why, wl, "Cancelled");
     return NULL;
 }
 

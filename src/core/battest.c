@@ -1,6 +1,7 @@
 // DS Medic - the guided Battery Health Test: analysis and verdict.
 // SPDX-License-Identifier: MIT
 #include "battest.h"
+#include "lang.h"
 
 #include <stdio.h>
 
@@ -65,11 +66,11 @@ dm_bverdict dm_battery_verdict(const dm_battest *t, const dm_batt_health *h)
 static void bars_text(const dm_battest *t, int bars, char *out, size_t len)
 {
     if (bars < 0)
-        snprintf(out, len, "not read");
+        phrase(out, len, "not read");
     else if (t->ds_style)
         snprintf(out, len, "%s", bars >= 4 ? "HIGH" : "LOW");
     else
-        snprintf(out, len, "%d/4 bars", bars);
+        phrase(out, len, "%d/4 bars", bars);
 }
 
 // The score the runtime result already costs in dm_power_check.

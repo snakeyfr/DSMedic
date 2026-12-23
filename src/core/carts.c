@@ -1,10 +1,12 @@
 // DS Medic - ROM headers, DLDI info and setup checks.
 // SPDX-License-Identifier: MIT
 #include "carts.h"
+#include "lang.h"
 
 #include <stdio.h>
 
 #include "hash.h"
+#include "nandbackup.h"
 
 static void ascii_field(char *dst, const uint8_t *src, size_t n)
 {
@@ -32,7 +34,7 @@ const char *dm_unitcode_name(uint8_t u)
         case 0x03:
             return "DSi only";
         default:
-            return "unknown";
+            return N_("unknown");
     }
 }
 
@@ -166,23 +168,6 @@ static void check_file(const dm_vfs *fs, dm_section *s, const char *path, const 
         sec_pass(s, "%s present (%lu bytes)", what, (unsigned long)size);
 }
 
-static bool find_nand_backup(const dm_vfs *fs, char *name, size_t len)
-{
-    if (!fs->list)
-        return false;
-    char n[64];
-    uint32_t size;
-    bool dir;
-    for (int i = 0; i < 512 && fs->list(fs->ctx, "/", i, n, sizeof(n), &size, &dir); i++)
-    {
-        if (dir || size < 0xF000000u || size > 0xF600000u)
-            continue;
-        dm_strlcpy(name, n, len);
-        return true;
-    }
-    return false;
-}
-
 static bool check_twlm(const dm_vfs *fs, dm_section *s)
 {
     bool dir;
@@ -276,13 +261,20 @@ void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
         if (fs_exists(fs, "/hiya.dsi", NULL, &dir) && !dir)
             sec_info(s, "hiyaCFW found (SDNAND %s)",
                      fs_exists(fs, "/sys/HWINFO_S.dat", NULL, &dir) ? "present" : "missing");
-        char nb[64];
-        if (find_nand_backup(fs, nb, sizeof(nb)))
-            sec_pass(s, "NAND backup on SD: %s", nb);
+        dm_nb_file nb;
+        if (!dm_nand_backup_files(fs, &nb, 1))
+        {
+            sec_warn(s, 5, "No NAND backup found on the card");
+            sec_note(s, "Make one in DSi mode (Repair Mode > More repair tools) and keep a copy on your computer.");
+        }
         else
         {
-            sec_warn(s, 5, "No NAND backup found in the SD root");
-            sec_note(s, "Make one (e.g. with Unlaunch/GodMode9i) and keep a copy on your computer.");
+            // only the file's name: other tools name its folder after the console's NAND chip
+            const char *name = strrchr(nb.path, '/') + 1;
+            if (nb.size < DM_NB_FILE_MIN)
+                sec_warn(s, 5, "NAND backup not complete: %s", name);
+            else
+                sec_pass(s, "NAND backup on the card: %s", name);
         }
     }
 }

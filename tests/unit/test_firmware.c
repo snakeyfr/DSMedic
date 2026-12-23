@@ -198,6 +198,29 @@ static void test_fw_counter_wrap(void)
     free(fw);
 }
 
+// The language's quick look: as the whole firmware says, the extended settings included.
+static void test_fw_quick_language(void)
+{
+    fwspec sp = { 0x20, 0x40000, stamp_v6, "MAC\0", 5, 0xFF };
+    uint8_t *fw = make_fw(&sp), *u = fw + 0x3FF00; // copy B is newer
+    for (int l = 0; l < 6; l++)
+    {
+        dm_wr16le(u + 0x64, (uint16_t)((dm_rd16le(u + 0x64) & ~7u) | (unsigned)l));
+        dm_wr16le(u + 0x72, dm_crc16(0xFFFF, u, 0x70));
+        CHECK_EQ(dm_fw_quick_language(fw + 0x3FE00), l);
+    }
+    u[0x74] = 1; // extended settings: Korean, which the flags do not have
+    u[0x75] = 7;
+    CHECK_EQ(dm_fw_quick_language(fw + 0x3FE00), 7);
+    u[0x75] = 8;
+    CHECK_EQ(dm_fw_quick_language(fw + 0x3FE00), -1);
+    u[0x10] ^= 0x55; // copy B corrupt: copy A, English
+    CHECK_EQ(dm_fw_quick_language(fw + 0x3FE00), 1);
+    fw[0x3FE00 + 0x10] ^= 0x55;
+    CHECK_EQ(dm_fw_quick_language(fw + 0x3FE00), -1);
+    free(fw);
+}
+
 // The colour theme's quick look: header offset, then the copy in use.
 static void test_fw_quick_color(void)
 {
@@ -398,9 +421,29 @@ static void test_console_identify(void)
     dm_console_identify(&hw, &fw, &c);
     CHECK_STR(c.emulator, "melonDS");
     fw.generated_by_emulator = false;
-    strcpy(hw.nocash_id, "no$gba v3.05");
+    strcpy(hw.emulator_id, "no$gba v3.05");
     dm_console_identify(&hw, &fw, &c);
     CHECK_STR(c.emulator, "no$gba");
+    static const struct
+    {
+        char raw[17];
+        const char *id, *name;
+    } k_ids[] = {
+        { "melonDS 1.0\0\0\0\0\0", "melonDS 1.0", "melonDS" }, // with a real console's firmware, too
+        { "no$gba v2.7     ", "no$gba v2.7     ", "no$gba" },
+        { "", "", "" },                                             // a console
+        { "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF", "", "" },
+        { "abc", "", "" },
+        { "abcd\0\0x", "", "" },
+        { "1234567", "", "" },
+    };
+    for (size_t i = 0; i < DM_ARRAY_LEN(k_ids); i++)
+    {
+        dm_emulator_id((const uint8_t *)k_ids[i].raw, hw.emulator_id);
+        CHECK_STR(hw.emulator_id, k_ids[i].id);
+        dm_console_identify(&hw, &fw, &c);
+        CHECK_STR(c.emulator, k_ids[i].name);
+    }
 
     // describe functions don't crash and mask the console ID
     hw_base(&hw, true, 0xC340, 0, 0);
@@ -423,6 +466,27 @@ static void test_console_identify(void)
     sec_finish(&s);
     CHECK(tt_find(&s, "present (hidden for privacy)") >= 0);
     CHECK(tt_find(&s, "2026-12-20 Sun 14:30:00") >= 0);
+    sec_free(&s);
+
+    // the power chip of a DSi: only the backlight switches are in use there
+    static const uint8_t k_pm_dsi[6] = { 0x0D, 0x00, 0xFF, 0xFF, 0x41, 0x00 }, k_pm_lite[6] = { 0x0D, 0x01, 0x01, 0x03, 0x4A, 0x4A };
+    dm_console pc = { .dsi_family = true, .backlight_levels = 5 };
+    hw.a7.pm_ok = 1;
+    memcpy(hw.a7.pm, k_pm_dsi, 6);
+    sec_init(&s, "pm", "Power", 0);
+    dm_pm_describe(&hw, &pc, &s);
+    CHECK(tt_find(&s, "0D: top BL on, bottom BL on") >= 0);
+    CHECK(tt_find(&s, "00 FF FF 41 00 (not used on a DSi)") >= 0);
+    CHECK(tt_find(&s, "ext power") < 0 && tt_find(&s, "gain") < 0 && tt_find(&s, "amp") < 0);
+    sec_free(&s);
+    pc = (dm_console){ .backlight_levels = 4 };
+    memcpy(hw.a7.pm, k_pm_lite, 6);
+    sec_init(&s, "pm", "Power", 0);
+    dm_pm_describe(&hw, &pc, &s);
+    CHECK(tt_find(&s, "0D: amp on, top BL on, bottom BL on") >= 0);
+    CHECK(tt_find(&s, "01: battery LOW") >= 0);
+    CHECK(tt_find(&s, "03: mic gain 160x") >= 0);
+    CHECK(tt_find(&s, "4A: backlight 2/3, ext power yes") >= 0);
     sec_free(&s);
     // the clock page in 12-hour mode: 2 hours + the PM flag is 14:00
     hw.a7.rtc_stat1 = 0;
@@ -545,7 +609,8 @@ static void test_sd_cid_decode(void)
 }
 
 const tt_case firmware_tests[] = {
-    TT_CASE(test_fw_dslite),        TT_CASE(test_fw_counter_wrap), TT_CASE(test_fw_quick_color), TT_CASE(test_fw_dsi_and_emulator),
+    TT_CASE(test_fw_dslite),        TT_CASE(test_fw_counter_wrap), TT_CASE(test_fw_quick_color), TT_CASE(test_fw_quick_language),
+    TT_CASE(test_fw_dsi_and_emulator),
     TT_CASE(test_calibration_quality), TT_CASE(test_console_identify), TT_CASE(test_cid_decode),
     TT_CASE(test_sd_cid_decode),     { NULL, NULL },
 };

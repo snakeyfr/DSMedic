@@ -12,7 +12,7 @@ static void test_feature_names(void)
     dm_features_text(1u << DM_FEAT_HISTORY, t, sizeof(t));
     CHECK_STR(t, "history");
     dm_features_text(0xFF, t, sizeof(t)); // bits without a feature change nothing
-    CHECK_STR(t, "updates history files theme");
+    CHECK_STR(t, "updates history files theme gamecard");
     CHECK_EQ(dm_features_read(t), (1u << DM_FEAT_COUNT) - 1);
     CHECK_EQ(dm_features_read(""), 0);
     CHECK_EQ(dm_features_read("theme"), 1u << DM_FEAT_THEME);

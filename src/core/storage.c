@@ -1,6 +1,7 @@
 // DS Medic - storage analysis, benchmark and surface scan.
 // SPDX-License-Identifier: MIT
 #include "storage.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,7 +83,7 @@ void dm_storage_describe(const dm_storage *st, dm_section *s)
         sec_kv(s, ST_NONE, "Layout", "no partition table");
     else
     {
-        sec_kv(s, ST_NONE, "Layout", "MBR, %d partition(s)%s", st->mbr.nparts, st->gpt ? " (GPT)" : "");
+        sec_kv(s, ST_NONE, "Layout", "MBR, %d {1?partition|partitions}%s", st->mbr.nparts, st->gpt ? " (GPT)" : "");
         for (int i = 0; i < 4; i++)
         {
             const dm_mbr_part *p = &st->mbr.p[i];
@@ -90,7 +91,7 @@ void dm_storage_describe(const dm_storage *st, dm_section *s)
                 continue;
             dm_fmt_size(a, sizeof(a), (uint64_t)p->sectors * 512);
             char key[16];
-            snprintf(key, sizeof(key), "Partition %d", i + 1);
+            phrase(key, sizeof(key), "Partition %d", i + 1);
             sec_kv(s, ST_NONE, key, "%02X %s @%lu, %s%s", p->type, dm_part_type_name(p->type), (unsigned long)p->lba, a,
                    p->status == 0x80 ? " boot" : "");
         }
@@ -242,11 +243,11 @@ void dm_storage_report(const dm_storage *st, dm_section *s, dm_target target)
             sec_pass(s, "Backup boot sector matches");
     }
     if (st->fatdiff > 0)
-        sec_warn(s, 10, "FAT copies differ in %ld sector(s)", (long)st->fatdiff);
+        sec_warn(s, 10, "FAT copies differ in %ld {1?sector|sectors}", (long)st->fatdiff);
     else if (st->fatdiff == 0)
         sec_pass(s, "FAT copies are identical");
     if (v->io_errors)
-        sec_fail(s, 20, "%lu read error(s) while scanning", (unsigned long)v->io_errors);
+        sec_fail(s, 20, "%lu read {1?error|errors} while scanning", (unsigned long)v->io_errors);
 
     if (st->usage_ok)
     {
@@ -266,7 +267,7 @@ void dm_storage_report(const dm_storage *st, dm_section *s, dm_target target)
             sec_pass(s, "%s free of %s (%d%%)", a, b, pct);
         sec_bar(s, ST_NONE, 100 - pct, "Space used");
         if (st->usage.bad_clusters)
-            sec_warn(s, 10, "%lu cluster(s) marked bad", (unsigned long)st->usage.bad_clusters);
+            sec_warn(s, 10, "%lu {1?cluster|clusters} marked bad", (unsigned long)st->usage.bad_clusters);
     }
     if (st->chk_ran)
     {
@@ -547,12 +548,12 @@ void dm_surface_report(const dm_scan_result *r, dm_section *s, const char *what,
         sec_skip(s, "Scan cancelled before the end");
     if (r->errors)
     {
-        sec_fail(s, critical ? 50 : 35, "%lu unreadable sector(s), first at %lu", (unsigned long)r->errors,
+        sec_fail(s, critical ? 50 : 35, "%lu unreadable {1?sector|sectors}, first at %lu", (unsigned long)r->errors,
                  (unsigned long)r->first_error);
         sec_note(s, "Unreadable sectors mean failing flash memory.");
     }
     else if (!r->cancelled)
         sec_pass(s, "Every sector could be read");
     if (r->slow_chunks)
-        sec_warn(s, 5, "%lu unusually slow area(s) (worn flash?)", (unsigned long)r->slow_chunks);
+        sec_warn(s, 5, "%lu unusually slow {1?area|areas} (worn flash?)", (unsigned long)r->slow_chunks);
 }

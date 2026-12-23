@@ -1,6 +1,7 @@
 // DS Medic - read-only MBR/FAT reader and consistency checker.
 // SPDX-License-Identifier: MIT
 #include "dm_fat.h"
+#include "lang.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -32,14 +33,14 @@ const char *dm_part_type_name(uint8_t t)
     switch (t)
     {
         case 0x00:
-            return "empty";
+            return N_("empty");
         case 0x01:
             return "FAT12";
         case 0x04:
             return "FAT16 <32MB";
         case 0x05:
         case 0x0F:
-            return "extended";
+            return N_("extended");
         case 0x06:
             return "FAT16";
         case 0x07:
@@ -55,7 +56,7 @@ const char *dm_part_type_name(uint8_t t)
         case 0xEE:
             return "GPT protective";
         default:
-            return "other";
+            return N_("other");
     }
 }
 
@@ -817,7 +818,7 @@ static inline bool bm_test_set(uint8_t *bm, uint32_t c)
 static void problem(dm_chk_result *r, const char *dir, const char *name, const char *what)
 {
     if (r->first_problem[0] == '\0')
-        snprintf(r->first_problem, sizeof(r->first_problem), "%s/%s: %s", dir, name, what);
+        phrase(r->first_problem, sizeof(r->first_problem), "%s/%s: %s", dir, name, what);
 }
 
 static bool bad_name_char(uint8_t c)
@@ -1151,48 +1152,47 @@ void dm_chk_report(const dm_chk_result *r, dm_section *s, bool critical)
     if (r->dir_errors)
     {
         any = true;
-        sec_fail(s, 15 * k, "%lu folder(s) unreadable", (unsigned long)r->dir_errors);
+        sec_fail(s, 15 * k, "%lu {1?folder|folders} unreadable", (unsigned long)r->dir_errors);
     }
     if (r->cross_links)
     {
         any = true;
-        sec_fail(s, 15 * k, "%lu cross-linked chain(s)", (unsigned long)r->cross_links);
+        sec_fail(s, 15 * k, "%lu cross-linked {1?chain|chains}", (unsigned long)r->cross_links);
     }
     if (r->loops)
     {
         any = true;
-        sec_fail(s, 15 * k, "%lu looping chain(s)", (unsigned long)r->loops);
+        sec_fail(s, 15 * k, "%lu looping {1?chain|chains}", (unsigned long)r->loops);
     }
     if (r->bad_chains)
     {
         any = true;
-        sec_fail(s, 12 * k, "%lu broken cluster chain(s)", (unsigned long)r->bad_chains);
+        sec_fail(s, 12 * k, "%lu broken cluster {1?chain|chains}", (unsigned long)r->bad_chains);
     }
     if (r->size_mismatch)
     {
         any = true;
-        sec_fail(s, 10 * k, "%lu file(s) shorter than their size", (unsigned long)r->size_mismatch);
+        sec_fail(s, 10 * k, "%lu {1?file is shorter than its|files are shorter than their} size", (unsigned long)r->size_mismatch);
     }
     if (r->bad_entries)
     {
         any = true;
-        sec_warn(s, 5 * k, "%lu invalid directory entr%s", (unsigned long)r->bad_entries,
-                 r->bad_entries == 1 ? "y" : "ies");
+        sec_warn(s, 5 * k, "%lu invalid directory {1?entry|entries}", (unsigned long)r->bad_entries);
     }
     if (r->lost_clusters)
     {
         any = true;
-        sec_warn(s, 3 * k, "%lu lost cluster(s) in %lu chain(s)", (unsigned long)r->lost_clusters,
+        sec_warn(s, 3 * k, "%lu lost {1?cluster|clusters} in %lu {2?chain|chains}", (unsigned long)r->lost_clusters,
                  (unsigned long)r->lost_chains);
         sec_note(s, "Usually left behind by a crash or power loss.");
     }
     if (r->bad_clusters)
     {
         any = true;
-        sec_warn(s, 5 * k, "%lu cluster(s) marked bad", (unsigned long)r->bad_clusters);
+        sec_warn(s, 5 * k, "%lu {1?cluster|clusters} marked bad", (unsigned long)r->bad_clusters);
     }
     if (r->size_overalloc)
-        sec_info(s, "%lu file(s) have extra clusters allocated", (unsigned long)r->size_overalloc);
+        sec_info(s, "%lu {1?file has|files have} extra clusters allocated", (unsigned long)r->size_overalloc);
     if (r->truncated)
         sec_info(s, "Scan limit reached; part of the volume skipped");
     if (!r->lost_checked)

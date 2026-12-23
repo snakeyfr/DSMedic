@@ -2,6 +2,7 @@
 // cameras.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,16 +96,16 @@ static void buttons_draw(const dm_btn_test *t, int hold)
     ui_text_center(SCR_TOP, &font_small, 128, 106, t->lid_closed ? C_BLACK : C_DIM,
                    t->lid_closed ? "closed" : (t->lid_closes ? "works " G_CHECK : "open"));
     char b[40];
-    snprintf(b, sizeof(b), "Tested %d/%d", dm_btn_tested(t), DM_BTN_COUNT);
+    phrase(b, sizeof(b), "Tested %d/%d", dm_btn_tested(t), DM_BTN_COUNT);
     ui_text_center(SCR_TOP, &font_small, 128, 132, C_TEXT, b);
     int bounces = 0;
     for (int i = 0; i < DM_BTN_COUNT; i++)
         bounces += t->b[i].chatter;
-    snprintf(b, sizeof(b), "Bounces: %d", bounces);
+    phrase(b, sizeof(b), "Bounces: %d", bounces);
     ui_text_center(SCR_TOP, &font_small, 128, 145, bounces ? C_WARN : C_DIM, b);
 
     ui_clear(SCR_BOT, C_BG);
-    snprintf(b, sizeof(b), "%d/%d tested", dm_btn_tested(t), DM_BTN_COUNT);
+    phrase(b, sizeof(b), "%d/%d tested", dm_btn_tested(t), DM_BTN_COUNT);
     bot_title("Buttons & Hinge", b);
     ui_text(SCR_BOT, &font_small, 6, 22, C_TEXT, "Press and release every button.");
     ui_text(SCR_BOT, &font_small, 6, 33, C_TEXT, "Close the lid for a moment, then open it.");
@@ -118,7 +119,7 @@ static void buttons_draw(const dm_btn_test *t, int hold)
         ui_text(SCR_BOT, &font_small, x + 9, y, s->down ? C_ACC : C_TEXT, dm_btn_name(i));
         char v[24];
         if (s->chatter)
-            snprintf(v, sizeof(v), "%u (%u bounce)", s->presses, s->chatter);
+            phrase(v, sizeof(v), "%u (%u bounce)", s->presses, s->chatter);
         else
             snprintf(v, sizeof(v), "%u", s->presses);
         ui_text_right(SCR_BOT, &font_small, x + 118, y, c, v);
@@ -197,13 +198,13 @@ static void buttons_run(void)
     if (nmiss > 0 && nmiss < DM_BTN_COUNT)
     {
         char q[220];
-        snprintf(q, sizeof(q), "These buttons never registered:\n%s\n\nDid you press them during the test?", missing);
+        phrase(q, sizeof(q), "These buttons never registered:\n%s\n\nDid you press them during the test?", missing);
         pressed_missing = ask_yes_no("Buttons not detected", q, "Yes, I did", "No, skip them");
     }
     bool lid_tested = t.lid_closes > 0;
     if (!lid_tested && !t.lid_closed && nmiss < DM_BTN_COUNT)
         lid_tested = ask_yes_no("Lid switch", "Closing the lid was not detected.\n\nDid you close the lid during the test?",
-                                "Yes, I closed it", "No, skip it");
+                                "Yes, closed it", "No, skip it");
 
     dm_section *s = sec_begin(SEC_INPUT);
     if (nmiss == DM_BTN_COUNT && t.lid_closes == 0)
@@ -348,7 +349,7 @@ static bool show_patterns(void)
                 int nl = ui_wrap(k_patterns[i].look, 38, look, 2);
                 int y = 161 - nl * 11;
                 ui_round_rect(SCR_BOT, 8, y, 240, 184 - y, C_PANEL);
-                snprintf(b, sizeof(b), "%d/%d  %s", i + 1, NPAT, k_patterns[i].name);
+                phrase(b, sizeof(b), "%d/%d  %s", i + 1, NPAT, k_patterns[i].name);
                 ui_text(SCR_BOT, &font_bold, 14, y + 2, C_ACC_L, b);
                 for (int k = 0; k < nl; k++)
                     ui_text(SCR_BOT, &font_small, 14, y + 18 + k * 11, C_TEXT, look[k]);
@@ -423,10 +424,10 @@ static bool backlight_test(bool *responded, int *levels_tested)
         what = "backlight off, then on";
     }
     char msg[200];
-    snprintf(msg, sizeof(msg),
-             "The screens will step through %s, about one second each.\n\nWatch whether the brightness changes "
-             "every time.",
-             what);
+    phrase(msg, sizeof(msg),
+           "The screens will step through %s, about one second each.\n\nWatch whether the brightness changes "
+           "every time.",
+           what);
     if (!ask_yes_no("Backlight test", msg, "Start", "Skip"))
         return false;
     for (int i = 0; i < nl; i++)
@@ -568,7 +569,7 @@ static bool play_tone(int f0, int f1, int vol, int pan, int frames, const char *
             ui_rect(SCR_BOT, 0, 40, SCR_W, 100, C_BG);
             speaker_icon(cx, 60, (f / 8) % 2 == 0);
             char b[24];
-            snprintf(b, sizeof(b), "%d Hz", freq);
+            phrase(b, sizeof(b), "%d Hz", freq);
             ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 110, C_TEXT, b);
         }
         plat_frame();
@@ -613,7 +614,7 @@ static bool mic_phase(int frames, const char *title, const char *l1, const char 
             ui_text(SCR_BOT, &font_small, 20, 74, C_DIM, "Peak");
             meter(86, pk, 32767, pk > 30000 ? C_WARN : C_ACC_L);
             char b[48];
-            snprintf(b, sizeof(b), "%d s left", (frames - f + 59) / 60);
+            phrase(b, sizeof(b), "%d s left", (frames - f + 59) / 60);
             ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 120, C_TEXT, b);
         }
         if (plat_in()->down & K_B)
@@ -786,8 +787,8 @@ static bool camera_preview(int which, dm_cam_result *r)
             uint32_t ms = (uint32_t)((last - first) / 1000);
             uint32_t fps10 = frames > 1 && ms ? (uint32_t)(frames - 1) * 10000u / ms : 0;
             char b[48];
-            snprintf(b, sizeof(b), "%d frames, %lu.%lu fps", frames, (unsigned long)(fps10 / 10),
-                     (unsigned long)(fps10 % 10));
+            phrase(b, sizeof(b), "%d {1?picture|pictures}, %lu.%lu fps", frames, (unsigned long)(fps10 / 10),
+                   (unsigned long)(fps10 % 10));
             ui_text(SCR_BOT, &font_small, 8, 64, C_DIM, b);
         }
     }
@@ -799,7 +800,7 @@ static bool camera_preview(int which, dm_cam_result *r)
     if (frames > 0)
     {
         char q[96];
-        snprintf(q, sizeof(q), "Did the %s show a clear, live picture with normal colours?", which ? "outer camera" : "inner camera");
+        phrase(q, sizeof(q), "Did the %s show a clear, live picture with normal colours?", which ? "outer camera" : "inner camera");
         r->user_ok = ask_yes_no(name, q, "Yes", "No") ? 1 : 0;
     }
     return true;

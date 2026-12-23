@@ -67,6 +67,14 @@ file = cutoff.nds
 install = /cutoff.nds
 about = The connection drops halfway (the simulator stops sending).
 
+[tool]
+id = dsitool
+name = DSi tool
+file = dsitool.nds
+install = /dsitool.nds
+console = dsi
+about = Runs on a DSi or DSi XL only.
+
 ; left out by make_tools_list.py: no such file on the server
 [tool]
 id = not-there

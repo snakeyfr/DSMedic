@@ -13,8 +13,9 @@ static const struct
 } k_features[DM_FEAT_COUNT] = {
     [DM_FEAT_UPDATES] = { "updates", "Test versions", "in Check for Updates" },
     [DM_FEAT_HISTORY] = { "history", "Health History", "in Reports" },
-    [DM_FEAT_FILES] = { "files", "File Check", "in All Tests" },
+    [DM_FEAT_FILES] = { "files", "File Check", "in All Tests > Card" },
     [DM_FEAT_THEME] = { "theme", "Tester colours", "in Settings > Colours" },
+    [DM_FEAT_GAMECARD] = { "gamecard", "Game Card Test", "in All Tests > System" },
 };
 
 const char *dm_feature_id(dm_feature f)

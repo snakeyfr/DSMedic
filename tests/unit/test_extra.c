@@ -215,7 +215,7 @@ static void test_stability(void)
     s = fresh();
     dm_stability_report(&r, s);
     sec_finish(s);
-    CHECK_EQ(tt_find(s, "3 error(s) under load (first in round 17)"), ST_FAIL);
+    CHECK_EQ(tt_find(s, "3 errors under load (first in round 17)"), ST_FAIL);
 
     r.errors = 0;
     r.cancelled = true;
@@ -286,7 +286,7 @@ static void test_junk(void)
     s = fresh();
     dm_junk_report(&j, 32768, s);
     sec_finish(s);
-    CHECK_EQ(tt_find(s, "macOS junk files: 3 file(s), 1 folder(s)"), ST_WARN);
+    CHECK_EQ(tt_find(s, "macOS junk files: 3 files, 1 folder"), ST_WARN);
     CHECK(tt_find(s, "96.0 KB in all") >= 0);
     CHECK(tt_find(s, "first 4000 files") >= 0);
     CHECK(s->score >= 95); // a small problem
@@ -295,7 +295,7 @@ static void test_junk(void)
     s = fresh();
     dm_junk_report(&j, 32768, s);
     sec_finish(s);
-    CHECK_EQ(tt_find(s, "macOS junk files: 3 file(s)"), ST_WARN);
+    CHECK_EQ(tt_find(s, "macOS junk files: 3 files"), ST_WARN);
     sec_free(&g_s);
 }
 

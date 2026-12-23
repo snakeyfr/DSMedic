@@ -3,6 +3,7 @@
 // "Check online for fixes".
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,10 +90,10 @@ void fixes_describe(char *out, size_t len)
     char built[16];
     list_date(dm_fixes_builtin, built, sizeof(built));
     if (g_online_n)
-        snprintf(out, len, "In use: the downloaded list (%d tip%s%s%s) and the built-in list (%s).", g_online_n,
-                 g_online_n == 1 ? "" : "s", g_online_date[0] ? ", updated " : "", g_online_date, built);
+        phrase(out, len, "In use: the downloaded list (%d {1?tip|tips}%s%s) and the built-in list (%s).", g_online_n,
+               g_online_date[0] ? ", updated " : "", g_online_date, built);
     else
-        snprintf(out, len, "In use: the built-in list (%d tips, updated %s).", g_fx.n, built);
+        phrase(out, len, "In use: the built-in list (%d tips, updated %s).", g_fx.n, built);
 }
 
 static bool save_list(const char *body, size_t n)
@@ -133,8 +134,8 @@ bool fixes_online(void)
     app_server_info s;
     if (!app_server(&s, why, sizeof(why)))
     {
-        snprintf(t, sizeof(t), "%s\n\nThere is nothing to check online. The tips use the fixes list built into the app.",
-                 why);
+        phrase(t, sizeof(t), "%s\n\nThere is nothing to check online. The tips use the fixes list built into the app.",
+               why);
         top_fixes();
         msg_box("Online fixes", t);
         return false;
@@ -180,7 +181,7 @@ bool fixes_online(void)
             msg_box("Cancelled", "Nothing was downloaded. The tips use the list they had.");
             return false;
         }
-        snprintf(t, sizeof(t), "%s.\n\nThe tips use the list they had.", why);
+        phrase(t, sizeof(t), "%s.\n\nThe tips use the list they had.", why);
         app_error("Online fixes: %s", why);
         msg_box("Not updated", t);
         return false;
@@ -197,11 +198,10 @@ bool fixes_online(void)
     free(body);
     char date[40] = "";
     if (g_online_date[0])
-        snprintf(date, sizeof(date), " (list updated %s)", g_online_date);
-    snprintf(t, sizeof(t), "Downloaded %d tip%s%s. Repair Mode's tips now use them.\n\n%s", g_online_n,
-             g_online_n == 1 ? "" : "s", date,
-             saved ? "A copy is kept in DSMedic/fixes.txt for next time."
-                   : "The list could not be saved on the card, so it is only used until DS Medic closes.");
+        phrase(date, sizeof(date), " (list updated %s)", g_online_date);
+    phrase(t, sizeof(t), "Downloaded %d {1?tip|tips}%s. Repair Mode's tips now use them.\n\n%s", g_online_n, date,
+           saved ? "A copy is kept in DSMedic/fixes.txt for next time."
+                 : "The list could not be saved on the card, so it is only used until DS Medic closes.");
     top_fixes();
     msg_box("Fixes list updated", t);
     return true;

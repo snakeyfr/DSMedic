@@ -21,6 +21,7 @@ typedef enum
     DM_FEAT_HISTORY,     // Health History
     DM_FEAT_FILES,       // File Check
     DM_FEAT_THEME,       // two more colour themes
+    DM_FEAT_GAMECARD,    // Game Card Test
     DM_FEAT_COUNT
 } dm_feature;
 

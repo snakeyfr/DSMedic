@@ -2,6 +2,7 @@
 // and the Battery & Power menu.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,14 +78,17 @@ static void runtime_draw(uint32_t secs, const dm_battery *b, const uint8_t *char
         ui_line(SCR_TOP, x0, 168 - chart[i - 1] * 4, x1, 168 - chart[i] * 4, C_ACC);
     }
     char e[64];
-    snprintf(e, sizeof(e), "A new battery lasts about %lu h %02lu min here", (unsigned long)(nominal / 60),
-             (unsigned long)(nominal % 60));
+    phrase(e, sizeof(e), "A new battery lasts about %lu h %02lu min here", (unsigned long)(nominal / 60),
+           (unsigned long)(nominal % 60));
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 178, C_DIM, e);
 
     ui_clear(SCR_BOT, C_BG);
     bot_title("Battery Runtime Test", "running");
     draw_battery_icon(SCR_BOT, 16, 26, b);
-    ui_textf(SCR_BOT, &font_small, 80, 26, C_TEXT, "Level code %X (%d%% approx.)", b->level, b->percent_approx);
+    if (b->bars < 0)
+        ui_text(SCR_BOT, &font_small, 80, 26, C_TEXT, "Level: not known");
+    else
+        ui_textf(SCR_BOT, &font_small, 80, 26, C_TEXT, "Level code %X (%d%% approx.)", b->level, b->percent_approx);
     ui_textf(SCR_BOT, &font_small, 80, 37, b->charging ? C_WARN : C_DIM, "%s",
              b->charging ? "Charger connected!" : "Charger not connected");
     ui_textf(SCR_BOT, &font_small, 16, 56, C_TEXT, "Samples saved: %d (next in %lu s)", samples, (unsigned long)next_in);
@@ -126,11 +130,11 @@ void battery_runtime_test(void)
         bl = A.hw.dsi_mode ? 3 : 5;
     uint32_t nominal = dm_nominal_runtime_min(A.con.short_name, bl, A.hw.dsi_mode);
     char msg[420];
-    snprintf(msg, sizeof(msg),
-             "Measures how long a full battery lasts and compares it with a new one (about %lu h %02lu min at "
-             "this brightness).\n\n1. Charge fully, then unplug.\n2. Start, keep the lid open.\n3. When the "
-             "console turns off, start DS Medic again: the health estimate appears in Battery & Power.",
-             (unsigned long)(nominal / 60), (unsigned long)(nominal % 60));
+    phrase(msg, sizeof(msg),
+           "Measures how long a full battery lasts and compares it with a new one (about %lu h %02lu min at "
+           "this brightness).\n\n1. Charge fully, then unplug.\n2. Start, keep the lid open.\n3. When the "
+           "console turns off, start DS Medic again: the health estimate appears in Battery & Power.",
+           (unsigned long)(nominal / 60), (unsigned long)(nominal % 60));
     if (!ask_yes_no("Battery Runtime Test", msg, "Continue", "Cancel"))
         return;
     dm_battery_decode(plat_battery_raw(), A.hw.dsi_mode, &b);
@@ -228,9 +232,9 @@ void battery_runtime_test(void)
     if (A.bh.have_result)
     {
         char r[200];
-        snprintf(r, sizeof(r), "Runtime %lu h %02lu min (%s).\nEstimated battery health: %d%%.",
-                 (unsigned long)(A.bh.runtime_min / 60), (unsigned long)(A.bh.runtime_min % 60), A.bh.basis,
-                 A.bh.health_pct);
+        phrase(r, sizeof(r), "Runtime %lu h %02lu min (%s).\nEstimated battery health: %d%%.",
+               (unsigned long)(A.bh.runtime_min / 60), (unsigned long)(A.bh.runtime_min % 60), A.bh.basis,
+               A.bh.health_pct);
         msg_box("Battery Runtime Test", r);
     }
     else
@@ -242,11 +246,20 @@ void battery_runtime_test(void)
 // ---------------------------------------------------------------------------
 // power LED
 
+// A DS or DS Lite can blink its power LED, and a DSi can choose the colour,
+// but only in DSi mode. A 3DS can do neither.
+static bool led_can(void)
+{
+    return !A.con.dsi_family || (A.hw.dsi_mode && A.con.model == DM_MODEL_DSI);
+}
+
 static void led_test(void)
 {
+    const bool dsi = A.con.dsi_family;
     if (!ask_yes_no("Power LED test",
-                    "The power LED will blink fast, then slowly, then light steadily again. Watch the LED.", "Start",
-                    "Cancel"))
+                    dsi ? "The power LED will turn red, then blue, and then go back to normal. Watch the LED."
+                        : "The power LED will blink fast, then slowly, then light steadily again. Watch the LED.",
+                    "Start", "Cancel"))
         return;
     top_header();
     top_identity(58);
@@ -255,7 +268,9 @@ static void led_test(void)
     {
         int mode;
         const char *what;
-    } steps[3] = { { 2, "Blinking fast..." }, { 1, "Blinking slowly..." }, { 0, "Steady on" } };
+    } steps[3] = { { dsi ? 1 : 2, dsi ? "Red..." : "Blinking fast..." },
+                   { dsi ? 2 : 1, dsi ? "Blue..." : "Blinking slowly..." },
+                   { 0, dsi ? "Back to normal" : "Steady on" } };
     for (int i = 0; i < 3; i++)
     {
         ui_clear(SCR_BOT, C_BG);
@@ -266,8 +281,12 @@ static void led_test(void)
         for (int f = 0; f < 180; f++)
             plat_frame();
     }
-    plat_led(0);
-    A.led_result = ask_yes_no("Power LED test", "Did the LED blink fast, then slowly, then stay on?", "Yes", "No") ? 1 : 2;
+    A.led_result = ask_yes_no("Power LED test",
+                              dsi ? "Did the LED turn red, then blue, and then go back to normal?"
+                                  : "Did the LED blink fast, then slowly, then stay on?",
+                              "Yes", "No")
+                       ? 1
+                       : 2;
 }
 
 // ---------------------------------------------------------------------------
@@ -286,24 +305,27 @@ void power_menu(void)
     {
         char res[96];
         if (A.bh.have_result)
-            snprintf(res, sizeof(res), "Last result: %lu h %02lu min, health about %d%%.",
-                     (unsigned long)(A.bh.runtime_min / 60), (unsigned long)(A.bh.runtime_min % 60), A.bh.health_pct);
+            phrase(res, sizeof(res), "Last result: %lu h %02lu min, health about %d%%.",
+                   (unsigned long)(A.bh.runtime_min / 60), (unsigned long)(A.bh.runtime_min % 60), A.bh.health_pct);
         else
-            snprintf(res, sizeof(res), "No completed runtime test yet.");
+            phrase(res, sizeof(res), "No completed runtime test yet.");
         char desc[200];
-        snprintf(desc, sizeof(desc),
-                 "Runs the battery from full until the console turns off (several hours) and compares the "
-                 "runtime with a new battery. %s",
-                 res);
+        phrase(desc, sizeof(desc),
+               "Runs the battery from full until the console turns off (several hours) and compares the "
+               "runtime with a new battery. %s",
+               res);
         menu_item items[] = {
             { "Check battery & power", "Battery level, charger, power management chip and temperature.", SEC_POWER,
               false, NULL },
             { "Battery runtime test", desc, -1, false, NULL },
-            { "Power LED test", "Blinks the power LED so you can check it works.", -1, false, NULL },
-            { "Battery Health Test", "The guided battery check with a verdict (also on the start screen).", -1, false,
+            { "Battery Health Test", "The guided check with a verdict, as on the start screen.", -1, false,
               NULL },
+            { "Power LED test",
+              A.con.dsi_family ? "Shows the power LED's colours so you can check that it works."
+                               : "Blinks the power LED so you can check that it works.",
+              -1, false, NULL },
         };
-        int c = menu_pick("Battery & Power", items, (int)DM_ARRAY_LEN(items), &sel, NULL);
+        int c = menu_pick("Battery & Power", items, (int)DM_ARRAY_LEN(items) - !led_can(), &sel, NULL);
         if (c < 0)
             return;
         if (c == 0)
@@ -318,13 +340,13 @@ void power_menu(void)
             view_section(&A.sec[SEC_POWER], rerun_power);
         }
         else if (c == 2)
+            battery_health_test();
+        else
         {
             led_test();
             run_power();
             view_section(&A.sec[SEC_POWER], rerun_power);
         }
-        else
-            battery_health_test();
     }
 }
 
@@ -367,14 +389,14 @@ static void bh_draw(const char *step, const char *what, const char *hint, int ba
     big_battery(SCR_BOT, SCR_W / 2, 40, bars < 0 ? 0 : bars, bars_color(bars));
     char b[40];
     if (bars < 0)
-        snprintf(b, sizeof(b), "Charge: not readable");
+        phrase(b, sizeof(b), "On the charger: level not known");
     else if (A.hw.dsi_mode)
-        snprintf(b, sizeof(b), "Charge: %d/4 bars", bars);
+        phrase(b, sizeof(b), "Charge: %d/4 bars", bars);
     else
-        snprintf(b, sizeof(b), "Charge: %s", bars >= 4 ? "HIGH" : "LOW");
+        phrase(b, sizeof(b), "Charge: %s", bars >= 4 ? "HIGH" : "LOW");
     ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 100, C_TEXT, b);
     ui_bar(SCR_BOT, 20, 122, 216, 12, pct, C_ACC, C_PANEL2);
-    snprintf(b, sizeof(b), "%lu s left", (unsigned long)left_s);
+    phrase(b, sizeof(b), "%lu s left", (unsigned long)left_s);
     ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 140, C_DIM, b);
     bot_footer("B: stop");
 }
@@ -473,35 +495,32 @@ static void bh_verdict_screen(const dm_battest *t)
     if (A.bh.have_result)
     {
         char b[48];
-        snprintf(b, sizeof(b), "Capacity about %d%% of new", A.bh.health_pct);
+        phrase(b, sizeof(b), "Capacity about %d%% of new", A.bh.health_pct);
         ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 154, C_TEXT, b);
     }
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 170, C_DIMMER,
                    A.bh.have_result ? "From the load and runtime tests" : "From the load test");
 
-    char txt[480];
-    size_t n = 0;
+    char txt[480] = "";
     int sag = dm_battest_sag(t);
     if (t->on_charger)
-        n += (size_t)snprintf(txt + n, sizeof(txt) - n, "The charger stayed in, so the load test could not judge "
-                                                         "the battery.\n\n");
+        phrase_add(txt, sizeof(txt), "The charger stayed in, so the load test could not judge the battery.\n\n");
     else if (v == DM_BV_UNKNOWN || (t->ds_style ? t->rest_bars < 4 : t->rest_bars < 2))
-        n += (size_t)snprintf(txt + n, sizeof(txt) - n, "The battery was too low for the load test. Charge it and "
-                                                         "run the test again.\n\n");
+        phrase_add(txt, sizeof(txt),
+                   "The battery was too low for the load test. Charge it and run the test again.\n\n");
     else if (sag == 0)
-        n += (size_t)snprintf(txt + n, sizeof(txt) - n, "The charge held steady under load: no sign of a worn "
-                                                         "battery.\n\n");
+        phrase_add(txt, sizeof(txt), "The charge held steady under load: no sign of a worn battery.\n\n");
     else
-        n += (size_t)snprintf(txt + n, sizeof(txt) - n, "The charge dropped under load and came back at rest: "
-                                                         "the sign of a worn battery.\n\n");
+        phrase_add(txt, sizeof(txt),
+                   "The charge dropped under load and came back at rest: the sign of a worn battery.\n\n");
     if (t->charger == DM_CHG_SEEN)
-        n += (size_t)snprintf(txt + n, sizeof(txt) - n, "The console sees the charger.\n");
+        phrase_add(txt, sizeof(txt), "The console sees the charger.\n");
     else if (t->charger == DM_CHG_NOT_SEEN)
-        n += (size_t)snprintf(txt + n, sizeof(txt) - n, "The console did NOT see the charger: try another one; "
-                                                         "the charge port may be worn.\n");
-    if (!A.bh.have_result && n < sizeof(txt))
-        snprintf(txt + n, sizeof(txt) - n, "\nFor a measured capacity, run the battery runtime test (Battery & "
-                                           "Power).");
+        phrase_add(txt, sizeof(txt),
+                   "The console did NOT see the charger: try another one; the charge port may be worn.\n");
+    if (!A.bh.have_result)
+        phrase_add(txt, sizeof(txt),
+                   "\nFor a measured capacity, run the battery runtime test (Battery & Power).");
     plat_snapshot("battery verdict");
     msg_box("Battery health", txt);
 }

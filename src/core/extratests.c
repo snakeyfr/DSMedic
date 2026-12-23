@@ -46,18 +46,19 @@ void dm_clockacc_report(const dm_clockacc *c, dm_section *s)
     }
     int32_t ppm = dm_clockacc_ppm(c);
     int32_t d10 = dm_ppm_to_day10(ppm), a10 = iabs32(d10);
-    const char *dir = ppm >= 0 ? "gains" : "loses";
+    bool fast = ppm >= 0;
     uint32_t secs = (uint32_t)((c->elapsed_us + 500000) / 1000000);
     sec_kv(s, ST_NONE, "Timed for", "%lu s against the CPU clock", (unsigned long)secs);
     sec_kv(s, ST_NONE, "Clock rate", "%+ld ppm", (long)ppm);
-    sec_kv(s, ST_NONE, "Per day", "%s %ld.%ld s", dir, (long)(a10 / 10), (long)(a10 % 10));
+    sec_kv(s, ST_NONE, "Per day", fast ? "gains %ld.%ld s" : "loses %ld.%ld s", (long)(a10 / 10), (long)(a10 % 10));
     int32_t a = iabs32(ppm);
     int32_t day_s = (a10 + 5) / 10;                              // whole seconds a day, as shown above
     int32_t month = (int32_t)(((int64_t)a * 2592 + 500) / 1000); // seconds in 30 days
     if (month >= 60)
-        sec_kv(s, ST_NONE, "Per month", "%s about %ld min %02ld s", dir, (long)(month / 60), (long)(month % 60));
+        sec_kv(s, ST_NONE, "Per month", fast ? "gains about %ld min %02ld s" : "loses about %ld min %02ld s",
+               (long)(month / 60), (long)(month % 60));
     else
-        sec_kv(s, ST_NONE, "Per month", "%s about %ld s", dir, (long)month);
+        sec_kv(s, ST_NONE, "Per month", fast ? "gains about %ld s" : "loses about %ld s", (long)month);
     // each edge is known to within edge_us: a rate this close to zero cannot
     // be told apart from good time, so only what is beyond it counts
     int32_t edges = 0;
@@ -77,13 +78,13 @@ void dm_clockacc_report(const dm_clockacc *c, dm_section *s)
     }
     else if (judged <= 600)
     {
-        sec_warn(s, 10, "Clock %s about %ld s a day", dir, (long)day_s);
+        sec_warn(s, 10, fast ? "Clock gains about %ld s a day" : "Clock loses about %ld s a day", (long)day_s);
         sec_note(s, "A watch crystal drifts with heat and age. Set the clock now and then (Repair Mode can). If it "
                     "keeps drifting this much, the 32 kHz crystal by the clock chip may be failing.");
     }
     else
     {
-        sec_fail(s, 25, "Clock %s %ld s a day: far off", dir, (long)day_s);
+        sec_fail(s, 25, fast ? "Clock gains %ld s a day: far off" : "Clock loses %ld s a day: far off", (long)day_s);
         sec_note(s, "A clock this far off has a damaged crystal, or stops for moments now and then (a loose battery "
                     "connector can do that).");
     }
@@ -236,7 +237,7 @@ void dm_stability_report(const dm_stability *r, dm_section *s)
         sec_pass(s, "No errors under full load");
     else
     {
-        sec_fail(s, 40, "%lu error(s) under load (first in round %lu)", (unsigned long)r->errors,
+        sec_fail(s, 40, "%lu {1?error|errors} under load (first in round %lu)", (unsigned long)r->errors,
                  (unsigned long)r->first_bad);
         sec_note(s, "Errors under load point to failing memory, overheating or an unsteady power supply. Let the "
                     "console cool down and run the test again: errors that come back mean a hardware fault.");
@@ -306,10 +307,10 @@ void dm_junk_report(const dm_junkscan *j, uint32_t cluster_bytes, dm_section *s)
     char sz[16];
     dm_fmt_size(sz, sizeof(sz), (uint64_t)j->clusters * (cluster_bytes ? cluster_bytes : 1));
     if (j->dirs)
-        sec_warn(s, 1, "macOS junk files: %lu file(s), %lu folder(s)", (unsigned long)j->files,
+        sec_warn(s, 1, "macOS junk files: %lu {1?file|files}, %lu {2?folder|folders}", (unsigned long)j->files,
                  (unsigned long)j->dirs);
     else
-        sec_warn(s, 1, "macOS junk files: %lu file(s)", (unsigned long)j->files);
+        sec_warn(s, 1, "macOS junk files: %lu {1?file|files}", (unsigned long)j->files);
     sec_note(s, "A Mac leaves ._ and .DS_Store files on cards it copies to. Some menus list them as games that do "
                 "not start, and each takes a whole cluster (%s in all). Repair Mode can move them away.",
              sz);

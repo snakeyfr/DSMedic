@@ -146,9 +146,9 @@ static void test_fixes_find(void)
     CHECK_EQ(parse(list), 7);
     CHECK_STR(find_title("storage", ST_WARN, "Cluster size 16 KB - 32 KB recommended"), "clusters");
     CHECK_STR(find_title("storage", ST_WARN, "SMALL cluster size 4 KB (slow)"), "clusters");
-    CHECK_STR(find_title("storage", ST_WARN, "12 cluster(s) marked bad"), "clusters 2");
+    CHECK_STR(find_title("storage", ST_WARN, "12 clusters marked bad"), "clusters 2");
     CHECK_STR(find_title("storage", ST_WARN, "Something else"), "storage generic");
-    CHECK_STR(find_title("speed", ST_WARN, "3 unusually slow area(s)"), "any slow");
+    CHECK_STR(find_title("speed", ST_WARN, "3 unusually slow areas"), "any slow");
     CHECK_STR(find_title("speed", ST_WARN, "Write speed"), "any check");
     CHECK_STR(find_title("storage", ST_PASS, "File system is FAT32"), "pass only");
     CHECK_STR(find_title("storage", ST_PASS, "Other"), "(none)");
@@ -237,15 +237,15 @@ static void test_fixes_builtin(void)
         { "storage", ST_FAIL, "Card is formatted as exFAT", "Reformat the card as FAT32" },
         { "storage", ST_FAIL, "Card is formatted as NTFS (unsupported)", "Reformat the card as FAT32" },
         { "storage", ST_WARN, "Card was not safely removed (dirty flag)", "Eject the card safely" },
-        { "storage", ST_WARN, "FAT copies differ in 3 sector(s)", "Sync the file system copies" },
-        { "storage", ST_WARN, "12 lost cluster(s) in 2 chain(s)", "Free the lost space" },
-        { "storage", ST_FAIL, "2 cross-linked chain(s)", "Repair the file system on a PC" },
-        { "storage", ST_FAIL, "5 unreadable sector(s), first at 1234", "Back up this card now" },
+        { "storage", ST_WARN, "FAT copies differ in 3 sectors", "Sync the file system copies" },
+        { "storage", ST_WARN, "12 lost clusters in 2 chains", "Free the lost space" },
+        { "storage", ST_FAIL, "2 cross-linked chains", "Repair the file system on a PC" },
+        { "storage", ST_FAIL, "5 unreadable sectors, first at 1234", "Back up this card now" },
         { "storage", ST_FAIL, "Partition extends past the end of the card", "Partition bigger than the card" },
         { "storage", ST_WARN, "Partition not aligned (sector 63) - slower writes", "Align the partition" },
         { "storage", ST_WARN, "File system is FAT16 (FAT32 recommended)", "Use FAT32" },
         { "storage", ST_WARN, "Low space: 1.2 GB free of 32 GB (4%)", "Free up space" },
-        { "speed", ST_WARN, "3 unusually slow area(s) (worn flash?)", "The card is wearing out" },
+        { "speed", ST_WARN, "3 unusually slow areas (worn flash?)", "The card is wearing out" },
         { "speed", ST_FAIL, "DATA CORRUPTION at byte 4096", "Data changed on the card" },
         { "speed", ST_WARN, "Read speed is low", "Use a faster card" },
         { "power", ST_WARN, "Battery is wearing out (~60% of new)", "Replace the battery" },
@@ -259,7 +259,7 @@ static void test_fixes_builtin(void)
         { "firmware", ST_WARN, "Wi-Fi config checksum mismatch (1234 vs 5678)", "Set up the Wi-Fi again" },
         { "touch", ST_WARN, "Stored calibration unusual: x", "Recalibrate the touch screen" },
         { "touch", ST_WARN, "Touch is a little off (up to 6 px)", "Recalibrate the touch screen" },
-        { "touch", ST_WARN, "3 cell(s) never registered (dead zone?)", "The touch panel is worn" },
+        { "touch", ST_WARN, "3 cells never registered (dead zone?)", "The touch panel is worn" },
         { "input", ST_WARN, "Opposite directions registered together (2 left+right, 0 up+down)",
           "Clean the D-pad" },
         { "input", ST_FAIL, "Closing the lid was not detected", "Lid sensor" },

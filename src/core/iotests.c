@@ -1,6 +1,7 @@
 // DS Medic - evaluation of the interactive hardware tests.
 // SPDX-License-Identifier: MIT
 #include "iotests.h"
+#include "lang.h"
 
 #include <stdio.h>
 
@@ -156,22 +157,20 @@ void dm_btn_report(const dm_btn_test *t, bool user_pressed_missing, bool lid_tes
         tested++;
         char gap[32] = "";
         if (b->shortest_gap_us)
-            snprintf(gap, sizeof(gap), ", fastest re-press %lu ms", (unsigned long)(b->shortest_gap_us / 1000));
+            phrase(gap, sizeof(gap), ", fastest re-press %lu ms", (unsigned long)(b->shortest_gap_us / 1000));
         if (b->chatter == 0)
-            sec_kv(s, ST_PASS, name, "%u press%s, clean%s", b->presses, b->presses == 1 ? "" : "es",
+            sec_kv(s, ST_PASS, name, "%u {1?press|presses}, clean%s", b->presses,
                    b->presses > 1 ? gap : "");
         else if (b->chatter <= 2)
         {
             bouncy++;
-            sec_kv(s, ST_WARN, name, "%u press%s, %u bounce%s", b->presses, b->presses == 1 ? "" : "es", b->chatter,
-                   b->chatter == 1 ? "" : "s");
+            sec_kv(s, ST_WARN, name, "%u {1?press|presses}, %u {2?bounce|bounces}", b->presses, b->chatter);
             sec_penalty(s, 6);
         }
         else
         {
             bouncy++;
-            sec_kv(s, ST_FAIL, name, "%u press%s, %u bounces (double inputs)", b->presses,
-                   b->presses == 1 ? "" : "es", b->chatter);
+            sec_kv(s, ST_FAIL, name, "%u {1?press|presses}, %u bounces (double inputs)", b->presses, b->chatter);
             sec_penalty(s, 15);
         }
     }
@@ -200,7 +199,7 @@ void dm_btn_report(const dm_btn_test *t, bool user_pressed_missing, bool lid_tes
 
     sec_head(s, "Hinge / lid switch");
     if (t->lid_closes > 0)
-        sec_pass(s, "Lid close detected and released (%u time%s)", t->lid_closes, t->lid_closes == 1 ? "" : "s");
+        sec_pass(s, "Lid close detected and released (%u {1?time|times})", t->lid_closes);
     else if (t->lid_closed)
     {
         sec_warn(s, 10, "Lid switch still reads closed");
@@ -355,7 +354,7 @@ static void cam_one(const char *name, const dm_cam_result *c, dm_section *s)
         return;
     }
     uint32_t fps10 = c->ms ? (uint32_t)c->frames * 10000u / c->ms : 0;
-    sec_kv(s, ST_NONE, "Frame rate", "%lu.%lu fps (%d frames)", (unsigned long)(fps10 / 10), (unsigned long)(fps10 % 10),
+    sec_kv(s, ST_NONE, "Frame rate", "%lu.%lu fps (%d {3?picture|pictures})", (unsigned long)(fps10 / 10), (unsigned long)(fps10 % 10),
            c->frames);
     sec_kv(s, ST_NONE, "Brightness", "average %d, range %d-%d, contrast %d", c->mean_luma, c->min_luma, c->max_luma,
            c->sd_luma);

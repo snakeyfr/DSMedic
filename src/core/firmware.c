@@ -1,6 +1,7 @@
 // DS Medic - firmware flash parser and checks.
 // SPDX-License-Identifier: MIT
 #include "firmware.h"
+#include "lang.h"
 
 #include <stdio.h>
 
@@ -243,6 +244,17 @@ int dm_fw_quick_color(const uint8_t us[0x200])
     return c < 16 ? c : -1;
 }
 
+int dm_fw_quick_language(const uint8_t us[0x200])
+{
+    dm_us_copy copy[2];
+    int a = us_pick(us, copy);
+    if (a < 0)
+        return -1;
+    dm_user_settings u;
+    parse_us(us + a * 0x100, &u);
+    return u.language < 8 ? u.language : -1;
+}
+
 bool dm_fw_parse(const uint8_t *fw, uint32_t size, dm_fw_info *o)
 {
     memset(o, 0, sizeof(*o));
@@ -360,13 +372,13 @@ int dm_fw_calibration_quality(const dm_user_settings *u, char *why, size_t whyle
     if ((u->cal_adc_x1 == 0 && u->cal_adc_x2 == 0) || (u->cal_adc_x1 == 0xFFFF && u->cal_adc_x2 == 0xFFFF))
     {
         if (why)
-            snprintf(why, whylen, "calibration data missing");
+            phrase(why, whylen, "calibration data missing");
         return 2;
     }
     if (u->cal_adc_x1 > 4095 || u->cal_adc_x2 > 4095 || u->cal_adc_y1 > 4095 || u->cal_adc_y2 > 4095)
     {
         if (why)
-            snprintf(why, whylen, "ADC value out of 12-bit range");
+            phrase(why, whylen, "ADC value out of 12-bit range");
         return 2;
     }
     int dpx = (int)u->cal_px2 - (int)u->cal_px1;
@@ -376,7 +388,7 @@ int dm_fw_calibration_quality(const dm_user_settings *u, char *why, size_t whyle
     if (dpx <= 0 || dpy <= 0 || dax <= 0 || day <= 0 || u->cal_py2 > 191)
     {
         if (why)
-            snprintf(why, whylen, "calibration points reversed/invalid");
+            phrase(why, whylen, "calibration points reversed/invalid");
         return 2;
     }
     // ADC counts per pixel; healthy screens sit roughly at 10-18 (X), 14-26 (Y)
@@ -386,14 +398,14 @@ int dm_fw_calibration_quality(const dm_user_settings *u, char *why, size_t whyle
     if (sx100 < 700 || sx100 > 2400 || sy100 < 900 || sy100 > 3200)
     {
         if (why)
-            snprintf(why, whylen, "unusual scale (%d.%02d x / %d.%02d y ADC/px)", sx100 / 100, sx100 % 100,
-                     sy100 / 100, sy100 % 100);
+            phrase(why, whylen, "unusual scale (%d.%02d x / %d.%02d y ADC/px)", sx100 / 100, sx100 % 100,
+                   sy100 / 100, sy100 % 100);
         q = 1;
     }
     if (dpx < 64 || dpy < 48)
     {
         if (why)
-            snprintf(why, whylen, "calibration points too close together");
+            phrase(why, whylen, "calibration points too close together");
         q = DM_MAX(q, 1);
     }
     // Extrapolated raw value at the screen edges should stay inside 0..4095
@@ -404,7 +416,7 @@ int dm_fw_calibration_quality(const dm_user_settings *u, char *why, size_t whyle
     if (x0 < -600 || x255 > 4700 || y0 < -600 || y191 > 4700)
     {
         if (why)
-            snprintf(why, whylen, "calibration offset is far off-center");
+            phrase(why, whylen, "calibration offset is far off-center");
         q = DM_MAX(q, 1);
     }
     return q;
@@ -415,7 +427,7 @@ static void fmt_ip(char *out, size_t n, const uint8_t ip[4], bool hide)
     if (ip[0] == 0 && ip[1] == 0 && ip[2] == 0 && ip[3] == 0)
         snprintf(out, n, "auto");
     else if (hide)
-        snprintf(out, n, "(hidden)");
+        phrase(out, n, "(hidden)");
     else
         snprintf(out, n, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
 }
@@ -666,7 +678,7 @@ void dm_fw_describe_wifi(const dm_fw_info *fi, dm_section *s, bool privacy)
     {
         const dm_ap_slot *a = &fi->ap[i];
         char key[16];
-        snprintf(key, sizeof(key), "WFC slot %d", i + 1);
+        phrase(key, sizeof(key), "WFC slot %d", i + 1);
         if (!a->configured)
         {
             sec_kv(s, ST_NONE, key, "not configured");

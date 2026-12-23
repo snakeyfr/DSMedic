@@ -71,6 +71,9 @@ uint8_t plat_battery_raw(void);
 bool plat_backlight(int level); // 0..4 (DS Lite) / 1..5 (DSi); false = unsupported
 void plat_led(int mode);        // 0 = on, 1 = blink slow, 2 = blink fast
 void plat_sleep_allowed(bool allow);
+// While something is written that must not be cut off: no sleep, and the DSi's
+// POWER button waits until it is over.
+void plat_critical(bool on);
 uint32_t plat_heap_free(void);
 
 // ---- storage ----------------------------------------------------------------
@@ -107,6 +110,11 @@ bool plat_rtc_write(const uint8_t data[9], bool reset_first, dm_arm7_info *out);
 bool plat_slot2_present(void);
 bool plat_slot2_read(uint32_t off, void *buf, uint32_t len);
 bool plat_slot1_status(uint16_t *scfg_mc, bool *inserted);
+// The game card in a DSi's slot, for a DS Medic that runs from the SD card.
+bool plat_slot1_can(const dm_hwinfo *hw);    // false: the loader keeps the slot to itself
+void plat_slot1_restart(void);               // off and on again, takes half a second
+void plat_slot1_header(uint8_t header[512]); // its title page, as the console reads it first. Only reads
+void plat_slot1_end(void);                   // the slot as it was before the first restart
 
 // ---- registers / CPU (System Info) --------------------------------------------------
 typedef struct

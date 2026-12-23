@@ -1,6 +1,7 @@
 // DS Medic - Wi-Fi scan and internet connection test screens.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -37,10 +38,10 @@ static void scan_draw(const dm_scan *sc, int first, uint32_t ms, bool live)
     top_header();
     ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 60, C_ACC_L, live ? "Scanning for networks..." : "Scan complete");
     char b[64];
-    snprintf(b, sizeof(b), "%d network%s found " G_BULLET " %lu.%lu s", sc->n, sc->n == 1 ? "" : "s",
-             (unsigned long)(ms / 1000), (unsigned long)(ms % 1000 / 100));
+    phrase(b, sizeof(b), "%d {1?network|networks} found " G_BULLET " %lu.%lu s", sc->n, (unsigned long)(ms / 1000),
+           (unsigned long)(ms % 1000 / 100));
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 78, C_TEXT, b);
-    snprintf(b, sizeof(b), "Mode: %s", sc->dsi_mode ? "DSi Wi-Fi (open/WEP/WPA/WPA2)" : "DS Wi-Fi (open/WEP only)");
+    phrase(b, sizeof(b), "Mode: %s", sc->dsi_mode ? "DSi Wi-Fi (open/WEP/WPA/WPA2)" : "DS Wi-Fi (open/WEP only)");
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 92, C_DIM, b);
     // channel usage chart, channels 1..13
     int used[14] = { 0 };
@@ -62,7 +63,7 @@ static void scan_draw(const dm_scan *sc, int first, uint32_t ms, bool live)
     }
     if (sc->n)
     {
-        snprintf(b, sizeof(b), "Least crowded of 1/6/11: channel %d", dm_best_channel(sc));
+        phrase(b, sizeof(b), "Least crowded of 1/6/11: channel %d", dm_best_channel(sc));
         ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 180, C_TEXT, b);
     }
 
@@ -78,7 +79,7 @@ static void scan_draw(const dm_scan *sc, int first, uint32_t ms, bool live)
         int y = 32 + r * 15;
         int pct = dm_signal_percent(ap, sc->dsi_mode);
         uint16_t col = ap->compatible ? C_TEXT : C_DIMMER;
-        ui_textn(SCR_BOT, &font_small, 6, y, col, ap->ssid[0] ? ap->ssid : "(hidden)", 21);
+        ui_textn(SCR_BOT, &font_small, 6, y, col, ap->ssid[0] ? ap->ssid : tr("(hidden)"), 21);
         char ch[4];
         snprintf(ch, sizeof(ch), "%d", ap->channel);
         ui_text_right(SCR_BOT, &font_small, 150, y, C_DIM, ch);
@@ -291,7 +292,7 @@ static void step(int i, int state, const char *fmt, ...)
     {
         va_list ap;
         va_start(ap, fmt);
-        vsnprintf(g_ns[i].detail, sizeof(g_ns[i].detail), fmt, ap);
+        vphrase(g_ns[i].detail, sizeof(g_ns[i].detail), fmt, ap);
         va_end(ap);
     }
     else

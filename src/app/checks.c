@@ -1,9 +1,9 @@
-// DS Medic - automatic diagnostic modules, quick check and full report.
+// DS Medic - the checks that run by themselves.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "plain.h"
+#include "lang.h"
 
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -190,7 +190,7 @@ bool run_nand(bool thorough)
     dm_nand_opts o;
     memset(&o, 0, sizeof(o));
     o.verify_hashes = true;
-    o.include_dsiware = thorough || A.hash_dsiware;
+    o.include_dsiware = thorough;
     o.run_chkdsk = thorough;
     o.compare_fats = true;
     o.cb = work_progress_cb;
@@ -225,6 +225,34 @@ static dm_target card_target(void)
 #else
     return app_on_dsi_sd() ? DM_TARGET_TWL : DM_TARGET_PICO;
 #endif
+}
+
+// The card's section, from what the last check and the fake card test found.
+static void storage_lines(dm_section *s)
+{
+    sec_kv(s, ST_NONE, "Device", "%s", plat_root_name());
+    dm_storage_report(A.stor, s, card_target());
+    dm_capacity_report(&A.capacity, s);
+    if (A.hw.a7.sd_cid_ok && app_on_dsi_sd())
+    {
+        sec_head(s, "Card identity");
+        dm_sdcard_describe(&A.hw, s, A.privacy);
+    }
+    if (!A.stor->chk_ran)
+        sec_note(s, "Tip: the Full Report (thorough) also walks every folder to find lost or cross-linked files.");
+    junk_scan(s, A.stor->rc == DM_FAT_OK && A.stor->v.cluster_bytes ? A.stor->v.cluster_bytes : 32768);
+}
+
+void storage_again(void)
+{
+    if (!A.stor_done)
+    {
+        run_storage(false);
+        return;
+    }
+    dm_section *s = sec_begin(SEC_STORAGE);
+    storage_lines(s);
+    sec_end(s);
 }
 
 bool run_storage(bool chkdsk)
@@ -265,16 +293,7 @@ bool run_storage(bool chkdsk)
         sec_end(s);
         return false;
     }
-    sec_kv(s, ST_NONE, "Device", "%s", plat_root_name());
-    dm_storage_report(A.stor, s, card_target());
-    if (A.hw.a7.sd_cid_ok && app_on_dsi_sd())
-    {
-        sec_head(s, "Card identity");
-        dm_sdcard_describe(&A.hw, s, A.privacy);
-    }
-    if (!chkdsk)
-        sec_note(s, "Tip: the Full Report (thorough) also walks every folder to find lost or cross-linked files.");
-    junk_scan(s, A.stor->rc == DM_FAT_OK && A.stor->v.cluster_bytes ? A.stor->v.cluster_bytes : 32768);
+    storage_lines(s);
     sec_end(s);
     A.stor_done = true;
     return true;
@@ -366,9 +385,10 @@ void run_power(void)
             sec_kv(s, t10 >= 550 ? ST_WARN : ST_NONE, "Temperature", "%s " G_DEGREE "C (touch controller sensor)", t);
     }
     if (A.led_result == 1)
-        sec_pass(s, "Power LED blinks on request");
+        sec_pass(s, A.con.dsi_family ? "The power LED shows its colours" : "The power LED blinks on request");
     else if (A.led_result == 2)
-        sec_info(s, "Power LED did not blink on request (not every model lets software blink it)");
+        sec_info(s, A.con.dsi_family ? "The power LED did not show both of its colours"
+                                     : "The power LED did not blink on request");
 
     sec_end(s);
 }
@@ -463,7 +483,7 @@ bool run_memory(bool thorough)
             A.mem_main = r; // "Last RAM test" in System Info: a finished one
             A.mem_done = true;
             char label[48];
-            snprintf(label, sizeof(label), "Main RAM (%lu KB tested)", (unsigned long)(want / 1024));
+            phrase(label, sizeof(label), "Main RAM (%lu KB tested)", (unsigned long)(want / 1024));
             dm_memtest_report(&r, s, label);
         }
         free(blk);
@@ -478,7 +498,7 @@ bool run_memory(bool thorough)
         if (!p)
             continue;
         char what[48];
-        snprintf(what, sizeof(what), "Testing %s...", plat_vram_name(i));
+        phrase(what, sizeof(what), "Testing %s...", plat_vram_name(i));
         work_tick(-1, what);
         dm_memtest_result r;
         bool ok = dm_memtest_run(p, bytes, DM_MT_ALL & ~DM_MT_BYTES, NULL, work_progress_cb, NULL, &r);
@@ -501,103 +521,13 @@ bool run_memory(bool thorough)
     }
     sec_kv(s, ST_NONE, "Total RAM", "%d MB (%s)", A.con.ram_mb, A.hw.dsi_mode ? "DSi mode" : "DS mode");
     if (!thorough)
-        sec_note(s, "Quick test of 1 MB. All Tests > Memory does the full test.");
+        sec_note(s, "Quick test of 1 MB. All Tests > System has the full test.");
     sec_end(s);
     return true;
 }
 
 // ---------------------------------------------------------------------------
-// setup check (stdio based file access)
-
-typedef struct
-{
-    char base[DM_PATH_MAX];
-    DIR *dir;
-    char dir_path[DM_PATH_MAX];
-    int dir_idx;
-} vfs_ctx;
-
-static void vfs_path(vfs_ctx *c, const char *p, char *out, size_t len)
-{
-    // base is "sd:" or "fat:" on the console; p starts with '/'
-    snprintf(out, len, "%s%s", c->base, p);
-}
-
-static bool vfs_stat(void *ctx, const char *path, uint32_t *size, bool *is_dir)
-{
-    char full[DM_PATH_MAX];
-    vfs_path(ctx, path, full, sizeof(full));
-    struct stat st;
-    if (stat(full, &st) != 0)
-        return false;
-    *size = (uint32_t)st.st_size;
-    *is_dir = S_ISDIR(st.st_mode);
-    return true;
-}
-
-static int32_t vfs_read(void *ctx, const char *path, uint32_t off, void *buf, uint32_t len)
-{
-    char full[DM_PATH_MAX];
-    vfs_path(ctx, path, full, sizeof(full));
-    FILE *f = fopen(full, "rb");
-    if (!f)
-        return -1;
-    int32_t n = -1;
-    if (fseek(f, (long)off, SEEK_SET) == 0)
-        n = (int32_t)fread(buf, 1, len, f);
-    fclose(f);
-    return n;
-}
-
-static bool vfs_list(void *ctx, const char *dir, int idx, char *name, size_t namelen, uint32_t *size, bool *is_dir)
-{
-    vfs_ctx *c = ctx;
-    char full[DM_PATH_MAX];
-    vfs_path(c, dir, full, sizeof(full));
-    if (!c->dir || strcmp(full, c->dir_path) != 0 || idx != c->dir_idx)
-    {
-        if (c->dir)
-            closedir(c->dir);
-        c->dir = opendir(full);
-        dm_strlcpy(c->dir_path, full, sizeof(c->dir_path));
-        c->dir_idx = 0;
-        if (!c->dir)
-            return false;
-        // skip to idx
-        for (int i = 0; i < idx; i++)
-        {
-            struct dirent *e;
-            do
-                e = readdir(c->dir);
-            while (e && (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0));
-            if (!e)
-                return false;
-            c->dir_idx++;
-        }
-    }
-    struct dirent *e;
-    do
-        e = readdir(c->dir);
-    while (e && (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0));
-    if (!e)
-        return false;
-    c->dir_idx++;
-    dm_strlcpy(name, e->d_name, namelen);
-    char fp[DM_PATH_MAX + 64];
-    snprintf(fp, sizeof(fp), "%s%s%s", full, full[strlen(full) - 1] == '/' ? "" : "/", e->d_name);
-    struct stat st;
-    if (stat(fp, &st) == 0)
-    {
-        *size = (uint32_t)st.st_size;
-        *is_dir = S_ISDIR(st.st_mode);
-    }
-    else
-    {
-        *size = 0;
-        *is_dir = false;
-    }
-    return true;
-}
+// setup check
 
 void run_setup(void)
 {
@@ -612,13 +542,7 @@ void run_setup(void)
         sec_end(s);
         return;
     }
-    static vfs_ctx c;
-    memset(&c, 0, sizeof(c));
-    dm_strlcpy(c.base, plat_root(), sizeof(c.base));
-    size_t bl = strlen(c.base);
-    if (bl && c.base[bl - 1] == '/')
-        c.base[bl - 1] = 0;
-    dm_vfs fs = { vfs_stat, vfs_read, vfs_list, &c };
+    const dm_vfs *fs = card_files();
     dm_setup_opts o;
     memset(&o, 0, sizeof(o));
     o.target = card_target();
@@ -629,23 +553,22 @@ void run_setup(void)
     o.unlaunch_installed = A.nand_done && A.nand->unl.installed;
     o.dldi_name = A.hw.dldi_present ? A.hw.dldi_name : NULL;
     sec_kv(s, ST_NONE, "Running from", "%s", plat_root_name());
-    dm_flashcart_check(&A.fc, &fs, dsi, app_dsi(), s);
+    dm_flashcart_check(&A.fc, fs, dsi, app_dsi(), s);
     if (o.target == DM_TARGET_PICO)
     {
         // the files of a DSpico: on a DSpico, or on an unlisted card that has Pico Launcher
         uint32_t psz;
         bool pdir = false;
-        bool dspico = !strcmp(A.fc.io, "PICO") || (!A.fc.model && vfs_stat(&c, "/_picoboot.nds", &psz, &pdir) && !pdir);
+        bool dspico = !strcmp(A.fc.io, "PICO") || (!A.fc.model && fs->stat(fs->ctx, "/_picoboot.nds", &psz, &pdir) && !pdir);
         if (dspico && !DM_DS_ONLY)
-            dm_setup_check(&fs, &o, s);
+            dm_setup_check(fs, &o, s);
         else if (A.fc.model && !DM_DS_ONLY)
             sec_info(s, "The Flashcart build of DS Medic is the one for this card");
-        dm_twlm_on_flashcart(&fs, s);
+        dm_twlm_on_flashcart(fs, s);
     }
     else
-        dm_setup_check(&fs, &o, s);
-    if (c.dir)
-        closedir(c.dir);
+        dm_setup_check(fs, &o, s);
+    card_files_close();
     sec_end(s);
 }
 
@@ -664,6 +587,7 @@ void run_slots(void)
         static const char *pw[] = { "off", "powering on", "on", "powering off" };
         sec_kv(s, ST_NONE, "Card", "%s", inserted ? "inserted" : "empty");
         sec_kv(s, ST_NONE, "Power", "%s (SCFG_MC %04X)", pw[(mc >> 2) & 3], mc);
+        dm_gamecard_report(&A.gamecard, s);
     }
     else
     {
@@ -711,571 +635,4 @@ void run_slots(void)
             sec_info(s, "Cartridge present but header unreadable");
     }
     sec_end(s);
-}
-
-// ---------------------------------------------------------------------------
-// results list after a multi-module run
-
-// The worst line of a check (a failure before a warning), or NULL.
-static const dm_line *worst_line(const dm_section *s)
-{
-    const dm_line *w = NULL;
-    for (int i = 0; i < s->nlines; i++)
-    {
-        const dm_line *l = &s->lines[i];
-        if (l->status == ST_FAIL)
-            return l;
-        if (l->status == ST_WARN && !w)
-            w = l;
-    }
-    return w;
-}
-
-// One plain line about a check's problem: the fixes list's tip title when
-// there is one, else the result line made short.
-static void problem_words(int sec, char *out, size_t len)
-{
-    const dm_line *l = worst_line(&A.sec[sec]);
-    if (!l)
-    {
-        out[0] = 0;
-        return;
-    }
-    char text[128];
-    const char *sep = strchr(l->text, '\x01'); // "key\x01value" lines
-    if (sep)
-        snprintf(text, sizeof(text), "%.*s: %s", (int)(sep - l->text), l->text, sep + 1);
-    else
-        dm_strlcpy(text, l->text, sizeof(text));
-    const dm_fix *f = fixes_for(sec, (dm_status)l->status, text);
-    if (f && f->title[0])
-        dm_plain_line(f->title, 36, out, len);
-    else
-        dm_plain_line(text, 36, out, len);
-}
-
-// The list of checks on the bottom screen, in both views.
-#define RES_Y0 21
-typedef struct
-{
-    int row_h, rows;        // height of a row, rows on screen
-    int first;              // the check at the top
-    uint8_t len[SEC_COUNT]; // rows of each check: 2 with its problem below (plain view)
-    bool bar;               // a scroll bar is shown
-} res_list;
-
-// Moves the list so that check sel is on screen, without empty rows at the end.
-static void res_scroll(res_list *l, int n, int sel)
-{
-    l->first = DM_MIN(l->first, sel);
-    int used = 0;
-    for (int i = sel; i >= l->first; i--)
-    {
-        used += l->len[i];
-        if (used > l->rows)
-        {
-            l->first = i + 1;
-            break;
-        }
-    }
-    used = 0;
-    for (int i = l->first; i < n; i++)
-        used += l->len[i];
-    while (l->first > 0 && used + l->len[l->first - 1] <= l->rows)
-        used += l->len[--l->first];
-}
-
-// Where check i is on screen: its first row and how many rows of it fit. 0 = not on screen.
-static int res_rows(const res_list *l, int i, int *row)
-{
-    if (i < l->first)
-        return 0;
-    *row = 0;
-    for (int k = l->first; k < i; k++)
-        *row += l->len[k];
-    return DM_CLAMP(l->rows - *row, 0, l->len[i]);
-}
-
-static bool res_scrollbar(const res_list *l, int n)
-{
-    int total = 0, above = 0;
-    for (int i = 0; i < n; i++)
-    {
-        total += l->len[i];
-        if (i < l->first)
-            above += l->len[i];
-    }
-    if (total <= l->rows)
-        return false;
-    int track = l->rows * l->row_h;
-    int h = DM_MAX(track * l->rows / total, 8);
-    int y = RES_Y0 + (track - h) * DM_MIN(above, total - l->rows) / (total - l->rows);
-    ui_rect(SCR_BOT, SCR_W - 5, RES_Y0, 3, track, C_PANEL2);
-    ui_rect(SCR_BOT, SCR_W - 5, y, 3, h, C_ACC_D);
-    return true;
-}
-
-// The simple view: a sentence for the console and a word for each check.
-static void draw_plain(const int *ids, int n, int sel, res_list *l)
-{
-    int fails = 0, warns = 0;
-    for (int i = 0; i < n; i++)
-    {
-        const dm_section *s = &A.sec[ids[i]];
-        if (s->ran && s->status == ST_FAIL)
-            fails++;
-        else if (s->ran && s->status == ST_WARN)
-            warns++;
-    }
-    int f2 = 0;
-    int overall = app_overall(&f2);
-    top_header();
-    top_identity(58);
-    char v[96];
-    dm_plain_verdict(A.con.short_name, fails, warns, A.quick_stopped, v, sizeof(v));
-    ui_round_rect(SCR_TOP, 10, 92, SCR_W - 20, 62, C_PANEL);
-    uint16_t vc = fails ? C_FAIL : warns ? C_WARN : A.quick_stopped ? C_INFO : C_PASS;
-    char lines[3][64];
-    int nl = ui_wrap(v, 30, lines, 3);
-    for (int i = 0; i < nl; i++)
-        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 100 + i * 15 + (nl == 1 ? 8 : 0), vc, lines[i]);
-    if (overall >= 0)
-    {
-        char sc[40];
-        snprintf(sc, sizeof(sc), "Health score %d of 100", overall);
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 140, C_DIM, sc);
-    }
-    int fixes, tips;
-    repair_counts(&fixes, &tips);
-    if (fixes || tips)
-    {
-        char b[56];
-        snprintf(b, sizeof(b), "X: Repair Mode (%d fix%s, %d tip%s)", fixes, fixes == 1 ? "" : "es", tips,
-                 tips == 1 ? "" : "s");
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 166, C_ACC_L, b);
-    }
-
-    char words[SEC_COUNT][48]; // the problem of each check that has one
-    l->row_h = 12;
-    l->rows = 13;
-    for (int i = 0; i < n; i++)
-    {
-        const dm_section *s = &A.sec[ids[i]];
-        words[i][0] = 0;
-        if (s->ran && (s->status == ST_WARN || s->status == ST_FAIL))
-            problem_words(ids[i], words[i], sizeof(words[i]));
-        l->len[i] = words[i][0] ? 2 : 1;
-    }
-    res_scroll(l, n, sel);
-
-    ui_clear(SCR_BOT, C_BG);
-    char pos[16];
-    snprintf(pos, sizeof(pos), "%d/%d", sel + 1, n);
-    bot_title("In plain words", pos);
-    for (int i = l->first; i < n; i++)
-    {
-        const dm_section *s = &A.sec[ids[i]];
-        int row, fit = res_rows(l, i, &row);
-        if (!fit)
-            break;
-        int y = RES_Y0 + row * l->row_h;
-        if (i == sel)
-            ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, fit * l->row_h, C_SEL);
-        ui_text(SCR_BOT, &font_small, 8, y + 1, i == sel ? C_WHITE : C_TEXT, dm_plain_name(s->id, s->title));
-        dm_status st = s->ran && !s->skipped ? (dm_status)s->status : ST_SKIP;
-        uint16_t c = st == ST_PASS ? C_PASS : st == ST_WARN ? C_WARN : st == ST_FAIL ? C_FAIL : st == ST_INFO ? C_INFO
-                                                                                                      : C_DIM;
-        char w[24];
-        snprintf(w, sizeof(w), "%s %s", ui_status_glyph(st), dm_plain_word(st));
-        ui_text_right(SCR_BOT, &font_small, SCR_W - 12, y + 1, c, w);
-        if (fit > 1)
-        {
-            char t[56];
-            snprintf(t, sizeof(t), G_RIGHT " %s", words[i]);
-            ui_text(SCR_BOT, &font_small, 16, y + 13, i == sel ? C_TEXT : C_DIM, t);
-        }
-    }
-    l->bar = res_scrollbar(l, n);
-    bot_footer("A:open B:back X:repair Y:list START:save");
-    plat_snapshot("results simple");
-}
-
-// The detailed view: the score of the console and of each check.
-static void draw_scores(const int *ids, int n, int sel, const char *title, res_list *l)
-{
-    int fails = 0;
-    int overall = app_overall(&fails);
-    top_header();
-    top_identity(58);
-    draw_score_panel(SCR_TOP, 16, 92, 224, overall,
-                     A.quick_stopped ? "HEALTH SO FAR" : A.basic ? "BASIC HEALTH SCORE" : "OVERALL HEALTH");
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 150, C_DIM,
-                   A.quick_stopped ? "Stopped early: not every check was done"
-                   : overall >= 0  ? dm_verdict_hint(overall)
-                                   : "No scored results yet");
-    char b[48];
-    if (fails)
-    {
-        snprintf(b, sizeof(b), "%d failed check%s found", fails, fails == 1 ? "" : "s");
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 164, C_FAIL, b);
-    }
-    int fixes, tips;
-    repair_counts(&fixes, &tips);
-    if (fixes)
-    {
-        snprintf(b, sizeof(b), "X: Repair Mode (%d possible fix%s)", fixes, fixes == 1 ? "" : "es");
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 178, C_ACC_L, b);
-    }
-
-    l->row_h = 15;
-    l->rows = 10;
-    memset(l->len, 1, sizeof(l->len));
-    res_scroll(l, n, sel);
-    ui_clear(SCR_BOT, C_BG);
-    snprintf(b, sizeof(b), "%d/%d", sel + 1, n);
-    bot_title(title, b);
-    for (int i = l->first; i < n && i < l->first + l->rows; i++)
-    {
-        const dm_section *s = &A.sec[ids[i]];
-        int y = RES_Y0 + (i - l->first) * l->row_h;
-        if (i == sel)
-            ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, l->row_h - 1, C_SEL);
-        ui_text(SCR_BOT, &font_small, 8, y + 2, i == sel ? C_WHITE : C_TEXT, s->title);
-        char tag[16];
-        sec_short_status(s, tag, sizeof(tag));
-        if (s->ran && s->scored && s->score >= 0)
-            ui_text_right(SCR_BOT, &font_bold, SCR_W - 44, y, ui_score_color(s->score), tag);
-        if (s->ran)
-            ui_status_tag(SCR_BOT, SCR_W - 38, y + 2, s->status);
-    }
-    l->bar = res_scrollbar(l, n);
-    bot_footer("A:open B:back X:repair Y:plain START:save");
-    plat_snapshot("results");
-}
-
-// "Run again" on the page of a result. From the list of a health check, a check
-// goes as deep as it went for that list; on its own, as All Tests runs it.
-static bool g_listed, g_listed_deep;
-
-static bool again_deep(bool alone)
-{
-    return g_listed ? g_listed_deep : alone;
-}
-static void rr_nand(int i)
-{
-    (void)i;
-    run_nand(again_deep(A.thorough));
-}
-static void rr_storage(int i)
-{
-    (void)i;
-    run_storage(again_deep(A.thorough));
-}
-static void rr_memory(int i)
-{
-    (void)i;
-    run_memory(again_deep(true));
-}
-static void rr_speed(int i)
-{
-    (void)i;
-    run_speed();
-}
-static void rr_firmware(int i)
-{
-    (void)i;
-    run_firmware();
-}
-static void rr_power(int i)
-{
-    (void)i;
-    run_power();
-}
-static void rr_clock(int i)
-{
-    (void)i;
-    run_clock();
-}
-static void rr_setup(int i)
-{
-    (void)i;
-    run_setup();
-}
-static void rr_slots(int i)
-{
-    (void)i;
-    run_slots();
-}
-
-void view_check(int sec)
-{
-    static void (*const k_again[SEC_COUNT])(int) = {
-        [SEC_NAND] = rr_nand,       [SEC_STORAGE] = rr_storage, [SEC_MEMORY] = rr_memory,
-        [SEC_SPEED] = rr_speed,     [SEC_FIRMWARE] = rr_firmware, [SEC_POWER] = rr_power,
-        [SEC_CLOCK] = rr_clock,     [SEC_SETUP] = rr_setup,     [SEC_SLOTS] = rr_slots,
-    };
-    view_section(&A.sec[sec], k_again[sec]);
-}
-
-void results_screen(const int *ids, int n, const char *title, bool deep)
-{
-    int sel = 0;
-    bool redraw = true;
-    bool plain = A.set.simple;
-    res_list l;
-    memset(&l, 0, sizeof(l));
-    wait_release();
-    for (;;)
-    {
-        if (redraw)
-        {
-            if (plain)
-                draw_plain(ids, n, sel, &l);
-            else
-                draw_scores(ids, n, sel, title, &l);
-            redraw = false;
-        }
-        top_refresh();
-        plat_frame();
-        const plat_input *in = plat_in();
-        int old = sel;
-        bool open = in->down & K_A;
-        if (in->repeat & K_DOWN)
-            sel = (sel + 1) % n;
-        if (in->repeat & K_UP)
-            sel = (sel + n - 1) % n;
-        if (in->repeat & K_RIGHT)
-            sel = DM_MIN(sel + 10, n - 1);
-        if (in->repeat & K_LEFT)
-            sel = DM_MAX(sel - 10, 0);
-        if (l.bar && hit(SCR_W - 8, RES_Y0, 8, l.rows * l.row_h))
-            sel = (in->py - RES_Y0) * n / (l.rows * l.row_h); // the scroll bar
-        else
-            for (int i = l.first; i < n; i++)
-            {
-                int row, fit = res_rows(&l, i, &row);
-                if (!fit)
-                    break;
-                if (hit(0, RES_Y0 + row * l.row_h, SCR_W, fit * l.row_h))
-                {
-                    open |= sel == i;
-                    sel = i;
-                    break;
-                }
-            }
-        if (in->down & K_Y)
-        {
-            // the choice is kept on the card for the next results
-            plain = !plain;
-            A.set.simple = plain;
-            app_settings_save();
-            redraw = true;
-        }
-        if (sel != old)
-            redraw = true;
-        if (open)
-        {
-            g_listed = true;
-            g_listed_deep = deep;
-            view_check(ids[sel]);
-            g_listed = false;
-            redraw = true;
-            continue;
-        }
-        if (in->down & K_START)
-        {
-            write_report(true);
-            redraw = true;
-        }
-        if (in->down & K_X)
-        {
-            repair_mode();
-            redraw = true;
-        }
-        if (in->down & K_B)
-            break;
-    }
-    wait_release();
-}
-
-// ---------------------------------------------------------------------------
-// quick check / full report
-
-int quick_check_run(int *ids)
-{
-    int n = 0;
-    A.quick_stopped = true; // until all are done. The one that was stopped is listed, as cancelled
-    run_firmware();
-    ids[n++] = SEC_FIRMWARE;
-    run_power();
-    ids[n++] = SEC_POWER;
-    ids[n++] = SEC_CLOCK;
-    if (!run_clock())
-        return n;
-    ids[n++] = SEC_MEMORY;
-    if (!run_memory(false))
-        return n;
-    ids[n++] = SEC_STORAGE;
-    if (!run_storage(false))
-        return n;
-    if (app_dsi())
-    {
-        ids[n++] = SEC_NAND;
-        if (!run_nand(false))
-            return n;
-    }
-    run_setup();
-    ids[n++] = SEC_SETUP;
-    run_slots();
-    ids[n++] = SEC_SLOTS;
-    A.quick_stopped = false;
-    return n;
-}
-
-void quick_check(void)
-{
-    int ids[SEC_COUNT];
-    int n = quick_check_run(ids);
-    if (!A.quick_stopped)
-        history_add(A.basic ? "Basic" : "Quick");
-    repair_offer(); // problems that can be repaired: offer Repair Mode first
-    results_screen(ids, n, A.basic ? "Basic Health Check" : "Quick Health Check", false);
-}
-
-void full_report(void)
-{
-    char why[320];
-    if (app_cannot(DM_NEED_WRITE, why, sizeof(why)))
-    {
-        msg_box("Report not saved", why); // the report is a file: say so before the checks run
-        return;
-    }
-    bool thorough = ask_yes_no("Generate Full Report",
-                               "Run the thorough checks too?\n\nThorough mode walks every folder on the SD card and "
-                               "verifies every installed title. It can take several minutes on a full card.",
-                               "Thorough", "Normal");
-    A.quick_stopped = false; // a stopped Full Report shows no results
-    run_firmware();
-    run_power();
-    if (!run_clock())
-        return;
-    if (!run_memory(thorough))
-        return;
-    if (!run_storage(thorough))
-        return;
-    if (app_dsi() && !run_nand(thorough))
-        return;
-    run_setup();
-    run_slots();
-    build_sysinfo();
-    history_add("Full");
-    if (write_report(true))
-    {
-        int ids[SEC_COUNT];
-        int n = 0;
-        for (int i = 0; i < SEC_COUNT; i++)
-            if (A.sec[i].ran)
-                ids[n++] = i;
-        repair_offer();
-        results_screen(ids, n, "Full Report", thorough);
-    }
-}
-
-// ---------------------------------------------------------------------------
-// report file
-
-static bool file_exists(const char *p)
-{
-    struct stat st;
-    return stat(p, &st) == 0;
-}
-
-bool write_report(bool interactive)
-{
-    if (!plat_root()[0])
-    {
-        if (interactive)
-            msg_box("Report", "No writable storage was found, so the report cannot be saved.");
-        return false;
-    }
-    char why[320];
-    if (app_cannot(DM_NEED_WRITE, why, sizeof(why)))
-    {
-        if (interactive)
-            msg_box("Report not saved", why);
-        return false;
-    }
-    if (!A.info_built)
-        build_sysinfo();
-    char dir[DM_PATH_MAX], path[DM_PATH_MAX];
-    snprintf(dir, sizeof(dir), "%sDSMedic", plat_root());
-    mkdir(dir, 0777);
-    snprintf(path, sizeof(path), "%s/DSMedic_Report.txt", dir);
-    if (file_exists(path) && interactive)
-    {
-        int c = ask_choice3("Report already exists",
-                            "A previous DSMedic_Report.txt was found on the card. What should DS Medic do?",
-                            "Overwrite it", "Keep it, save new file alongside", "Cancel");
-        if (c < 0)
-            return false;
-        if (c == 1)
-        {
-            for (int i = 2; i < 100; i++)
-            {
-                snprintf(path, sizeof(path), "%s/DSMedic_Report_%d.txt", dir, i);
-                if (!file_exists(path))
-                    break;
-            }
-        }
-    }
-    dm_section *list[SEC_COUNT + INFO_COUNT + 1];
-    int n = 0;
-    for (int i = 0; i < SEC_COUNT; i++)
-        if (A.sec[i].ran)
-            list[n++] = &A.sec[i];
-    if (A.repairs.ran && A.repairs.nlines)
-        list[n++] = &A.repairs;
-    for (int i = 0; i < INFO_COUNT; i++)
-        if (A.info[i].ran && A.info[i].nlines)
-            list[n++] = &A.info[i];
-    char when[40] = "unknown (clock not readable)";
-    dm_rtc_sample now;
-    if (app_rtc_sample(&now) && now.ok)
-    {
-        dm_datetime dt;
-        if (dm_rtc_to_datetime(&now, &dt))
-            snprintf(when, sizeof(when), "%04d-%02d-%02d %02d:%02d", dt.year, dt.mon, dt.day, dt.hour, dt.min);
-    }
-    char model[64];
-    snprintf(model, sizeof(model), "%s%s%s", A.con.name, A.con.emulator[0] ? " / emulator: " : "", A.con.emulator);
-    dm_report_meta m;
-    memset(&m, 0, sizeof(m));
-    m.edition = DM_EDITION_NAME;
-    m.console = model;
-    m.mode = A.hw.dsi_mode ? "DSi mode" : (A.basic ? "DS mode (Basic Health Check)" : "DS mode");
-    m.datetime = when;
-    m.boot = A.hw.argv0[0] ? A.hw.argv0 : "unknown";
-    m.privacy = A.privacy;
-    m.cached = false;
-    FILE *f = fopen(path, "wb");
-    bool ok = f && dm_report_write(f, &m, list, n);
-    if (f && fclose(f) != 0)
-        ok = false;
-    if (ok)
-    {
-        dm_strlcpy(A.report_path, path, sizeof(A.report_path));
-        A.report_written = true;
-    }
-    if (interactive)
-    {
-        char msg[DM_PATH_MAX + 160];
-        if (ok)
-            snprintf(msg, sizeof(msg),
-                     "Report saved to:\n%s\n\nPost this file when asking for help on forums or Reddit.%s", path,
-                     A.privacy ? "\n(Serial numbers and network names are masked.)" : "");
-        else
-            snprintf(msg, sizeof(msg), "Could not write the report to\n%s", path);
-        msg_box(ok ? "Report saved" : "Report failed", msg);
-    }
-    return ok;
 }

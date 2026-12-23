@@ -1,6 +1,7 @@
 // DS Medic - repair engine (see repair.h).
 // SPDX-License-Identifier: MIT
 #include "repair.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -407,14 +408,14 @@ dm_tx_result dm_tx_apply(const dm_changeset *cs, const dm_tx_opts *o, dm_tx_repo
         const dm_cs_ent *e = &cs->e[ord[k * 2 + 1]];
         if (e->sector < o->min_sector || e->sector >= o->max_sector)
         {
-            snprintf(r->error, sizeof(r->error), "Refused: sector %lu is outside the area this repair may change.",
-                     (unsigned long)e->sector);
+            phrase(r->error, sizeof(r->error), "Refused: sector %lu is outside the area this repair may change.",
+                   (unsigned long)e->sector);
             r->bad_sector = e->sector;
             goto out;
         }
         if (!dm_bd_read(bd, e->sector, 1, tmp))
         {
-            snprintf(r->error, sizeof(r->error), "Read error at sector %lu.", (unsigned long)e->sector);
+            phrase(r->error, sizeof(r->error), "Read error at sector %lu.", (unsigned long)e->sector);
             r->bad_sector = e->sector;
             goto out;
         }
@@ -422,8 +423,8 @@ dm_tx_result dm_tx_apply(const dm_changeset *cs, const dm_tx_opts *o, dm_tx_repo
             continue;
         if (count == DM_J_MAX_ENTRIES)
         {
-            snprintf(r->error, sizeof(r->error), "Too many changes for one repair (more than %u sectors).",
-                     DM_J_MAX_ENTRIES);
+            phrase(r->error, sizeof(r->error), "Too many changes for one repair (more than %u sectors).",
+                   DM_J_MAX_ENTRIES);
             goto out;
         }
         memcpy(orig + (size_t)count * 512, tmp, 512);
@@ -515,8 +516,8 @@ dm_tx_result dm_tx_apply(const dm_changeset *cs, const dm_tx_opts *o, dm_tx_repo
         {
             failed_at = (int32_t)i;
             r->bad_sector = e->sector;
-            snprintf(r->error, sizeof(r->error), "Writing sector %lu failed or did not verify.",
-                     (unsigned long)e->sector);
+            phrase(r->error, sizeof(r->error), "Writing sector %lu failed or did not verify.",
+                   (unsigned long)e->sector);
             break;
         }
         r->written++;
@@ -631,13 +632,13 @@ dm_tx_result dm_tx_undo(const dm_blockdev *bd, const dm_jstore *js, uint32_t fin
         if (!j_read(js, J_SLOT_ORIG(i), ori, 512) || dm_crc32(ori, 512) != dm_rd32le(t + 4) ||
             !j_read(js, J_SLOT_NEW(i), nw, 512) || dm_crc32(nw, 512) != dm_rd32le(t + 8))
         {
-            snprintf(r->error, sizeof(r->error), "Undo data for sector %lu is damaged.", (unsigned long)sec);
+            phrase(r->error, sizeof(r->error), "Undo data for sector %lu is damaged.", (unsigned long)sec);
             r->bad_sector = sec;
             goto out;
         }
         if (!dm_bd_read(bd, sec, 1, cur))
         {
-            snprintf(r->error, sizeof(r->error), "Read error at sector %lu.", (unsigned long)sec);
+            phrase(r->error, sizeof(r->error), "Read error at sector %lu.", (unsigned long)sec);
             r->bad_sector = sec;
             goto out;
         }

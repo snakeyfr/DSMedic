@@ -1,7 +1,9 @@
-// DS Medic - result viewer: section lines on the top screen, score and
-// touch controls on the bottom screen.
+// DS Medic - shows a result, or any other page to read: its lines on the top
+// screen, and on the bottom one how it went, what was the worst, and buttons.
+// Several pages (System Info) get a button each instead.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,37 +79,38 @@ static void layout(const dm_section *s)
     g_nrows = 0;
     if (!s->ran)
     {
-        push_row(LN_NOTE, ST_NONE, true, 0, "Not run yet.", 0, 0);
-        push_row(LN_NOTE, ST_NONE, true, 0, "Press X (or tap Run) to start it.", 0, 0);
+        push_row(LN_NOTE, ST_NONE, true, 0, tr("Not run yet."), 0, 0);
+        push_row(LN_NOTE, ST_NONE, true, 0, tr("Press X (or tap Run) to start it."), 0, 0);
         return;
     }
     for (int i = 0; i < s->nlines; i++)
     {
         const dm_line *l = &s->lines[i];
         bool has = l->status != ST_NONE;
+        int kl;
+        const char *text = dm_line_shown(l, &kl);
         switch (l->kind)
         {
             case LN_HEAD:
-                push_row(LN_HEAD, ST_NONE, true, 0, l->text, 0, 0);
+                push_row(LN_HEAD, ST_NONE, true, 0, text, 0, 0);
                 break;
             case LN_NOTE:
-                wrap_into(LN_NOTE, ST_NONE, 4, 4, l->text);
+                wrap_into(LN_NOTE, ST_NONE, 4, 4, text);
                 break;
             case LN_BAR:
-                wrap_into(LN_TEXT, l->status, has ? 2 : 0, has ? 2 : 0, l->text);
+                wrap_into(LN_TEXT, l->status, has ? 2 : 0, has ? 2 : 0, text);
                 push_row(LN_BAR, ST_NONE, false, has ? 2 : 0, "", 0, l->bar);
                 break;
             case LN_KV:
             {
-                int kl = l->keylen;
-                const char *val = l->text + kl;
+                const char *val = text + kl;
                 if (*val == ':')
                     val++;
                 while (*val == ' ')
                     val++;
                 char key[48];
                 int n = kl < 47 ? kl : 47;
-                memcpy(key, l->text, (size_t)n);
+                memcpy(key, text, (size_t)n);
                 key[n] = 0;
                 int c0 = has ? 2 : 0;
                 int vcol = c0 + DM_KV_COL - 1;
@@ -140,7 +143,7 @@ static void layout(const dm_section *s)
                 break;
             }
             default:
-                wrap_into(LN_TEXT, l->status, has ? 2 : 0, has ? 2 : 0, l->text);
+                wrap_into(LN_TEXT, l->status, has ? 2 : 0, has ? 2 : 0, text);
                 break;
         }
     }
@@ -165,10 +168,10 @@ static void draw_rows(int scroll)
             case LN_HEAD:
                 ui_rect(SCR_TOP, 0, y, SCR_W - 5, VROW_H - 1, C_PANEL);
                 ui_rect(SCR_TOP, 0, y, 3, VROW_H - 1, C_ACC);
-                ui_text(SCR_TOP, &font_small, 7, y, C_ACC_L, r->text);
+                ui_textn(SCR_TOP, &font_small, 7, y, C_ACC_L, r->text, -1);
                 break;
             case LN_NOTE:
-                ui_text(SCR_TOP, &font_small, x, y, C_DIM, r->text);
+                ui_textn(SCR_TOP, &font_small, x, y, C_DIM, r->text, -1);
                 break;
             case LN_BAR:
             {
@@ -189,12 +192,12 @@ static void draw_rows(int scroll)
                 for (int dx = x + klen * 6 + 2; dx < vx - 3; dx += 3)
                     ui_pixel(SCR_TOP, dx, y + 7, C_DIMMER);
                 if (sep)
-                    ui_text(SCR_TOP, &font_small, vx, y,
-                            r->status != ST_NONE ? ui_status_color((dm_status)r->status) : C_TEXT, sep + 1);
+                    ui_textn(SCR_TOP, &font_small, vx, y,
+                             r->status != ST_NONE ? ui_status_color((dm_status)r->status) : C_TEXT, sep + 1, -1);
                 break;
             }
             default:
-                ui_text(SCR_TOP, &font_small, x, y, r->status != ST_NONE && r->first ? C_TEXT : C_TEXT, r->text);
+                ui_textn(SCR_TOP, &font_small, x, y, C_TEXT, r->text, -1);
                 break;
         }
     }
@@ -236,6 +239,86 @@ static char g_again[12];        // when "Run again" was last used on the open pa
 
 // Without "Run again", "Back" takes its place too.
 #define BACK_X(can_rerun) ((can_rerun) ? 190 : 126)
+#define BTN_Y 138
+#define BTN_H 34
+// The extra button on Y
+#define EXTRA_X 40
+#define EXTRA_Y 108
+#define EXTRA_W 176
+#define EXTRA_H 22
+
+// The names of the pages, in three columns
+#define TAB_X(i) (5 + (i) % 3 * 82)
+#define TAB_Y(i) (22 + (i) / 3 * 20)
+#define TAB_W 81
+#define TAB_H 19
+
+static void draw_tabs(dm_section *const *secs, int n, int idx)
+{
+    for (int i = 0; i < n; i++)
+    {
+        bool on = i == idx;
+        ui_round_rect(SCR_BOT, TAB_X(i), TAB_Y(i), TAB_W, TAB_H, on ? C_ACC_L : C_LINE);
+        ui_round_rect(SCR_BOT, TAB_X(i) + 1, TAB_Y(i) + 1, TAB_W - 2, TAB_H - 2, on ? C_SEL : C_PANEL);
+        ui_text_center(SCR_BOT, &font_small, TAB_X(i) + TAB_W / 2, TAB_Y(i) + 5, on ? C_WHITE : C_TEXT,
+                       secs[i]->title);
+    }
+}
+
+// How a check went: its score, what it counted, its worst problem and when it ran.
+static void draw_verdict(const dm_section *s)
+{
+    char line[64];
+    // a page to read (the changelog, About) has nothing to count
+    bool counts = s->scored || s->n_pass || s->n_warn || s->n_fail;
+    if (s->ran && s->scored && s->score >= 0)
+        draw_score_panel(SCR_BOT, 8, 24, 240, s->score, "SCORE");
+    else
+    {
+        ui_round_rect(SCR_BOT, 8, 24, 240, 52, C_PANEL);
+        ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 43, s->ran ? C_INFO : C_DIM,
+                       s->ran ? "Read it on the top screen" : "Not run yet: tap Run");
+    }
+    if (!s->ran)
+        return;
+    if (counts)
+    {
+        int x = 10;
+        phrase(line, sizeof(line), "%d passed", s->n_pass);
+        x = ui_text(SCR_BOT, &font_small, x, 82, C_PASS, G_CHECK " ");
+        x = ui_text(SCR_BOT, &font_small, x, 82, C_TEXT, line) + 10;
+        phrase(line, sizeof(line), "%d {1?warning|warnings}", s->n_warn);
+        x = ui_text(SCR_BOT, &font_small, x, 82, C_WARN, G_WARN " ");
+        x = ui_text(SCR_BOT, &font_small, x, 82, C_TEXT, line) + 10;
+        phrase(line, sizeof(line), "%d failed", s->n_fail);
+        x = ui_text(SCR_BOT, &font_small, x, 82, C_FAIL, G_CROSS " ");
+        ui_text(SCR_BOT, &font_small, x, 82, C_TEXT, line);
+        char worst[48];
+        if (problem_words(s, worst, sizeof(worst)))
+            ui_textn(SCR_BOT, &font_small, (SCR_W - (int)strlen(worst) * 6) / 2, 98,
+                     s->n_fail ? C_FAIL : C_WARN, worst, -1);
+        else if (s->scored && s->score >= 0)
+            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 98, C_PASS, "Nothing wrong was found");
+        else if (strcmp(s->summary, "Done"))
+            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 98, C_ACC_L, sec_summary_shown(s));
+    }
+    else if (s->summary[0] && strcmp(s->summary, "Done"))
+        ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 90, C_ACC_L, sec_summary_shown(s));
+    if (g_opts && g_opts->y_label)
+        return; // its button stands there
+    // the same result as before is a result too: say that it is a new one
+    if (g_again[0])
+    {
+        phrase(line, sizeof(line), "checked again at %s", g_again);
+        ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 114, C_TEXT, line);
+    }
+    else if (s->run_ms)
+    {
+        phrase(line, sizeof(line), "took %lu.%lu s", (unsigned long)(s->run_ms / 1000),
+               (unsigned long)((s->run_ms % 1000) / 100));
+        ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 114, C_DIMMER, line);
+    }
+}
 
 static void draw_bottom(dm_section *const *secs, int n, int idx, bool can_rerun)
 {
@@ -245,80 +328,28 @@ static void draw_bottom(dm_section *const *secs, int n, int idx, bool can_rerun)
     if (n > 1)
         snprintf(tabs, sizeof(tabs), "%d/%d", idx + 1, n);
     bot_title(s->title, tabs);
-    if (s->ran && s->scored && s->score >= 0)
-        draw_score_panel(SCR_BOT, 8, 24, 240, s->score, "MODULE SCORE");
-    else
-    {
-        ui_round_rect(SCR_BOT, 8, 24, 240, 52, C_PANEL);
-        ui_text(SCR_BOT, &font_small, 16, 29, C_DIM, s->ran ? "INFORMATION" : "NOT RUN YET");
-        ui_text(SCR_BOT, &font_bold, 16, 45, s->ran ? C_INFO : C_DIM,
-                s->ran ? "Details on the top screen" : "Tap Run to start");
-    }
-    char line[64];
-    // a page to read (the changelog, System Info) has nothing to count
-    bool counts = s->scored || s->n_pass || s->n_warn || s->n_fail;
-    if (s->ran && counts)
-    {
-        int x = 10;
-        snprintf(line, sizeof(line), "%d passed", s->n_pass);
-        x = ui_text(SCR_BOT, &font_small, x, 82, C_PASS, G_CHECK " ");
-        x = ui_text(SCR_BOT, &font_small, x, 82, C_TEXT, line) + 10;
-        snprintf(line, sizeof(line), "%d warning%s", s->n_warn, s->n_warn == 1 ? "" : "s");
-        x = ui_text(SCR_BOT, &font_small, x, 82, C_WARN, G_WARN " ");
-        x = ui_text(SCR_BOT, &font_small, x, 82, C_TEXT, line) + 10;
-        snprintf(line, sizeof(line), "%d failed", s->n_fail);
-        x = ui_text(SCR_BOT, &font_small, x, 82, C_FAIL, G_CROSS " ");
-        ui_text(SCR_BOT, &font_small, x, 82, C_TEXT, line);
-    }
-    if (s->ran)
-    {
-        if (g_opts && g_opts->y_label)
-            bot_button(40, 96, 176, 20, g_opts->y_label(), false);
-        else if (s->summary[0] && (counts || strcmp(s->summary, "Done")))
-            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 96, C_ACC_L, s->summary);
-        // the same result as before is a result too: say that it is a new one
-        if (g_again[0] && !(g_opts && g_opts->y_label))
-        {
-            snprintf(line, sizeof(line), "checked again at %s", g_again);
-            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 107, C_TEXT, line);
-        }
-        else if (s->run_ms && !(g_opts && g_opts->y_label))
-        {
-            snprintf(line, sizeof(line), "took %lu.%lu s", (unsigned long)(s->run_ms / 1000),
-                     (unsigned long)((s->run_ms % 1000) / 100));
-            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 107, C_DIMMER, line);
-        }
-    }
     if (n > 1)
-    {
-        const dm_section *p = secs[(idx + n - 1) % n];
-        const dm_section *q = secs[(idx + 1) % n];
-        // both titles share a line of 40 characters: a long one gets what the other leaves
-        int a = (int)strlen(p->title), b = (int)strlen(q->title), room = 40 - 10 - 1;
-        char t[1][64];
-        ui_wrap_clip(p->title, DM_MAX(room / 2, room - b), t, 1);
-        snprintf(line, sizeof(line), G_LEFT " L: %.40s", t[0]);
-        ui_text(SCR_BOT, &font_small, 6, 121, C_DIM, line);
-        ui_wrap_clip(q->title, DM_MAX(room / 2, room - a), t, 1);
-        snprintf(line, sizeof(line), "R: %.40s " G_RIGHT, t[0]);
-        ui_text_right(SCR_BOT, &font_small, SCR_W - 6, 121, C_DIM, line);
-    }
-    bot_button(6, 138, 56, 34, G_UP " Up", false);
-    bot_button(66, 138, 56, 34, G_DOWN " Down", false);
+        draw_tabs(secs, n, idx);
+    else
+        draw_verdict(s);
+    if (g_opts && g_opts->y_label)
+        bot_button(EXTRA_X, EXTRA_Y, EXTRA_W, EXTRA_H, g_opts->y_label(), false);
+    bot_button(6, BTN_Y, 56, BTN_H, G_UP " Up", false);
+    bot_button(66, BTN_Y, 56, BTN_H, G_DOWN " Down", false);
     if (can_rerun)
-        bot_button(126, 138, 60, 34, s->ran ? "Run again" : "Run", !s->ran);
-    bot_button(BACK_X(can_rerun), 138, SCR_W - 6 - BACK_X(can_rerun), 34, "Back", false);
+        bot_button(126, BTN_Y, 60, BTN_H, s->ran ? "Run again" : "Run", !s->ran);
+    bot_button(BACK_X(can_rerun), BTN_Y, SCR_W - 6 - BACK_X(can_rerun), BTN_H, "Back", false);
     if (g_opts && g_opts->y_label)
     {
         char f[64];
-        snprintf(f, sizeof(f), "%s%sY: %s  B: back", n > 1 ? "L/R: page  " : "", can_rerun ? "X: run  " : "",
-                 g_opts->y_short());
+        phrase(f, sizeof(f), "%s%sY: %s  B: back", n > 1 ? "L/R: page  " : "", can_rerun ? "X: run  " : "",
+               g_opts->y_short());
         bot_footer(f);
     }
     else if (can_rerun)
-        bot_footer(n > 1 ? "Up/Dn: scroll  L/R: page  X: run  B: back" : "Up/Down: scroll  X: run again  B: back");
+        bot_footer(n > 1 ? "Tap a page or L/R  X: run again  B: back" : "Up/Down: scroll  X: run again  B: back");
     else
-        bot_footer(n > 1 ? "Up/Dn: scroll  L/R: page  B: back" : "Up/Down: scroll  B: back");
+        bot_footer(n > 1 ? "Tap a page or press L/R  B: back" : "Up/Down: scroll  B: back");
 }
 
 void view_sections_opts(dm_section *const *secs, int n, int start, void (*rerun)(int idx), const view_opts *o)
@@ -362,13 +393,13 @@ void view_sections(dm_section *const *secs, int n, int start, void (*rerun)(int 
         if (in->repeat & K_LEFT)
             scroll -= VROWS - 1;
         // touch buttons with auto-repeat while held
-        if (hit(6, 138, 56, 34))
+        if (hit(6, BTN_Y, 56, BTN_H))
         {
             hold_dir = -1;
             hold_frames = 0;
             scroll--;
         }
-        else if (hit(66, 138, 56, 34))
+        else if (hit(66, BTN_Y, 56, BTN_H))
         {
             hold_dir = 1;
             hold_frames = 0;
@@ -385,16 +416,22 @@ void view_sections(dm_section *const *secs, int n, int start, void (*rerun)(int 
         if (scroll != old)
             draw_rows(scroll);
 
+        int page = idx;
         if (n > 1 && (in->down & (K_R | K_L)))
+            page = (idx + (in->down & K_R ? 1 : n - 1)) % n;
+        for (int i = 0; n > 1 && i < n; i++)
+            if (hit(TAB_X(i), TAB_Y(i), TAB_W, TAB_H))
+                page = i;
+        if (page != idx)
         {
-            idx = (idx + (in->down & K_R ? 1 : n - 1)) % n;
+            idx = page;
             relayout = true;
             g_again[0] = 0;
         }
-        if (rerun && ((in->down & K_X) || hit(126, 138, 60, 34)))
+        if (rerun && ((in->down & K_X) || hit(126, BTN_Y, 60, BTN_H)))
         {
             // some checks are done at once: the button shows that one runs
-            bot_button(126, 138, 60, 34, "Checking", true);
+            bot_button(126, BTN_Y, 60, BTN_H, "Checking", true);
             for (int i = 0; i < 15; i++)
                 plat_frame();
             rerun(idx);
@@ -406,7 +443,7 @@ void view_sections(dm_section *const *secs, int n, int start, void (*rerun)(int 
             wait_release();
             continue;
         }
-        if (g_opts && g_opts->on_y && ((in->down & K_Y) || hit(40, 96, 176, 20)))
+        if (g_opts && g_opts->on_y && ((in->down & K_Y) || hit(EXTRA_X, EXTRA_Y, EXTRA_W, EXTRA_H)))
         {
             wait_release();
             if (g_opts->on_y(idx))
@@ -422,7 +459,7 @@ void view_sections(dm_section *const *secs, int n, int start, void (*rerun)(int 
             }
             continue;
         }
-        if ((in->down & K_B) || hit(BACK_X(rerun != NULL), 138, SCR_W - 6 - BACK_X(rerun != NULL), 34) ||
+        if ((in->down & K_B) || hit(BACK_X(rerun != NULL), BTN_Y, SCR_W - 6 - BACK_X(rerun != NULL), BTN_H) ||
             plat_quit_requested())
             break;
     }

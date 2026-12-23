@@ -70,6 +70,7 @@ static struct
     char root[512];
     char sd[512];
     char nand[512];
+    char save_nand[512]; // write a NAND backup to this file and stop
     long max_frames;
     int touch_noise;
     int touch_dx, touch_dy;
@@ -97,13 +98,18 @@ static struct
     const char *faults[8]; // --fault NAME: named faults inside the app
     int nfaults;
     long cut_power;     // the power fails during the Nth device write
+    long power_at;      // the POWER button is pressed before the Nth device write
     bool fail_restore;  // after an injected fault every later write fails
     bool rtc_reset;     // clock lost power: 2000-01-01, 12-hour mode
     bool rtc_invalid;   // clock holds garbage
     bool rtc_write_fail;
     bool fw_bad_copy;   // second user-settings copy corrupt
+    int language;       // number in the firmware's user settings
     bool fw_write_fail;
     long card_free_mb;  // -1 = the real free space of --root
+    char slot1[16];      // the game card, see plat_slot1_header()
+    long card_lost_mb;   // a fake card: what is written above this is lost (0 = a real card)
+    long card_repeat_mb; // a fake card that starts again from the beginning after so much
     // the DS Medic server
     const char *builtin_server, *builtin_key; // as if built into the app
     bool net_real;           // requests go to a real server on this PC
@@ -563,6 +569,8 @@ void plat_text_issue(const char *kind, int scr, int x, int y, const char *s)
 static bool g_lid_closed;
 static int g_mic_level = 60;
 static bool g_charger; // script: "charger on|off"
+static void power_button(void); // script: "power"
+static void save_nand(void);
 static uint32_t g_bounce_key;
 static plat_input g_in;
 static uint32_t g_frames;
@@ -708,6 +716,8 @@ static void next_action(void)
             g_mic_level = n1;
         else if (strcmp(l->cmd, "charger") == 0)
             g_charger = strcmp(l->a[0], "on") == 0;
+        else if (strcmp(l->cmd, "power") == 0)
+            power_button();
         else if (strcmp(l->cmd, "bounce") == 0)
             g_bounce_key = parse_keys(l->a[0]);
         else if (strcmp(l->cmd, "unlock") == 0 || strcmp(l->cmd, "says") == 0)
@@ -842,8 +852,8 @@ static void usage(void)
         "[--server-cut] [--fixes FILE] [--fixes-cut] [--dldi NAME IO FEATURES] [--on-sd] "
         "[--self fat:/PATH] "
         "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--battery-sag N] [--temp TENTHS] [--io-us N] [--cpu-us N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
-        "[--corrupt-write N[:K]] [--cut-power N] [--fail-restore] [--rtc-reset] [--rtc-invalid] [--rtc-write-fail] "
-        "[--fw-bad-copy] [--fw-write-fail] [--card-free-mb N] [--fault NAME]");
+        "[--corrupt-write N[:K]] [--cut-power N] [--power-at N] [--save-nand FILE] [--fail-restore] [--rtc-reset] [--rtc-invalid] [--rtc-write-fail] "
+        "[--fw-bad-copy] [--fw-write-fail] [--card-free-mb N] [--card-lost-mb N] [--card-repeat-mb N] [--slot1 WHAT] [--fault NAME]");
 }
 
 // "N" or "N:K" (K writes from the Nth on)
@@ -866,6 +876,7 @@ void plat_init(int argc, char **argv)
     O.battery_raw = -1;
     O.card_free_mb = -1;
     O.wifi_board = -1;
+    O.language = 1; // English
     O.temp10 = 315;
     O.cpu_us = 25;
     for (int i = 1; i < argc; i++)
@@ -954,6 +965,8 @@ void plat_init(int argc, char **argv)
             O.fw_bad_crc = true;
         else if (strcmp(a, "--battery") == 0)
             O.battery_raw = (int)strtol(NEXT(), NULL, 0);
+        else if (strcmp(a, "--save-nand") == 0)
+            dm_strlcpy(O.save_nand, NEXT(), sizeof(O.save_nand));
         else if (strcmp(a, "--writable") == 0)
             O.writable = true;
         else if (strcmp(a, "--fail-write") == 0)
@@ -968,6 +981,8 @@ void plat_init(int argc, char **argv)
         }
         else if (strcmp(a, "--cut-power") == 0)
             O.cut_power = atol(NEXT());
+        else if (strcmp(a, "--power-at") == 0)
+            O.power_at = atol(NEXT());
         else if (strcmp(a, "--fail-restore") == 0)
             O.fail_restore = true;
         else if (strcmp(a, "--rtc-reset") == 0)
@@ -976,6 +991,8 @@ void plat_init(int argc, char **argv)
             O.rtc_invalid = true;
         else if (strcmp(a, "--rtc-write-fail") == 0)
             O.rtc_write_fail = true;
+        else if (strcmp(a, "--language") == 0)
+            O.language = atoi(NEXT());
         else if (strcmp(a, "--fw-bad-copy") == 0)
             O.fw_bad_copy = true;
         else if (strcmp(a, "--fw-write-fail") == 0)
@@ -1034,6 +1051,12 @@ void plat_init(int argc, char **argv)
             dm_strlcpy(O.self, NEXT(), sizeof(O.self));
         else if (strcmp(a, "--card-free-mb") == 0)
             O.card_free_mb = atol(NEXT());
+        else if (!strcmp(a, "--slot1"))
+            dm_strlcpy(O.slot1, NEXT(), sizeof(O.slot1));
+        else if (!strcmp(a, "--card-lost-mb"))
+            O.card_lost_mb = atol(NEXT());
+        else if (!strcmp(a, "--card-repeat-mb"))
+            O.card_repeat_mb = atol(NEXT());
         else
             usage();
 #undef NEXT
@@ -1045,6 +1068,8 @@ void plat_init(int argc, char **argv)
     load_script();
     build_profile();
     open_images();
+    if (O.save_nand[0])
+        save_nand();
     ui_clear(SCR_TOP, C_BG);
     ui_clear(SCR_BOT, C_BG);
 }
@@ -1158,10 +1183,19 @@ static void put_user(uint8_t *u, uint16_t counter)
     dm_wr16le(u + 0x60, 0x0CE7);
     u[0x62] = 0xE0;
     u[0x63] = 0xA0;
-    dm_wr16le(u + 0x64, (uint16_t)(1 | (2 << 4) | (1 << 10) | (1 << 11) | (1 << 12)));
+    // a language that DS games do not know (6 Chinese, 7 Korean) stands in the extended settings too
+    dm_wr16le(u + 0x64, (uint16_t)((O.language > 5 ? 1 : O.language) | (2 << 4) | (1 << 10) | (1 << 11) | (1 << 12)));
     u[0x66] = 26;
     dm_wr16le(u + 0x70, counter);
     dm_wr16le(u + 0x72, dm_crc16(0xFFFF, u, 0x70));
+    if (O.language > 5)
+    {
+        u[0x74] = 1;
+        u[0x75] = (uint8_t)O.language;
+        dm_wr16le(u + 0x76, 0xBE);
+        memset(u + 0x78, 0xFF, 0x100 - 0x78);
+        dm_wr16le(u + 0xFE, dm_crc16(0xFFFF, u + 0x74, 0x8A));
+    }
 }
 
 static void make_firmware(void)
@@ -1512,6 +1546,41 @@ void plat_sleep_allowed(bool allow)
     g_awake = !allow;
 }
 
+// A line in the run's faults.txt, for the tests.
+static void sim_note(const char *fmt, ...)
+{
+    char path[1100];
+    snprintf(path, sizeof(path), "%s/faults.txt", O.out);
+    FILE *f = fopen(path, "a");
+    if (!f)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fputc('\n', f);
+    fclose(f);
+}
+
+static bool g_hold, g_power; // the POWER button has to wait; it was pressed (script: "power")
+
+static void power_button(void)
+{
+    if (g_hold)
+        sim_note("POWER button: waits");
+    g_power = true;
+    if (!g_hold)
+        finish(0, "power");
+}
+
+void plat_critical(bool on)
+{
+    plat_sleep_allowed(!on);
+    g_hold = on;
+    if (!on && g_power)
+        finish(0, "power");
+}
+
 uint32_t plat_heap_free(void)
 {
     return prof_dsi_mode() ? 12u << 20 : (3u << 20) - (256u << 10);
@@ -1531,12 +1600,34 @@ static dm_blockdev g_bd_sd, g_bd_nand;
 static char g_root[520];
 static bool twl_sd(void);
 
+// Where the sector of a fake card really is; UINT32_MAX: nowhere.
+static uint32_t fake_card(const img_t *im, uint32_t sector)
+{
+    if (im != &g_sd)
+        return sector;
+    if (O.card_repeat_mb)
+        sector %= (uint32_t)O.card_repeat_mb * 2048;
+    return O.card_lost_mb && sector >= (uint32_t)O.card_lost_mb * 2048 ? UINT32_MAX : sector;
+}
+
 static bool img_read(void *ctx, uint32_t sector, uint32_t count, void *buf)
 {
     img_t *im = ctx;
     if (!im->f || sector + count > im->sectors)
         return false;
     g_us += (uint64_t)O.io_us * count;
+    if (im == &g_sd && (O.card_lost_mb || O.card_repeat_mb))
+    {
+        for (uint32_t i = 0; i < count; i++)
+        {
+            uint8_t *out = (uint8_t *)buf + i * 512;
+            uint32_t at = fake_card(im, sector + i);
+            memset(out, 0, 512);
+            if (at != UINT32_MAX && (fseeko(im->f, (off_t)at * 512, SEEK_SET) != 0 || fread(out, 512, 1, im->f) != 1))
+                return false;
+        }
+        return true;
+    }
     if (fseeko(im->f, (off_t)sector * 512, SEEK_SET) != 0)
         return false;
     return fread(buf, 512, count, im->f) == count;
@@ -1545,21 +1636,6 @@ static bool img_read(void *ctx, uint32_t sector, uint32_t count, void *buf)
 // Device writes (Repair Mode), with fault injection for the tests.
 static long g_writes;
 static bool g_writes_broken;
-
-static void sim_note(const char *fmt, ...)
-{
-    char path[1100];
-    snprintf(path, sizeof(path), "%s/faults.txt", O.out);
-    FILE *f = fopen(path, "a");
-    if (!f)
-        return;
-    va_list ap;
-    va_start(ap, fmt);
-    vfprintf(f, fmt, ap);
-    va_end(ap);
-    fputc('\n', f);
-    fclose(f);
-}
 
 bool plat_sim_fault(const char *name)
 {
@@ -1587,6 +1663,8 @@ static bool img_write(void *ctx, uint32_t sector, uint32_t count, const void *bu
             sim_note("write %ld sector %lu: refused (device broken)", n, (unsigned long)(sector + i));
             return false;
         }
+        if (O.power_at && n == O.power_at)
+            power_button();
         if (O.cut_power && n == O.cut_power)
         {
             // half of the sector reaches the medium, then the power goes
@@ -1616,7 +1694,10 @@ static bool img_write(void *ctx, uint32_t sector, uint32_t count, const void *bu
             if (O.fail_restore)
                 g_writes_broken = true;
         }
-        if (fseeko(im->f, (off_t)(sector + i) * 512, SEEK_SET) != 0 || fwrite(src, 1, 512, im->f) != 512)
+        uint32_t at = fake_card(im, sector + i);
+        if (at == UINT32_MAX)
+            continue; // lost, and a fake card does not say so
+        if (fseeko(im->f, (off_t)at * 512, SEEK_SET) != 0 || fwrite(src, 1, 512, im->f) != 512)
             return false;
     }
     return fflush(im->f) == 0;
@@ -1816,6 +1897,21 @@ bool plat_nand_footer(uint8_t out[64])
     return true;
 }
 
+// A NAND backup as other tools make one: the NAND as it is read (encrypted), then the footer.
+static void save_nand(void)
+{
+    static uint8_t b[256 * 512];
+    FILE *f = fopen(O.save_nand, "wb");
+    if (!f)
+        die("cannot create %s", O.save_nand);
+    for (uint32_t s = 0; s < g_nand.sectors; s += 256)
+        if (!plat_nand_raw_read(s, 256, b) || fwrite(b, 512, 256, f) != 256)
+            die("cannot write %s", O.save_nand);
+    if (!plat_nand_footer(b) || fwrite(b, 1, 64, f) != 64 || fclose(f) != 0)
+        die("cannot write %s", O.save_nand);
+    exit(0);
+}
+
 void plat_dldi(dm_dldi_info *d)
 {
     memset(d, 0, sizeof(*d));
@@ -1879,10 +1975,43 @@ bool plat_slot1_status(uint16_t *scfg_mc, bool *inserted)
 {
     if (!prof_dsi_mode())
         return false;
-    *scfg_mc = 0x0008;
-    *inserted = true;
+    bool empty = strcmp(O.slot1, "empty") == 0;
+    if (scfg_mc)
+        *scfg_mc = empty ? 0x0001 : 0x0008;
+    if (inserted)
+        *inserted = !empty;
     return true;
 }
+
+bool plat_slot1_can(const dm_hwinfo *hw)
+{
+    (void)hw;
+    return twl_sd() && strcmp(O.slot1, "locked") != 0;
+}
+
+void plat_slot1_restart(void)
+{
+    g_us += 470000;
+}
+
+// --slot1 WHAT: "empty", "locked", "silent", or N: every Nth read has a wrong bit (0: none). The card is a made-up game.
+void plat_slot1_header(uint8_t header[512])
+{
+    static int reads;
+    memset(header, 0, 512);
+    memcpy(header, "MEDIC TEST\0\0ADME01", 18);
+    header[0x2D] = 0x10; // size of its ARM9 program
+    dm_wr16le(header + 0x15C, 0xCF56);
+    dm_wr16le(header + 0x15E, dm_crc16(0xFFFF, header, 0x15E));
+    g_us += 15000;
+    int n = atoi(O.slot1);
+    if (strcmp(O.slot1, "silent") == 0)
+        memset(header, 0xFF, 512);
+    else if (n && ++reads % n == 0)
+        header[(reads * 37) % 512] ^= 0x10;
+}
+
+void plat_slot1_end(void) {}
 
 // ---------------------------------------------------------------------------
 // registers / misc

@@ -7,6 +7,7 @@
 // is Done and SELECT leaves without losing the text.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -84,13 +85,13 @@ static void kb_label(const kb_key *k, int layer, bool shift, char *out, size_t l
             snprintf(out, len, "%s", layer ? "ABC" : "#+=");
             break;
         case KA_SPACE:
-            snprintf(out, len, "Space");
+            dm_strlcpy(out, tr("Space"), len);
             break;
         case KA_DEL:
-            snprintf(out, len, "Del");
+            dm_strlcpy(out, tr("Del"), len);
             break;
         case KA_DONE:
-            snprintf(out, len, "Done");
+            dm_strlcpy(out, tr("Done"), len);
             break;
         default:
             snprintf(out, len, "%c", shifted(k->ch, shift));
@@ -109,10 +110,10 @@ static void draw_text(const char *prompt, const char *buf)
     ui_hline(SCR_TOP, 10, 84, SCR_W - 20, C_LINE);
     static char t[KB_TEXT_MAX + 4];
     snprintf(t, sizeof(t), "%s_", buf);
-    int nl = ui_wrap(t, 39, lines, 16);
+    int nl = ui_wrap_typed(t, 39, lines, 16);
     int first = nl > 9 ? nl - 9 : 0;
     for (int i = first; i < nl; i++)
-        ui_text(SCR_TOP, &font_small, 10, 88 + (i - first) * 11, C_TEXT, lines[i]);
+        ui_textn(SCR_TOP, &font_small, 10, 88 + (i - first) * 11, C_TEXT, lines[i], -1);
 }
 
 static void draw_count(const char *title, size_t len, size_t max)

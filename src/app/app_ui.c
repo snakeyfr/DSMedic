@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "qr.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -66,15 +67,18 @@ static void status_draw(void)
         int x = SCR_W - 27, y = 9;
         ui_frame(SCR_TOP, x, y, 20, 10, C_TEXT);
         ui_rect(SCR_TOP, x + 20, y + 3, 2, 4, C_TEXT);
-        uint16_t c = T.b.bars >= 2 ? C_TEXT : (T.b.bars == 1 ? C_WARN : C_FAIL);
-        int w = T.b.bars <= 0 ? 2 : T.b.bars * 4;
-        ui_rect(SCR_TOP, x + 2, y + 2, w, 6, c);
+        if (T.b.bars >= 0)
+        {
+            uint16_t c = T.b.bars >= 2 ? C_TEXT : (T.b.bars == 1 ? C_WARN : C_FAIL);
+            ui_rect(SCR_TOP, x + 2, y + 2, T.b.bars == 0 ? 2 : T.b.bars * 4, 6, c);
+        }
         if (T.b.charging)
         {
-            // a small lightning bolt left of the battery
-            ui_line(SCR_TOP, x - 3, y, x - 6, y + 5, C_WARN);
-            ui_line(SCR_TOP, x - 6, y + 5, x - 2, y + 5, C_WARN);
-            ui_line(SCR_TOP, x - 2, y + 5, x - 5, y + 10, C_WARN);
+            // a small lightning bolt: in the battery when its level is not known, else left of it
+            int bx = T.b.bars < 0 ? x + 14 : x;
+            ui_line(SCR_TOP, bx - 3, y, bx - 6, y + 5, C_WARN);
+            ui_line(SCR_TOP, bx - 6, y + 5, bx - 2, y + 5, C_WARN);
+            ui_line(SCR_TOP, bx - 2, y + 5, bx - 5, y + 10, C_WARN);
         }
     }
     if (T.clock[0])
@@ -125,8 +129,8 @@ void top_identity(int y)
     char line[64];
     snprintf(line, sizeof(line), "%s", A.con.name[0] ? A.con.name : "Nintendo DS");
     ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, y, C_TEXT, line);
-    snprintf(line, sizeof(line), "%s mode " G_BULLET " %s%s", A.hw.dsi_mode ? "DSi" : "DS", DM_EDITION_NAME,
-             A.basic ? " " G_BULLET " Basic" : "");
+    phrase(line, sizeof(line), "%s mode " G_BULLET " %s%s", A.hw.dsi_mode ? "DSi" : "DS", DM_EDITION_NAME,
+           A.basic ? " " G_BULLET " Basic" : "");
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, y + 14, C_DIM, line);
 }
 
@@ -144,7 +148,7 @@ void bot_footer(const char *hint)
 {
     ui_rect(SCR_BOT, 0, SCR_H - 12, SCR_W, 12, C_PANEL);
     ui_hline(SCR_BOT, 0, SCR_H - 13, SCR_W, C_LINE);
-    ui_textn(SCR_BOT, &font_small, 4, SCR_H - 11, C_DIM, hint, 42);
+    ui_textn(SCR_BOT, &font_small, 4, SCR_H - 11, C_DIM, tr(hint), 42);
 }
 
 void bot_button(int x, int y, int w, int h, const char *label, bool hot)
@@ -212,7 +216,7 @@ static void work_draw(void)
     }
     uint32_t secs = (uint32_t)((dm_time_us() - W.start_us) / 1000000);
     char t[24];
-    snprintf(t, sizeof(t), "%lu:%02lu elapsed", (unsigned long)(secs / 60), (unsigned long)(secs % 60));
+    phrase(t, sizeof(t), "%lu:%02lu elapsed", (unsigned long)(secs / 60), (unsigned long)(secs % 60));
     ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 150, C_DIMMER, t);
     // heartbeat on the top screen
     int beat = (W.spin / 4) % 8;
@@ -362,50 +366,19 @@ bool qr_screen(const char *title, const char *payload, const char *explain, cons
 // ---------------------------------------------------------------------------
 // warnings
 
-static void warn_text(int scr, int x, int y, int cols, int max_lines, uint16_t col, const char *text)
+int draw_wrapped(int scr, int x, int y, int cols, int max_lines, uint16_t col, const char *text)
 {
     char lines[12][64];
     int n = ui_wrap(text, cols, lines, max_lines < 12 ? max_lines : 12);
     for (int i = 0; i < n; i++)
         ui_text(scr, &font_small, x, y + i * 11, col, lines[i]);
+    return n;
 }
 
-bool app_warning(bool strong, const char *title, const char *risk, const char *own_risk)
+// The answer on a page with two buttons. strong: A counts only while L and R are held.
+static bool agreed(bool strong)
 {
-    top_header();
-    ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 61, strong ? C_FAIL : C_WARN, G_WARN " WARNING " G_WARN);
-    warn_text(SCR_TOP, 12, 78, 38, 10, C_TEXT, risk);
-
-    ui_clear(SCR_BOT, C_BG);
-    bot_title(title, "");
-    char t[320];
-    if (strong)
-    {
-        ui_text(SCR_BOT, &font_bold, 8, 24, C_FAIL, "DS Medic is NOT responsible");
-        snprintf(t, sizeof(t),
-                 "for any damage to your console, its NAND, its firmware or your data. %s\n\nRead the warning on "
-                 "the top screen. To accept it, hold L and R and press A.",
-                 own_risk);
-        warn_text(SCR_BOT, 8, 42, 40, 8, C_TEXT, t);
-        bot_button(14, 146, 108, 28, "L+R+A: Accept", false);
-        bot_button(134, 146, 108, 28, "B: Cancel", true);
-        bot_footer("Hold L+R and press A to accept  B: cancel");
-        plat_snapshot("warning strong");
-    }
-    else
-    {
-        ui_text(SCR_BOT, &font_bold, 8, 24, C_WARN, "Use at your own risk");
-        warn_text(SCR_BOT, 8, 42, 40, 8, C_TEXT,
-                  "DS Medic is not responsible for lost data. Read the warning on the top screen.\n\nA: accept and "
-                  "continue, B: cancel.");
-        bot_button(14, 146, 108, 28, "A: Accept", true);
-        bot_button(134, 146, 108, 28, "B: Cancel", false);
-        bot_footer("A: accept  B: cancel");
-        plat_snapshot("warning");
-    }
     wait_release();
-    bool hinted = false;
     for (;;)
     {
         top_refresh();
@@ -417,21 +390,54 @@ bool app_warning(bool strong, const char *title, const char *risk, const char *o
             wait_release();
             return false;
         }
-        if ((in->down & K_A) || hit(14, 146, 108, 28))
+        if (!((in->down & K_A) || hit(14, 146, 108, 28)))
+            continue;
+        if (!strong || ((in->down & K_A) && lr))
         {
-            if (!strong || ((in->down & K_A) && lr))
-            {
-                wait_release();
-                return true;
-            }
-            if (!hinted)
-            {
-                ui_rect(SCR_BOT, 8, 128, SCR_W - 16, 12, C_BG);
-                ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 129, C_WARN, "Hold L and R, then press A");
-                hinted = true;
-            }
+            wait_release();
+            return true;
         }
+        ui_rect(SCR_BOT, 0, SCR_H - 12, SCR_W, 12, C_BG);
+        ui_text_center(SCR_BOT, &font_small, SCR_W / 2, SCR_H - 11, C_WARN, "Hold L and R, then press A");
     }
+}
+
+bool app_strong_yes(const char *yes, const char *no)
+{
+    char b[32];
+    phrase(b, sizeof(b), "L+R+A: %s", yes);
+    bot_button(14, 146, 108, 28, b, false);
+    phrase(b, sizeof(b), "B: %s", no);
+    bot_button(134, 146, 108, 28, b, true);
+    bot_footer("To agree, hold L and R and press A");
+    return agreed(true);
+}
+
+bool app_warning(bool strong, const char *title, const char *risk, const char *text, const char *go)
+{
+    top_header();
+    ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 61, strong ? C_FAIL : C_WARN,
+                   G_WARN " WARNING: EXPERIMENTAL " G_WARN);
+    draw_wrapped(SCR_TOP, 12, 78, 38, 10, C_TEXT, risk);
+
+    ui_clear(SCR_BOT, C_BG);
+    bot_title(title, "");
+    ui_text(SCR_BOT, &font_bold, 8, 22, strong ? C_FAIL : C_WARN,
+            strong ? "DS Medic is NOT responsible" : "Use at your own risk");
+    int n = draw_wrapped(SCR_BOT, 8, 37, 40, 2, C_TEXT,
+                         strong ? "for damage to your console or your data."
+                                : "DS Medic is not responsible for lost data.");
+    draw_wrapped(SCR_BOT, 8, 37 + n * 11 + 5, 40, 9 - n, C_TEXT, text);
+    plat_snapshot(strong ? "warning strong" : "warning");
+    if (strong)
+        return app_strong_yes(go, "Cancel");
+    char b[32];
+    phrase(b, sizeof(b), "A: %s", go);
+    bot_button(14, 146, 108, 28, b, true);
+    bot_button(134, 146, 108, 28, "B: Cancel", false);
+    bot_footer("A: go ahead  B: cancel");
+    return agreed(false);
 }
 
 // ---------------------------------------------------------------------------
@@ -475,14 +481,32 @@ void msg_box(const char *title, const char *text)
     wait_release();
 }
 
+static void result_top(dm_status st, const char *headline)
+{
+    top_header();
+    top_identity(58);
+    uint16_t c = ui_status_color(st);
+    ui_round_rect(SCR_TOP, 16, 96, SCR_W - 32, 60, C_PANEL);
+    char b[64];
+    phrase(b, sizeof(b), "%s %s", ui_status_glyph(st), headline);
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 112, c, b);
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 132, C_DIM, "Details on the bottom screen");
+}
+
+void result_box(dm_status st, const char *headline, const char *text)
+{
+    result_top(st, headline);
+    msg_box(headline, text);
+}
+
 bool ask_yes_no(const char *title, const char *text, const char *yes, const char *no)
 {
     ui_clear(SCR_BOT, C_BG);
     bot_title(title, "");
     draw_text_block(text, 26, 10);
     char a[32], b[32];
-    snprintf(a, sizeof(a), "A: %s", yes);
-    snprintf(b, sizeof(b), "B: %s", no);
+    phrase(a, sizeof(a), "A: %s", yes);
+    phrase(b, sizeof(b), "B: %s", no);
     bot_button(14, 146, 108, 28, a, true);
     bot_button(134, 146, 108, 28, b, false);
     bot_footer("A: Yes  B: No");
@@ -515,9 +539,9 @@ int ask_choice3(const char *title, const char *text, const char *a, const char *
     bot_title(title, "");
     draw_text_block(text, 26, 8);
     char la[40], ly[40], lb[40];
-    snprintf(la, sizeof(la), "A: %s", a);
-    snprintf(ly, sizeof(ly), "Y: %s", y);
-    snprintf(lb, sizeof(lb), "B: %s", b);
+    phrase(la, sizeof(la), "A: %s", a);
+    phrase(ly, sizeof(ly), "Y: %s", y);
+    phrase(lb, sizeof(lb), "B: %s", b);
     bot_button(14, 116, 228, 20, la, true);
     bot_button(14, 138, 228, 20, ly, false);
     bot_button(14, 160, 228, 18, lb, false);
@@ -581,6 +605,17 @@ int app_overall(int *fails)
     return dm_overall_score(list, SEC_COUNT, fails);
 }
 
+int app_worst(uint32_t secs)
+{
+    static const uint8_t k_rank[] = { [ST_PASS] = 1, [ST_WARN] = 2, [ST_FAIL] = 3, [ST_SKIP] = 0 };
+    int worst = -1;
+    for (int i = 0; i < SEC_COUNT; i++)
+        if ((secs & SEC_BIT(i)) && A.sec[i].ran &&
+            (worst < 0 || k_rank[A.sec[i].status] > k_rank[A.sec[worst].status]))
+            worst = i;
+    return worst;
+}
+
 bool app_on_dsi_sd(void)
 {
     return strstr(plat_root_name(), "DSi SD") != NULL;
@@ -631,7 +666,7 @@ void top_describe(const char *label, const char *desc, int sec)
         x += ui_status_tag(SCR_TOP, x, y, s->status) + 4;
         // the summary starts with the score when there is one
         ui_textn(SCR_TOP, &font_small, x, y, s->scored && s->score >= 0 ? ui_score_color(s->score) : C_DIM,
-                 s->summary, (SCR_W - 14 - x) / 6);
+                 sec_summary_shown(s), (SCR_W - 14 - x) / 6);
     }
 }
 
@@ -787,7 +822,8 @@ int menu_pick_ex(const char *title, const menu_item *items, int n, int *sel, voi
 
 #define TILE_Y0 21
 #define TILE_GAP 2
-#define WIDE_H 27
+#define TILE_MAX_H 52
+#define WIDE_H 34
 
 typedef struct
 {
@@ -806,7 +842,7 @@ static tile_rect tile_at(int i, int n, int cols, bool wide, bool footer)
         n--;
     }
     int rows = (n + cols - 1) / cols;
-    int w = (SCR_W - 8 + TILE_GAP) / cols, h = DM_MIN((bottom - y0 + TILE_GAP) / rows, 34);
+    int w = (SCR_W - 8 + TILE_GAP) / cols, h = DM_MIN((bottom - y0 + TILE_GAP) / rows, TILE_MAX_H);
     return (tile_rect){ 4 + i % cols * w, y0 + i / cols * h, w - TILE_GAP, h - TILE_GAP };
 }
 
@@ -818,18 +854,22 @@ static void tile_draw(const app_tile *t, tile_rect r, bool wide, bool on)
     ui_round_rect(SCR_BOT, r.x, r.y, r.w, r.h, on ? C_ACC_L : wide ? C_ACC : C_LINE);
     ui_round_rect(SCR_BOT, r.x + 1, r.y + 1, r.w - 2, r.h - 2, bg);
     uint16_t ico = wide || t->why ? text : C_ACC_L;
-    if (!t->why && t->sec >= 0 && A.sec[t->sec].ran)
-        ico = ui_status_color(A.sec[t->sec].status);
-    bool small = r.w < 90;
-    int x = r.x + (small ? 3 : 6);
-    ui_icon(SCR_BOT, t->icon, x, r.y + (r.h - UI_ICON) / 2, ico, bg);
-    x += UI_ICON + (small ? 2 : 6);
-    const ui_font *f = small ? &font_small : &font_bold;
-    const char *below = t->beta ? "beta" : wide ? t->note : NULL;
-    int h = f->h + (below ? font_small.h : 0), y = r.y + (r.h - h) / 2;
+    int sec = app_worst(t->secs);
+    if (!t->why && sec >= 0)
+        ico = ui_status_color(A.sec[sec].status);
+    if (r.w < 90) // three columns: the icon above the label
+    {
+        int mid = r.x + r.w / 2, y = r.y + (r.h - UI_ICON - font_bold.h) / 2;
+        ui_icon(SCR_BOT, t->icon, mid - UI_ICON / 2, y, ico, bg);
+        ui_text_center(SCR_BOT, &font_bold, mid, y + UI_ICON, text, t->label);
+        return;
+    }
+    ui_icon(SCR_BOT, t->icon, r.x + 6, r.y + (r.h - UI_ICON) / 2, ico, bg);
+    const ui_font *f = wide ? &font_big : &font_bold;
+    int x = r.x + 12 + UI_ICON, h = f->h + (t->note ? font_small.h : 0), y = r.y + (r.h - h) / 2;
     ui_text(SCR_BOT, f, x, y, text, t->label);
-    if (below)
-        ui_text(SCR_BOT, &font_small, x, y + f->h, t->beta ? C_WARN : text, below);
+    if (t->note)
+        ui_text(SCR_BOT, &font_small, x, y + f->h, wide || on ? text : C_DIM, t->note);
 }
 
 // Where the d-pad goes from tile cur.

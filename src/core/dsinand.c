@@ -1,12 +1,14 @@
 // DS Medic - DSi NAND health analysis.
 // SPDX-License-Identifier: MIT
 #include "dsinand.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "console.h"
 #include "hash.h"
+#include "photos.h"
 
 static const struct
 {
@@ -32,14 +34,14 @@ const char *dm_title_name(uint32_t tid_high, uint32_t tid_low, char *buf, size_t
     {
         if (memcmp(code, known_titles[i].code, 3) == 0)
         {
-            snprintf(buf, len, "%s (%c)", known_titles[i].name, code[3]);
+            phrase(buf, len, "%s (%c)", known_titles[i].name, code[3]);
             return buf;
         }
     }
     if (tid_high == 0x00030004)
-        snprintf(buf, len, "DSiWare %s", code);
+        phrase(buf, len, "DSiWare %s", code);
     else
-        snprintf(buf, len, "Title %s", code);
+        phrase(buf, len, "Title %s", code);
     return buf;
 }
 
@@ -355,7 +357,7 @@ static bool scan_titles(dm_nand *n, const dm_nand_opts *o)
             char dir[48];
             snprintf(dir, sizeof(dir), "/title/%08lx/%08lx", (unsigned long)t->tid_high, (unsigned long)t->tid_low);
             char what[48];
-            snprintf(what, sizeof(what), "Verifying %s", t->name);
+            phrase(what, sizeof(what), "Verifying %s", t->name);
             int pct = 40 + i * 50 / (n->ntitles ? n->ntitles : 1);
             if (!progress(o, pct, what) || !check_title(n, t, dir, o, buf, BUFSZ, pct, what))
             {
@@ -392,40 +394,6 @@ static bool check_folders(dm_fat *v, const dm_nand_opts *o, int lo, int hi, dm_c
     co.ctx = &p;
     *ran = dm_fat_check(v, &co, r);
     return !r->cancelled;
-}
-
-static void count_photos(dm_nand *n)
-{
-    dm_fat_dirent d;
-    const char *base = NULL;
-    if (dm_fat_lookup(&n->photo, "/photo/DCIM", &d))
-        base = "/photo/DCIM";
-    else if (dm_fat_lookup(&n->photo, "/DCIM", &d))
-        base = "/DCIM";
-    if (!base)
-        return;
-    dm_fat_dir *a = (dm_fat_dir *)malloc(sizeof(dm_fat_dir));
-    dm_fat_dir *b = (dm_fat_dir *)malloc(sizeof(dm_fat_dir));
-    if (a && b && dm_fat_opendir(&n->photo, d.cluster, a))
-    {
-        dm_fat_dirent sub, f;
-        while (dm_fat_readdir(a, &sub) == 1)
-        {
-            if (!(sub.attr & DM_ATTR_DIR) || sub.name[0] == '.')
-                continue;
-            if (!dm_fat_opendir(&n->photo, sub.cluster, b))
-                continue;
-            while (dm_fat_readdir(b, &f) == 1)
-            {
-                size_t l = strlen(f.name);
-                if (!(f.attr & DM_ATTR_DIR) && l > 4 &&
-                    (strcmp(f.name + l - 4, ".JPG") == 0 || strcmp(f.name + l - 4, ".jpg") == 0))
-                    n->photo_count++;
-            }
-        }
-    }
-    free(a);
-    free(b);
 }
 
 bool dm_nand_analyze(dm_nand *n, const dm_blockdev *bd, const uint8_t *raw0, const dm_nand_opts *o)
@@ -588,7 +556,7 @@ bool dm_nand_analyze(dm_nand *n, const dm_blockdev *bd, const uint8_t *raw0, con
     {
         n->photo_usage_ok = dm_fat_count(&n->photo, &n->photo_usage, NULL, NULL);
         n->photo_fatdiff = (o && o->compare_fats) ? dm_fat_compare_copies(&n->photo, 1, NULL, NULL) : -2;
-        count_photos(n);
+        n->photo_count = (uint32_t)DM_MAX(dm_photos_each(&n->photo, NULL, NULL), 0);
         if (o && o->run_chkdsk)
         {
             if (!progress(o, 96, "Checking photo partition"))
@@ -599,6 +567,23 @@ bool dm_nand_analyze(dm_nand *n, const dm_blockdev *bd, const uint8_t *raw0, con
     }
     progress(o, 100, "Done");
     return true;
+}
+
+uint32_t dm_nand_used(const dm_blockdev *bd)
+{
+    if (bd->num_sectors == DM_DSI_NAND_240 || bd->num_sectors == DM_DSI_NAND_245)
+        return bd->num_sectors;
+    uint32_t end = 0;
+    uint8_t s[512];
+    dm_mbr m;
+    if (dm_bd_read(bd, 0, 1, s) && dm_mbr_parse(s, &m))
+        for (int i = 0; i < 4; i++)
+            if (m.p[i].type && m.p[i].sectors && m.p[i].lba + m.p[i].sectors > end)
+                end = m.p[i].lba + m.p[i].sectors;
+    // no partition table, or nonsense in it
+    if (end < DM_DSI_P1_LBA + DM_DSI_P1_SIZE || end > DM_DSI_NAND_245)
+        end = DM_DSI_NAND_240;
+    return bd->num_sectors && bd->num_sectors < end ? bd->num_sectors : end;
 }
 
 static void mask_serial(const char *in, char *out, size_t len, bool privacy)
@@ -637,7 +622,7 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
         dm_fmt_size(a, sizeof(a), (uint64_t)sec * 512);
         if (sec == 0)
             sec_info(h, "eMMC size unknown");
-        else if (sec == 0x78000 || sec == 0x7AC00)
+        else if (sec == DM_DSI_NAND_240 || sec == DM_DSI_NAND_245)
             sec_pass(h, "eMMC size %s (standard)", a);
         else
             sec_info(h, "eMMC size %s (non-standard)", a);
@@ -666,7 +651,7 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
         {
             sec_pass(h, "System partition mounts (%s)", dm_fs_name(n->main.type));
             if (n->main_fatdiff > 0)
-                sec_warn(h, 10, "FAT copies differ in %ld sector(s)", (long)n->main_fatdiff);
+                sec_warn(h, 10, "FAT copies differ in %ld {1?sector|sectors}", (long)n->main_fatdiff);
             else if (n->main_fatdiff == 0)
                 sec_pass(h, "Both FAT copies are identical");
             if (n->main_usage_ok)
@@ -678,7 +663,7 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
                 else
                     sec_pass(h, "%s free (%lu blocks)", a, (unsigned long)(fb / (128 * 1024)));
                 if (n->main_usage.bad_clusters)
-                    sec_warn(h, 10, "%lu cluster(s) marked bad", (unsigned long)n->main_usage.bad_clusters);
+                    sec_warn(h, 10, "%lu {1?cluster|clusters} marked bad", (unsigned long)n->main_usage.bad_clusters);
             }
             if (n->main_chk_ran)
             {
@@ -780,7 +765,7 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
                 sec_kv(h, user_bad ? ST_WARN : ST_PASS, "DSiWare", "%d installed, %d OK, %d damaged", n->n_dsiware, user_ok,
                        user_bad);
             if (unchecked)
-                sec_note(h, "%d title(s) checked by size only.", unchecked);
+                sec_note(h, "%d {1?title|titles} checked by size only.", unchecked);
 
             sec_head(h, "Brick protection");
             if (n->unl.installed)
@@ -900,6 +885,21 @@ bool dm_nand_identity(const dm_blockdev *bd, dm_nand_ident *id)
             if (id->serial[i] && (id->serial[i] < 0x20 || id->serial[i] > 0x7E))
                 id->serial[i] = '?';
         id->launcher_tid = dm_rd32le(hw + 0xA0);
+    }
+    // The settings are kept in two copies. 128h bytes from 88h on are what the
+    // System Menu gives a program at 2000400h; the tests are the ones TWiLight
+    // Menu++ makes there.
+    static const char *const k_cfg[2] = { "/shared1/TWLCFG0.dat", "/shared1/TWLCFG1.dat" };
+    for (int i = 0; i < 2 && !id->settings_ok; i++)
+    {
+        if (!read_small(v, k_cfg[i], buf, 0x200, &sz) || sz < 0x200)
+            continue;
+        const uint8_t *c = buf + 0x88;
+        if (!c[0x00] || c[0x01] || c[0x02] || c[0x04] || !c[0x48] || c[0x06] > 7 || c[0x44] > 15)
+            continue;
+        id->settings_ok = true;
+        id->language = c[0x06];
+        id->color = c[0x44];
     }
     ok = true;
     dm_fat_dirent cat, e;

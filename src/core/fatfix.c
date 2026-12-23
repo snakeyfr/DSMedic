@@ -1,6 +1,7 @@
 // DS Medic - FAT repairs for the Repair Mode (see fatfix.h).
 // SPDX-License-Identifier: MIT
 #include "fatfix.h"
+#include "lang.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -10,7 +11,7 @@
     do                                          \
     {                                           \
         if (why && wl)                          \
-            snprintf(why, wl, __VA_ARGS__);     \
+            phrase(why, wl, __VA_ARGS__);       \
     } while (0)
 
 uint32_t dm_chk_errors(const dm_chk_result *r)

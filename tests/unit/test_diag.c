@@ -17,21 +17,24 @@ static void test_settings_file(void)
     CHECK_EQ(s.diag_consent, DM_CONSENT_UNSET);
     CHECK(s.ask_after_tests);
     CHECK_STR(s.theme, "console");
+    CHECK_STR(s.language, "console");
     CHECK_EQ(s.unlock, DM_CONSENT_UNSET);
     CHECK(!s.tester && !s.features && !s.last_message);
 
-    CHECK(!s.simple && !s.no_build_notice);
+    CHECK(s.plain && !s.no_build_notice && !s.nand_tools);
     char first[800];
     CHECK(dm_settings_format(&s, first, sizeof(first)) > 0 && !strstr(first, "dsi_mode_notice"));
-    dm_settings_parse(&s, "; comment\r\ndiagnostics = on\r\nask_after_tests=off\ntheme=mint\r\nsimple_view=on\r\n"
+    CHECK(!strstr(first, "nand_tools")); // hidden tools are not named in the file
+    dm_settings_parse(&s, "; comment\r\ndiagnostics = on\r\nask_after_tests=off\ntheme=mint\r\nresults=scores\r\n"
                           "device_secret=00112233445566778899aabbccddeeff\r\nuploads=7\r\nreports=12\r\n"
                           "server=http://example.com/dsm/\r\nlast_version=1.2.0\r\nbogus line\r\nunknown=1\r\n"
-                          "told_server=yes\r\nunlocked_features=on\r\ntester=yes\r\nlast_message=12\r\n"
-                          "unlocked=history later files\r\ndsi_mode_notice=off\r\n"
+                          "language=de\r\ntold_server=yes\r\nunlocked_features=on\r\ntester=yes\r\nlast_message=12\r\n"
+                          "unlocked=history later files\r\ndsi_mode_notice=off\r\nnand_tools=on\r\n"
                           "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d\r\n");
     CHECK_EQ(s.diag_consent, DM_CONSENT_IN);
     CHECK(!s.ask_after_tests);
     CHECK_STR(s.theme, "mint");
+    CHECK_STR(s.language, "de");
     CHECK(s.have_secret);
     CHECK_EQ(s.secret[0], 0x00);
     CHECK_EQ(s.secret[15], 0xFF);
@@ -41,12 +44,13 @@ static void test_settings_file(void)
     CHECK_STR(s.server_key, "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d");
     CHECK(s.told_server);
     CHECK_STR(s.last_version, "1.2.0");
-    CHECK(s.simple);
+    CHECK(!s.plain);
     CHECK_EQ(s.unlock, DM_CONSENT_IN);
     CHECK(s.tester);
     CHECK_EQ(s.features, 1u << DM_FEAT_HISTORY | 1u << DM_FEAT_FILES);
     CHECK_EQ(s.last_message, 12);
     CHECK(s.no_build_notice);
+    CHECK(s.nand_tools);
 
     // round trip
     char buf[800];
@@ -59,7 +63,8 @@ static void test_settings_file(void)
 
     // opted out survives; bad secret and control characters are ignored
     dm_settings_defaults(&t);
-    dm_settings_parse(&t, "diagnostics=off\ndevice_secret=xyz\ntheme=a\x01" "b\n");
+    dm_settings_parse(&t, "diagnostics=off\ndevice_secret=xyz\ntheme=a\x01" "b\nnand_tools=maybe\n");
+    CHECK(!t.nand_tools); // only a clear "on" turns them on
     CHECK_EQ(t.diag_consent, DM_CONSENT_OUT);
     CHECK(!t.have_secret);
     CHECK_STR(t.theme, "console");
@@ -493,7 +498,18 @@ __attribute__((unused)) static void test_nand_identity(void)
     CHECK(id.hwinfo_ok);
     CHECK_STR(id.serial, "TW1234567890");
     CHECK_STR(id.sysver, "1.4.5U");
+    CHECK(id.settings_ok);
+    CHECK_EQ(id.language, 1);
+    CHECK_EQ(id.color, 11);
     tt_img_close(&img);
+    // its first settings file is broken (random data): the other copy, which is blank, does not count either
+    if (tt_img_open(&img, tt_path("dsinand_unl.img"), true))
+    {
+        tt_img_bd(&img, &bd);
+        CHECK(dm_nand_identity(&bd, &id));
+        CHECK(id.hwinfo_ok && !id.settings_ok);
+        tt_img_close(&img);
+    }
     CHECK(!dm_nand_identity(NULL, &id));
 }
 

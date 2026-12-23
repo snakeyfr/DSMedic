@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "history.h"
+#include "lang.h"
 
 #define SHOWN 60          // the newest checks; the graph has room for all of them
 #define FILE_MAX_READ 32768 // more than SHOWN lines ever take
@@ -93,9 +94,10 @@ static int plot_y(int score)
 static const char *change_words(char *out, size_t len, int now, int before)
 {
     if (now == before)
-        snprintf(out, len, "the same as the check before");
+        phrase(out, len, "the same as the check before");
     else
-        snprintf(out, len, "%d %s than the check before", abs(now - before), now > before ? "better" : "worse");
+        phrase(out, len, now > before ? "%d better than the check before" : "%d worse than the check before",
+               abs(now - before));
     return out;
 }
 
@@ -107,7 +109,7 @@ static void draw_graph(int idx)
     ui_round_rect(SCR_TOP, 4, 57, SCR_W - 8, 132, C_PANEL);
     ui_text(SCR_TOP, &font_bold, 12, 60, C_ACC_L, "Health score");
     char t[64];
-    snprintf(t, sizeof(t), "%d check%s", g_n, g_n == 1 ? "" : "s");
+    phrase(t, sizeof(t), "%d {1?check|checks}", g_n);
     ui_text_right(SCR_TOP, &font_small, SCR_W - 12, 62, C_DIM, t);
     int low = 100;
     for (int i = 0; i < g_n; i++)
@@ -128,7 +130,7 @@ static void draw_graph(int idx)
         if (g_n <= 30 || i == cur)
             ui_circle(SCR_TOP, plot_x(i), plot_y(g_h[i].score), i == cur ? 4 : 2, ui_score_color(g_h[i].score), true);
     const dm_hist_entry *e = &g_h[cur];
-    snprintf(t, sizeof(t), "%s  %d/100", e->when, e->score);
+    phrase(t, sizeof(t), "%s  %d/100", e->when, e->score);
     ui_text(SCR_TOP, &font_bold, 12, 159, ui_score_color(e->score), t);
     if (cur)
         change_words(t, sizeof(t), e->score, g_h[cur - 1].score);

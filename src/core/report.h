@@ -31,6 +31,8 @@ typedef struct
     uint8_t bar;    // LN_BAR percentage
     uint8_t keylen; // LN_KV: length of key part inside text
     char *text;
+    char *shown; // the text in the console's language; NULL: it is the same (lang.h)
+    uint8_t shown_keylen;
 } dm_line;
 
 typedef struct
@@ -48,6 +50,7 @@ typedef struct
     dm_line *lines;
     int nlines, cap;
     char summary[64]; // one-line verdict shown in menus
+    char *summary_shown; // in the console's language; NULL: it is the same
 } dm_section;
 
 #define DM_KV_COL 15 // value column for LN_KV lines
@@ -83,6 +86,16 @@ void sec_finish(dm_section *s);
 const char *dm_status_tag(dm_status st);   // "PASS", "WARN", ...
 const char *dm_verdict(int score);         // "EXCELLENT", ...
 const char *dm_verdict_hint(int score);    // longer explanation
+
+// Adds the lines of src to dst.
+void sec_copy_lines(dm_section *dst, const dm_section *src);
+
+// For the screen: a line's text and the summary in the console's language.
+// Reports and everything that is sent use the English ones.
+const char *dm_line_shown(const dm_line *l, int *keylen);
+const char *sec_summary_shown(const dm_section *s);
+// Another language was chosen: what is left in the old one goes.
+void sec_forget_shown(dm_section *s);
 
 // Overall health score: weighted mean of scored sections that ran.
 // Returns -1 when nothing scored ran.

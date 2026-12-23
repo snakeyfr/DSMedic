@@ -11,6 +11,7 @@
 #   make emu-online the real ROMs online in melonDS, with the server's code
 #   make check      test + sim + the ROMs; make check-all: all of the above
 #   make dist       release zip
+#   make lang       lang/*.po made to fit the texts in the code
 #
 #   make SERVER=http://example.com/ SERVER_KEY=<64 hex digits>
 #                   builds another DS Medic server into the ROMs, with its
@@ -64,10 +65,12 @@ CORE_SRC := $(sort $(wildcard src/core/*.c))
 # the cryptography library, unchanged (src/third_party/monocypher/README.md)
 MONO     := src/third_party/monocypher
 MONO_SRC := $(MONO)/monocypher.c $(MONO)/monocypher-ed25519.c
-APP_SRC  := $(sort $(wildcard src/app/*.c)) src/app/gen/assets.c
+APP_SRC  := $(sort $(wildcard src/app/*.c src/app/*/*.c))
 PLAT_SRC := src/plat/plat_ds.c
+# the app's texts in other languages: made from lang/*.po
+LANG_SRC := build/gen/lang_data.c
 ARM7_SRC := arm7/source/main.c arm7/source/wifi.c src/core/hwinfo.c
-ARM9_SRC := $(CORE_SRC) $(APP_SRC) $(PLAT_SRC) $(MONO_SRC)
+ARM9_SRC := $(CORE_SRC) $(LANG_SRC) $(APP_SRC) $(PLAT_SRC) $(MONO_SRC)
 
 # the three builds: src/app/app.h says what each is for
 ICON_TWL   := assets/icon.png
@@ -81,7 +84,7 @@ ROM_TWL   := build/DSMedic_TWL.nds
 ROM_PICO  := build/DSMedic_DSpico.nds
 ROM_FLASH := build/DSMedic_Flashcart.nds
 
-.PHONY: all twl pico flash test sim server-test emu emu-online armtest check check-all dist clean assets testimg fixes
+.PHONY: all twl pico flash test sim server-test emu emu-online armtest check check-all dist clean assets testimg fixes lang
 
 all: twl pico flash
 
@@ -119,8 +122,8 @@ build/$(1)/obj/%.o: %.c
 
 build/$(1)/obj/src/app/server.o: build/server.txt
 
-# ARM instructions multiply 32 x 32 to 64 bits at once, Thumb ones cannot
-build/$(1)/obj/$(MONO)/%.o: ARM9ARCH += -marm
+# ARM instructions multiply 32 x 32 to 64 bits at once and rotate for nothing, Thumb ones do not
+build/$(1)/obj/$(MONO)/%.o build/$(1)/obj/src/core/hash.o: ARM9ARCH += -marm
 
 build/$(1)/arm9.elf: $$($(1)_OBJ)
 	$$(CC) $$(ARM9ARCH) -Wl,--gc-sections $(addprefix -Wl$(,)--wrap=,$(ARM9_WRAP)) -Wl,-Map,build/$(1)/arm9.map $$^ $$(LIBDIRS) $$(LIBS9) -o $$@
@@ -159,6 +162,15 @@ $(eval $(call ROM,FLASH,flash))
 assets:
 	$(PYTHON) tools/gen_assets.py .
 
+# ---- other languages (lang/*.po) --------------------------------------------------------
+$(LANG_SRC): tools/lang.py $(wildcard lang/*)
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/lang.py build $@
+
+# after a text in the code changed: puts the new ones into lang/*.po
+lang:
+	$(PYTHON) tools/lang.py update
+
 # ---- built-in fixes list (tools/fixes.txt -> src/core/fixes_builtin.c) ---------------
 fixes:
 	$(PYTHON) tools/gen_fixes.py
@@ -170,7 +182,7 @@ HOST_INC    := -Isrc/core -I$(MONO) -Itests/unit
 
 # One compiler run per file, so that make -j uses every core and only what
 # changed is built again.
-UNIT_OBJ := $(patsubst %.c,build/host/unit/%.o,$(CORE_SRC) $(MONO_SRC) $(sort $(wildcard tests/unit/*.c)))
+UNIT_OBJ := $(patsubst %.c,build/host/unit/%.o,$(CORE_SRC) $(LANG_SRC) $(MONO_SRC) $(sort $(wildcard tests/unit/*.c)))
 
 build/host/unit/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -187,12 +199,12 @@ testimg:
 	$(PYTHON) tests/tools/mknand.py build/testimg
 
 test: build/host/unittest testimg
-	@ASAN_OPTIONS=detect_leaks=1 ./build/host/unittest > build/host/unittest.txt 2>&1; rc=$$?; \
+	@ASAN_OPTIONS=detect_leaks=1 python3 tests/unit/run.py build/host/unittest > build/host/unittest.txt 2>&1; rc=$$?; \
 		cat build/host/unittest.txt; exit $$rc
 	@$(PYTHON) tests/tools/check_texts.py
 
 # UI simulator: the real application code on the PC with a scripted console
-SIM_SRC := $(CORE_SRC) $(MONO_SRC) $(sort $(wildcard src/app/*.c)) src/app/gen/assets.c src/plat/plat_host.c
+SIM_SRC := $(CORE_SRC) $(LANG_SRC) $(MONO_SRC) $(APP_SRC) src/plat/plat_host.c
 
 define SIMULATOR
 SIM_$(1)_OBJ := $$(patsubst %.c,build/host/sim_$(1)/%.o,$$(SIM_SRC))
@@ -200,6 +212,9 @@ SIM_$(1)_OBJ := $$(patsubst %.c,build/host/sim_$(1)/%.o,$$(SIM_SRC))
 build/host/sim_$(1)/%.o: %.c
 	@mkdir -p $$(dir $$@)
 	$$(HOSTCC) $$(HOST_CFLAGS) -DDM_SIM $(2) -Isrc/core -Isrc/app -Isrc/plat -I$$(MONO) -MMD -MP -c $$< -o $$@
+
+# a NAND backup hashes 240 MB, three times (the unit tests check this file with the sanitizers)
+build/host/sim_$(1)/src/core/hash.o: HOST_CFLAGS += -O2 -fno-sanitize=all
 
 build/host/dsmedic_sim_$(1): $$(SIM_$(1)_OBJ)
 	$$(HOSTCC) $$(HOST_CFLAGS) $$^ -o $$@
@@ -223,7 +238,7 @@ server-test: $(SIMS) testimg | server/node_modules
 	cd server && npm test --silent
 	$(PYTHON) tests/sim/run_server.py build/host build/server_test
 
-# Emulator tests: the real ROMs booted in melonDS (DS mode, DLDI SD card).
+# Emulator tests: the real ROMs booted in melonDS (emu: DS mode, card in a flashcart).
 # tests/emu/build_melonds.sh fetches melonDS and builds its core library.
 MELONDS     ?= deps/melonDS
 MELONDS_LIB := $(MELONDS)/build/src/libcore.a $(MELONDS)/build/src/teakra/src/libteakra.a \
@@ -243,9 +258,17 @@ build/emu/Net_Slirp.o: $(MELONDS_LIB)
 		-include $(MELONDS)/src/net/libslirp/src/libslirp.h -Dslirp_new=harness_slirp_new \
 		-c $(MELONDS)/src/net/Net_Slirp.cpp -o $@
 
-build/emu/emu_harness: tests/emu/emu_harness.cpp build/emu/Net_Slirp.o $(MELONDS_LIB)
-	$(HOSTCXX) -std=gnu++17 -O2 -fwrapv -Wall -Wextra -Wno-unused-parameter $(MELONDS_DEF) $(MELONDS_INC) \
-		$^ $(EMU_LIBS) -o $@
+# A function that melonDS's free DSi boot ROM lacks, as bytes for the harness (tests/emu/bios_sha1.c says why).
+build/emu/bios_sha1.h: tests/emu/bios_sha1.c
+	@mkdir -p $(@D)
+	$(CC) -mcpu=arm7tdmi -marm -Os -Wall -Wextra -ffreestanding -fno-toplevel-reorder \
+		-fno-tree-loop-distribute-patterns -nostdlib -Wl,-Ttext=0x2100,-e,0x2100 $< -o $(@:.h=.elf)
+	$(ARM_NONE_EABI_PATH)arm-none-eabi-objcopy -O binary $(@:.h=.elf) $(@:.h=.bin)
+	$(PYTHON) -c "d = open('$(@:.h=.bin)', 'rb').read(); print('{', ', '.join(map(str, d)), '}')" > $@
+
+build/emu/emu_harness: tests/emu/emu_harness.cpp build/emu/Net_Slirp.o $(MELONDS_LIB) build/emu/bios_sha1.h
+	$(HOSTCXX) -std=gnu++17 -O2 -fwrapv -Wall -Wextra -Wno-unused-parameter $(MELONDS_DEF) $(MELONDS_INC) -Ibuild/emu \
+		$(filter-out %.h,$^) $(EMU_LIBS) -o $@
 
 emu: build/emu/emu_harness all testimg
 	$(PYTHON) tests/emu/run_emu.py build/emu/emu_harness build build/emu/out
@@ -257,7 +280,7 @@ emu-online: build/emu/emu_harness all testimg | server/node_modules
 # The unit tests that need no disk images on the DS's own processor, in
 # melonDS too. build/armtest.nds also runs on a real console, but shows
 # nothing there: it reports to the emulator.
-ARMTEST_SRC := $(CORE_SRC) $(MONO_SRC) tests/arm/main.c tests/unit/helpers.c \
+ARMTEST_SRC := $(CORE_SRC) $(LANG_SRC) $(MONO_SRC) tests/arm/main.c tests/unit/helpers.c \
                $(shell sed -n 's|^SUITE(\(.*\)_tests)|tests/unit/test_\1.c|p' tests/arm/suites.inc)
 ARMTEST_OBJ := $(patsubst %.c,build/armtest/obj/%.o,$(ARMTEST_SRC))
 
@@ -265,7 +288,7 @@ build/armtest/obj/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(COMMON) $(ARM9ARCH) -Wno-error -DARM9 -Itests/arm -Itests/unit $(INC) -MMD -MP -c $< -o $@
 
-build/armtest/obj/$(MONO)/%.o: ARM9ARCH += -marm
+build/armtest/obj/$(MONO)/%.o build/armtest/obj/src/core/hash.o: ARM9ARCH += -marm
 
 build/armtest.nds: $(ARMTEST_OBJ) build/arm7/arm7.elf $(ICON_TWL)
 	$(CC) $(ARM9ARCH) -Wl,--gc-sections $(ARMTEST_OBJ) $(LIBDIRS) $(LIBS9) -o build/armtest/arm9.elf

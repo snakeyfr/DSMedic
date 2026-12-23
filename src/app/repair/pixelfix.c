@@ -6,6 +6,7 @@
 // Nothing on the console is changed; the result goes into the repair log.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -16,7 +17,7 @@
 
 static const uint16_t k_cycle[] = { C_RED, C_GREEN, C_BLUE, C_WHITE, C_BLACK };
 static const uint16_t k_find_bg[] = { C_BLACK, C_WHITE, C_RED, C_GREEN, C_BLUE };
-static const char *const k_find_names[] = { "black", "white", "red", "green", "blue" };
+static const char *const k_find_names[] = { N_("black"), N_("white"), N_("red"), N_("green"), N_("blue") };
 static const int k_minutes[] = { 5, 10, 20, 30 };
 static const char *const k_screen_names[] = { "Top screen", "Bottom screen", "Both screens" };
 static const char *const k_area_names[] = { "Whole screen", "Small square" };
@@ -34,15 +35,6 @@ typedef struct
 static int pf_scr(const pf_opts *o)
 {
     return o->screen == 1 ? SCR_BOT : SCR_TOP;
-}
-
-static int draw_wrapped(int scr, int x, int y, int cols, int max_lines, uint16_t col, const char *text)
-{
-    char lines[12][64];
-    int n = ui_wrap(text, cols, lines, max_lines < 12 ? max_lines : 12);
-    for (int i = 0; i < n; i++)
-        ui_text(scr, &font_small, x, y + i * 11, col, lines[i]);
-    return n;
 }
 
 static bool pf_warning(void)
@@ -118,7 +110,7 @@ static void pf_settings_draw(const pf_opts *o, int row)
         else if (r == 1)
             snprintf(v, sizeof(v), "%s", k_area_names[o->area]);
         else
-            snprintf(v, sizeof(v), "%d minutes", k_minutes[o->time]);
+            phrase(v, sizeof(v), "%d minutes", k_minutes[o->time]);
         ui_text(SCR_BOT, &font_small, 96, y + 2, on ? C_ACC_L : C_DIM, G_LEFT);
         ui_text_center(SCR_BOT, &font_small, 170, y + 2, on ? C_WHITE : C_TEXT, v);
         ui_text(SCR_BOT, &font_small, 238, y + 2, on ? C_ACC_L : C_DIM, G_RIGHT);
@@ -209,11 +201,11 @@ static bool pf_place(pf_opts *o)
                 ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
                 ui_text(SCR_TOP, &font_bold, 12, 61, C_ACC_L, "Place the square");
                 char b[200];
-                snprintf(b, sizeof(b),
-                         "Move the frame on the bottom screen over the stuck pixel: touch it, or use the D-pad "
-                         "(hold R to move faster).\n\nX: background colour (%s), to see the pixel better.\nA: start  "
-                         "B: back",
-                         k_find_names[bg]);
+                phrase(b, sizeof(b),
+                       "Move the frame on the bottom screen over the stuck pixel: touch it, or use the D-pad "
+                       "(hold R to move faster).\n\nX: background colour (%s), to see the pixel better.\nA: start  "
+                       "B: back",
+                       k_find_names[bg]);
                 draw_wrapped(SCR_TOP, 12, 80, 38, 9, C_TEXT, b);
             }
             else
@@ -221,11 +213,11 @@ static bool pf_place(pf_opts *o)
                 ui_clear(SCR_BOT, C_BG);
                 bot_title("Place the square", "");
                 char b[220];
-                snprintf(b, sizeof(b),
-                         "Move the frame on the top screen over the stuck pixel with the D-pad (hold R to move "
-                         "faster), or touch here at the same place.\n\nX: background colour (%s), to see the pixel "
-                         "better.",
-                         k_find_names[bg]);
+                phrase(b, sizeof(b),
+                       "Move the frame on the top screen over the stuck pixel with the D-pad (hold R to move "
+                       "faster), or touch here at the same place.\n\nX: background colour (%s), to see the pixel "
+                       "better.",
+                       k_find_names[bg]);
                 draw_wrapped(SCR_BOT, 8, 24, 40, 8, C_TEXT, b);
                 bot_button(14, 146, 108, 28, "A: Start", true);
                 bot_button(134, 146, 108, 28, "B: Back", false);
@@ -290,9 +282,9 @@ static void pf_status(int scr, const pf_opts *o, uint32_t left_s)
     int y = scr == SCR_TOP ? 66 : 34;
     ui_text_center(scr, &font_bold, SCR_W / 2, y, C_ACC_L, "Stuck Pixel Fixer running");
     char b[48];
-    snprintf(b, sizeof(b), "%02lu:%02lu left", (unsigned long)(left_s / 60), (unsigned long)(left_s % 60));
+    phrase(b, sizeof(b), "%02lu:%02lu left", (unsigned long)(left_s / 60), (unsigned long)(left_s % 60));
     ui_text_center(scr, &font_big, SCR_W / 2, y + 22, C_TEXT, b);
-    snprintf(b, sizeof(b), "%s, %s", k_screen_names[o->screen], o->area ? "small square" : "whole screen");
+    phrase(b, sizeof(b), "%s, %s", k_screen_names[o->screen], o->area ? "small square" : "whole screen");
     ui_text_center(scr, &font_small, SCR_W / 2, y + 50, C_DIM, b);
     ui_text_center(scr, &font_small, SCR_W / 2, y + 64, C_DIM, "Look away from the flashing screen.");
     ui_text_center(scr, &font_small, SCR_W / 2, y + 78, C_DIM, "B or START: stop");
@@ -362,10 +354,10 @@ bool pixel_fixer(void)
     uint32_t ran = 0;
     bool done = pf_run(&o, &ran);
     char where[64];
-    snprintf(where, sizeof(where), "%s, %s", k_screen_names[o.screen], o.area ? "small square" : "whole screen");
+    phrase(where, sizeof(where), "%s, %s", k_screen_names[o.screen], o.area ? "small square" : "whole screen");
     char t[300];
-    snprintf(t, sizeof(t), "%s after %lu min %02lu s (%s).\n\nIs the stuck pixel gone?",
-             done ? "Finished" : "Stopped", (unsigned long)(ran / 60), (unsigned long)(ran % 60), where);
+    phrase(t, sizeof(t), "%s after %lu min %02lu s (%s).\n\nIs the stuck pixel gone?",
+           done ? "Finished" : "Stopped", (unsigned long)(ran / 60), (unsigned long)(ran % 60), where);
     bool gone = ask_yes_no("Stuck Pixel Fixer", t, "It's gone", "Still there");
     if (gone)
     {

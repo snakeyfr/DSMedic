@@ -20,7 +20,7 @@ typedef struct
 {
     uint8_t w, h;
     uint8_t first, count; // ASCII range
-    uint8_t nextra;       // extra glyphs from 0x80
+    uint8_t nextra;       // extra glyphs from 0x80; the 96 of Latin-1 from 0xA0 follow
     uint8_t bpr;          // bytes per row (1 or 2)
     const void *rows;
 } ui_font;
@@ -130,6 +130,8 @@ typedef enum
     ICO_UPDATE,
     ICO_GEAR,
     ICO_ABOUT,
+    ICO_SPEECH, // Feedback
+    ICO_DOTS,   // More
     ICO_EXIT,
     ICO_NAND,
     ICO_SD,
@@ -161,11 +163,16 @@ int ui_text_width(const ui_font *f, const char *s);
 void ui_text_center(int scr, const ui_font *f, int cx, int y, uint16_t c, const char *s);
 void ui_text_right(int scr, const ui_font *f, int rx, int y, uint16_t c, const char *s);
 
+// All of these draw the text in the console's language (lang.h), except
+// ui_textn: what people typed and names of networks and files go there.
+
 // Word wrap: splits s into lines of at most cols characters. Returns the
 // number of lines written into out (each line NUL terminated, max 63 chars).
 int ui_wrap(const char *s, int cols, char out[][64], int max_lines);
 // Like ui_wrap, for previews: when the text does not fit, the last line ends in "...".
 int ui_wrap_clip(const char *s, int cols, char out[][64], int max_lines);
+// The same for what people typed: it is not translated.
+int ui_wrap_typed(const char *s, int cols, char out[][64], int max_lines);
 // One line of at most cols characters: a longer text ends in "...".
 int ui_text_fit(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s, int cols);
 

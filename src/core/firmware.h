@@ -91,12 +91,13 @@ typedef struct
 // available). Returns false if the header is unusable.
 bool dm_fw_parse(const uint8_t *fw, uint32_t size, dm_fw_info *out);
 
-// Quick look for the colour theme, before the full firmware is read: the
-// user settings offset from the first 0x40 bytes (0 if out of range), and
-// the favourite colour (0..15) from the 512 bytes of user settings there
-// (-1 if neither copy is valid).
+// Quick look for the colour theme and the language, before the full firmware
+// is read: the user settings offset from the first 0x40 bytes (0 if out of
+// range), and the favourite colour (0..15) and the language number (0..7) from
+// the 512 bytes of user settings there (-1 if neither copy is valid).
 uint32_t dm_fw_user_offset(const uint8_t hdr[0x40]);
 int dm_fw_quick_color(const uint8_t us[0x200]);
+int dm_fw_quick_language(const uint8_t us[0x200]);
 
 const char *dm_fw_console_type_name(uint8_t t);
 const char *dm_color_name(uint8_t c);

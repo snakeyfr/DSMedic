@@ -6,6 +6,7 @@
 // goes by what its driver says it can do.
 // SPDX-License-Identifier: MIT
 #include "flashcart.h"
+#include "lang.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -155,57 +156,57 @@ bool dm_flashcart_cannot(const dm_flashcart *fc, dm_fc_need need, bool dsi, bool
         if (!fc->present || fc->can_write)
             return false;
         if (!fc->patched)
-            snprintf(why, len,
-                     "No card driver (DLDI) was patched into DS Medic, so it can't use the card. Start DS Medic from "
-                     "your card's menu, which patches the driver, or patch it with dlditool.");
+            phrase(why, len,
+                   "No card driver (DLDI) was patched into DS Medic, so it can't use the card. Start DS Medic from "
+                   "your card's menu, which patches the driver, or patch it with dlditool.");
         else
-            snprintf(why, len,
-                     "The driver of your %s (%s) can only read, so DS Medic can't save reports, settings or repairs "
-                     "on the card. Use a supported card: one whose driver can write, like a DSpico, Acekard 2i, "
-                     "DSTT or R4 with an up-to-date driver.",
-                     fc->name, fc->driver);
+            phrase(why, len,
+                   "The driver of your %s (%s) can only read, so DS Medic can't save reports, settings or repairs "
+                   "on the card. Use a supported card: one whose driver can write, like a DSpico, Acekard 2i, "
+                   "DSTT or R4 with an up-to-date driver.",
+                   fc->name, fc->driver);
         return true;
     case DM_NEED_DSI:
         if (dsi_mode_now)
             return false;
         if (!dsi)
-            snprintf(why, len, "A DS and a DS Lite have no NAND, cameras or SD card slot: only a DSi has them.");
+            phrase(why, len, "A DS and a DS Lite have no NAND, cameras or SD card slot: only a DSi has them.");
         else if (fc->ds_only)
-            snprintf(why, len,
-                     "This is the Flashcart build of DS Medic: it leaves out the DSi's NAND, cameras and SD slot. "
-                     "Use %s.",
-                     fc->dsi_mode ? "the DSpico build: with it, your card can reach them too"
-                                  : "a supported card: the DSi's SD card with DS Medic's TWiLight Menu++ build, or a "
-                                    "DSpico with its DSpico build");
+            phrase(why, len,
+                   "This is the Flashcart build of DS Medic: it leaves out the DSi's NAND, cameras and SD slot. "
+                   "Use %s.",
+                   fc->dsi_mode ? "the DSpico build: with it, your card can reach them too"
+                                : "a supported card: the DSi's SD card with DS Medic's TWiLight Menu++ build, or a "
+                                  "DSpico with its DSpico build");
         else if (!fc->present)
-            snprintf(why, len,
-                     "DS Medic was started in DS mode, so the DSi's NAND, cameras and SD slot are switched off. "
-                     "Set it to run in DSi mode in TWiLight Menu++'s game settings and start it again.");
+            phrase(why, len,
+                   "DS Medic was started in DS mode, so the DSi's NAND, cameras and SD slot are switched off. "
+                   "Set it to run in DSi mode in TWiLight Menu++'s game settings and start it again.");
         else if (fc->dsi_mode)
-            snprintf(why, len,
-                     "DS Medic was started in DS mode, so the DSi's NAND, cameras and SD slot are switched off. "
-                     "Your %s can start apps in DSi mode: start DS Medic from its menu again in DSi mode.",
-                     fc->name);
+            phrase(why, len,
+                   "DS Medic was started in DS mode, so the DSi's NAND, cameras and SD slot are switched off. "
+                   "Your %s can start apps in DSi mode: start DS Medic from its menu again in DSi mode.",
+                   fc->name);
         else
-            snprintf(why, len,
-                     "Not possible on your %s: it starts apps in DS mode only, where the DSi's NAND, cameras and SD "
-                     "slot are switched off. Use a supported card: a DSpico (starts apps in DSi mode), or DS "
-                     "Medic's TWiLight Menu++ build from the DSi's SD card.",
-                     fc->name);
+            phrase(why, len,
+                   "Not possible on your %s: it starts apps in DS mode only, where the DSi's NAND, cameras and SD "
+                   "slot are switched off. Use a supported card: a DSpico (starts apps in DSi mode), or DS "
+                   "Medic's TWiLight Menu++ build from the DSi's SD card.",
+                   fc->name);
         return true;
     case DM_NEED_SLOT2:
         if (dsi)
         {
-            snprintf(why, len, "A DSi has no GBA slot.");
+            phrase(why, len, "A DSi has no GBA slot.");
             return true;
         }
         if (!fc->present || !fc->slot2)
             return false;
-        snprintf(why, len,
-                 "Your %s sits in the GBA slot and DS Medic runs from it, so the slot can't be tested. Use a "
-                 "supported card: a flashcart for the DS game card slot (slot-1), like a DSpico, Acekard 2i or "
-                 "DSTT.",
-                 fc->name);
+        phrase(why, len,
+               "Your %s sits in the GBA slot and DS Medic runs from it, so the slot can't be tested. Use a "
+               "supported card: a flashcart for the DS game card slot (slot-1), like a DSpico, Acekard 2i or "
+               "DSTT.",
+               fc->name);
         return true;
     }
     return false;

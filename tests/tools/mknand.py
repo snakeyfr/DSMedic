@@ -76,6 +76,20 @@ def verdata(ver):
     return out + bytes(0x1B50 - len(out)) if len(out) < 0x1B50 else out
 
 
+def twlcfg(data, language, color):
+    """The DSi's own settings file: SHA-1, a counter, and from 88h on what the System Menu gives a program."""
+    c = bytearray(data)
+    c[0x14:0x88] = bytes(0x6C) + bytes([1, 5, 0, 0]) + struct.pack("<I", 0x128)
+    c[0x88:0x1B0] = bytes(0x128)
+    struct.pack_into("<I", c, 0x88, 0x0100000F)
+    c[0x8D], c[0x8E], c[0x8F] = 0x4E, language, 26  # country, language, year
+    c[0xCC] = color
+    c[0xCE], c[0xCF] = 4, 15  # birthday
+    c[0xD0:0xDA] = "Medic".encode("utf-16-le")
+    c[0x00:0x14] = hashlib.sha1(c[0x88:0x1B0]).digest()
+    return bytes(c)
+
+
 def build(name, unlaunch=False, damage=False):
     rng = random.Random(42)
     rb = lambda n: bytes(rng.getrandbits(8) for _ in range(n))
@@ -108,7 +122,8 @@ def build(name, unlaunch=False, damage=False):
     put(t0, "/sys/HWID.sgn", rb(0x100))
     put(t0, "/sys/dev.kp", b"")
     put(t0, "/sys/log/sysmenu.log", b"boot ok\r\nwarm boot\r\nERR 0x12 launcher\r\n")
-    put(t0, "/shared1/TWLCFG0.dat", rb(0x4000))
+    cfg = rb(0x4000)
+    put(t0, "/shared1/TWLCFG0.dat", cfg if damage else twlcfg(cfg, 1, 11))
     put(t0, "/shared1/TWLCFG1.dat", b"\xff" * 0x4000 if damage else rb(0x4000))
     put(t0, "/shared2/0000", rb(5000))
     titles = [

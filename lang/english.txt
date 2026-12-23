@@ -1,0 +1,205 @@
+# Texts of the code that stay in English on purpose (tools/lang.py).
+# "@ name" stands for all texts of a variable, a call or a file.
+
+# what was new in older versions
+@ k_v100
+@ k_v110
+@ k_v120
+@ k_v130
+@ k_v131
+@ k_v132
+
+# the tips' file in one piece: tools/lang.py takes them from tools/fixes.txt one by one
+@ dm_fixes_builtin
+
+# flashcarts by name
+@ k_models
+Nintendo DS
+DSi
+DS
+Card
+ARM946E-S @ %d MHz
+ARM7TDMI @ 33 MHz
+DSP
+%d MB
+VRAM
+EXMEMCNT
+CPU TWL
+CPU TWL A
+C/TWL-CPU-01 or -10
+DWM-W015 (AR6002 + MM3218)
+DWM-W024 (AR6013)
+Nintendo DSi XL
+DSi XL
+Nintendo DSi
+Nintendo 3DS
+Nintendo 3DS XL
+3DS XL
+Nintendo 2DS
+New Nintendo 3DS
+New 3DS
+New Nintendo 3DS XL
+New 3DS XL
+DWM-W028 (AR6014)
+TWiLight Menu++
+Pico Launcher (_picoboot.nds)
+Pico Loader ARM7
+Pico Loader ARM9
+nds-bootstrap release
+nds-bootstrap nightly
+Raw: %02X %02X %02X %02X %02X %02X %02X
+Nintendo DS Lite
+iQue DS
+iQue DS Lite
+Nintendo DSi / DSi XL
+DS Lite
+iQue Lite
+melonDS
+Micron
+Samsung
+SanDisk
+Kingston
+SK Hynix
+Micron (Numonyx)
+DMA
+Geometry
+Renderer
+Divider
+IRQ
+LCD
+NDMA
+Camera
+Slot1b
+NWRAM
+SndDMA
+Sound
+SPI 8MHz
+SndDMAx
+AES
+SDIO WiFi
+Mic
+SNDEXCNT
+GPIO
+SCFG
+ ARM9 ext
+4 MB
+16 MB
+32 MB
+ RAM limit
+%04X (ARM9 %s MHz%s%s)
+, DSP clk
+, Cam clk
+%02X (ARM9 BIOS %s)
+NTR
+TWL
+%04X (slot-1 %s, power %s)
+reset
+ ARM7 ext
+%04X (SD %s, AES %s)
+%04X (Wi-Fi %s)
+debugger (Panda)
+Card delays
+insert %04X, power-off %04X
+SCFG (ARM7)
+PM reg 0
+%02X: amp %s, top BL %s, bottom BL %s
+steady
+blink slow
+steady?
+blink fast
+ Power LED
+PM reg 1
+%02X: battery %s
+PM reg 2
+%02X: mic amp %s
+PM reg 3
+%02X: mic gain %s
+PM reg 4
+%02X: backlight %u/3, ext power %s
+PM reg 5
+ (DSi family: 00)
+BPTWL
+BPTWL version
+Battery reg
+%02X (level %u/15%s)
+, charging
+%u/31 (reg %02X)
+%u/4 (reg %02X)
+Cam LED
+reg 30=%02X 31=%02X
+RTC
+RTC time
+invalid (%02X %02X %02X %02X %02X %02X %02X)
+RTC status 1
+%02X: %s, POC %d, BLD %d
+RTC status 2
+%02X: INT1 mode %u, INT2 %s, test %d
+RTC alarm 1
+RTC alarm 2
+RTC adjust
+%02X, free reg %02X
+eMMC CID
+%s (MID %02X, OID %02X)
+%s rev %u.%u
+Panasonic
+ADATA
+Phison
+Lexar
+Silicon Power
+Transcend
+Patriot
+Sony
+SD card CID
+%s (MID %02X, OEM \"%s\")
+DSi (TWL)
+DS (NTR)
+ARM9 CPU
+ARM7 CPU
+656 KB (A-I banks)
+32 KB%s
+ + 768 KB NWRAM
+Flash JEDEC
+%06lX (%s, %lu KB)
+no$gba ID
+%04X (slot-2 %s, slot-1 %s)
+v1 (DS)
+v2 (DS)
+v3 (DS)
+v4 (DS)
+v5 (DS)
+v6 (DS Lite)
+v7 (DS Lite)
+iQue v1
+iQue v2 (Lite)
+Nintendo DSi/3DS
+DWM-W015 (DSi)
+DWM-W024 (DSi)
+DWM-W028 (3DS)
+Macronix
+Sanyo/ON Semi
+Winbond
+AMIC
+ESMT
+GigaDevice
+DSi/3DS (TWL)
+WEP 64-bit
+WEP 128-bit
+WEP 152-bit
+WEP ?
+WPA-PSK TKIP
+WPA2-PSK TKIP
+WPA-PSK AES
+WPA2-PSK AES
+boot %04X gui %04X data %04X
+FlashMe
+Settings bits
+0x%04X (lost:%d ok:%d%d%d)
+cnt %3u crc %04X/%04X %s%s
+BAD
+ <active
+ADC %4u,%4u -> px %3u,%3u
+%d.%02d x, %d.%02d y ADC/px
+%u (%u bits x %u entries)
+%u = %s (flash %02X)
+IP %s DNS %s MTU %u%s
+ CRC BAD

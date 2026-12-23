@@ -20,7 +20,7 @@ enum
     DM_CMD_PROBE = 1,     // static identity: W_ID, PM, SCFG, JEDEC, CID...
     DM_CMD_RTC = 2,       // RTC status + date/time
     DM_CMD_BPTWL = 3,     // DSi power controller register dump
-    DM_CMD_LED_BLINK = 4, // arg: 0 = steady, 1 = blink
+    DM_CMD_LED = 4,       // the power LED: 0 as always, 1 blinks slowly (DSi: red), 2 fast (DSi: blue)
     DM_CMD_TEMP = 5,      // TSC temperature (DS mode only)
     DM_CMD_PM = 6,        // power management registers
     // Repair Mode only:
@@ -28,6 +28,7 @@ enum
                             // arg bit 0: reset the chip first (clears the power-loss flags)
     DM_CMD_NAND_FOOTER = 8, // DSi: 64-byte no$gba footer for a NAND backup file
     DM_CMD_RTC_TIME = 9,    // RTC date/time only: one quick read, for timing the clock's seconds
+    DM_CMD_HOLD = 10,       // arg: 1 = something is being written, so the POWER button has to wait; 0 = done
 };
 
 #define DM_A7_REQ_DATA 12
@@ -124,7 +125,7 @@ typedef struct dm_hwinfo
     uint32_t heap_total;      // total heap
     uint32_t stack_free;      // DTCM stack headroom (approx.)
     // emulator detection
-    char nocash_id[17];       // 0x04FFFA00 string (no$gba)
+    char emulator_id[17];     // what an emulator says it is ("no$gba v3.05"), "" on a console
     // NAND (DSi)
     bool nand_ok;
     uint32_t nand_sectors;

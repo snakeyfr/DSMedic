@@ -2,6 +2,7 @@
 // straight lines, full-screen coverage, pressure and a live raw view.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,7 +98,7 @@ static bool touch_accuracy(void)
         }
         crosshair(tg.tx[i], tg.ty[i], C_ACC);
         char b[48];
-        snprintf(b, sizeof(b), "Target %d of %d", i + 1, tg.n);
+        phrase(b, sizeof(b), "Target %d of %d", i + 1, tg.n);
         top_status(b, C_DIM);
         plat_snapshot("touch_accuracy");
         int n = 0, settle = 0;
@@ -160,8 +161,8 @@ static bool touch_accuracy(void)
         ui_circle(SCR_BOT, mx, my, 2, C_ACC, true);
     }
     char b[64];
-    snprintf(b, sizeof(b), "Average error %d.%d px, worst %d.%d px", A.touch.acc.mean_err10 / 10,
-             A.touch.acc.mean_err10 % 10, A.touch.acc.max_err10 / 10, A.touch.acc.max_err10 % 10);
+    phrase(b, sizeof(b), "Average error %d.%d px, worst %d.%d px", A.touch.acc.mean_err10 / 10,
+           A.touch.acc.mean_err10 % 10, A.touch.acc.max_err10 / 10, A.touch.acc.max_err10 % 10);
     touch_top("Accuracy", "Dots: where the touches landed. Lines show the error from each target.");
     top_status(b, A.touch.acc.max_err10 <= 100 ? C_PASS : (A.touch.acc.max_err10 <= 180 ? C_WARN : C_FAIL));
     plat_snapshot("touch_accuracy_result");
@@ -217,7 +218,7 @@ static bool touch_jitter(void)
         if (f % 30 == 0)
         {
             char b[40];
-            snprintf(b, sizeof(b), "Hold still... %d", 3 - f / 60);
+            phrase(b, sizeof(b), "Hold still... %d", 3 - f / 60);
             top_status(b, C_TEXT);
         }
     }
@@ -248,8 +249,8 @@ static bool touch_jitter(void)
     }
     ui_text_center(SCR_BOT, &font_small, 128, 164, C_DIM, "Spread of the readings, magnified 8x");
     char b[64];
-    snprintf(b, sizeof(b), "Wobble %d.%02d x %d.%02d px, %d dropouts", A.touch.jit.sd_x100 / 100,
-             A.touch.jit.sd_x100 % 100, A.touch.jit.sd_y100 / 100, A.touch.jit.sd_y100 % 100, A.touch.jit.dropouts);
+    phrase(b, sizeof(b), "Wobble %d.%02d x %d.%02d px, %d dropouts", A.touch.jit.sd_x100 / 100,
+           A.touch.jit.sd_x100 % 100, A.touch.jit.sd_y100 / 100, A.touch.jit.sd_y100 % 100, A.touch.jit.dropouts);
     touch_top("Steady hold", "Each dot is one reading. A tight cluster is good; scattered dots mean a noisy digitizer.");
     top_status(b, A.touch.jit.dropouts > 3 ? C_WARN : C_TEXT);
     plat_snapshot("touch_jitter_result");
@@ -336,8 +337,8 @@ static bool touch_line(bool horizontal)
             A.touch.have_vline = true;
         }
         char b[64];
-        snprintf(b, sizeof(b), "Deviation %d.%02d px RMS, biggest gap %d px", l.rms_dev100 / 100, l.rms_dev100 % 100,
-                 l.max_gap);
+        phrase(b, sizeof(b), "Deviation %d.%02d px RMS, biggest gap %d px", l.rms_dev100 / 100, l.rms_dev100 % 100,
+               l.max_gap);
         top_status(b, l.max_gap > 20 ? C_WARN : C_PASS);
         for (int f = 0; f < 90; f++)
         {
@@ -422,7 +423,7 @@ static bool touch_paint(void)
         if (c != last_count)
         {
             char b[48];
-            snprintf(b, sizeof(b), "%d of %d squares (%d%%)", c, total, c * 100 / total);
+            phrase(b, sizeof(b), "%d of %d squares (%d%%)", c, total, c * 100 / total);
             top_status(b, c == total ? C_PASS : C_TEXT);
             last_count = c;
             if (c == total && !complete_at)

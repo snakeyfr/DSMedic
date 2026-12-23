@@ -2,6 +2,7 @@
 // checked before they replace anything.
 // SPDX-License-Identifier: MIT
 #include "tools.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,10 +111,10 @@ void dm_tool_size(char *out, size_t len, uint32_t bytes)
     {
         // to the nearest tenth
         uint32_t tenths = (uint32_t)(((uint64_t)bytes * 10u + 512u * 1024u) / (1024u * 1024u));
-        snprintf(out, len, "%lu.%lu MB", (unsigned long)(tenths / 10u), (unsigned long)(tenths % 10u));
+        phrase(out, len, "%lu.%lu MB", (unsigned long)(tenths / 10u), (unsigned long)(tenths % 10u));
     }
     else
-        snprintf(out, len, "%lu KB", (unsigned long)((bytes + 1023u) / 1024u));
+        phrase(out, len, "%lu KB", (unsigned long)((bytes + 1023u) / 1024u));
 }
 
 // ---------------------------------------------------------------------------
@@ -393,26 +394,26 @@ dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *wh
         case DM_TC_DSI:
             if (env->is_3ds)
             {
-                snprintf(why, len, "%s is for the DSi and DSi XL only and must never be used on a 3DS.", t->name);
+                phrase(why, len, "%s is for the DSi and DSi XL only and must never be used on a 3DS.", t->name);
                 return DM_TOOL_NOT_ON_3DS;
             }
             if (!env->dsi_family)
             {
-                snprintf(why, len, "%s is for the DSi and DSi XL only. This console is a %s.", t->name, model);
+                phrase(why, len, "%s is for the DSi and DSi XL only. This console is a %s.", t->name, model);
                 return DM_TOOL_WRONG_CONSOLE;
             }
             break;
         case DM_TC_DSI_FAMILY:
             if (!env->dsi_family)
             {
-                snprintf(why, len, "%s is for the DSi and 3DS family only. This console is a %s.", t->name, model);
+                phrase(why, len, "%s is for the DSi and 3DS family only. This console is a %s.", t->name, model);
                 return DM_TOOL_WRONG_CONSOLE;
             }
             break;
         case DM_TC_DS:
             if (env->dsi_family)
             {
-                snprintf(why, len, "%s is for the DS and DS Lite only. This console is a %s.", t->name, model);
+                phrase(why, len, "%s is for the DS and DS Lite only. This console is a %s.", t->name, model);
                 return DM_TOOL_WRONG_CONSOLE;
             }
             break;
@@ -422,57 +423,55 @@ dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *wh
     bool link = t->url[0] != 0; // nothing for DS Medic to put on this card
     if (!env->has_storage && !link)
     {
-        snprintf(why, len, "DS Medic has no card it can write to right now.");
+        phrase(why, len, "DS Medic has no card it can write to right now.");
         return DM_TOOL_NO_STORAGE;
     }
     const char *here = env->storage_name && env->storage_name[0] ? env->storage_name : "another card";
     if (t->where == DM_TW_SD && !env->on_dsi_sd)
     {
         if (link)
-            snprintf(why, len, "%s goes on the DSi's own SD card, and DS Medic is running from %s.", t->name, here);
+            phrase(why, len, "%s goes on the DSi's own SD card, and DS Medic is running from %s.", t->name, here);
         else if (env->dsi_family && !env->is_3ds)
-            snprintf(why, len,
-                     "%s goes on the DSi's own SD card, which DS Medic can't reach while running from %s.\n\nUse a "
-                     "supported card: the DSi's SD card, with DS Medic's TWiLight Menu++ build. Or save it on this "
-                     "card and copy it over with a PC.",
-                     t->name, here);
+            phrase(why, len,
+                   "%s goes on the DSi's own SD card, which DS Medic can't reach while running from %s.\n\nUse a "
+                   "supported card: the DSi's SD card, with DS Medic's TWiLight Menu++ build. Or save it on this "
+                   "card and copy it over with a PC.",
+                   t->name, here);
         else
-            snprintf(why, len,
-                     "%s goes on a DSi's SD card. A %s has no SD card slot: save it on this card and copy it to the "
-                     "DSi's SD card with a PC.",
-                     t->name, model);
+            phrase(why, len,
+                   "%s goes on a DSi's SD card. A %s has no SD card slot: save it on this card and copy it to the "
+                   "DSi's SD card with a PC.",
+                   t->name, model);
         return DM_TOOL_NEEDS_DSI_SD;
     }
     char cards[48] = "";
     if (t->card[0])
     {
         // "DSpico|Ace3DS" -> "DSpico or Ace3DS"
-        size_t w = 0;
-        for (const char *c = t->card; *c && w + 4 < sizeof(cards); c++)
+        for (const char *c = t->card; *c;)
         {
-            if (*c == '|')
-            {
-                while (w && cards[w - 1] == ' ')
-                    w--;
-                w += (size_t)snprintf(cards + w, sizeof(cards) - w, " or ");
-                while (c[1] == ' ')
-                    c++;
-            }
-            else
-                cards[w++] = *c;
+            const char *e = strchr(c, '|'), *next = e ? e + 1 : c + strlen(c);
+            if (!e)
+                e = next;
+            while (*c == ' ')
+                c++;
+            while (e > c && e[-1] == ' ')
+                e--;
+            if (e > c)
+                phrase_add(cards, sizeof(cards), cards[0] ? " or %-.*s" : "%-.*s", (int)(e - c), c);
+            c = next;
         }
-        cards[w < sizeof(cards) ? w : sizeof(cards) - 1] = 0;
     }
     if (t->where == DM_TW_CARD && env->on_dsi_sd)
     {
         if (link)
-            snprintf(why, len, "%s goes on a flashcart's microSD card%s%s%s, not on the DSi's SD card.", t->name,
-                     cards[0] ? " (" : "", cards, cards[0] ? ")" : "");
+            phrase(why, len, "%s goes on a flashcart's microSD card%s%s%s, not on the DSi's SD card.", t->name,
+                   cards[0] ? " (" : "", cards, cards[0] ? ")" : "");
         else
-            snprintf(why, len,
-                     "%s goes on a flashcart's microSD card, not the DSi's SD card.\n\nUse a supported card: %s%s, "
-                     "with DS Medic's %s build. Or save it on this card and copy it over with a PC.",
-                     t->name, cards[0] ? "a " : "a flashcart", cards, strstr(cards, "DSpico") ? "DSpico" : "Flashcart");
+            phrase(why, len,
+                   "%s goes on a flashcart's microSD card, not the DSi's SD card.\n\nUse a supported card: %s%s, "
+                   "with DS Medic's %s build. Or save it on this card and copy it over with a PC.",
+                   t->name, cards[0] ? "a " : "a flashcart", cards, strstr(cards, "DSpico") ? "DSpico" : "Flashcart");
         return DM_TOOL_NEEDS_CARD;
     }
     if (t->card[0] && !env->on_dsi_sd)
@@ -495,12 +494,12 @@ dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *wh
         if (!match)
         {
             if (link)
-                snprintf(why, len, "%s is for a %s only, and DS Medic is running from %s.", t->name, cards, here);
+                phrase(why, len, "%s is for a %s only, and DS Medic is running from %s.", t->name, cards, here);
             else
-                snprintf(why, len,
-                         "%s is for a %s only, and DS Medic is running from %s.\n\nUse a supported card: a %s. Or save "
-                         "it on this card and copy it over with a PC.",
-                         t->name, cards, here, cards);
+                phrase(why, len,
+                       "%s is for a %s only, and DS Medic is running from %s.\n\nUse a supported card: a %s. Or save "
+                       "it on this card and copy it over with a PC.",
+                       t->name, cards, here, cards);
             return DM_TOOL_NEEDS_CARD;
         }
     }

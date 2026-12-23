@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "hash.h"
 #include "seal.h"
 #include "tt.h"
 
@@ -100,6 +101,17 @@ static void measure(const char *what, cothread_entrypoint_t fn, job *j)
     free(stack);
 }
 
+// A NAND backup hashes 240 MB, twice.
+static int sha1_job(void *arg)
+{
+    job *j = arg;
+    cpuStartTiming(0);
+    dm_sha1(j->in, j->n, j->out);
+    j->us = (uint32_t)timerTicks2usec(cpuEndTiming());
+    j->ok = true;
+    return 0;
+}
+
 static void timing(void)
 {
     static const uint8_t server[32] = { 7, 7, 7 };
@@ -120,6 +132,8 @@ static void timing(void)
     j.n = 20 * 1024;
     dm_seal_answer(akey, nonce, 200, in, j.n, out, sizeof(out));
     measure("open 20480 bytes", open_job, &j);
+    j.n = 32 * 1024;
+    measure("SHA-1 of 32768 bytes", sha1_job, &j);
 }
 
 // ---- the tests ------------------------------------------------------------------------------

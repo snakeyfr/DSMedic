@@ -1,6 +1,7 @@
 // DS Medic - platform layer for the Nintendo DS / DSi (BlocksDS libnds).
 // SPDX-License-Identifier: MIT
 #include "plat.h"
+#include "console.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -169,8 +170,11 @@ void plat_init(int argc, char **argv)
     }
 }
 
+// Copies what was drawn to the screens. A few lines at a time, because this DMA keeps everything else off the bus, and
+// the cameras lose their picture when nobody fetches it for 0.4 ms.
 static void present(void)
 {
+    enum { LINES = 8 };
     for (int s = 0; s < 2; s++)
     {
         if (!ui_dirty(s))
@@ -178,7 +182,8 @@ static void present(void)
         uint16_t *src = ui_fb(s);
         uint16_t *dst = bgGetGfxPtr(s == SCR_TOP ? g_bg_main : g_bg_sub);
         DC_FlushRange(src, SCR_W * SCR_H * 2);
-        dmaCopyWords(3, src, dst, SCR_W * SCR_H * 2);
+        for (int y = 0; y < SCR_H; y += LINES)
+            dmaCopyWords(3, src + y * SCR_W, dst + y * SCR_W, SCR_W * LINES * 2);
         ui_clean(s);
     }
 }
@@ -356,19 +361,12 @@ void plat_hwinfo(dm_hwinfo *hw)
     int probe_local = 0;
     hw->stack_free = (uint32_t)(uintptr_t)&probe_local; // current SP (informational)
 
-    // no$gba debug ID string
-    const volatile char *nc = (const volatile char *)0x04FFFA00;
-    char id[17];
+    // where emulators say who they are; a console has nothing there
+    const vu8 *who = (const vu8 *)0x04FFFA00;
+    uint8_t id[16];
     for (int i = 0; i < 16; i++)
-        id[i] = nc[i];
-    id[16] = 0;
-    if (memcmp(id, "no$gba", 6) == 0)
-    {
-        for (int i = 0; i < 16; i++)
-            if ((unsigned char)id[i] < 0x20 || (unsigned char)id[i] > 0x7E)
-                id[i] = 0;
-        dm_strlcpy(hw->nocash_id, id, sizeof(hw->nocash_id));
-    }
+        id[i] = who[i];
+    dm_emulator_id(id, hw->emulator_id);
 
     if (hw->dsi_mode)
     {
@@ -445,7 +443,7 @@ int plat_backlight_get(void)
 
 void plat_led(int mode)
 {
-    plat_arm7(DM_CMD_LED_BLINK, (uint32_t)mode, NULL);
+    plat_arm7(DM_CMD_LED, (uint32_t)mode, NULL);
 }
 
 void plat_sleep_allowed(bool allow)
@@ -454,6 +452,15 @@ void plat_sleep_allowed(bool allow)
         enableSleep();
     else
         disableSleep();
+}
+
+void plat_critical(bool on)
+{
+    if (on)
+        plat_sleep_allowed(false);
+    plat_arm7(DM_CMD_HOLD, on, NULL);
+    if (!on)
+        plat_sleep_allowed(true);
 }
 
 // ---------------------------------------------------------------------------
@@ -812,6 +819,44 @@ bool plat_slot1_status(uint16_t *scfg_mc, bool *inserted)
     return true;
 }
 
+// The game card test. libnds waits for the slot's power switch without a limit, so it must not be asked when the
+// loader has locked the switch (SCFG_EXT7 bit 31).
+static int g_slot1_was = -1; // power state before the test, 2 = on
+
+bool plat_slot1_can(const dm_hwinfo *hw)
+{
+    return isDSiMode() && strncmp(g_root, "sd:", 3) == 0 && hw->a7.scfg_ok && (hw->a7.scfg_ext7 & (1u << 31));
+}
+
+void plat_slot1_restart(void)
+{
+    if (g_slot1_was < 0)
+        g_slot1_was = (R9_SCFG_MC >> 2) & 3;
+    disableSlot1();
+    enableSlot1();
+    for (int i = 0; i < 28; i++) // 150 ms until it is off, 10 ms for the reset, 270 ms for the slowest cards
+        swiWaitForVBlank();
+}
+
+void plat_slot1_header(uint8_t header[512])
+{
+    static uint32_t buf[512 / 4];
+    bool arm7 = REG_EXMEMCNT & ARM7_OWNS_CARD;
+    sysSetCardOwner(BUS_OWNER_ARM9);
+    memset(buf, 0xFF, sizeof(buf));
+    cardReadHeader((u8 *)buf);
+    if (arm7)
+        sysSetCardOwner(BUS_OWNER_ARM7);
+    memcpy(header, buf, 512);
+}
+
+void plat_slot1_end(void)
+{
+    if (g_slot1_was >= 0 && g_slot1_was != 2)
+        disableSlot1();
+    g_slot1_was = -1;
+}
+
 // ---------------------------------------------------------------------------
 // VRAM test banks (A and C hold the screens)
 
@@ -952,6 +997,28 @@ void plat_mic_stop(void)
 #define CAM_NDMA 1
 static uint16_t g_cam_buf[256 * 192] __attribute__((aligned(32)));
 static bool g_cam_on, g_cam_busy;
+static uint64_t g_cam_t0; // when the transfer that is running was started
+
+// The camera interface only has room for a few lines of the picture. When the NDMA cannot fetch them in time (the
+// screens' own DMA can hold the bus that long), it stops with an error, and the rest of the picture never comes.
+static bool cam_stuck(void)
+{
+    return (REG_CAM_CNT & CAM_CNT_TRANSFER_ERROR) || dm_time_us() - g_cam_t0 > 1000000;
+}
+
+static void cam_end_transfer(void)
+{
+    REG_NDMA_CR(CAM_NDMA) = 0;
+    cameraStopTransfer();
+    g_cam_busy = false;
+}
+
+static void cam_wait(void)
+{
+    while (g_cam_busy && ndmaBusy(CAM_NDMA) && !cam_stuck())
+        swiWaitForVBlank();
+    cam_end_transfer();
+}
 
 bool plat_cam_init(void)
 {
@@ -966,14 +1033,7 @@ bool plat_cam_select(int which)
 {
     if (!g_cam_on)
         return false;
-    if (g_cam_busy)
-    {
-        uint64_t t0 = dm_time_us();
-        while (ndmaBusy(CAM_NDMA) && dm_time_us() - t0 < 500000)
-            swiWaitForVBlank();
-        cameraStopTransfer();
-        g_cam_busy = false;
-    }
+    cam_wait();
     return cameraSelect(which ? CAMERA_OUTER : CAMERA_INNER);
 }
 
@@ -984,14 +1044,16 @@ bool plat_cam_poll(uint16_t *dst)
     bool got = false;
     if (g_cam_busy && !ndmaBusy(CAM_NDMA))
     {
-        cameraStopTransfer();
+        cam_end_transfer();
         DC_InvalidateRange(g_cam_buf, sizeof(g_cam_buf));
         memcpy(dst, g_cam_buf, sizeof(g_cam_buf));
-        g_cam_busy = false;
         got = true;
     }
+    else if (g_cam_busy && cam_stuck())
+        cam_end_transfer(); // this picture is lost, the next one is not
     if (!g_cam_busy)
     {
+        g_cam_t0 = dm_time_us();
         DC_FlushRange(g_cam_buf, sizeof(g_cam_buf));
         DC_InvalidateRange(g_cam_buf, sizeof(g_cam_buf));
         g_cam_busy = cameraStartTransfer(g_cam_buf, MCUREG_APT_SEQ_CMD_PREVIEW, CAM_NDMA);
@@ -1003,13 +1065,9 @@ void plat_cam_stop(void)
 {
     if (!g_cam_on)
         return;
-    uint64_t t0 = dm_time_us();
-    while (g_cam_busy && ndmaBusy(CAM_NDMA) && dm_time_us() - t0 < 500000)
-        swiWaitForVBlank();
-    cameraStopTransfer();
+    cam_wait();
     cameraDeinit();
     g_cam_on = false;
-    g_cam_busy = false;
 }
 
 // ---------------------------------------------------------------------------

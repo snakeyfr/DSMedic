@@ -1,7 +1,8 @@
 // DS Medic - System Info: every piece of console information we can read,
-// split into pages (L/R to switch).
+// split into pages.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -9,7 +10,7 @@
 static const char *const k_info_ids[INFO_COUNT] = { "i_console", "i_cpu",  "i_fw",    "i_wifi", "i_power", "i_clock",
                                                     "i_storage", "i_nand", "i_slots", "i_regs", "i_soft" };
 static const char *const k_info_titles[INFO_COUNT] = {
-    "Console", "CPU & Memory", "Firmware & User", "Wi-Fi", "Power", "Clock", "Storage", "NAND", "Slots", "Registers",
+    "Console", "CPU & Memory", "Firmware", "Wi-Fi", "Power", "Clock", "Storage", "NAND", "Slots", "Registers",
     "Software",
 };
 
@@ -21,32 +22,9 @@ void info_name(int page)
     sec_unscored(s);
 }
 
-static void sec_copy_lines(dm_section *dst, const dm_section *src)
-{
-    for (int i = 0; i < src->nlines; i++)
-    {
-        const dm_line *l = &src->lines[i];
-        if (l->kind == LN_KV)
-        {
-            const char *val = l->text + l->keylen;
-            if (*val == ':')
-                val++;
-            while (*val == ' ')
-                val++;
-            char key[64];
-            int n = l->keylen < 63 ? l->keylen : 63;
-            memcpy(key, l->text, (size_t)n);
-            key[n] = 0;
-            sec_kv(dst, (dm_status)l->status, key, "%s", val);
-        }
-        else
-            sec_add(dst, (dm_status)l->status, (dm_linekind)l->kind, "%s", l->text);
-    }
-}
-
 static const char *onoff(bool b)
 {
-    return b ? "yes" : "no";
+    return b ? N_("yes") : N_("no");
 }
 
 static void page_console(dm_section *s)
@@ -61,7 +39,7 @@ static void page_console(dm_section *s)
     sec_kv(s, ST_NONE, "Unit type", "%s", A.con.dev_unit ? "development / debug" : "retail");
     sec_kv(s, ST_NONE, "Cameras", "%s", onoff(A.con.has_cameras));
     sec_kv(s, ST_NONE, "WPA/WPA2 Wi-Fi", "%s", onoff(A.con.has_wpa));
-    sec_kv(s, ST_NONE, "Backlight", "%d level%s", A.con.backlight_levels, A.con.backlight_levels == 1 ? "" : "s");
+    sec_kv(s, ST_NONE, "Backlight", "%d {1?level|levels}", A.con.backlight_levels);
     sec_kv(s, ST_NONE, "Battery gauge", "%s", A.con.battery_levels ? "levels (DSi)" : "high/low only");
     if (A.fw_read_ok)
         sec_kv(s, ST_NONE, "FW console byte", "%02X (%s)", A.fwi.console_type,
@@ -130,16 +108,15 @@ static void page_cpu(dm_section *s)
         sec_kv(s, ST_NONE, "DSi NWRAM", "768 KB (3 x 256 KB)");
     sec_kv(s, ST_NONE, "Stack pointer", "%08lX", (unsigned long)r.sp);
     if (A.mem_done)
-        sec_kv(s, A.mem_main.errors ? ST_FAIL : ST_PASS, "Last RAM test", "%lu KB, %lu error(s)",
+        sec_kv(s, A.mem_main.errors ? ST_FAIL : ST_PASS, "Last RAM test", "%lu KB, %lu {2?error|errors}",
                (unsigned long)(A.mem_main.bytes / 1024), (unsigned long)A.mem_main.errors);
     sec_head(s, "Runtime");
     uint32_t up = (uint32_t)((dm_time_us() - A.boot_us) / 1000000);
     sec_kv(s, ST_NONE, "Uptime", "%lu:%02lu:%02lu", (unsigned long)(up / 3600), (unsigned long)((up / 60) % 60),
            (unsigned long)(up % 60));
-    sec_kv(s, ST_NONE, "Frames (ARM9)", "%lu", (unsigned long)plat_frames());
     dm_arm7_info a7;
     if (plat_arm7(DM_CMD_PM, 0, &a7))
-        sec_kv(s, ST_NONE, "Frames (ARM7)", "%lu, FIFO errors %lu", (unsigned long)a7.arm7_frames,
+        sec_kv(s, a7.fifo_errors ? ST_WARN : ST_NONE, "ARM7 link", "answers, %lu {1?error|errors}",
                (unsigned long)a7.fifo_errors);
     else
         sec_kv(s, ST_WARN, "ARM7 link", "no reply");
@@ -152,6 +129,8 @@ static void page_power(dm_section *s)
     sec_kv(s, ST_NONE, "Battery raw", "%02X", b.raw);
     if (b.ds_style)
         sec_kv(s, ST_NONE, "Battery", "%s", b.level >= 8 ? "OK (high)" : "LOW");
+    else if (b.bars < 0)
+        sec_kv(s, ST_NONE, "Battery", "level not known on the charger");
     else
         sec_kv(s, ST_NONE, "Battery", "level %u/15, %d of 4 bars, ~%d%%", b.level, b.bars, b.percent_approx);
     sec_kv(s, ST_NONE, "Charger", "%s", b.charging ? "connected" : "not connected");
@@ -331,7 +310,7 @@ void build_sysinfo(void)
         dm_fw_describe_wifi(&A.fwi, &A.info[INFO_WIFI], A.privacy);
     sec_kv(&A.info[INFO_WIFI], ST_NONE, "Wi-Fi chip ID", "%04X", A.hw.a7.wifi_id);
     if (A.scan_done)
-        sec_kv(&A.info[INFO_WIFI], ST_NONE, "Last scan", "%d network(s)", A.scan.n);
+        sec_kv(&A.info[INFO_WIFI], ST_NONE, "Last scan", "%d {1?network|networks}", A.scan.n);
     page_power(&A.info[INFO_POWER]);
     page_clock(&A.info[INFO_CLOCK]);
     page_storage(&A.info[INFO_STORAGE]);

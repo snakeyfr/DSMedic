@@ -146,12 +146,14 @@ def emit_font(out, cname, pcf_name, w, h, extras=None):
         for code in range(0x80, 0x80 + n_extra):
             pat = extras.get(code)
             glyphs.append(extra_rows(pat, w) if pat else [0] * h)
-    total = count + n_extra
+    # the letters of Western Europe, for the other languages (lang/*.po)
+    glyphs += [glyph_rows(pcf, c, w, h, asc) for c in range(0xA0, 0x100)]
+    total = len(glyphs)
     typ = "uint8_t" if w <= 8 else "uint16_t"
     out.append(f"static const {typ} {cname}_rows[{total} * {h}] = {{")
     for i, rows in enumerate(glyphs):
-        code = first + i if i < count else 0x80 + (i - count)
-        ch = chr(code) if 32 < code < 127 and chr(code) not in "\\" else f"0x{code:02X}"
+        code = first + i if i < count else 0x80 + i - count if i < count + n_extra else 0xA0 + i - count - n_extra
+        ch = chr(code) if (32 < code < 127 or code > 0xA0) and chr(code) not in "\\" else f"0x{code:02X}"
         out.append("    " + ", ".join(f"0x{r:0{2 if w <= 8 else 4}X}" for r in rows) + f",  // {ch}")
     out.append("};")
     out.append(f"const ui_font {cname} = {{ {w}, {h}, {first}, {count}, {n_extra}, "

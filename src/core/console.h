@@ -45,6 +45,8 @@ typedef struct
 } dm_console;
 
 void dm_console_identify(const dm_hwinfo *hw, const dm_fw_info *fw, dm_console *out);
+// The 16 bytes at 04FFFA00h, where emulators write their name. "" when it is none: a console has zeros there.
+void dm_emulator_id(const uint8_t raw[16], char out[17]);
 
 // Decoders (all return static strings or fill buffers).
 const char *dm_model_name(dm_model m);

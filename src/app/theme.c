@@ -2,6 +2,7 @@
 // colour chosen in the console's own settings; the others are fixed.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -55,23 +56,29 @@ static int theme_index(void)
     return 0; // unknown names, and those not unlocked (any more): the default
 }
 
-// The console's favourite colour, -1 if the firmware settings were not read.
+// The console's favourite colour, -1 if its settings were not read.
 static int fav_color(void)
 {
+    if (A.ident_settings)
+        return A.ident_color; // a DSi keeps them in the NAND
     return A.fw_read_ok && A.fwi.active >= 0 && A.fwi.us.color < 16 ? A.fwi.us.color : -1;
 }
 
-// Before the console is identified: a quick read of the firmware's user
-// settings (under 1 KB), so the console's colour shows from the first frame.
+// A quick read (under 1 KB), so that the console's colour and language show
+// from the first frame.
+bool app_early_settings(uint8_t us[0x200])
+{
+    uint8_t hdr[0x40];
+    if (!plat_firmware_read(0, hdr, sizeof(hdr)))
+        return false;
+    uint32_t off = dm_fw_user_offset(hdr);
+    return off != 0 && plat_firmware_read(off, us, 0x200);
+}
+
 static int early_color(void)
 {
-    uint8_t hdr[0x40], us[0x200];
-    if (!plat_firmware_read(0, hdr, sizeof(hdr)))
-        return -1;
-    uint32_t off = dm_fw_user_offset(hdr);
-    if (off == 0 || !plat_firmware_read(off, us, sizeof(us)))
-        return -1;
-    return dm_fw_quick_color(us);
+    uint8_t us[0x200];
+    return app_early_settings(us) ? dm_fw_quick_color(us) : -1;
 }
 
 void theme_apply(void)
@@ -94,7 +101,7 @@ void theme_label(char *out, size_t len)
     const theme_def *t = &k_themes[theme_index()];
     int c = fav_color();
     if (t->hue < 0 && c >= 0)
-        snprintf(out, len, "%s (%s)", t->name, dm_color_name((uint8_t)c));
+        phrase(out, len, "%s (%s)", t->name, dm_color_name((uint8_t)c));
     else
         snprintf(out, len, "%s", t->name);
 }
@@ -131,7 +138,7 @@ void theme_menu(void)
     dm_strlcpy(old, A.set.theme, sizeof(old));
     int sel = theme_index(), n = 0;
     int c = fav_color();
-    snprintf(g_name0, sizeof(g_name0), c >= 0 ? "%s (%s)" : "%s", k_themes[0].name, c >= 0 ? dm_color_name((uint8_t)c) : "");
+    phrase(g_name0, sizeof(g_name0), c >= 0 ? "%s (%s)" : "%s", k_themes[0].name, c >= 0 ? dm_color_name((uint8_t)c) : "");
     for (int i = 0; i < NTHEMES; i++) // the tester colours are the last ones
         if (!k_themes[i].tester || unlocked(DM_FEAT_THEME))
             g_items[n++] = (menu_item){ i ? k_themes[i].name : g_name0, NULL, -1, false, NULL };

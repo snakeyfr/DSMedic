@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "seal.h"
+#include "lang.h"
 
 #define ANSWER_MAX 4096
 #define ASKING "Looking for unlocked features..."
@@ -68,7 +69,7 @@ static bool ask(app_again tries, char *why, size_t wl)
     int st = 0;
     if (!n)
     {
-        snprintf(why, wl, "There is no server to ask");
+        phrase(why, wl, "There is no server to ask");
         return false;
     }
     char *text = app_server_ask("hello", body, n, ANSWER_MAX, tries, &len, &st, why, wl);
@@ -76,9 +77,9 @@ static bool ask(app_again tries, char *why, size_t wl)
     bool ok = st == 200 && dm_unlock_parse(&u, text, len);
     free(text);
     if (st == 404)
-        snprintf(why, wl, "This server does not unlock features");
+        phrase(why, wl, "This server does not unlock features");
     else if (st == 200 && !ok)
-        snprintf(why, wl, "The server's answer could not be read");
+        phrase(why, wl, "The server's answer could not be read");
     if (!ok)
         return false;
     if (A.set.features != u.features || A.set.tester != u.tester)
@@ -111,11 +112,16 @@ void unlock_along(const char *op)
 // ---------------------------------------------------------------------------
 // saying what changed
 
-static void top_unlocked(const char *title)
+// The list of what is unlocked. Returns where the space below it starts.
+static int top_unlocked(const char *title)
 {
+    int n = 0;
+    for (int i = 0; i < DM_FEAT_COUNT; i++)
+        n += unlocked(i);
+    int h = DM_MAX(62, 23 + n * 10);
     top_header();
     top_identity(58);
-    ui_round_rect(SCR_TOP, 6, 92, SCR_W - 12, 62, C_PANEL);
+    ui_round_rect(SCR_TOP, 6, 92, SCR_W - 12, h, C_PANEL);
     ui_text(SCR_TOP, &font_bold, 14, 96, C_ACC_L, title);
     int y = 112;
     for (int i = 0; i < DM_FEAT_COUNT; i++)
@@ -131,15 +137,15 @@ static void top_unlocked(const char *title)
                 A.set.unlock != DM_CONSENT_IN ? "Off: nothing is asked or shown."
                 : A.set.tester                ? "Nothing new at the moment."
                                               : "Nothing at the moment.");
+    return 92 + h;
 }
 
 static void list_features(char *t, size_t len, uint8_t which, bool where)
 {
-    size_t w = strlen(t);
-    for (int i = 0; i < DM_FEAT_COUNT && w < len; i++)
+    for (int i = 0; i < DM_FEAT_COUNT; i++)
         if (which >> i & 1)
-            w += (size_t)snprintf(t + w, len - w, G_BULLET " %s%s%s\n", dm_feature_name(i), where ? ", " : "",
-                                  where ? dm_feature_where(i) : "");
+            phrase_add(t, len, G_BULLET " %s%s%s\n", dm_feature_name(i), where ? ", " : "",
+                       where ? dm_feature_where(i) : "");
 }
 
 bool unlock_tell(void)
@@ -152,20 +158,18 @@ bool unlock_tell(void)
         theme_apply();
     if (gone)
     {
-        snprintf(t, sizeof(t), "Not unlocked for this console any more:\n\n");
+        phrase(t, sizeof(t), "Not unlocked for this console any more:\n\n");
         list_features(t, sizeof(t), gone, false);
-        size_t w = strlen(t);
-        snprintf(t + w, sizeof(t) - w, "\nFiles that they made stay on the card.");
+        phrase_add(t, sizeof(t), "\nFiles that they made stay on the card.");
         top_unlocked("Unlocked on this console");
         msg_box("Unlocked features", t);
     }
     if (come)
     {
-        snprintf(t, sizeof(t), "New for this console:\n\n");
+        phrase(t, sizeof(t), "New for this console:\n\n");
         list_features(t, sizeof(t), come, true);
-        size_t w = strlen(t);
-        snprintf(t + w, sizeof(t) - w, "\nNot everybody has them yet, so they may still change. You can turn them "
-                                       "off in Settings.");
+        phrase_add(t, sizeof(t), "\nNot everybody has them yet, so they may still change. You can turn them off in "
+                                 "Settings.");
         top_unlocked("Unlocked on this console");
         msg_box("Features unlocked", t);
     }
@@ -192,10 +196,10 @@ static void check_now(void)
     app_server_info s;
     if (!app_server(&s, why, sizeof(why)) || !s.sealed)
     {
-        snprintf(t, sizeof(t), "%s\n\nSo there is nobody to ask what is unlocked for this console.",
-                 why[0] ? why
-                        : "Your own server in DSMedic/settings.ini has no server_key, and DS Medic only says encrypted "
-                          "which console it is.");
+        phrase(t, sizeof(t), "%s\n\nSo there is nobody to ask what is unlocked for this console.",
+               why[0] ? why
+                      : "Your own server in DSMedic/settings.ini has no server_key, and DS Medic only says encrypted "
+                        "which console it is.");
         msg_box("Unlocked features", t);
         return;
     }
@@ -232,7 +236,7 @@ static void check_now(void)
         return;
     }
     app_error("Unlocked features: %s", why);
-    snprintf(t, sizeof(t), "%s.\n\nWhat is unlocked stays as it was.", why);
+    phrase(t, sizeof(t), "%s.\n\nWhat is unlocked stays as it was.", why);
     msg_box("Not checked", t);
 }
 
@@ -247,22 +251,22 @@ static void who_screen(void)
     if (A.ident_serial[0])
     {
         snprintf(qr, sizeof(qr), "DS Medic\nSerial number: %s\nDS Medic ID: %s", A.ident_serial, id);
-        snprintf(t, sizeof(t),
-                 "Serial number: %s\nDS Medic ID: %s\n\nFeatures are unlocked for this serial number. DS Medic only "
-                 "sends a code made from it.\n\nThe QR code holds both, to copy them on your phone.",
-                 A.ident_serial, id);
+        phrase(t, sizeof(t),
+               "Serial number: %s\nDS Medic ID: %s\n\nFeatures are unlocked for this serial number. DS Medic only "
+               "sends a code made from it.\n\nThe QR code holds both, to copy them on your phone.",
+               A.ident_serial, id);
     }
     else
     {
         snprintf(qr, sizeof(qr), "DS Medic\nDS Medic ID: %s", id);
-        snprintf(t, sizeof(t), "DS Medic ID: %s\n\n%s\n\nThe QR code holds it, to copy it on your phone.", id,
-                 A.hw.dsi_mode ? "The serial number could not be read from the NAND, so features are unlocked for this "
-                                 "ID. With another card it is another one."
-                 : A.con.dsi_family
-                     ? "In DS mode, DS Medic cannot read the serial number. Start it in DSi mode to see it. Without "
-                       "it, features are unlocked for this ID."
-                     : "This console has its serial number on the label only, where no program can read it. So features "
-                       "are unlocked for this ID. With another card it is another one.");
+        phrase(t, sizeof(t), "DS Medic ID: %s\n\n%s\n\nThe QR code holds it, to copy it on your phone.", id,
+               A.hw.dsi_mode ? "The serial number could not be read from the NAND, so features are unlocked for this "
+                               "ID. With another card it is another one."
+               : A.con.dsi_family
+                   ? "In DS mode, DS Medic cannot read the serial number. Start it in DSi mode to see it. Without "
+                     "it, features are unlocked for this ID."
+                   : "This console has its serial number on the label only, where no program can read it. So features "
+                     "are unlocked for this ID. With another card it is another one.");
     }
     top_unlocked("Unlocked on this console");
     if (ask_yes_no("Serial number and ID", t, "QR code", "Back"))
@@ -276,11 +280,11 @@ static const char *g_labels[3], *g_descs[3];
 
 static void draw_top(int idx)
 {
-    top_unlocked("Unlocked on this console");
-    char lines[3][64];
-    int n = ui_wrap(g_descs[idx], 40, lines, 3);
+    int y = top_unlocked("Unlocked on this console");
+    char lines[2][64];
+    int n = ui_wrap(g_descs[idx], 40, lines, 2);
     for (int i = 0; i < n; i++)
-        ui_text(SCR_TOP, &font_small, 8, 158 + i * 11, C_DIM, lines[i]);
+        ui_text(SCR_TOP, &font_small, 8, y + 4 + i * 11, C_DIM, lines[i]);
 }
 
 void unlock_menu(void)
@@ -290,10 +294,9 @@ void unlock_menu(void)
     {
         bool on = A.set.unlock == DM_CONSENT_IN;
         g_labels[0] = on ? "Unlocked features: ON" : "Unlocked features: OFF";
-        g_descs[0] = "ON: when it is online anyway, DS Medic asks its server if new features are unlocked for this "
-                     "console.";
+        g_descs[0] = "ON: when DS Medic is online anyway, it asks what is unlocked for this console.";
         g_labels[1] = "Check now";
-        g_descs[1] = "Goes online and asks the DS Medic server what is unlocked for this console.";
+        g_descs[1] = "Goes online and asks the DS Medic server what is unlocked here.";
         g_labels[2] = "Serial number and ID";
         g_descs[2] = "What features are unlocked for. Whoever runs the DS Medic server needs it.";
         menu_item items[3];

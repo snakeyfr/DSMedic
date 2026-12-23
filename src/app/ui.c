@@ -1,6 +1,7 @@
 // DS Medic - framebuffer renderer.
 // SPDX-License-Identifier: MIT
 #include "ui.h"
+#include "lang.h"
 
 #ifdef DM_SIM
 #include "plat.h"
@@ -372,6 +373,8 @@ static uint32_t glyph_row(const ui_font *f, unsigned ch, int row)
         idx = (int)ch - f->first;
     else if (ch >= 0x80 && ch < 0x80u + f->nextra)
         idx = f->count + (int)(ch - 0x80);
+    else if (ch >= 0xA0)
+        idx = f->count + f->nextra + (int)(ch - 0xA0);
     else
         idx = '?' - f->first;
     if (f->bpr == 1)
@@ -430,7 +433,8 @@ int ui_textn(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s,
 #ifdef DM_SIM
         if (ch != ' ' && (x < 0 || x + f->w > SCR_W || y < 0 || y + f->h > SCR_H))
             clipped = true;
-        if ((ch < f->first || ch >= (unsigned)(f->first + f->count)) && (ch < 0x80 || ch >= 0x80u + f->nextra))
+        if ((ch < f->first || ch >= (unsigned)(f->first + f->count)) && (ch < 0x80 || ch >= 0x80u + f->nextra) &&
+            ch < 0xA0)
             plat_text_issue("missing glyph", scr, x, y, s0);
 #endif
         draw_glyph(scr, f, x, y, c, ch);
@@ -449,7 +453,7 @@ int ui_textn(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s,
 
 int ui_text(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s)
 {
-    return ui_textn(scr, f, x, y, c, s, -1);
+    return ui_textn(scr, f, x, y, c, tr(s), -1);
 }
 
 int ui_textf(int scr, const ui_font *f, int x, int y, uint16_t c, const char *fmt, ...)
@@ -457,24 +461,26 @@ int ui_textf(int scr, const ui_font *f, int x, int y, uint16_t c, const char *fm
     char buf[256];
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, ap);
+    vsay(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    return ui_text(scr, f, x, y, c, buf);
+    return ui_textn(scr, f, x, y, c, buf, -1);
 }
 
 int ui_text_width(const ui_font *f, const char *s)
 {
-    return (int)strlen(s) * f->w;
+    return (int)strlen(tr(s)) * f->w;
 }
 
 void ui_text_center(int scr, const ui_font *f, int cx, int y, uint16_t c, const char *s)
 {
-    ui_text(scr, f, cx - ui_text_width(f, s) / 2, y, c, s);
+    s = tr(s);
+    ui_textn(scr, f, cx - (int)strlen(s) * f->w / 2, y, c, s, -1);
 }
 
 void ui_text_right(int scr, const ui_font *f, int rx, int y, uint16_t c, const char *s)
 {
-    ui_text(scr, f, rx - ui_text_width(f, s), y, c, s);
+    s = tr(s);
+    ui_textn(scr, f, rx - (int)strlen(s) * f->w, y, c, s, -1);
 }
 
 // Splits s into lines of at most cols characters, at spaces and at '\n'.
@@ -522,6 +528,7 @@ static int wrap_lines(const char *s, int cols, char out[][64], int max_lines, co
 int ui_wrap(const char *s, int cols, char out[][64], int max_lines)
 {
     const char *rest;
+    s = tr(s);
     int n = wrap_lines(s, cols, out, max_lines, &rest);
 #ifdef DM_SIM
     if (*rest) // text that does not fit its box is lost: the scenario runner flags it
@@ -531,6 +538,11 @@ int ui_wrap(const char *s, int cols, char out[][64], int max_lines)
 }
 
 int ui_wrap_clip(const char *s, int cols, char out[][64], int max_lines)
+{
+    return ui_wrap_typed(tr(s), cols, out, max_lines);
+}
+
+int ui_wrap_typed(const char *s, int cols, char out[][64], int max_lines)
 {
     const char *rest;
     int n = wrap_lines(s, cols, out, max_lines, &rest);
@@ -558,7 +570,7 @@ int ui_wrap_clip(const char *s, int cols, char out[][64], int max_lines)
 int ui_text_fit(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s, int cols)
 {
     char l[1][64];
-    return ui_wrap_clip(s, cols, l, 1) > 0 ? ui_text(scr, f, x, y, c, l[0]) : x;
+    return ui_wrap_clip(s, cols, l, 1) > 0 ? ui_textn(scr, f, x, y, c, l[0], -1) : x;
 }
 
 void ui_bar(int scr, int x, int y, int w, int h, int pct, uint16_t fg, uint16_t bg)

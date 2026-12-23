@@ -1,6 +1,7 @@
 // DS Medic - real-time clock checks.
 // SPDX-License-Identifier: MIT
 #include "clock.h"
+#include "lang.h"
 
 #include <stdio.h>
 
@@ -132,7 +133,7 @@ void dm_rtc_check(const dm_rtc_sample *a, const dm_rtc_sample *b, int64_t net_un
         sec_warn(s, 15, "Low-voltage flag set (BLD): weak power supply");
     if (a->stat2 & 0x80)
         sec_warn(s, 5, "RTC test mode bit is set");
-    sec_kv(s, ST_NONE, "Clock mode", "%s", (a->stat1 & 2) ? "24-hour" : "12-hour");
+    sec_kv(s, ST_NONE, "Clock mode", "%s", (a->stat1 & 2) ? N_("24-hour") : N_("12-hour"));
 
     if (b && b->ok && va)
     {
@@ -181,7 +182,7 @@ void dm_rtc_check(const dm_rtc_sample *a, const dm_rtc_sample *b, int64_t net_un
                 if (least < 7200)
                     sec_info(s, "Clock is at least %lld min off (internet time)", least / 60);
                 else if (days < 730)
-                    sec_info(s, "Date is about %lld day%s off (internet time)", days, days == 1 ? "" : "s");
+                    sec_info(s, "Date is about %lld {1?day|days} off (internet time)", days);
                 else
                     sec_info(s, "Date is about %lld years off (internet time)", (days + 182) / 365);
                 sec_note(s, "Set the date and time in System Settings.");

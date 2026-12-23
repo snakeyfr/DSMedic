@@ -115,8 +115,14 @@ bool dm_tmd_parse(const uint8_t *tmd, uint32_t size, uint64_t *title_id, uint16_
                   uint32_t *content_id, uint64_t *content_size, uint8_t sha1[20]);
 void dm_unlaunch_detect(const uint8_t *tmd, uint32_t size, dm_unlaunch *u);
 
-// Quick identity read (no full check): serial number, region and System
-// Menu version. Mounts the system partition read-only.
+// How many sectors a copy of the NAND needs. The chips in a DSi have 240 or
+// 245.5 MB; of any other one (replaced, or an emulator's) only the part up to
+// the end of the last partition is used.
+uint32_t dm_nand_used(const dm_blockdev *dec);
+
+// Quick identity read (no full check): serial number, region, System Menu
+// version, and the language and favourite colour chosen in System Settings.
+// Mounts the system partition read-only.
 typedef struct
 {
     bool hwinfo_ok;
@@ -124,6 +130,9 @@ typedef struct
     uint8_t region;
     uint32_t launcher_tid;
     char sysver[16];
+    bool settings_ok; // the console's own settings (TWLCFG0.dat):
+    uint8_t language; // as in firmware.h, 0..7
+    uint8_t color;    // the favourite colour, 0..15
 } dm_nand_ident;
 bool dm_nand_identity(const dm_blockdev *dec, dm_nand_ident *out);
 
@@ -139,5 +148,8 @@ bool dm_verdata_parse(const uint8_t *app, uint32_t size, char *out, size_t outle
 #define DM_DSI_P0_SIZE 0x66F89u
 #define DM_DSI_P1_LBA 0x6784Du
 #define DM_DSI_P1_SIZE 0x105B3u
+// The two sizes of a DSi's NAND chip: 240 MB and 245.5 MB.
+#define DM_DSI_NAND_240 0x78000u
+#define DM_DSI_NAND_245 0x7AC00u
 
 #endif // DM_DSINAND_H

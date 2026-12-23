@@ -332,7 +332,7 @@ void dm_touch_report(const dm_touch_results *t, const dm_user_settings *us, dm_s
         if (j->dropouts > j->n / 10)
             sec_warn(s, 10, "Touch dropped out %d times while held", j->dropouts);
         else if (j->dropouts)
-            sec_info(s, "%d brief dropout(s) while held", j->dropouts);
+            sec_info(s, "%d brief {1?dropout|dropouts} while held", j->dropouts);
     }
     const dm_touch_line *lines[2] = { t->have_hline ? &t->hline : NULL, t->have_vline ? &t->vline : NULL };
     for (int k = 0; k < 2; k++)
@@ -360,11 +360,11 @@ void dm_touch_report(const dm_touch_results *t, const dm_user_settings *us, dm_s
         sec_head(s, "Coverage (paint test)");
         sec_bar(s, ST_NONE, c * 100 / total, "%d of %d cells", c, total);
         if (dead)
-            sec_warn(s, 12, "%d cell(s) never registered (dead zone?)", dead);
+            sec_warn(s, 12, "%d {1?cell|cells} never registered (dead zone?)", dead);
         else if (c == total)
             sec_pass(s, "Every area of the screen responds");
         else
-            sec_info(s, "%d cell(s) not painted", total - c);
+            sec_info(s, "%d {1?cell|cells} not painted", total - c);
     }
     if (t->have_pressure && t->pres.n)
     {

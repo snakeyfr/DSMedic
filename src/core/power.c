@@ -21,7 +21,9 @@ void dm_battery_decode(uint8_t raw, bool dsi_mode, dm_battery *b)
         return;
     }
     // DSi power controller codes: F=4 bars, B=3, 7=2, 3=1, 1=critical
-    if (b->level >= 0xF)
+    if (b->charging)
+        b->bars = b->percent_approx = -1;
+    else if (b->level >= 0xF)
         b->bars = 4, b->percent_approx = 100;
     else if (b->level >= 0xB)
         b->bars = 3, b->percent_approx = 75;
@@ -31,6 +33,11 @@ void dm_battery_decode(uint8_t raw, bool dsi_mode, dm_battery *b)
         b->bars = 1, b->percent_approx = 25;
     else
         b->bars = 0, b->percent_approx = 5;
+}
+
+bool dm_battery_ok_for_nand(const dm_battery *b)
+{
+    return b->charging || b->percent_approx >= DM_NAND_POWER_PCT;
 }
 
 int dm_battlog_format_header(char *out, size_t len, const char *model, int backlight, bool dsi_mode)
@@ -198,6 +205,8 @@ void dm_power_check(const dm_battery *b, const dm_batt_health *h, const dm_hwinf
             sec_note(s, "Charge the console before long tests.");
         }
     }
+    else if (b->bars < 0)
+        sec_info(s, "Battery level: only known once the charger is unplugged");
     else
     {
         static const char *codes = "\x01\x03\x07\x0B\x0F";

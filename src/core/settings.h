@@ -25,9 +25,11 @@ typedef struct
     uint32_t uploads;      // diagnostics sent so far
     uint32_t reports;      // diagnostics reports made (names the files waiting to be sent)
     char theme[16];        // colour theme name ("console", "pink", ...)
+    char language[8];      // "console" (its own), or one from lang.h ("en", "fr", ...)
     char last_version[16]; // version whose "What's new" was shown
-    bool simple;           // results in plain words first (the simple view)
+    bool plain;            // the results of a health check in plain words, not with their scores
     bool no_build_notice;  // Flashcart build: "DSi mode detected" is not shown any more
+    bool nand_tools;       // the tools that write to the NAND can be used (experimental: off until turned on)
     int unlock;            // unlocked features on or off (dm_consent); not chosen yet: as diagnostics
     bool tester;           // what the DS Medic server said last: this console is on its list,
     uint8_t features;      // and may use these (unlock.h)

@@ -14,11 +14,19 @@ typedef struct
     uint8_t level;      // 0..15
     bool charging;      // charger connected
     bool ds_style;      // only high/low available
+    // Not known (-1) on a DSi that is charging: its gauge then moves towards
+    // full, whatever the battery holds (GBATEK, "BPTWL Chip").
     int bars;           // 0..4 (DSi icon), DS: 4 high / 1 low
     int percent_approx; // coarse
 } dm_battery;
 
 void dm_battery_decode(uint8_t raw, bool dsi_mode, dm_battery *b);
+
+// Before anything is written to the NAND: the charger is connected, or the
+// battery has at least this much. The gauge only has steps, so that is 3 of
+// its 4 bars.
+#define DM_NAND_POWER_PCT 70
+bool dm_battery_ok_for_nand(const dm_battery *b);
 
 // Battery runtime log, stored as CSV on the SD card while the test runs:
 //   # DSMedic battery log v1,<model>,<backlight>,<dsi_mode>

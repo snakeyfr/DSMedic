@@ -618,8 +618,10 @@ def tools_off(ctx):
     ctx["wire"].change = change
 
 
-@scenario("server_public_lists", "twl", "dsi", R.card_twl, prep=real(made_up=True, more=tools_off), args=REAL,
-          desc="The lists as the public server has them: every tool and page can be read on the console. A download "
+@scenario("server_public_lists", "twl", "dsi", R.card_twl, settings=R.SETTINGS_NAND,
+          prep=real(made_up=True, more=tools_off), args=REAL,
+          desc="The lists as the public server has them: every tool and page can be read on the console, also those that "
+               "change the NAND, which are only listed when the experimental NAND tools are on. A download "
                "that is refused says so and changes nothing, and there is no newer version")
 def _(s):
     s.boot().menu("tools").until("ask Install Tools").press("A").until("Install Tools", 20000)

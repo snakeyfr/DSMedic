@@ -3,6 +3,7 @@
 // the storage check and moved away by Repair Mode.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -89,7 +90,7 @@ static void clock_run(void)
             if (el + 700000 >= want) // the edge after this comes 0.3 to 1.3 s before the end
                 break;
             char b[48];
-            snprintf(b, sizeof(b), "Timing the clock: %lu s left", (unsigned long)((want - el) / 1000000));
+            phrase(b, sizeof(b), "Timing the clock: %lu s left", (unsigned long)((want - el) / 1000000));
             if (!work_tick((int)(el * 100 / want), b))
             {
                 cancelled = true;
@@ -211,12 +212,12 @@ static void stab_draw(const dm_stability *r, uint32_t left_s, int pct)
 {
     ui_rect(SCR_BOT, 0, 40, SCR_W, 120, C_BG);
     char b[64];
-    snprintf(b, sizeof(b), "%lu:%02lu left", (unsigned long)(left_s / 60), (unsigned long)(left_s % 60));
+    phrase(b, sizeof(b), "%lu:%02lu left", (unsigned long)(left_s / 60), (unsigned long)(left_s % 60));
     ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 48, C_TEXT, b);
     ui_bar(SCR_BOT, 20, 70, 216, 14, pct, C_ACC, C_PANEL2);
-    snprintf(b, sizeof(b), "%lu rounds over %lu KB", (unsigned long)r->rounds, (unsigned long)r->kb);
+    phrase(b, sizeof(b), "%lu rounds over %lu KB", (unsigned long)r->rounds, (unsigned long)r->kb);
     ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 96, C_DIM, b);
-    snprintf(b, sizeof(b), "Errors: %lu", (unsigned long)r->errors);
+    phrase(b, sizeof(b), "Errors: %lu", (unsigned long)r->errors);
     ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 116, r->errors ? C_FAIL : C_PASS, b);
 }
 

@@ -1,7 +1,9 @@
 // DS Medic - console identification and hardware register decoders.
 // SPDX-License-Identifier: MIT
 #include "console.h"
+#include "lang.h"
 
+#include <ctype.h>
 #include <stdio.h>
 
 const char *dm_model_name(dm_model m)
@@ -167,8 +169,21 @@ void dm_console_identify(const dm_hwinfo *hw, const dm_fw_info *fw, dm_console *
     // Emulators
     if (fw && fw->generated_by_emulator)
         dm_strlcpy(c->emulator, "melonDS", sizeof(c->emulator));
-    else if (strncmp(hw->nocash_id, "no$gba", 6) == 0)
-        dm_strlcpy(c->emulator, "no$gba", sizeof(c->emulator));
+    else // its name without the version
+        snprintf(c->emulator, sizeof(c->emulator), "%.*s", (int)strcspn(hw->emulator_id, " "), hw->emulator_id);
+}
+
+void dm_emulator_id(const uint8_t raw[16], char out[17])
+{
+    int n = 0;
+    while (n < 16 && raw[n] >= 0x20 && raw[n] < 0x7F)
+        n++;
+    bool rest = true; // nothing but zeros after the text
+    for (int i = n; i < 16; i++)
+        rest = rest && raw[i] == 0;
+    memset(out, 0, 17);
+    if (n >= 4 && rest && isalpha(raw[0]))
+        memcpy(out, raw, (size_t)n);
 }
 
 void dm_rtc_decode_datetime(const uint8_t dt[7], int *year, int *mon, int *day, int *wday, int *hour, int *min,
@@ -341,9 +356,19 @@ void dm_pm_describe(const dm_hwinfo *hw, const dm_console *c, dm_section *s)
         return;
     }
     uint8_t r0 = a7->pm[0];
+    if (c->dsi_family)
+    {
+        // Of these registers a DSi only uses the backlight switches. Levels and LEDs are the job of its power
+        // controller, and the microphone belongs to the sound chip (GBATEK, "DS Power Management Device").
+        sec_kv(s, ST_NONE, "PM reg 0", "%02X: top BL %s, bottom BL %s", r0, (r0 & 8) ? "on" : "off",
+               (r0 & 4) ? "on" : "off");
+        sec_kv(s, ST_NONE, "PM reg 1-5", "%02X %02X %02X %02X %02X (not used on a DSi)", a7->pm[1], a7->pm[2],
+               a7->pm[3], a7->pm[4], a7->pm[5]);
+        return;
+    }
     sec_kv(s, ST_NONE, "PM reg 0", "%02X: amp %s, top BL %s, bottom BL %s", r0, (r0 & 1) ? "on" : "off",
            (r0 & 8) ? "on" : "off", (r0 & 4) ? "on" : "off");
-    static const char *led[4] = { "steady", "blink slow", "steady?", "blink fast" };
+    static const char *led[4] = { N_("steady"), "blink slow", "steady?", "blink fast" };
     sec_kv(s, ST_NONE, " Power LED", "%s", led[(r0 >> 4) & 3]);
     sec_kv(s, ST_NONE, "PM reg 1", "%02X: battery %s", a7->pm[1], (a7->pm[1] & 1) ? "LOW" : "ok");
     sec_kv(s, ST_NONE, "PM reg 2", "%02X: mic amp %s", a7->pm[2], (a7->pm[2] & 1) ? "on" : "off");
@@ -354,7 +379,7 @@ void dm_pm_describe(const dm_hwinfo *hw, const dm_console *c, dm_section *s)
                (a7->pm[4] & 8) ? "yes" : "no");
     else
         sec_kv(s, ST_NONE, "PM reg 4", "%02X", a7->pm[4]);
-    sec_kv(s, ST_NONE, "PM reg 5", "%02X%s", a7->pm[5], c->dsi_family ? " (DSi family: 00)" : "");
+    sec_kv(s, ST_NONE, "PM reg 5", "%02X", a7->pm[5]);
 }
 
 void dm_bptwl_describe(const dm_hwinfo *hw, dm_section *s)
@@ -518,7 +543,7 @@ const char *dm_sd_vendor(uint8_t mid)
         case 0x82:
             return "Sony";
         default:
-            return "unknown/unbranded";
+            return N_("unknown/unbranded");
     }
 }
 
@@ -585,8 +610,8 @@ void dm_console_describe(const dm_hwinfo *hw, const dm_console *c, dm_section *s
                (a7->fw_status & 2) ? ", write-enabled" : "");
     if (a7->consoleid_ok)
         sec_kv(s, ST_NONE, "Console ID", "present (hidden for privacy)");
-    if (hw->nocash_id[0])
-        sec_kv(s, ST_NONE, "no$gba ID", "%s", hw->nocash_id);
+    if (hw->emulator_id[0])
+        sec_kv(s, ST_NONE, "Emulator ID", "%s", hw->emulator_id);
     sec_kv(s, ST_NONE, "POWCNT1", "%04X", hw->powcnt1);
     sec_kv(s, ST_NONE, "EXMEMCNT", "%04X (slot-2 %s, slot-1 %s)", hw->exmemcnt, (hw->exmemcnt & 0x80) ? "ARM7" : "ARM9",
            (hw->exmemcnt & 0x800) ? "ARM7" : "ARM9");

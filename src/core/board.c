@@ -25,6 +25,7 @@
 // No software can read the name printed on a board, so every answer carries
 // how sure it is, and the clues behind it are listed.
 #include "board.h"
+#include "lang.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -53,7 +54,7 @@ static void clue(dm_board_info *o, const char *fmt, ...)
         return;
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(o->clue[o->nclues], sizeof(o->clue[0]), fmt, ap);
+    vphrase(o->clue[o->nclues], sizeof(o->clue[0]), fmt, ap);
     va_end(ap);
     o->nclues++;
 }

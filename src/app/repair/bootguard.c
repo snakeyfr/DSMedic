@@ -8,10 +8,12 @@
 // right after the repair, or at the next start if the power failed.
 //
 // Elsewhere (the DSpico build, or TWiLight from a flashcart) this is not
-// possible safely, so DS Medic only recommends Unlaunch, which can start the
-// console from the SD card even when the NAND does not boot.
+// possible safely. The page before the repair says what to do then:
+// Unlaunch, when it is installed, starts the console from the SD card even
+// when the NAND does not boot.
 // SPDX-License-Identifier: MIT
-#include "app.h"
+#include "repairmode.h"
+#include "lang.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,7 +22,8 @@
 #define TWLM_MAX (64 * 1024)
 #define BACKUP_NAME "twlm_settings.bak"
 
-static bool g_on; // autorun is on for this repair
+static bool g_on;   // autorun is on for this repair
+static bool g_late; // the settings could not be put back afterwards
 
 static void twlm_path(char *out, size_t len)
 {
@@ -95,38 +98,23 @@ static bool restore(void)
     return ok;
 }
 
-static void recommend(void)
+const char *bootguard_words(void)
 {
-    bool unl = A.nand_done && A.nand && A.nand->unl.installed;
-    if (unl)
-        msg_box("Boot protection",
-                "Unlaunch is installed: if the NAND stops the console from starting, hold A and B while switching "
-                "on to get Unlaunch's menu, and start DS Medic from the SD card.\n\nIf the power fails during the "
-                "repair, start DS Medic again: it undoes the repair first.");
-    else
-        msg_box("Boot protection",
-                "Recommended: install Unlaunch before repairing the NAND, so the console can start from the SD "
-                "card even if the NAND stops it from starting.\n\nIf the power fails during the repair, start DS "
-                "Medic again: it undoes the repair first.");
+    if (autorun_possible())
+        return "If the power fails, TWiLight Menu++ starts DS Medic at the next power-on to undo the repair (hold B to "
+               "skip it).";
+    if (A.nand_done && A.nand && A.nand->unl.installed)
+        return "If the power fails, start DS Medic again to undo it. If the DSi does not start, hold A and B while "
+               "switching on (Unlaunch).";
+    return "If the power fails, start DS Medic again to undo it. That needs a DSi that still starts (Unlaunch helps with "
+           "that).";
 }
 
 bool bootguard_begin(void)
 {
     g_on = false;
     if (!autorun_possible())
-    {
-        recommend();
         return true;
-    }
-    if (!ask_yes_no("Boot protection",
-                    "If the power fails during the repair, DS Medic must start again to undo it.\n\nLet TWiLight "
-                    "Menu++ start DS Medic at power-on until the repair is done? Its settings are saved first and "
-                    "put back after. Hold B at power-on to skip it.",
-                    "Turn on", "Not now"))
-    {
-        repair_log(ST_INFO, "Boot protection: not used");
-        return true;
-    }
     char p[DM_PATH_MAX], bk[DM_PATH_MAX];
     twlm_path(p, sizeof(p));
     size_t len = 0;
@@ -151,7 +139,7 @@ bool bootguard_begin(void)
                           "Repair", "Cancel");
     }
     g_on = true;
-    repair_log(ST_INFO, "Boot protection: TWiLight Menu++ autorun on for %s", A.hw.argv0);
+    repair_log(ST_INFO, "Boot protection: TWiLight Menu++ autorun on for %-s", A.hw.argv0);
     return true;
 }
 
@@ -165,10 +153,17 @@ void bootguard_end(void)
     else
     {
         repair_log(ST_WARN, "Boot protection: TWiLight Menu++'s settings could not be put back yet");
+        g_late = true;
+    }
+}
+
+void bootguard_tell(void)
+{
+    if (g_late)
         msg_box("Boot protection",
                 "TWiLight Menu++'s settings could not be put back yet, so it may start DS Medic at power-on. DS "
                 "Medic tries again at its next start (hold B at power-on to skip it).");
-    }
+    g_late = false;
 }
 
 void bootguard_startup(void)

@@ -53,37 +53,26 @@ static void sha1_block(uint32_t h[5], const uint8_t *blk)
     for (int i = 16; i < 80; i++)
         w[i] = ROL32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
 
-    uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
-    for (int i = 0; i < 80; i++)
-    {
-        uint32_t f, k;
-        if (i < 20)
-        {
-            f = (b & c) | (~b & d);
-            k = 0x5A827999;
-        }
-        else if (i < 40)
-        {
-            f = b ^ c ^ d;
-            k = 0x6ED9EBA1;
-        }
-        else if (i < 60)
-        {
-            f = (b & c) | (b & d) | (c & d);
-            k = 0x8F1BBCDC;
-        }
-        else
-        {
-            f = b ^ c ^ d;
-            k = 0xCA62C1D6;
-        }
-        uint32_t t = ROL32(a, 5) + f + e + k + w[i];
-        e = d;
-        d = c;
-        c = ROL32(b, 30);
-        b = a;
-        a = t;
+    // 80 rounds, five at a time: instead of moving the five words along, each
+    // round gives them other names. A NAND backup hashes 240 MB, so this counts.
+#define ROUND(a, b, c, d, e, f, k, wi) (e += ROL32(a, 5) + (f) + (k) + (wi), b = ROL32(b, 30))
+#define ROUNDS(from, F, k)                                                                                            \
+    for (int i = (from); i < (from) + 20; i += 5)                                                                     \
+    {                                                                                                                 \
+        ROUND(a, b, c, d, e, F(b, c, d), k, w[i]);                                                                    \
+        ROUND(e, a, b, c, d, F(a, b, c), k, w[i + 1]);                                                                \
+        ROUND(d, e, a, b, c, F(e, a, b), k, w[i + 2]);                                                                \
+        ROUND(c, d, e, a, b, F(d, e, a), k, w[i + 3]);                                                                \
+        ROUND(b, c, d, e, a, F(c, d, e), k, w[i + 4]);                                                                \
     }
+#define CHOOSE(x, y, z) ((((y) ^ (z)) & (x)) ^ (z))
+#define PARITY(x, y, z) ((x) ^ (y) ^ (z))
+#define MOST(x, y, z) (((x) & (y)) | (((x) | (y)) & (z)))
+    uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+    ROUNDS(0, CHOOSE, 0x5A827999)
+    ROUNDS(20, PARITY, 0x6ED9EBA1)
+    ROUNDS(40, MOST, 0x8F1BBCDC)
+    ROUNDS(60, PARITY, 0xCA62C1D6)
     h[0] += a;
     h[1] += b;
     h[2] += c;

@@ -18,6 +18,7 @@
 
 #include "qr.h"
 #include "seal.h"
+#include "lang.h"
 
 #define DIAG_MAX (44 * 1024) // a report; the DS Medic server takes up to 48 KB
 #define FILE_MAX (64 * 1024) // one that waits on the card, maybe from an older version
@@ -134,6 +135,9 @@ void app_identity(void)
             A.ident_region = id.region;
         }
         dm_strlcpy(A.ident_sysver, id.sysver, sizeof(A.ident_sysver));
+        A.ident_settings = id.settings_ok;
+        A.ident_language = id.language;
+        A.ident_color = id.color;
     }
     else if (bd)
         app_error("Console identity could not be read from the NAND");
@@ -481,10 +485,10 @@ void diag_startup(void)
     if (waiting)
     {
         char t[300];
-        snprintf(t, sizeof(t),
-                 "DS Medic has its own server now. Reports you choose to send go to it encrypted, and are deleted "
-                 "after 180 days.\n\n%d report%s waiting on this card. Send %s with your next one?",
-                 waiting, waiting == 1 ? " is" : "s are", waiting == 1 ? "it" : "them");
+        phrase(t, sizeof(t),
+               "DS Medic has its own server now. Reports you choose to send go to it encrypted, and are deleted "
+               "after 180 days.\n\n%d {1?report is|reports are} waiting on this card. Send {1?it|them} with your next one?",
+               waiting);
         c = ask_choice3("Diagnostics", t, "Yes, with the next one", waiting == 1 ? "No, delete it" : "No, delete them",
                         "Turn diagnostics off");
     }
@@ -529,7 +533,7 @@ static void json_pretty(dm_section *s, const char *j)
         if (ln)                                                                                                       \
         {                                                                                                             \
             line[ln] = 0;                                                                                             \
-            sec_add(s, ST_NONE, LN_TEXT, "%s", line);                                                                 \
+            sec_add(s, ST_NONE, LN_TEXT, "%-s", line);                                                                \
             ln = 0;                                                                                                   \
         }                                                                                                             \
     } while (0)
@@ -709,12 +713,12 @@ static bool diag_send(const char *trigger, bool once)
     if (!app_server_where(to, sizeof(to)))
     {
         if (once ? once_path[0] : name[0])
-            snprintf(t, sizeof(t), "%s\n\nThe report is saved on the card:\n%s%s\n\n%s", to,
-                     once ? "DSMedic/" : "DSMedic/outbox/", once ? "diagnostics_report.json" : name,
-                     once ? "Nothing was sent."
-                          : "Nothing was sent. It goes with the next report you send from a DS Medic with a server.");
+            phrase(t, sizeof(t), "%s\n\nThe report is saved on the card:\n%s%s\n\n%s", to,
+                   once ? "DSMedic/" : "DSMedic/outbox/", once ? "diagnostics_report.json" : name,
+                   once ? "Nothing was sent."
+                        : "Nothing was sent. It goes with the next report you send from a DS Medic with a server.");
         else
-            snprintf(t, sizeof(t), "%s\n\nNothing was sent, and the report could not be saved on the card.", to);
+            phrase(t, sizeof(t), "%s\n\nNothing was sent, and the report could not be saved on the card.", to);
         diag_log("report %s not sent: %s", once ? "(once)" : name, to);
         msg_box("Not sent", t);
         goto out;
@@ -738,7 +742,7 @@ static bool diag_send(const char *trigger, bool once)
             {
                 char p[DM_PATH_MAX], msg[48], rid[40];
                 bool cur = !strcmp(l[i].name, name);
-                snprintf(msg, sizeof(msg), "Sending report %d of %d...", i + 1, nl);
+                phrase(msg, sizeof(msg), "Sending report %d of %d...", i + 1, nl);
                 work_tick(i * 100 / nl, msg);
                 if (!outbox_path(l[i].name, p, sizeof(p)) || !read_text(p, file, FILE_MAX))
                     continue;
@@ -799,20 +803,19 @@ static bool diag_send(const char *trigger, bool once)
     {
         char more[128] = "";
         if (sent > 1)
-            snprintf(more, sizeof(more), "\n%d reports were sent (%d had been waiting).", sent, sent - 1);
+            phrase(more, sizeof(more), "\n%d reports were sent (%d had been waiting).", sent, sent - 1);
         if (dropped)
-            snprintf(more + strlen(more), sizeof(more) - strlen(more), "\n%d old one%s could not be used.", dropped,
-                     dropped == 1 ? "" : "s");
-        snprintf(t, sizeof(t),
-                 "Thank you! Your report was received.%s\n\nUpload ID: %s\nKeep this ID if you ask for help: it finds "
-                 "your report.\n\nYour data is never shared or used against you.",
-                 more, id[0] ? id : "(none given)");
+            phrase_add(more, sizeof(more), "\n%d old {1?one|ones} could not be used.", dropped);
+        phrase(t, sizeof(t),
+               "Thank you! Your report was received.%s\n\nUpload ID: %s\nKeep this ID if you ask for help: it finds "
+               "your report.\n\nYour data is never shared or used against you.",
+               more, id[0] ? id : "(none given)");
         msg_box("Diagnostics sent", t);
     }
     else if (cur_refused)
     {
         app_error("Upload refused: %s", refused);
-        snprintf(t, sizeof(t), "The server could not use this report: %s.\n\nIt was deleted from the card.", refused);
+        phrase(t, sizeof(t), "The server could not use this report: %s.\n\nIt was deleted from the card.", refused);
         msg_box("Not sent", t);
     }
     else
@@ -824,22 +827,22 @@ static bool diag_send(const char *trigger, bool once)
         app_error("Upload: %s", why);
         diag_log("not sent: %s", why);
         if (once)
-            snprintf(t, sizeof(t), "%s.\n\nNothing was sent.%s", why,
-                     once_path[0] ? " A copy is on the card: DSMedic/diagnostics_report.json." : "");
+            phrase(t, sizeof(t), "%s.\n\nNothing was sent.%s", why,
+                   once_path[0] ? " A copy is on the card: DSMedic/diagnostics_report.json." : "");
         else if (sent && name[0])
-            snprintf(t, sizeof(t),
-                     "%d report%s sent, then: %s.\n\n%d report%s still waiting on the card. They will be sent "
-                     "next time.",
-                     sent, sent == 1 ? " was" : "s were", why, waiting, waiting == 1 ? " is" : "s are");
+            phrase(t, sizeof(t),
+                   "%d {1?report was|reports were} sent, then: %s.\n\n%d {3?report is|reports are} still waiting on the "
+                   "card and will be sent next time.",
+                   sent, why, waiting);
         else
-            snprintf(t, sizeof(t), "%s.\n\n%s%s", why,
-                     name[0] ? "The report is saved on the card and will be sent the next time you send diagnostics."
-                             : "This report was not sent, and it could not be saved on the card.",
-                     cr == -1 && plat_wifi_wfc_count() <= 0
-                         ? (A.hw.dsi_mode ? "\n\nSet up a connection in System Settings > Internet."
-                                          : "\n\nDS mode needs a connection saved from a DS Wi-Fi game (open or "
-                                            "WEP networks only).")
-                         : "");
+            phrase(t, sizeof(t), "%s.\n\n%s%s", why,
+                   name[0] ? "The report is saved on the card and will be sent the next time you send diagnostics."
+                           : "This report was not sent, and it could not be saved on the card.",
+                   cr == -1 && plat_wifi_wfc_count() <= 0
+                       ? (A.hw.dsi_mode ? "\n\nSet up a connection in System Settings > Internet."
+                                        : "\n\nDS mode needs a connection saved from a DS Wi-Fi game (open or "
+                                          "WEP networks only).")
+                       : "");
         msg_box(cr == -2 ? "Cancelled" : "Not sent", t);
     }
 out:
@@ -861,10 +864,10 @@ void diag_after_test(const char *key)
         return;
     top_diag_info();
     char t[300];
-    snprintf(t, sizeof(t),
-             "Upload info? (this won't be shared)\n\nSends these test results (%d line%s, %d problem%s) and basic "
-             "console info to help improve DS Medic. No personal info is sent.",
-             nres, nres == 1 ? "" : "s", prob, prob == 1 ? "" : "s");
+    phrase(t, sizeof(t),
+           "Upload info? (this won't be shared)\n\nSends these test results (%d {1?line|lines}, %d {2?problem|problems}) and basic "
+           "console info to help improve DS Medic. No personal info is sent.",
+           nres, prob);
     int c = ask_choice3("Upload info?", t, "Upload", "Don't ask again", "Not now");
     if (c == 0)
         diag_send(trig, false);
@@ -886,12 +889,12 @@ static int send_confirm(int nres, int nprob)
     bot_title("Send Diagnostics", "");
     char t[480], to[200];
     bool server = app_server_where(to, sizeof(to));
-    snprintf(t, sizeof(t),
-             "Send device diagnostics info?\n\n%d result%s (%d problem%s), and the console's model, system "
-             "version and serial number%s%s%s",
-             nres, nres == 1 ? "" : "s", nprob, nprob == 1 ? "" : "s", server ? ", go " : ".\n\n",
-             server ? to : "There is no server to use: the report will be saved on the card.",
-             server ? " over your saved Wi-Fi." : "");
+    phrase(t, sizeof(t),
+           "Send device diagnostics info?\n\n%d {1?result|results} (%d {2?problem|problems}), and the console's model, system "
+           "version and serial number%s%s%s",
+           nres, nprob, server ? ", go " : ".\n\n",
+           server ? to : "There is no server to use: the report will be saved on the card.",
+           server ? " over your saved Wi-Fi." : "");
     char lines[9][64];
     int nl = ui_wrap(t, 40, lines, 8);
     for (int i = 0; i < nl; i++)
@@ -995,8 +998,9 @@ static void toggle(void)
         if (gone)
         {
             char t[160];
-            snprintf(t, sizeof(t), "Diagnostics are off.\n\n%d report%s waiting to be sent %s deleted from the card.",
-                     gone, gone == 1 ? "" : "s", gone == 1 ? "was" : "were");
+            phrase(t, sizeof(t),
+                   "Diagnostics are off.\n\n%d {1?report|reports} waiting to be sent {1?was|were} deleted from the card.",
+                   gone);
             msg_box("Diagnostics", t);
         }
         return;
@@ -1012,16 +1016,15 @@ static void where_screen(void)
     app_server_info s;
     char t[600], to[200], why[200];
     if (!app_server_where(to, sizeof(to)))
-        snprintf(t, sizeof(t), "Reports stay on this card: %s", to);
+        phrase(t, sizeof(t), "Reports stay on this card: %s", to);
     else if (app_server(&s, why, sizeof(why)) && s.own)
-        snprintf(t, sizeof(t), "Reports you send go %s, as set in DSMedic/settings.ini.", to);
+        phrase(t, sizeof(t), "Reports you send go %s, as set in DSMedic/settings.ini.", to);
     else
-        snprintf(t, sizeof(t), "Reports you send go %s and are deleted after 180 days. Its address:\n%s", to, s.host);
-    size_t n = strlen(t);
-    snprintf(t + n, sizeof(t) - n,
-             "\n\nDevice ID: %s\nReports sent: %lu, waiting here: %d\n\nThe ID is made from a random number on this "
-             "card. It does not tell your MAC address.",
-             g_dc.devid, (unsigned long)A.set.uploads, outbox_count());
+        phrase(t, sizeof(t), "Reports you send go %s and are deleted after 180 days. Its address:\n%s", to, s.host);
+    phrase_add(t, sizeof(t),
+               "\n\nDevice ID: %s\nReports sent: %lu, waiting here: %d\n\nThe ID is made from a random number on "
+               "this card. It does not tell your MAC address.",
+               g_dc.devid, (unsigned long)A.set.uploads, outbox_count());
     top_diag_info();
     msg_box("Where your data goes", t);
 }
@@ -1045,15 +1048,15 @@ static void delete_my_data(void)
     char t[480], why[200], here[60];
     bool server = app_server(&s, why, sizeof(why));
     int waiting = outbox_count();
-    snprintf(here, sizeof(here), "%d report%s waiting", waiting, waiting == 1 ? "" : "s");
+    phrase(here, sizeof(here), "%d {1?report|reports} waiting", waiting);
     top_diag_info();
     if (!server || !s.sealed)
     {
         // only a server that takes sealed requests can delete reports
-        snprintf(t, sizeof(t), "%s\n\nDelete the reports on this card (%s, and the copy of the last one)?",
-                 server ? "Reports on your own server can only be deleted there."
-                        : "There is no server to use, so only this card can be cleaned.",
-                 here);
+        phrase(t, sizeof(t), "%s\n\nDelete the reports on this card (%s, and the copy of the last one)?",
+               server ? "Reports on your own server can only be deleted there."
+                      : "There is no server to use, so only this card can be cleaned.",
+               here);
         if (ask_yes_no("Delete my data", t, "Delete", "Back"))
         {
             forget_card();
@@ -1061,10 +1064,10 @@ static void delete_my_data(void)
         }
         return;
     }
-    snprintf(t, sizeof(t),
-             "This deletes every report this console sent to the server, at once, and the ones on this card (%s).\n\n"
-             "Reports sent with another card have another device ID: delete them from that card.",
-             here);
+    phrase(t, sizeof(t),
+           "This deletes every report this console sent to the server, at once, and the ones on this card (%s).\n\n"
+           "Reports sent with another card have another device ID: delete them from that card.",
+           here);
     if (!ask_yes_no("Delete my data", t, "Delete", "Back"))
         return;
     char err[96] = "";
@@ -1103,7 +1106,7 @@ static void delete_my_data(void)
         }
         app_error("Delete my data: %s", err);
         diag_log("reports not deleted: %s", err);
-        snprintf(t, sizeof(t), "%s.\n\nNothing was deleted. Please try again.", err);
+        phrase(t, sizeof(t), "%s.\n\nNothing was deleted. Please try again.", err);
         msg_box("Not deleted", t);
         return;
     }
@@ -1112,16 +1115,16 @@ static void delete_my_data(void)
     app_settings_save();
     diag_log("deleted %ld reports on the server and %d waiting on the card", gone, waiting);
     if (gone)
-        snprintf(t, sizeof(t),
-                 "Deleted: %ld report%s on the server, and what was on this card.\n\nFeedback holds no device ID, so it "
-                 "is not deleted here. It goes by itself after 180 days, or sooner if you ask on the GitHub page with "
-                 "its ID.",
-                 gone, gone == 1 ? "" : "s");
+        phrase(t, sizeof(t),
+               "Deleted: %ld {1?report|reports} on the server, and what was on this card.\n\nFeedback holds no device ID, so it "
+               "is not deleted here. It goes by itself after 180 days, or sooner if you ask on the GitHub page with "
+               "its ID.",
+               gone);
     else
-        snprintf(t, sizeof(t),
-                 "The server has no reports from this console and card. What was on this card is deleted.\n\nIf you sent "
-                 "some and DSMedic/settings.ini was lost since, ask on the GitHub page with their Upload IDs "
-                 "(DSMedic/diag_log.txt lists them).");
+        phrase(t, sizeof(t),
+               "The server has no reports from this console and card. What was on this card is deleted.\n\nIf you sent "
+               "some and DSMedic/settings.ini was lost since, ask on the GitHub page with their Upload IDs "
+               "(DSMedic/diag_log.txt lists them).");
     msg_box("Deleted", t);
 }
 
@@ -1132,8 +1135,8 @@ void diag_settings_menu(void)
     {
         bool on = A.set.diag_consent == DM_CONSENT_IN;
         char l0[40], l1[40];
-        snprintf(l0, sizeof(l0), "Diagnostics: %s", on ? "ON" : "OFF");
-        snprintf(l1, sizeof(l1), "Ask after tests: %s", A.set.ask_after_tests && on ? "ON" : "OFF");
+        phrase(l0, sizeof(l0), "Diagnostics: %s", on ? "ON" : "OFF");
+        phrase(l1, sizeof(l1), "Ask after tests: %s", A.set.ask_after_tests && on ? "ON" : "OFF");
         const menu_item items[] = {
             { l0,
               "ON: DS Medic may ask to upload results after a test, to help improve the app. Nothing is sent "
@@ -1182,7 +1185,7 @@ void diag_share_qr(void)
     static char text[480];
     size_t n = dm_diag_summary(&g_dc.in, text, sizeof(text));
     char info[48];
-    snprintf(info, sizeof(info), "%lu characters", (unsigned long)n);
+    phrase(info, sizeof(info), "%lu characters", (unsigned long)n);
     if (!n || !qr_screen("Share with a phone", text,
                          "Point your phone's camera at the top screen: it reads a short summary of the results, "
                          "with no Wi-Fi needed.\n\nThe summary holds the model, system version, serial number, "

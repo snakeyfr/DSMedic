@@ -5,10 +5,11 @@
 // management registers, Wi-Fi chip ID, SCFG, firmware flash ID, RTC, the
 // DSi power controller (BPTWL) and the eMMC/SD card IDs.
 //
-// The only write here is DM_CMD_RTC_WRITE, used by the Repair Mode to set
-// the clock (the ARM9 checks the result and puts the old values back if it
-// does not read back correctly). NAND, SD and firmware writes go through
-// the standard libnds services.
+// Only two commands change something here: DM_CMD_RTC_WRITE, used by the
+// Repair Mode to set the clock (the ARM9 checks the result and puts the old
+// values back if it does not read back correctly), and DM_CMD_LED, the test
+// of the power LED. NAND, SD and firmware writes go through the standard
+// libnds services.
 // SPDX-License-Identifier: Zlib
 // SPDX-FileNotice: main loop structure follows the BlocksDS default ARM7 core.
 
@@ -22,6 +23,7 @@
 #define DM_FIFO FIFO_USER_01
 
 static volatile bool exit_loop = false;
+static volatile bool hold = false; // nothing may end DS Medic now
 static volatile bool req_pending = false;
 static dm_a7_req req;
 static volatile uint32_t vblank_count;
@@ -30,6 +32,22 @@ static uint32_t fifo_errors;
 static void power_button_callback(void)
 {
     exit_loop = true;
+}
+
+// While a repair writes, a tap on the POWER button (which ends DS Medic) or
+// holding it for a second (which turns the DSi off) waits: its interrupt stays
+// pending and is served as soon as the writing is done. The button's chip
+// waits five seconds for that, and then turns the console off by itself;
+// a repair that is cut off like this is undone at the next start.
+static void set_hold(bool on)
+{
+    hold = on;
+    if (!isDSiMode())
+        return; // on a DS the POWER button is a plain switch
+    if (on)
+        irqDisableAUX(IRQ_I2C);
+    else
+        irqEnableAUX(IRQ_I2C);
 }
 
 static void vblank_handler(void)
@@ -149,6 +167,18 @@ static void read_bptwl(dm_arm7_info *o)
         leaveCriticalSection(ime);
     }
     o->bptwl_ok = 1;
+}
+
+// A DSi's power LED cannot blink, but its power controller can choose the
+// colour (register 63h: 0 = automatic, 1 = red, 2 = blue).
+static void led(uint32_t mode)
+{
+    int ime = enterCriticalSection();
+    if (isDSiMode())
+        i2cWriteRegister(I2C_PM, 0x63, (u8)mode);
+    else
+        ledBlink(mode == 0 ? LED_ALWAYS_ON : mode == 1 ? LED_BLINK_SLOW : LED_BLINK_FAST);
+    leaveCriticalSection(ime);
 }
 
 static void read_temp(dm_arm7_info *o)
@@ -335,8 +365,8 @@ static void handle_request(void)
         case DM_CMD_BPTWL:
             read_bptwl(o);
             break;
-        case DM_CMD_LED_BLINK:
-            ledBlink(r.arg == 0 ? LED_ALWAYS_ON : (r.arg == 1 ? LED_BLINK_SLOW : LED_BLINK_FAST));
+        case DM_CMD_LED:
+            led(r.arg);
             break;
         case DM_CMD_TEMP:
             read_temp(o);
@@ -349,6 +379,9 @@ static void handle_request(void)
             break;
         case DM_CMD_NAND_FOOTER:
             nand_footer(o);
+            break;
+        case DM_CMD_HOLD:
+            set_hold(r.arg != 0);
             break;
         default:
             fifo_errors++;
@@ -404,7 +437,7 @@ int main(void)
 
         const uint16_t key_mask = KEY_SELECT | KEY_START | KEY_L | KEY_R;
         uint16_t keys_pressed = ~REG_KEYINPUT;
-        if ((keys_pressed & key_mask) == key_mask)
+        if ((keys_pressed & key_mask) == key_mask && !hold)
             exit_loop = true;
 
         // a request wakes the loop at once: answering only after the next

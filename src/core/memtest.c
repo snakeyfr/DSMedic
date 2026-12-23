@@ -1,6 +1,7 @@
 // DS Medic - RAM / VRAM tests.
 // SPDX-License-Identifier: MIT
 #include "memtest.h"
+#include "lang.h"
 
 #include <stdio.h>
 
@@ -53,7 +54,7 @@ static bool step(mt *m, dm_progress_fn cb, void *ctx, int done, int total)
     if (!cb)
         return true;
     char what[40];
-    snprintf(what, sizeof(what), "Test: %s", m->test);
+    phrase(what, sizeof(what), "Test: %s", m->test);
     if (!cb(ctx, done * 100 / total, what))
     {
         m->r->cancelled = true;
@@ -117,7 +118,7 @@ bool dm_memtest_run(volatile uint32_t *base, uint32_t bytes, int tests, const dm
     if (tests & DM_MT_PATTERNS)
     {
         static const uint32_t pats[] = { 0x00000000u, 0xFFFFFFFFu, 0x55555555u, 0xAAAAAAAAu, 0x0F0F0F0Fu, 0xF0F0F0F0u };
-        m.test = "patterns";
+        m.test = N_("patterns");
         for (size_t p = 0; p < DM_ARRAY_LEN(pats); p++)
         {
             for (uint32_t i = 0; i < m.words; i++)
@@ -148,7 +149,7 @@ bool dm_memtest_run(volatile uint32_t *base, uint32_t bytes, int tests, const dm
     }
     if (tests & DM_MT_RANDOM)
     {
-        m.test = "random";
+        m.test = N_("random");
         uint32_t x = 0x1234567u;
         for (uint32_t i = 0; i < m.words; i++)
         {
@@ -213,7 +214,7 @@ void dm_memtest_report(const dm_memtest_result *r, dm_section *s, const char *re
         sec_pass(s, "%s: %s OK (%d tests, %lu ms)", region, a, r->tests_run, (unsigned long)r->ms);
         return;
     }
-    sec_fail(s, 60, "%s: %lu error(s) in %s", region, (unsigned long)r->errors, a);
+    sec_fail(s, 60, "%s: %lu {2?error|errors} in %s", region, (unsigned long)r->errors, a);
     sec_note(s, "First at %08lX (%s): wrote %08lX read %08lX", (unsigned long)r->first_bad, r->failed_test,
              (unsigned long)r->expected, (unsigned long)r->got);
     if (r->stuck_high || r->stuck_low)

@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 
 #include "filecheck.h"
+#include "lang.h"
 
 #define ENTRIES 600
 #define NAMES 32768
@@ -131,7 +132,7 @@ static void draw_top(int idx)
         ui_text(SCR_TOP, &font_small, 14, 146, C_ACC_L,
                 g->e[idx].dir ? "A: open this folder" : "A: check this file");
     }
-    ui_text(SCR_TOP, &font_small, 14, 158, C_DIM, g->dir[0] ? "B: one folder up" : "B: back to All Tests");
+    ui_text(SCR_TOP, &font_small, 14, 158, C_DIM, g->dir[0] ? "B: one folder up" : "B: back");
     if (g->more)
         ui_textf(SCR_TOP, &font_small, 14, 173, C_WARN, "Only %d entries are shown", ENTRIES);
 }
@@ -170,7 +171,7 @@ static bool sum_file(const char *full, const char *shown, char *why, size_t wl)
     why[0] = 0;
     bool ok = f && buf;
     if (!ok)
-        snprintf(why, wl, f ? "Not enough memory" : "The file could not be opened");
+        phrase(why, wl, f ? "Not enough memory" : "The file could not be opened");
     else
     {
         fseek(f, 0, SEEK_END);
@@ -186,8 +187,8 @@ static bool sum_file(const char *full, const char *shown, char *why, size_t wl)
         }
         if (ok && (ferror(f) || (size >= 0 && g_sum.size != (uint32_t)size)))
         {
-            snprintf(why, wl, "The card gave no more data after %lu bytes. Run the storage check",
-                     (unsigned long)g_sum.size);
+            phrase(why, wl, "The card gave no more data after %lu bytes. Run the storage check",
+                   (unsigned long)g_sum.size);
             ok = false;
         }
         work_end();
@@ -210,7 +211,7 @@ static void check_file(const char *name)
     show_name(full + n, path, sizeof(path)); // "/roms/game.nds"
     if (!sum_file(full, shown, why, sizeof(why)))
     {
-        snprintf(t, sizeof(t), "%s.\n\n%s", why, shown);
+        phrase(t, sizeof(t), "%s.\n\n%s", why, shown);
         if (why[0])
             msg_box("Not checked", t);
         return;

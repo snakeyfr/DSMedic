@@ -87,7 +87,7 @@ void dm_wifi_scan_report(const dm_scan *sc, dm_section *s, bool privacy)
         if (a->channel >= 1 && a->channel <= 14)
             perch[a->channel]++;
     }
-    sec_pass(s, "Wi-Fi radio works: %d network(s) found", sc->n);
+    sec_pass(s, "Wi-Fi radio works: %d {1?network|networks} found", sc->n);
     sec_kv(s, ST_NONE, "Joinable here", "%d (%s)", compat, sc->dsi_mode ? "open/WEP/WPA/WPA2" : "open/WEP");
     if (strongest >= 0)
     {

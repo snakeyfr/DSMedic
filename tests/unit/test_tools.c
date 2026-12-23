@@ -384,7 +384,46 @@ static void test_tools_download(void)
     CHECK_STR(d.error, "Stopped");
 }
 
+// The example texts of the SHA-1 standard (FIPS 180), fed in pieces of every size.
+static void test_sha1(void)
+{
+    static const struct
+    {
+        const char *text;
+        int times;
+        const char *sha1;
+    } k[] = {
+        { "", 1, "da39a3ee5e6b4b0d3255bfef95601890afd80709" },
+        { "abc", 1, "a9993e364706816aba3e25717850c26c9cd0d89d" },
+        { "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 1, "84983e441c3bd26ebaae4aa1f95129e5e54670f1" },
+        { "0123456701234567012345670123456701234567012345670123456701234567", 10,
+          "dea356a2cddd90c7a7ecedc5ebb563934f460452" },
+    };
+    for (size_t i = 0; i < DM_ARRAY_LEN(k); i++)
+    {
+        static char text[700];
+        size_t n = 0, one = strlen(k[i].text);
+        for (int j = 0; j < k[i].times; j++, n += one)
+            memcpy(text + n, k[i].text, one);
+        for (size_t step = 1; step <= 130; step++)
+        {
+            dm_sha1_ctx c;
+            dm_sha1_init(&c);
+            for (size_t at = 0; at < n; at += step)
+                dm_sha1_update(&c, text + at, DM_MIN(step, n - at));
+            uint8_t h[20];
+            dm_sha1_final(&c, h);
+            char hex[41];
+            for (int j = 0; j < 20; j++)
+                snprintf(hex + j * 2, 3, "%02x", h[j]);
+            if (step == 1 || strcmp(hex, k[i].sha1) != 0)
+                CHECK_STR(hex, k[i].sha1);
+        }
+    }
+}
+
 const tt_case tools_tests[] = {
+    TT_CASE(test_sha1),
     TT_CASE(test_tools_parse),
     TT_CASE(test_tools_paths),
     TT_CASE(test_tools_check),

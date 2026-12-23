@@ -15,6 +15,7 @@
 
 #include "feedback.h"
 #include "qr.h"
+#include "lang.h"
 
 static char g_text[DM_FB_TEXT_MAX + 1]; // the draft, kept until it is sent or saved
 static int g_kind_sel, g_rate_sel;
@@ -80,17 +81,17 @@ static void top_review(const dm_feedback *f)
     char info[200], il[3][64], lines[9][64];
     char tests[32] = "";
     if (f->nresults)
-        snprintf(tests, sizeof(tests), ", %d test result%s", f->nresults, f->nresults == 1 ? "" : "s");
-    snprintf(info, sizeof(info), "Also sent: DS Medic %s %s, %s%s%s (%s mode)%s%s%s", DM_VERSION_STR,
-             DM_EDITION_SHORT, f->model ? f->model : "console", f->system_version ? " " : "",
-             f->system_version ? f->system_version : "", f->mode, f->flashcart ? ", " : "",
-             f->flashcart ? f->flashcart : "", tests);
+        phrase(tests, sizeof(tests), ", %d test {1?result|results}", f->nresults);
+    phrase(info, sizeof(info), "Also sent: DS Medic %s %s, %s%s%s (%s mode)%s%s%s", DM_VERSION_STR,
+           DM_EDITION_SHORT, f->model ? f->model : "console", f->system_version ? " " : "",
+           f->system_version ? f->system_version : "", f->mode, f->flashcart ? ", " : "",
+           f->flashcart ? f->flashcart : "", tests);
     int ni = ui_wrap_clip(info, 39, il, 3);
     int yi = 188 - ni * 11;
     int room = (yi - 3 - 72) / 11;
-    int n = ui_wrap_clip(f->text[0] ? f->text : "(no message)", 39, lines, room < 9 ? room : 9);
+    int n = ui_wrap_typed(f->text[0] ? f->text : tr("(no message)"), 39, lines, room < 9 ? room : 9);
     for (int i = 0; i < n; i++)
-        ui_text(SCR_TOP, &font_small, 10, 72 + i * 11, f->text[0] ? C_TEXT : C_DIM, lines[i]);
+        ui_textn(SCR_TOP, &font_small, 10, 72 + i * 11, f->text[0] ? C_TEXT : C_DIM, lines[i], -1);
     ui_hline(SCR_TOP, 10, yi - 3, SCR_W - 20, C_LINE);
     for (int i = 0; i < ni; i++)
         ui_text(SCR_TOP, &font_small, 10, yi + i * 11, C_DIM, il[i]);
@@ -189,11 +190,11 @@ static bool fb_qr(const dm_feedback *f)
     size_t n = dm_fb_issue_url(f, DM_PROJECT_URL, (size_t)dm_qr_capacity(DM_QR_MAX_VERSION, DM_QR_ECC_L), url,
                                sizeof(url), &cut);
     char explain[480];
-    snprintf(explain, sizeof(explain),
-             "Point your phone's camera at the top screen. It opens a new issue on DS Medic's GitHub page with your "
-             "feedback filled in: read it and post it (a free GitHub account is needed).%s\n\nNothing is sent from "
-             "the DS.",
-             cut ? "\n\nYour message is too long for the code, so its end is cut: finish it on your phone." : "");
+    phrase(explain, sizeof(explain),
+           "Point your phone's camera at the top screen. It opens a new issue on DS Medic's GitHub page with your "
+           "feedback filled in: read it and post it (a free GitHub account is needed).%s\n\nNothing is sent from "
+           "the DS.",
+           cut ? "\n\nYour message is too long for the code, so its end is cut: finish it on your phone." : "");
     if (!n || !qr_screen("Feedback QR code", url, explain, NULL))
     {
         msg_box("Feedback QR code", "Your feedback could not be turned into a QR code. Save it on the card instead.");
@@ -234,15 +235,15 @@ static int fb_review(int kind, int rating, const char *clean, bool with_results)
     {
         top_review(&f);
         if (server)
-            snprintf(t, sizeof(t),
-                     "Read your feedback on the top screen.%s\n\nA: send it %s over your saved Wi-Fi. It is never shared "
-                     "or used against you.\nY: a QR code that opens it on your phone.",
-                     hidden ? " Names, networks and serial numbers in it are hidden." : "", to);
+            phrase(t, sizeof(t),
+                   "Read your feedback on the top screen.%s\n\nA: send it %s over your saved Wi-Fi. It is never shared "
+                   "or used against you.\nY: a QR code that opens it on your phone.",
+                   hidden ? " Names, networks and serial numbers in it are hidden." : "", to);
         else
-            snprintf(t, sizeof(t),
-                     "Read your feedback on the top screen.%s\n\n%s A QR code opens it on your phone as a new "
-                     "GitHub issue, or save it on the card.",
-                     hidden ? " Names, networks and serial numbers in it are hidden." : "", to);
+            phrase(t, sizeof(t),
+                   "Read your feedback on the top screen.%s\n\n%s A QR code opens it on your phone as a new "
+                   "GitHub issue, or save it on the card.",
+                   hidden ? " Names, networks and serial numbers in it are hidden." : "", to);
         int c = ask_choice3("Send Feedback", t, server ? "Send now" : "Show the QR code",
                             server ? "QR code (GitHub issue)" : "Save on the card", "Edit");
         if (c < 0)
@@ -251,18 +252,18 @@ static int fb_review(int kind, int rating, const char *clean, bool with_results)
         {
             if (fb_send(&f, id, sizeof(id), why, sizeof(why)))
             {
-                snprintf(t, sizeof(t),
-                         "Your feedback was received.%s%s\n\nThank you for helping to make DS Medic better. It is "
-                         "never shared or used against you.",
-                         id[0] ? "\n\nFeedback ID: " : "", id);
+                phrase(t, sizeof(t),
+                       "Your feedback was received.%s%s\n\nThank you for helping to make DS Medic better. It is "
+                       "never shared or used against you.",
+                       id[0] ? "\n\nFeedback ID: " : "", id);
                 top_review(&f);
                 msg_box("Thank you", t);
                 return 1;
             }
             bool saved = fb_save(&f, name, sizeof(name));
-            snprintf(t, sizeof(t), "%s.\n\n%s%s%s\n\nYou can also send it with a QR code: Y on the next screen.", why,
-                     saved ? "A copy is saved on the card: DSMedic/feedback/" : "It could not be saved on the card.",
-                     saved ? name : "", saved ? "." : "");
+            phrase(t, sizeof(t), "%s.\n\n%s%s%s\n\nYou can also send it with a QR code: Y on the next screen.", why,
+                   saved ? "A copy is saved on the card: DSMedic/feedback/" : "It could not be saved on the card.",
+                   saved ? name : "", saved ? "." : "");
             top_review(&f);
             msg_box(strcmp(why, "Cancelled") ? "Not sent" : "Cancelled", t);
             continue;
@@ -281,10 +282,10 @@ static int fb_review(int kind, int rating, const char *clean, bool with_results)
         if (fb_save(&f, name, sizeof(name)))
         {
             const char *page = strstr(DM_PROJECT_URL, "://") ? strstr(DM_PROJECT_URL, "://") + 3 : DM_PROJECT_URL;
-            snprintf(t, sizeof(t),
-                     "Your feedback is saved on the card:\nDSMedic/feedback/%s\n\nTo send it, open %s/issues/new on "
-                     "a computer or phone and paste it in, or use the QR code.",
-                     name, page);
+            phrase(t, sizeof(t),
+                   "Your feedback is saved on the card:\nDSMedic/feedback/%s\n\nTo send it, open %s/issues/new on "
+                   "a computer or phone and paste it in, or use the QR code.",
+                   name, page);
             msg_box("Feedback saved", t);
             return 1;
         }
@@ -311,10 +312,10 @@ static int fb_write(int kind, int rating)
         if (nran)
         {
             char t[300];
-            snprintf(t, sizeof(t),
-                     "Add how the %d test%s you ran ended (PASS, WARN or FAIL, and the score)?\n\nIt helps to "
-                     "understand a problem. Nothing else from the results is added.",
-                     nran, nran == 1 ? "" : "s");
+            phrase(t, sizeof(t),
+                   "Add how the %d {1?test|tests} you ran ended (PASS, WARN or FAIL, and the score)?\n\nIt helps to "
+                   "understand a problem. Nothing else from the results is added.",
+                   nran);
             with = ask_yes_no("Add test results?", t, "Add them", "Leave out");
         }
         if (fb_review(kind, rating, clean, with))

@@ -1,6 +1,7 @@
 // DS Medic - "What's new" after an update, and the changelog.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
 #include "update.h"
 
 #include <stdio.h>
@@ -215,23 +216,24 @@ void whats_new_startup(void)
     app_settings_save();
     if (!updated)
         return;
-    msg_box("What's new in " DM_VERSION_STR,
+    char title[40];
+    phrase(title, sizeof(title), "What's new in %s", DM_VERSION_STR);
+    msg_box(title,
             G_BULLET " A new start screen. Every test on its own is behind All Tests.\n" G_BULLET
                      " Fixed: Setup Check took 40 points off when a DSi runs DS Medic from its own SD card.\n\n"
                      "The full list: About > What's New / Changelog.");
     // and what goes online that did not before
     char t[600] = "";
-    size_t w = 0;
     if (A.set.unlock == DM_CONSENT_IN)
-        w += (size_t)snprintf(t + w, sizeof(t) - w, "%s\n",
-                              G_BULLET " While it is online, DS Medic looks for features unlocked for this console. "
-                                       "Settings > Unlocked features turns that off.");
+        phrase_add(t, sizeof(t), "%s\n",
+                   G_BULLET " While it is online, DS Medic looks for features unlocked for this console. "
+                            "Settings > Unlocked features turns that off.");
     if (server_new)
-        w += (size_t)snprintf(t + w, sizeof(t) - w, "%s\n",
-                              G_BULLET " DS Medic has its own server now. What you send goes to it encrypted.");
+        phrase_add(t, sizeof(t), "%s\n",
+                   G_BULLET " DS Medic has its own server now. What you send goes to it encrypted.");
     if (count_new)
-        w += (size_t)snprintf(t + w, sizeof(t) - w, "%s\n",
-                              G_BULLET " An installed update is counted: only its version and build are sent.");
-    if (w)
+        phrase_add(t, sizeof(t), "%s\n",
+                   G_BULLET " An installed update is counted: only its version and build are sent.");
+    if (t[0])
         msg_box("What goes online", t);
 }

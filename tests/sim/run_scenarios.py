@@ -14,12 +14,14 @@ privacy masking.
     run_scenarios.py BINDIR OUTDIR [--only a,b] [--list] [--jobs N] [--keep]
 
 BINDIR holds the three builds (dsmedic_sim_twl, _pico for the DSpico and _flash
-for the Flashcart build), OUTDIR receives one folder per scenario (screenshots, results.tsv, sections.txt, the card folder) plus
-summary.txt. The disk images come from tests/tools/mkimages.py and
-mknand.py (make testimg).
+for the Flashcart build), OUTDIR receives one folder per scenario (screenshots,
+results.tsv, sections.txt, the card folder) plus summary.txt. The disk images
+come from tests/tools/mkimages.py and mknand.py (make testimg). What the
+scripted user can do is in screens.py.
 """
 import argparse
 import concurrent.futures
+import filecmp
 import hashlib
 import json
 import os
@@ -28,9 +30,12 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import zlib
+
+from screens import INFO_PAGES, MENUS, SETTINGS_LINES, TARGETS, Script, start_notice
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEEP = False
@@ -129,278 +134,6 @@ def card_r4(root):
     put(root, "_DS_MENU.DAT", bytes(range(256)) * 64)
     put(root, "_system_/_sys_data/r4_icon.bmp", b"BM" + bytes(62))
     put(root, "Games/Homebrew.nds", nds_image("HOMEBREW", "HBRW"))
-
-
-# ---------------------------------------------------------------------------
-# scripted user
-
-# The start screen: the first tile goes across it, the others stand in two columns. The other screens open from it.
-HOME = ["quick", "battery", "tests", "repair", "tools", "sysinfo", "reports", "updates", "settings", "about", "exit"]
-TESTS = ["nand", "storage", "speed", "firmware", "power", "clock", "memory", "touch", "buttons", "display", "audio",
-         "cameras", "wifi", "network", "setup", "slots", "more", "files"]  # three columns of tiles
-LISTS = {"reports": ["report", "diag", "share", "feedback", "history"],
-         "about": ["about_app", "changelog", "website", "github"]}
-TITLES = {"tests": "All Tests", "reports": "Reports", "about": "About"}
-SETTINGS_LINES = ["privacy", "thorough", "diag", "unlock", "theme", "view", "dsiware"]
-
-
-def home_tile(name):
-    """Where to tap: the middle of a tile of the start screen."""
-    i = HOME.index(name)
-    return (128, 34) if i == 0 else (4 + (i - 1) % 2 * 125 + 61, 50 + (i - 1) // 2 * 24 + 11)
-
-
-TARGETS = [(x, y) for y in (24, 96, 167) for x in (24, 128, 231)]
-INFO_PAGES = ["i_console", "i_cpu", "i_fw", "i_wifi", "i_power", "i_clock", "i_storage", "i_nand", "i_slots",
-              "i_regs", "i_soft"]
-
-
-def start_notice(edition, profile, card):
-    """What DS Medic says first when it starts: "basic" (the Basic Health Check, and why), "build" (another build does
-    more here) or None. The rules are in src/app/app.c."""
-    p = os.path.join(card, "DSMedic", "settings.ini")
-    ini = open(p, errors="replace").read() if os.path.exists(p) else ""
-    if profile in ("dsi", "3ds"):
-        return "build" if edition == "flash" and "dsi_mode_notice=off" not in ini else None
-    seen = re.search(r"^last_version=\S", ini, re.M)
-    return "basic" if not seen or (profile == "dsi-dsmode" and edition != "flash") else None
-
-
-class Script:
-    def __init__(self, basic, dsi_dsmode=False, unlocked="", notice=None):
-        self.lines = []
-        self.notice = notice
-        # a DSi in DS mode shows NAND and Cameras too, dimmed: they say why they can't run (not in the Flashcart build)
-        self.tests = [t for t in TESTS if not (t in ("nand", "cameras") and basic and not dsi_dsmode) and
-                      (t != "files" or "files" in unlocked)]
-        self.group = None  # the screen between the start screen and what runs: "tests", "reports" or "about"
-        self.basic = basic
-        self.dpad = False  # True: the tiles are chosen with the + Control Pad, not tapped
-        self.at = {"home": 0, "tests": 0}  # the tile the cursor is on
-
-    def add(self, *lines):
-        self.lines.extend(lines)
-        return self
-
-    def wait(self, n):
-        return self.add(f"wait {n}")
-
-    def press(self, keys, n=2):
-        return self.add(f"press {keys} {n}")
-
-    def tap(self, x, y, n=3):
-        return self.add(f"tap {x} {y} {n}")
-
-    def home(self):
-        """Back to the start screen, from the screen behind one of its tiles."""
-        if self.group:
-            self.add(f"until {TITLES[self.group]}", "press B 2")
-            self.group = None
-        return self
-
-    def until(self, name, limit=None):
-        if name == "DS Medic":
-            self.home()
-        if limit:
-            self.add(f"limit {limit}")
-        self.add(f"until {name}")
-        if limit:
-            self.add("limit 30000")
-        return self
-
-    def shot(self, name):
-        return self.add(f"shot {name}")
-
-    # -- flows --------------------------------------------------------------
-    def boot(self):
-        if self.notice == "basic":
-            self.until("msg Basic Health Check").shot("basic_notice").press("A")
-        elif self.notice == "build":
-            self.until("ask3 DSi mode detected").shot("build_notice").press("B")
-        return self.until("DS Medic").shot("main_menu")
-
-    def tile(self, screen, name):
-        """Opens a tile of the start screen ("home") or of All Tests ("tests")."""
-        names = HOME if screen == "home" else self.tests
-        i = names.index(name)
-        if self.dpad:
-            for _ in range((i - self.at[screen]) % len(names)):
-                self.press("RIGHT")
-            self.press("A")
-        else:
-            self.tap(*(home_tile(name) if screen == "home" else self.test_tile(name)))
-        self.at[screen] = i
-        return self
-
-    def test_tile(self, name):
-        """Where to tap in All Tests."""
-        i, rows = self.tests.index(name), (len(self.tests) + 2) // 3
-        h = min(158 // rows, 34)
-        return 4 + i % 3 * 83 + 40, 21 + i // 3 * h + (h - 2) // 2
-
-    def menu(self, name):
-        """Opens something, through the screen it is on."""
-        group = "tests" if name in self.tests else next((g for g in LISTS if name in LISTS[g]), None)
-        if group is None:
-            return self.until("DS Medic").tile("home", name)
-        if self.group != group:
-            self.until("DS Medic").tile("home", group)
-            self.group = group
-        self.until(TITLES[group])
-        if group == "tests":
-            return self.tile("tests", name)
-        self.press("LEFT")
-        for _ in range(LISTS[group].index(name)):
-            self.press("DOWN")
-        return self.press("A")
-
-    def setting(self, name, open_it=True):
-        """Settings: to one of its lines, and A."""
-        self.menu("settings").until("Settings").press("LEFT")
-        for _ in range(SETTINGS_LINES.index(name)):
-            self.press("DOWN")
-        return self.press("A") if open_it else self
-
-    def view_back(self, sec, shot=None, limit=None):
-        self.until(sec, limit)
-        if shot:
-            self.shot(shot)
-        return self.press("B")
-
-    def quick_check(self, shot="quick_results", offer=None):
-        """offer: the key that answers the Repair Mode offer shown when the checks find something to repair
-        (A = open Repair Mode, B = see the results)."""
-        self.menu("quick")
-        if offer:
-            self.until("ask Problems found", 200000).shot(shot + "_offer").press(offer)
-            if offer == "A":
-                return self
-        self.until("results", 200000).shot(shot)
-        return self
-
-    def save_report(self, exists=None):
-        """From a results screen: START, handle an existing report, confirm."""
-        self.press("START")
-        if exists:
-            self.until("ask3 Report already exists").shot("report_exists").press(exists)
-        return self.until("msg Report saved").shot("report_saved").press("A").until("results")
-
-    def full_report(self, thorough=False, exists=None, offer=None):
-        self.menu("report").until("ask Generate Full Report").press("A" if thorough else "B")
-        if exists:
-            self.until("ask3 Report already exists", 400000).press(exists)
-        self.until("msg Report saved", 400000).shot("full_report_saved").press("A")
-        if offer:
-            self.until("ask Problems found").press(offer)
-        self.until("results").shot("full_report_results")
-        return self.press("B")
-
-    def sysinfo(self, shots=True):
-        self.menu("sysinfo")
-        for i, page in enumerate(INFO_PAGES):
-            self.until(page)
-            if shots:
-                self.shot("sysinfo_" + page[2:])
-            if i + 1 < len(INFO_PAGES):
-                self.press("R")
-        return self.press("B")
-
-    def buttons(self, bounce=None, skip=(), lid=True):
-        self.menu("buttons").until("msg Buttons & Hinge").press("A").until("buttons")
-        for k in ["A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L", "X", "Y"]:
-            if k in skip:
-                continue
-            if k == bounce:
-                self.add(f"bounce {k}")
-            self.press(k, 6).wait(4)
-        if lid:
-            self.add("lid close").wait(30).add("lid open").wait(10)
-        self.shot("buttons_live")
-        self.tap(210, 155)
-        return self
-
-    def touch_all(self, dsi_mode=True, offset=(0, 0)):
-        self.menu("touch").until("Touch Screen").press("A")
-        for (x, y) in TARGETS:
-            self.until("touch_accuracy").tap(x, y, 40)
-        self.until("touch_accuracy_result").shot("touch_accuracy").press("A")
-        self.until("touch_jitter").tap(128, 96, 200).until("touch_jitter_result").shot("touch_jitter").press("A")
-        self.until("touch_hline").add("drag 16 96 240 96 40").press("A")
-        self.until("touch_vline").add("drag 128 12 128 180 40").press("A")
-        self.until("touch_paint_start").shot("touch_paint_start").add("scribble")
-        self.until("touch_paint").shot("touch_paint")
-        if not dsi_mode:
-            self.until("touch_pressure").tap(128, 80, 250)
-        self.until("touch").shot("touch_report").press("B")
-        return self.until("Touch Screen").press("B")
-
-    def display(self, answers=("B", "B", "B"), backlight="A", backlight_ok="A"):
-        self.menu("display").until("msg Display test").press("A").until("Red").shot("display_red")
-        for i in range(10):  # Red -> Green -> ... -> Edges & grid -> questions
-            self.press("A")
-            if i == 5:
-                self.until("Colour bars").shot("display_bars")
-            if i == 7:
-                self.until("Checkerboard").wait(190).shot("display_checker")  # label hidden after 3 s
-            if i == 8:
-                self.until("Edges & grid").shot("display_grid")
-        for a in answers:
-            self.until("ask Display test").press(a)
-        self.until("ask Backlight test").press(backlight)
-        if backlight == "A":
-            self.until("backlight").shot("backlight").until("ask Backlight test", 5000).press(backlight_ok)
-        return self.until("display").shot("display_report").press("B")
-
-    def audio(self, loud=6000, answers=("A", "A", "A")):
-        self.menu("audio").until("ask Audio test").press("A")
-        for title, a in zip(("Left speaker", "Right speaker", "Frequency sweep"), answers):
-            self.until(f"ask {title}").press(a)
-        self.until("Microphone: stay quiet").shot("mic_quiet")
-        self.until("Microphone: make noise").add(f"mic {loud}").wait(100).shot("mic_loud")
-        self.until("audio").add("mic 60").shot("audio_report")
-        return self.press("B")
-
-    def cameras(self):
-        self.menu("cameras").until("camera_inner_start").wait(80).shot("camera_inner").press("A")
-        self.until("ask Inner camera").press("A")
-        self.until("camera_outer_start").wait(80).shot("camera_outer").press("A")
-        self.until("ask Outer camera").press("A")
-        return self.until("camera").shot("camera_report").press("B")
-
-    def wifi_scan(self):
-        self.menu("wifi").until("wifi_scanning").wait(200).shot("wifi_scanning")
-        self.until("wifi_scan", 2000).shot("wifi_scan").press("A")
-        return self.until("wifi").shot("wifi_report").press("B")
-
-    def network(self):
-        self.menu("network").until("ask Network Test").press("A")
-        return self.until("network", 20000).shot("network_report").press("B")
-
-    def simple(self, item, sec, shot=None, limit=200000):
-        return self.menu(item).view_back(sec, shot, limit)
-
-    def exit(self):
-        self.menu("exit").until("ask Exit").press("A")
-        return self
-
-    # -- diagnostics ----------------------------------------------------------
-    def consent(self, key="A", shot="consent"):
-        """The question at the first start: A = OK, B = Opt out."""
-        return self.until("ask Diagnostics").shot(shot).press(key)
-
-    def upload_prompt(self, key, shot=None):
-        """"Upload info?" after a test: A = Upload, Y = Don't ask again, B = Not now."""
-        self.until("ask3 Upload info?")
-        if shot:
-            self.shot(shot)
-        return self.press(key)
-
-    def diag_button(self):
-        """The button below the main menu (SELECT)."""
-        return self.until("DS Medic").press("SELECT")
-
-    def text(self):
-        return "\n".join(self.lines) + "\n"
 
 
 # ---------------------------------------------------------------------------
@@ -547,6 +280,8 @@ class Checker:
         """The text on the screens when shot `name` was taken (NNN_name.txt, lines joined).
         run: the run to look in (default the last; c.r.first for the first start)."""
         shots, body = self.shot_body(name, run)
+        if LANG != "en":  # other words, but the same screens
+            return self.ok(bool(shots), f"shot {name}")
         found = re.search(pattern, body, re.I) is not None
         return self.ok(bool(shots) and found == present,
                        f"shot {name} {'shows' if present else 'lacks'} /{pattern}/" + ("" if shots else " (no shot)"))
@@ -694,7 +429,7 @@ def _(s):
     s.press("A").until("firmware").shot("result_firmware")             # open the first result
     s.press("X").until("firmware").shot("result_again").press("B")     # and run its check again
     s.until("results").press("B")
-    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("menu_nand").press("B")
+    s.menu("tests").until("All Tests").press("DOWN").press("DOWN").press("RIGHT").shot("menu_nand").press("B")
     s.sysinfo()
     s.full_report(exists="A")
     s.simple("about_app", "about", "about")
@@ -717,7 +452,7 @@ def _check(c):
     c.overall(90)
     c.report_saved()
     c.file("DSMedic/DSMedic_Report_2.txt", present=False)
-    for t in ["Console", "CPU & Memory", "Firmware & User", "Wi-Fi", "Power", "Clock", "Storage", "NAND", "Slots",
+    for t in ["Console", "CPU & Memory", "Firmware", "Wi-Fi", "Power", "Clock", "Storage", "NAND", "Slots",
               "Registers", "Software"]:
         c.text(r"^\[%s\]" % re.escape(t), "report")
     c.text(r"Unlaunch", "report")
@@ -734,9 +469,9 @@ def _check(c):
     c.shot_text("full_report_saved", r"Running diagnostics", present=False)     # the checks are done
     c.shot_text("result_firmware", r"Run again")
     c.shot_text("result_again", r"checked again at 10:0\d:\d\d")
-    c.shot_text("menu_nand", r"NAND Health Reads the whole .* PASS 100/100 EXCELLENT All Tests")   # the score once
-    c.shot_text("sysinfo_cpu", r"R: Firmware & User ")
-    c.shot_text("sysinfo_wifi", r"L: Firmware & User ")
+    c.shot_text("menu_nand", r"NAND Health The DSi's internal .* PASS 100/100 EXCELLENT All Tests")   # the score once
+    c.shot_text("sysinfo_cpu", r"CPU & Memory 2/11 Console CPU & Memory Firmware Wi-Fi Power Clock Storage NAND Slots "
+                               r"Registers Software")   # a button for every page
 
 
 SCENARIOS[-1]["check"] = _check
@@ -825,6 +560,7 @@ SCENARIOS[-1]["check"] = _check
 
 # 4 -------------------------------------------------------------------------
 @scenario("twl_dsi_faults", "twl", "dsi", card_twl_damaged, nand="dsinand_unl.img",
+          settings=SETTINGS_OFF + "nand_tools=on\r\n",
           args=["--rtc-stopped", "--fw-bad-crc", "--battery", "0x01", "--cam-dead", "--mic-dead"],
           desc="Fault injection: stopped clock, firmware CRC error, damaged NAND with Unlaunch, almost empty "
                "battery, damaged TWiLight files, dead cameras and microphone")
@@ -925,8 +661,8 @@ def _(s):
     s.until("runtime").wait(4000).shot("runtime_running").press("B", 130)
     s.until("msg Battery Runtime Test").shot("runtime_stopped").press("A")
     s.until("power").press("B")
-    s.until("Battery & Power").press("DOWN").press("A")
-    s.until("ask Power LED test").press("A").until("led").until("ask Power LED test", 3000).press("A")
+    s.until("Battery & Power").press("DOWN").press("DOWN").press("A")
+    s.until("ask Power LED test").shot("led_ask").press("A").until("led").shot("led").until("ask Power LED test", 3000).shot("led_done").press("A")
     s.until("power").shot("power_after").press("B")
     s.until("Battery & Power").press("B")
     return s.exit()
@@ -935,7 +671,10 @@ def _(s):
 def _check(c):
     c.exit_ok()
     c.status("power", "PASS", "INFO")
-    c.text(r"Power LED blinks on request")
+    c.shot_text("led_ask", r"The power LED will turn red, then blue, and then go back to normal")
+    c.shot_text("led", r"Red\.\.\.")
+    c.shot_text("led_done", r"Did the LED turn red, then blue, and then go back to normal\?")
+    c.text(r"The power LED shows its colours")
     c.text(r"stopped early \(partial result\)")
     log = os.path.join(c.r.card, "DSMedic", "battery_log.csv")
     body = open(log).read() if os.path.exists(log) else ""
@@ -943,6 +682,44 @@ def _check(c):
     c.ok(len([l for l in body.splitlines() if l[:1].isdigit()]) >= 2, "battery log has >= 2 samples")
     c.ok("# end" in body, "battery log closed with '# end'")
     c.screen("power_health")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# 7b ------------------------------------------------------------------------
+@scenario("flash_lite_led", "flash", "dslite", card_r4, basic=True, desc="The LED test on a DS Lite, whose power LED blinks; the answer is No")
+def _(s):
+    s.boot().menu("power").until("Battery & Power").press("UP").shot("menu").press("A")
+    s.until("ask Power LED test").shot("led_ask").press("A").until("led").shot("led")
+    s.until("ask Power LED test", 3000).shot("led_done").press("B").until("power").shot("power").press("B")
+    s.until("Battery & Power").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("menu", r"Power LED test")
+    c.shot_text("led_ask", r"The power LED will blink fast, then slowly, then light steadily again")
+    c.shot_text("led", r"Blinking fast")
+    c.shot_text("led_done", r"Did the LED blink fast, then slowly, then stay on\?")
+    c.shot_text("power", r"The power LED did not blink on request")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# 7c ------------------------------------------------------------------------
+@scenario("twl_3ds_no_led", "twl", "3ds", card_twl, desc="A 3DS cannot switch its power LED: there is no such test")
+def _(s):
+    s.boot().menu("power").until("Battery & Power").press("UP").shot("menu").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("menu", r"Battery Health Test")
+    c.shot_text("menu", r"Power LED test", present=False)
 
 
 SCENARIOS[-1]["check"] = _check
@@ -1375,6 +1152,13 @@ SCENARIOS[-1]["check"] = _check
 # Repair Mode scenarios (they write to copies of the disk images)
 
 
+def repair_from_menu(s):
+    """Main menu -> Repair Mode with no results yet: run the Quick Check, read the intro."""
+    s.menu("repair").until("ask Repair Mode").press("A")
+    s.until("msg Repair Mode", 200000).press("A")
+    return s.until("repair list")
+
+
 def repair_open(s, index=0):
     """Repair Mode list -> item -> detail -> go ahead."""
     s.until("repair list")
@@ -1384,9 +1168,8 @@ def repair_open(s, index=0):
 
 
 def card_repair(s, shot=None, result="Repaired"):
-    """A card repair from its detail screen: warning, plan, confirmation, result."""
+    """A card repair from its detail screen: the one question before it, and the result."""
     s.until("warning").press("A")
-    s.until("ask Start the repair?").press("A")
     s.until(f"msg {result}", 200000)
     if shot:
         s.shot(shot)
@@ -1399,7 +1182,15 @@ def enter_from_offer(s):
 
 
 def nand_backup_prep(ctx):
-    fake_nand_backup(ctx["nand"], os.path.join(ctx["card"], "nand_dsi_backup.bin"))
+    nand_backup(ctx)
+
+
+# the tools that write to the NAND are turned on (they are off until the user does that)
+SETTINGS_SERVER = SETTINGS_OFF + f"server={SERVER}\r\n"
+# the public key of the simulator's pretend server (src/plat/plat_host.c)
+SERVER_KEY = "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d"
+SETTINGS_NAND = SETTINGS_OFF + "nand_tools=on\r\n"
+NAND_REPAIR = dict(nand="dsinand_unl.img", writable=True, settings=SETTINGS_NAND)
 
 
 TWLM_SETTINGS = b"[SRLOADER]\nTHEME = 0\n"  # as card_twl writes it
@@ -1420,24 +1211,22 @@ def check_twlcfg_fixed(c):
 
 
 # R1 ------------------------------------------------------------------------
-@scenario("twl_repair_nand", "twl", "dsi", card_twl, nand="dsinand_unl.img", writable=True, prep=nand_backup_prep,
-          desc="Repair Mode: blank TWLCFG1.dat on the NAND. The NOT-responsible warning needs L+R+A (A alone and B "
-               "do nothing), the NAND backup is found, the file is rebuilt from its twin and checked again")
+@scenario("twl_repair_nand", "twl", "dsi", card_twl, **NAND_REPAIR, prep=nand_backup_prep,
+          desc="Repair Mode: blank TWLCFG1.dat on the NAND. The backups on the card are checked first (one is no good, "
+               "the other is). Then one question, with the NOT-responsible warning: it needs L+R+A (A alone does "
+               "nothing). The file is rebuilt from its twin and checked again")
 def _(s):
     s.boot().quick_check(offer="A")
     enter_from_offer(s).shot("repair_list")
     s.press("A").until("repair detail").shot("repair_detail").press("A")
-    s.until("warning strong").shot("warning_nand").press("A").wait(5).shot("warning_hint")
-    s.press("B").until("repair list")  # cancelled: nothing written
-    repair_open(s)
-    s.until("warning strong").press("L+R+A")
-    s.until("msg NAND backup found").shot("backup_found").press("A")
-    s.until("ask Boot protection").shot("boot_protection").press("A")
-    s.until("ask Start the repair?").shot("confirm").press("A")
+    s.until("warning strong", 200000).shot("warning_nand").press("A").wait(5).shot("warning_hint")
+    s.press("B").until("msg Repair cancelled").press("A")
+    repair_open(s)  # the backup is not checked a second time
+    s.until("warning strong", 600).press("L+R+A")
     s.until("msg Repaired", 200000).shot("repaired").press("A")
-    s.until("repair list").shot("repair_list_after").press("UP").until("repair list").press("A")
-    s.until("repairs").shot("repair_log").press("B")
-    s.until("repair list").press("B")
+    s.until("repair list").shot("repair_list_after")
+    s.repair_tool("log", "repair_tools").until("repairs").shot("repair_log").press("B")
+    s.repair_tools_leave().press("B")
     s.until("results").save_report()
     s.press("B")
     return s.exit()
@@ -1452,15 +1241,18 @@ def _check(c):
     c.card_text("DSMedic/repair_log.txt", r"TWLCFG1\.dat blank: repaired and verified", count=1)
     c.file("DSMedic/undo.jnl")
     check_twlcfg_fixed(c)
+    c.shot_text("warning_nand", r"DS Medic is NOT responsible")
+    c.shot_text("warning_nand", r"Not tested on a real DSi yet\. This writes 32 sectors of the NAND")
+    c.shot_text("warning_nand", r"Checked backup: nand_dsi_backup\.bin")  # not nand.bin, which holds only zeros
+    c.shot_text("warning_nand", r"TWiLight Menu\+\+ starts DS Medic at the next power-on.*hold B")
+    c.shot_text("warning_hint", r"Hold L and R, then press A")
     # boot protection: TWiLight Menu++ autorun during the repair, then its settings exactly as before
     c.card_text("DSMedic/repair_log.txt", r"Boot protection: TWiLight Menu\+\+ autorun on for sd:/_nds/DSMedic\.nds",
                 count=1)
     c.card_text("DSMedic/repair_log.txt", r"Boot protection: TWiLight Menu\+\+'s settings put back", count=1)
     check_twlm_settings_kept(c)
-    c.shot_text("boot_protection", r"Hold B at power-on to skip it")
-    for n in ["repair_list", "repair_detail", "warning_nand", "warning_hint", "backup_found", "boot_protection",
-              "confirm", "repaired",
-              "repair_list_after", "repair_log"]:
+    for n in ["repair_list", "repair_detail", "warning_nand", "warning_hint", "repaired", "repair_list_after",
+              "repair_log"]:
         c.screen(n)
 
 
@@ -1468,30 +1260,38 @@ SCENARIOS[-1]["check"] = _check
 
 
 # R1b -----------------------------------------------------------------------
-@scenario("twl_repair_nand_powercut", "twl", "dsi", card_twl, nand="dsinand_unl.img", writable=True,
-          prep=nand_backup_prep, args=["--cut-power", "1"], args2=[],
+@scenario("twl_repair_nand_powercut", "twl", "dsi", card_twl, **NAND_REPAIR, prep=nand_backup_prep,
+          args=["--cut-power", "1"], args2=["--battery", "0x07"],
           desc="Boot protection: the power fails during a NAND repair while TWiLight Menu++'s autorun is on. The "
-               "next start undoes the repair, then puts TWiLight's settings back byte for byte")
+               "next start undoes the repair, then puts TWiLight's settings back byte for byte. That works with the "
+               "switch for the NAND tools off, but the battery is at half: it waits for the charger")
 def _(s):
     s.boot().quick_check(offer="A")
     enter_from_offer(s)
     repair_open(s)
-    s.until("warning strong").press("L+R+A")
-    s.until("msg NAND backup found").press("A")
-    s.until("ask Boot protection").press("A")
-    s.until("ask Start the repair?").press("A")
+    s.until("warning strong", 200000).press("L+R+A")
     return s.wait(2000)  # the power cut ends the run
 
 
 def _second(s):
     s.until("ask Interrupted repair").shot("interrupted").press("A")
+    s.until("ask Battery too low").shot("too_low").press("A")
+    s.until("ask Battery too low").add("charger on").press("A")
     s.until("msg Repair undone").press("A")
     s.until("msg Boot protection").shot("settings_back").press("A")
     s.until("DS Medic")
     return s.exit()
 
 
+def nand_tools_off(ctx):
+    p = os.path.join(ctx["card"], "DSMedic", "settings.ini")
+    ini = open(p, newline="").read()
+    assert "nand_tools=on" in ini
+    open(p, "w", newline="").write(ini.replace("nand_tools=on\r\n", ""))
+
+
 SCENARIOS[-1]["script2"] = _second
+SCENARIOS[-1]["between"] = nand_tools_off
 
 
 def _check(c):
@@ -1502,6 +1302,7 @@ def _check(c):
     c.card_text("DSMedic/repair_log.txt", r"Interrupted repair undone", count=1)
     c.card_text("DSMedic/repair_log.txt", r"settings put back at start-up", count=1)
     c.shot_text("settings_back", r"back as they were")
+    c.shot_text("too_low", r"at 70% or more, or the charger connected\. It is at about 50% now")
     check_twlm_settings_kept(c)
 
 
@@ -1509,18 +1310,14 @@ SCENARIOS[-1]["check"] = _check
 
 
 # R1c -----------------------------------------------------------------------
-@scenario("pico_dsi_repair_nand", "pico", "dsi", card_pico, nand="dsinand_unl.img", writable=True,
-          prep=nand_backup_prep,
-          desc="DSpico build in DSi mode: no TWiLight autorun from a flashcart, so boot protection is a "
-               "recommendation (Unlaunch is installed: hold A+B), then the NAND repair")
+@scenario("pico_dsi_repair_nand", "pico", "dsi", card_pico, **NAND_REPAIR, prep=nand_backup_prep,
+          desc="DSpico build in DSi mode: no TWiLight autorun from a flashcart, so the question says what to do when "
+               "the power fails (Unlaunch is installed: hold A+B), then the NAND repair")
 def _(s):
     s.boot().quick_check(offer="A")
     enter_from_offer(s)
     repair_open(s)
-    s.until("warning strong").press("L+R+A")
-    s.until("msg NAND backup found").press("A")
-    s.until("msg Boot protection").shot("boot_advice").press("A")
-    s.until("ask Start the repair?").press("A")
+    s.until("warning strong", 200000).shot("boot_advice").press("L+R+A")
     s.until("msg Repaired", 200000).press("A")
     s.until("repair list").press("B")
     s.until("results").press("B")
@@ -1529,8 +1326,7 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("boot_advice", r"Unlaunch is installed")
-    c.shot_text("boot_advice", r"hold A and B while switching on")
+    c.shot_text("boot_advice", r"If the DSi does not start, hold A and B while switching on \(Unlaunch\)")
     c.card_text("DSMedic/repair_log.txt", r"repaired and verified", count=1)
     c.card_text("DSMedic/repair_log.txt", r"Boot protection", count=0)
     check_twlcfg_fixed(c)
@@ -1540,20 +1336,20 @@ SCENARIOS[-1]["check"] = _check
 
 
 # R2 ------------------------------------------------------------------------
-@scenario("twl_repair_nand_backup", "twl", "dsi", card_twl, nand="dsinand_unl.img", writable=True,
-          desc="NAND repair without a NAND backup on the card: DS Medic makes one first (read back and checked), "
-               "then repairs")
+@scenario("twl_repair_nand_backup", "twl", "dsi", card_twl, **NAND_REPAIR,
+          desc="NAND repair without a good NAND backup on the card (the one there holds only zeros): DS Medic says why "
+               "and makes one first (read back and checked), then repairs. The new backup passes the check")
 def _(s):
     s.boot().quick_check(offer="A")
     enter_from_offer(s)
     repair_open(s)
-    s.until("warning strong").press("L+R+A")
-    s.until("ask NAND backup needed").shot("backup_needed").press("A")
+    s.until("ask NAND backup needed", 200000).shot("backup_needed").press("A")
     s.until("msg NAND backup saved", 390000).shot("backup_saved").press("A")
-    s.until("ask Boot protection").press("B")  # Not now
-    s.until("ask Start the repair?").press("A")
+    s.until("warning strong").shot("warning_nand").press("L+R+A")
     s.until("msg Repaired", 200000).press("A")
-    s.until("repair list").press("B")
+    s.until("repair list").repair_tool("check").until("Which backup?").shot("which").press("A")
+    s.until("msg Good backup", 200000).shot("checked").press("A")
+    s.repair_tools_leave().press("B")
     s.until("results").press("B")
     return s.exit()
 
@@ -1564,16 +1360,19 @@ def _check(c):
     ok = os.path.exists(p) and os.path.getsize(p) == 0xF000040
     c.ok(ok, "DSMedic/nand_backup.bin is a complete no$gba-style backup (0xF000040 bytes)")
     if ok:
-        with open(p, "rb") as f, open(c.r.imgs["nand_orig"], "rb") as g:
-            head = bytearray(g.read(16 * 512))
-            for sec in range(16):
-                ks = nand_keystream(sec)
-                for i in range(512):
-                    head[sec * 512 + i] ^= ks[i]
-            c.ok(f.read(16 * 512) == bytes(head), "the backup starts with the raw (encrypted) NAND sectors")
+        with open(p, "rb") as f:
+            want = nand_backup(dict(c.r.ctx, card=os.path.join(c.r.dir, "img")), "other_tool.bin")
+            c.ok(filecmp.cmp(p, want, shallow=False), "it is the same as another tool's backup, byte for byte")
             f.seek(0xF000000)
             c.ok(f.read(16) == b"DSi eMMC CID/CPU", "the backup ends with the no$gba footer")
-    c.card_text("DSMedic/repair_log.txt", r"NAND backup")
+    sha1 = open(p + ".sha1").read() if os.path.exists(p + ".sha1") else ""
+    c.ok(re.fullmatch(r"[0-9A-F]{40} \*nand_backup\.bin\n", sha1) is not None, "its SHA-1 is saved next to it")
+    c.shot_text("backup_needed", r"nand\.bin cannot be used:.*It is not from this console, or not a NAND backup")
+    c.shot_text("warning_nand", r"Checked backup: nand_backup\.bin")
+    # it was made before the repair, so the fault is in it
+    c.shot_text("checked", r"exactly as it was made\. The NAND had a fault then: The system file /shared1/TWLCFG1\.dat")
+    c.card_text("DSMedic/repair_log.txt", r"NAND backup saved and verified \(240 MB", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"NAND backup nand_backup\.bin checked", count=1)
     c.card_text("DSMedic/repair_log.txt", r"repaired and verified", count=1)
     c.sec_text("NAND Health", r"Blank/erased: /shared1/TWLCFG1\.dat", present=False)
     check_twlcfg_fixed(c)
@@ -1581,6 +1380,442 @@ def _check(c):
     c.screen("backup_saved")
 
 
+SCENARIOS[-1]["check"] = _check
+
+
+# the files that the test server offers
+TOOLS_TEST = os.path.join(HERE, "tools_test.in")
+TOOLS_ARGS = ["--tools", "{out}/server"]
+
+
+def tool_files():
+    """The files of the test server, by their name under <data>/tools/."""
+    return {
+        "godmode9i/GodMode9i.nds": nds_image("GODMODE9I", "GM9I", 0x00, 0x18000),
+        "nds-bootstrap/nds-bootstrap-release.nds": nds_image("NDSBOOTSTRAP", "NDSB", 0x02, 0x24000),
+        "twlmenu/main.srldr": nds_image("TWLMENUPP", "SRLA", 0x02, 0x30000),
+        "unlaunch/UNLAUNCH.DSI": bytes((i * 13 + 5) & 0xFF for i in range(0x9000)),
+        "pico/picoLoader7.bin": bytes((i * 3 + 1) & 0xFF for i in range(0x2400)),
+        "broken.nds": nds_image("BROKEN", "BRKN", 0x00, 0x10000),
+        "cutoff.nds": nds_image("CUTOFF", "CUTF", 0x00, 0x10000),
+        "dsitool.nds": nds_image("DSITOOL", "DSIT", 0x03, 0x10000),
+    }
+
+
+def tools_server(ctx):
+    """The test server's data folder, set up like a real one: the files in tools/, then
+    tools/make_tools_list.py writes tools.txt."""
+    data = os.path.join(ctx["out"], "server")
+    for rel, blob in tool_files().items():
+        put(os.path.join(data, "tools"), rel, blob)
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_tools_list.py"), "--data", data,
+                        "--template", TOOLS_TEST, "--date", "2026-12-20"], stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE)
+    with open(os.path.join(ctx["out"], "make_tools_list.txt"), "wb") as f:
+        f.write(p.stdout + p.stderr)
+
+
+# R2b -----------------------------------------------------------------------
+def tools_and_cut_backup(ctx):
+    tools_server(ctx)
+    os.remove(os.path.join(ctx["card"], "nand.bin"))
+    nand_backup(ctx, "DT0123456789ABCDEF/nand.bin", lambda f: f.truncate(200 << 20))
+
+
+@scenario("twl_nand_tools_switch", "twl", "dsi", card_twl, nand="dsinand_unl.img", writable=True,
+          settings=SETTINGS_SERVER, prep=tools_and_cut_backup, args=TOOLS_ARGS + ["--battery", "0x07"],
+          desc="What writes to the NAND is hidden until it is turned on: a repair is only advice, and Unlaunch is not in "
+               "Install Tools. The switch warns first (A alone does nothing, B leaves it off). Turned on: the battery is at "
+               "half, so the charger is needed, and the backup on the card is not complete, so nothing is written")
+def _(s):
+    s.boot().quick_check().press("B").until("DS Medic")  # no offer: advice only
+    enter_from_offer(s.menu("repair")).shot("off_list").press("DOWN").press("A")
+    s.until("repair detail").shot("off_detail").press("B")
+    s.until("repair list").press("B")
+    s.menu("tools").until("ask Install Tools").press("A")
+    s.until("Install Tools", 20000).press("RIGHT").shot("off_tools").press("B")
+    s.setting("nand").until("nand switch").shot("switch").press("A").wait(5).shot("switch_hint").press("B")
+    s.until("Settings").shot("still_off").press("A").until("nand switch").press("L+R+A")
+    s.until("Settings").shot("on").press("B")
+    s.menu("tools").until("Install Tools").press("LEFT").press("DOWN").press("DOWN").press("DOWN").shot("on_tools")
+    s.press("B")
+    s.menu("repair").until("repair list").shot("on_list").press("A").until("repair detail").shot("on_detail").press("A")
+    s.until("ask Battery too low").shot("too_low").press("A").until("ask Battery too low").add("charger on").press("A")
+    s.until("ask NAND backup needed", 20000).shot("backup_needed").press("B")
+    s.until("repair list").press("B")
+    s.setting("nand").until("Settings").shot("off_again").press("B")  # turning it off needs no question
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.image_unchanged("nand")
+    c.shot_text("off_list", r"TWLCFG1\.dat blank")
+    c.shot_text("off_detail", r"Change something in the DSi's System Settings")
+    c.shot_text("off_detail", r"turned off: Settings > Experimental NAND tools")
+    c.shot_text("off_detail", r"A: Repair", present=False)
+    c.shot_text("off_tools", r"Unlaunch", present=False)
+    c.shot_text("off_tools", r"Tools that change the NAND are hidden: Settings > Experimental NAND tools")
+    c.shot_text("switch", r"Not tested\s+on real hardware\s+as of December 23, 2026")
+    c.shot_text("switch", r"We recommend leaving these tools off")
+    c.shot_text("switch_hint", r"Hold L and R, then press A")
+    c.shot_text("still_off", r"Experimental NAND tools: OFF")
+    c.shot_text("on", r"Experimental NAND tools: ON")
+    c.shot_text("on_tools", r"Unlaunch installer")
+    c.shot_text("on_detail", r"EXPERIMENTAL")
+    c.shot_text("on_detail", r"A: Repair")
+    c.shot_text("too_low", r"at 70% or more, or the charger connected\. It is at about 50% now")
+    c.shot_text("backup_needed", r"nand\.bin cannot be used: It is not complete: it has 200\.0 MB of 240\.0 MB")
+    c.shot_text("backup_needed", r"DT0123", present=False)  # the folder's name is the console's
+    c.shot_text("off_again", r"Experimental NAND tools: OFF")
+    c.card_text("DSMedic/settings.ini", r"nand_tools", present=False)
+    c.file("DSMedic/undo.jnl", present=False)
+    for n in ["off_list", "off_detail", "off_tools", "switch", "still_off", "on", "on_tools", "on_list", "too_low",
+              "backup_needed"]:
+        c.screen(n)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R2c -----------------------------------------------------------------------
+def many_backups(ctx):
+    """One backup for each thing that the check can find."""
+    os.remove(os.path.join(ctx["card"], "nand.bin"))
+    nand_backup(ctx, "a_good.bin")
+    nand_backup(ctx, "b_nand_cut.bin", lambda f: f.truncate(100 << 20))
+
+    def boot_loader(f):
+        f.seek(0x1000)
+        f.write(b"\0" * 512)
+
+    nand_backup(ctx, "c_boot_nand.bin", boot_loader)
+
+    def zeros(f):
+        for i in range(240):
+            f.seek(i << 20)
+            f.write(b"\0" * (1 << 20))
+
+    nand_backup(ctx, "d_zeros.bin", zeros)
+
+
+@scenario("twl_nand_backup_check", "twl", "dsi", card_twl, prep=many_backups,
+          desc="Repair Mode > More repair tools > Check a NAND backup: a good one, one that is cut off, one with a damaged "
+               "boot loader and one that is no backup of this console. It only reads")
+def _(s):
+    repair_from_menu(s.boot())
+    for i, name in enumerate(["good", "boot", "zeros", "cut"]):  # the cut one is listed last: not the right size
+        s.repair_tool("check").until("Which backup?")
+        for _ in range(i):
+            s.press("DOWN")
+        s.shot(f"which_{name}").press("A")
+        s.until("msg Good backup" if name == "good" else "msg Not a good backup", 200000).shot(name).press("A")
+        s.repair_tools_leave()
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.shot_text("good", r"/a_good\.bin\s+It is an exact copy of this console's NAND as it is now")
+    c.shot_text("boot", r"/c_boot_nand\.bin\s+It is damaged\. Its boot loader is not the one on this console")
+    c.shot_text("zeros", r"/d_zeros\.bin\s+It is not from this console, or not a NAND backup")
+    c.shot_text("cut", r"/b_nand_cut\.bin\s+It is not complete: it has 100\.0 MB of 240\.0 MB")
+    c.card_text("DSMedic/repair_log.txt", r"PASS  NAND backup a_good\.bin checked", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"WARN  NAND backup \w+\.bin checked", count=3)
+    for n in ["good", "boot", "zeros", "cut"]:
+        c.screen(n)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R2e -----------------------------------------------------------------------
+PHOTO_PART = 0x6784D * 512  # the NAND's second partition
+PHOTO_NAMES = ["HNI_0001.JPG", "HNI_0002.JPG", "HNI_0003.JPG"]
+
+
+def photo_fs(img):
+    """The photo partition of a decrypted NAND image: where its FAT copies are, and a photo's clusters and bytes."""
+    with open(img, "rb") as f:
+        f.seek(PHOTO_PART)
+        part = f.read(16 << 20)
+    res, nfats, root, fatsz = (int.from_bytes(part[a:a + n], "little") for a, n in ((14, 2), (16, 1), (17, 2), (22, 2)))
+    fats = [(res + i * fatsz) * 512 for i in range(nfats)]
+    data = (res + nfats * fatsz) * 512 + root * 32
+    size = part[13] * 512
+
+    def link(c):
+        v = int.from_bytes(part[fats[0] + c * 3 // 2:][:2], "little")
+        return v >> 4 if c & 1 else v & 0xFFF
+
+    def photo(name):
+        e = part.index(name.replace(".", "").encode(), data)
+        c, length, chain = int.from_bytes(part[e + 26:e + 28], "little"), int.from_bytes(part[e + 28:e + 32], "little"), []
+        while 2 <= c < 0xFF7:
+            chain.append(c)
+            c = link(c)
+        blob = b"".join(part[data + (c - 2) * size:][:size] for c in chain)
+        return chain, blob[:length]
+
+    return fats, size, photo
+
+
+def photos_on_card(ctx):
+    put(ctx["card"], "DSMedic/Photos/100NIN02/HNI_0001.JPG", b"another photo with this name")
+
+
+def photo_tool(s):
+    return repair_from_menu(s.boot()).repair_tool("photos", "tools")
+
+
+@scenario("twl_photos_save", "twl", "dsi", card_twl, prep=photos_on_card,
+          desc="More repair tools > Save your photos: the photos of the internal memory are copied to the card and checked; "
+               "a file with the same name is kept. Done once more, nothing has to be copied")
+def _(s):
+    photo_tool(s).until("ask Save your photos").shot("ask").press("A")
+    s.until("msg Photos saved", 60000).shot("saved").press("A").until("More repair tools").press("A")
+    s.until("ask Save your photos").press("A").until("msg Photos saved", 60000).shot("again").press("A")
+    s.repair_tools_leave().until("repair list").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    photo = photo_fs(nand_image("dsinand.img"))[2]
+    want = {"HNI_0001.JPG": b"another photo with this name", "HNI_0001_2.JPG": photo("HNI_0001.JPG")[1],
+            "HNI_0002.JPG": photo("HNI_0002.JPG")[1], "HNI_0003.JPG": photo("HNI_0003.JPG")[1]}
+    d = os.path.join(c.r.card, "DSMedic", "Photos", "100NIN02")
+    c.ok(sorted(os.listdir(d)) == sorted(want), f"the right files: {sorted(os.listdir(d))}")
+    for name, blob in want.items():
+        c.ok(len(blob) in (28, 20000) and card_bytes(c, "DSMedic/Photos/100NIN02/" + name) == blob, f"{name} has the right bytes")
+    c.shot_text("ask", r"There are 3 photos \(58\.5 KB\) in the DSi's internal memory")
+    c.shot_text("saved", r"3 photos are in DSMedic/Photos on the card, and checked\.\s+The photos on the DSi stay")
+    c.shot_text("again", r"3 were there already")
+    c.card_text("DSMedic/repair_log.txt", r"PASS  Photos: 3 saved to DSMedic/Photos, 0 there already, 0 damaged, of 3$", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"PASS  Photos: 0 saved to DSMedic/Photos, 3 there already, 0 damaged, of 3$", count=1)
+    for n in ["tools", "ask", "saved", "again"]:
+        c.screen(n)
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R2f -----------------------------------------------------------------------
+def damaged_photos(ctx):
+    """The first photo ends after its first cluster, the second has no cluster at all; the card has a whole copy of the
+    third, which has lost its end, too."""
+    fats, _, photo = photo_fs(ctx["nand"])
+    put(ctx["card"], "DSMedic/Photos/100NIN02/HNI_0003.JPG", photo("HNI_0003.JPG")[1])
+    with open(ctx["nand"], "r+b") as f:
+        for name, keep in (("HNI_0001.JPG", 1), ("HNI_0002.JPG", 0), ("HNI_0003.JPG", 1)):
+            chain = photo(name)[0]
+            assert len(chain) > keep
+            if not keep:  # its entry leads nowhere
+                f.seek(PHOTO_PART)
+                e = f.read(16 << 20).index(name.replace(".", "").encode())
+                f.seek(PHOTO_PART + e + 26)
+                f.write(b"\xF0\xFF")
+                continue
+            c = chain[keep - 1]
+            for fat in fats:
+                f.seek(PHOTO_PART + fat + c * 3 // 2)
+                v = int.from_bytes(f.read(2), "little")
+                v = v & 0x000F if c & 1 else v & 0xF000  # "free"
+                f.seek(-2, 1)
+                f.write(v.to_bytes(2, "little"))
+
+
+@scenario("twl_photos_damaged", "twl", "dsi", card_twl, writable=True, prep=damaged_photos,
+          desc="Save your photos from a damaged file system: what can still be read is saved, nothing is made of a photo that "
+               "is gone, and an older whole copy on the card counts")
+def _(s):
+    photo_tool(s).until("ask Save your photos").press("A")
+    s.until("msg Photos saved", 60000).shot("saved").press("A")
+    s.repair_tools_leave().until("repair list").press("B")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.image_unchanged("nand")
+    _, size, photo = photo_fs(nand_image("dsinand.img"))
+    d = os.path.join(c.r.card, "DSMedic", "Photos", "100NIN02")
+    c.ok(sorted(os.listdir(d)) == ["HNI_0001.JPG", "HNI_0003.JPG"], f"the right files: {sorted(os.listdir(d))}")
+    c.ok(card_bytes(c, "DSMedic/Photos/100NIN02/HNI_0001.JPG") == photo("HNI_0001.JPG")[1][:size], "the readable part")
+    c.ok(card_bytes(c, "DSMedic/Photos/100NIN02/HNI_0003.JPG") == photo("HNI_0003.JPG")[1], "the whole copy is kept")
+    c.shot_text("saved", r"2 photos are in DSMedic/Photos on the card, and checked\. 1 was there already\.")
+    c.shot_text("saved", r"2 photos are damaged on the DSi\. DS Medic saved the part that can still be read")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+def no_photos(ctx):
+    with open(ctx["nand"], "r+b") as f:
+        f.seek(PHOTO_PART)
+        at = f.read(16 << 20).index(b"DCIM       ")
+        f.seek(PHOTO_PART + at)
+        f.write(b"OTHER      ")
+
+
+def no_photo_partition(ctx):
+    with open(ctx["nand"], "r+b") as f:
+        f.seek(PHOTO_PART)
+        f.write(b"\0" * 512)
+
+
+for _name, _prep, _more, _text in [
+        ("none", no_photos, [], r"There are no photos in the DSi's internal memory"),
+        ("unreadable", no_photo_partition, [], r"The part of the internal memory with the photos cannot be read"),
+        ("no_room", None, ["--card-free-mb", "1"], r"The photos need 1\.1 MB free on the card, but only 1\.0 MB is free")]:
+    @scenario("twl_photos_" + _name, "twl", "dsi", card_twl, writable=True, prep=_prep, args=_more,
+              desc="Save your photos: " + {"none": "there are none", "unreadable": "their partition is blank",
+                                           "no_room": "the card is full"}[_name])
+    def _(s, msg="msg Not enough space" if _name == "no_room" else "msg Save your photos"):
+        photo_tool(s).until(msg).shot("no").press("A")
+        s.repair_tools_leave().until("repair list").press("B")
+        return s.exit()
+
+    def _check(c, text=_text):
+        c.exit_ok()
+        c.shot_text("no", text)
+        c.file("DSMedic/Photos/100NIN02/HNI_0002.JPG", present=False)
+
+    SCENARIOS[-1]["check"] = _check
+
+
+# R2g -----------------------------------------------------------------------
+# name, the card (options of the simulator), headline, text, the line in the card's section
+for _name, _more, _headline, _text, _line in [
+        ("real", [], "Not a fake card", r"1023 places all over the card kept their data, so it has the 64\.0 MB it says",
+         r"\[PASS\] Not a fake card: 1023 places all over it kept their data"),
+        ("lost", ["--card-lost-mb", "20"], "This is a fake card",
+         r"The card says it has 64\.0 MB, but it holds about 19\.9 MB\. What is saved above that is lost",
+         r"\[FAIL\] Fake card: it holds about 19\.9 MB, not 64\.0 MB"),
+        ("repeats", ["--card-repeat-mb", "32"], "This is a fake card", r"but it holds about 32\.0 MB",
+         r"\[FAIL\] Fake card: it holds about 32\.0 MB, not 64\.0 MB"),
+        ("worn", ["--fail-write", "1:100000"], "The card is failing", r"The card keeps nothing that is written to it\. It is worn out",
+         r"\[FAIL\] The card keeps nothing that is written to it")]:
+    @scenario("twl_fake_card_" + _name, "twl", "dsi", card_twl, writable=True, args=_more,
+              desc="Memory Card > Fake card test on " + {
+                  "real": "a real card", "lost": "a fake card that loses what is written above 20 MB",
+                  "repeats": "a fake card that starts again from the beginning after 32 MB",
+                  "worn": "a card that takes no more writes"}[_name] + ". The card is the same afterwards")
+    def _(s, headline=_headline):
+        s.boot().menu("fakecard").until("ask Fake card test").shot("ask").press("A")
+        s.until("msg " + headline, 60000).shot("result").press("A")
+        s.menu("storage").view_back("storage", "card", 60000)
+        s.quick_check().save_report().press("B")
+        return s.exit()
+
+    def _check(c, text=_text, line=_line):
+        c.exit_ok()
+        c.image_unchanged("sd")
+        c.shot_text("result", text)
+        c.sec_text("Storage / SD Card", line)
+
+    SCENARIOS[-1]["check"] = _check
+
+
+@scenario("twl_fake_card_stopped", "twl", "dsi", card_twl, writable=True, args=["--io-us", "2000"],
+          desc="The fake card test, stopped with B while it writes: it puts everything back and has no result")
+def _(s):
+    s.boot().menu("fakecard").until("ask Fake card test").press("A").until("work").press("B")
+    s.until("msg Fake card test", 60000).shot("stopped").press("A")
+    return s.exit()
+
+
+def _check(c):
+    c.exit_ok()
+    c.image_unchanged("sd")
+    c.shot_text("stopped", r"Stopped\. Everything on the card is as it was before\.")
+
+
+SCENARIOS[-1]["check"] = _check
+
+
+# R2h -----------------------------------------------------------------------
+SETTINGS_GAMECARD = SETTINGS_OFF + "unlocked_features=on\r\nunlocked=gamecard\r\n"
+
+for _name, _slot, _headline, _text, _line in [
+        ("clean", "0", "The card reads fine", r"MEDIC TEST \(ADME\)\s+Its title page was read 96 times, and every read was right",
+         r"\[PASS\] Game card test: all 96 reads were right"),
+        ("dirty", "9", "Dirty contacts", r"MEDIC TEST \(ADME\)\s+10 of 96 reads were wrong\. Take the card out and clean",
+         r"\[WARN\] Game card test: 10 of 96 reads were wrong"),
+        ("dead", "silent", "The card cannot be read", r"Nothing came back from the card\.\s+Take the card out and clean",
+         r"\[WARN\] Game card test: the card could not be read\s+Nothing came back from it")]:
+    @scenario("twl_gamecard_" + _name, "twl", "dsi", card_twl, args=["--slot1", _slot], settings=SETTINGS_GAMECARD,
+              desc="All Tests > System > Game Card Test (beta) with a " + {
+                  "clean": "clean card", "dirty": "card that is read wrong now and then", "dead": "card that does not answer"}[_name])
+    def _(s, headline=_headline):
+        s.boot().menu("gamecard").until("ask Game Card Test").shot("ask").press("A")
+        s.until("msg " + headline, 60000).shot("result").press("A").until("ask Game Card Test").press("B")
+        s.quick_check().save_report().press("B")
+        return s.exit()
+
+    def _check(c, text=_text, line=_line):
+        c.exit_ok()
+        c.shot_text("result", text)
+        c.sec_text("Slot-1 / Slot-2", line)
+        c.ok("MEDIC TEST" not in c.r.sections, "the game's name is not in the report")
+
+    SCENARIOS[-1]["check"] = _check
+
+
+for _name, _slot, _msg, _text in [
+        ("empty", "empty", "msg Game Card Test", r"There is no game card in the slot"),
+        ("locked", "locked", "msg Game Card Test", r"The program that started DS Medic does not let it use the game card slot")]:
+    @scenario("twl_gamecard_" + _name, "twl", "dsi", card_twl, args=["--slot1", _slot], settings=SETTINGS_GAMECARD,
+              desc="Game Card Test (beta) with " + {"empty": "an empty slot", "locked": "a slot that the loader keeps to itself"}[_name])
+    def _(s, locked=_name == "locked", msg=_msg):
+        s.boot().menu("gamecard")
+        if not locked:
+            s.until("ask Game Card Test").press("A")
+        s.until(msg).shot("no").press("A")
+        if not locked:
+            s.until("ask Game Card Test").press("B")
+        return s.exit()
+
+    def _check(c, text=_text):
+        c.exit_ok()
+        c.shot_text("no", text)
+
+    SCENARIOS[-1]["check"] = _check
+
+
+# R2d -----------------------------------------------------------------------
+@scenario("twl_repair_power_button", "twl", "dsi", card_twl, **NAND_REPAIR, prep=nand_backup_prep,
+          args=["--power-at", "3"], args2=[],
+          desc="The POWER button is pressed while a NAND repair writes: DS Medic finishes writing, checks the result, "
+               "puts TWiLight Menu++'s settings back and writes its log before it ends. Nothing has to be undone at the "
+               "next start")
+def _(s):
+    s.boot().quick_check(offer="A")
+    enter_from_offer(s)
+    repair_open(s)
+    s.until("warning strong", 200000).press("L+R+A")
+    return s.wait(2000)  # DS Medic ends by itself
+
+
+def _second(s):
+    return s.boot().exit()
+
+
+def _check(c):
+    first = c.r.first
+    c.ok(first.code == 0 and first.head.get("why") == "power", f"the first run ends by the button ({first.code}, "
+                                                              f"{first.head.get('why')})")
+    c.ok("POWER button: waits" in open(os.path.join(first.dir, "faults.txt")).read(), "it was pressed while writing")
+    c.exit_ok()
+    c.card_text("DSMedic/repair_log.txt", r"TWLCFG1\.dat blank: repaired and verified", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"Boot protection: TWiLight Menu\+\+'s settings put back$", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"Interrupted", count=0)
+    check_twlm_settings_kept(c)
+    check_twlcfg_fixed(c)
+
+
+SCENARIOS[-1]["script2"] = _second
 SCENARIOS[-1]["check"] = _check
 
 
@@ -1726,7 +1961,6 @@ def _(s):
     enter_from_offer(s)
     repair_open(s)
     s.until("warning").press("A")
-    s.until("ask Start the repair?").press("A")
     return s.wait(2000)  # the power cut ends the run
 
 
@@ -1735,7 +1969,7 @@ def _check(c):
          (c.r.first.code if c.r.first else None))
     c.exit_ok()
     c.image_unchanged("sd")
-    c.card_text("DSMedic/repair_log.txt", r"Interrupted repair undone \(.*\): \d+ sector\(s\) put back and verified", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"Interrupted repair undone \(.*\): \d+ sectors? put back and verified", count=1)
     c.screen("interrupted")
 
 
@@ -1830,7 +2064,6 @@ def _(s):
     enter_from_offer(s)
     repair_open(s)
     s.until("warning strong").shot("warning_fw").press("L+R+A")
-    s.until("ask Start the repair?").shot("confirm_fw").press("A")
     s.until("msg Repaired", 200000).shot("fw_repaired").press("A")
     s.until("repair list").press("B")
     s.until("results").press("B")
@@ -1858,7 +2091,6 @@ def _(s):
     enter_from_offer(s)
     repair_open(s)
     s.until("warning strong").press("L+R+A")
-    s.until("ask Start the repair?").press("A")
     s.until("msg Failed - put back", 200000).shot("fw_put_back").press("A")
     s.until("repair list").press("B")
     s.until("results").press("B")
@@ -2464,25 +2696,11 @@ SCENARIOS[-1]["check"] = _check
 # downloaded from the DS Medic server with "Check online for fixes")
 
 FIXES_ONLINE = os.path.join(HERE, "fixes_online.txt")
-SETTINGS_SERVER = SETTINGS_OFF + f"server={SERVER}\r\n"
-# the public key of the simulator's pretend server (src/plat/plat_host.c)
-SERVER_KEY = "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d"
-
-
-def repair_from_menu(s):
-    """Main menu -> Repair Mode with no results yet: run the Quick Check, read the intro."""
-    s.menu("repair").until("ask Repair Mode").press("A")
-    s.until("msg Repair Mode", 200000).press("A")
-    return s.until("repair list")
-
-
 def online_check(s, detail_shot, result, result_shot):
-    """From the first item of the Repair Mode list: "Check online for fixes" (fourth from the end, before
-    Install tools, Run the checks again and Repair log)."""
-    s.press("UP").press("UP").press("UP").press("UP").press("A").until("repair detail").shot(detail_shot).press("A")
+    """From the first line of Repair Mode's list: More repair tools > Check online for fixes, and back."""
+    s.repair_tool("online", detail_shot)
     s.until(f"msg {result}", 20000).shot(result_shot).press("A")
-    s.until("repair list")
-    return s.press("DOWN").press("DOWN").press("DOWN").press("DOWN")  # back to the first item
+    return s.repair_tools_leave()
 
 
 def check_fixes_get(c, req, what):
@@ -2534,9 +2752,8 @@ def _check(c):
     # before: the built-in tip for this warning
     c.shot_text("tip_builtin", r"FAT32 volume with only \d+ clusters", run=first)
     c.shot_text("tip_builtin", r"Check the card on a PC", run=first)
-    c.shot_text("online_detail", r"Downloads the newest fixes list from the DS Medic server", run=first)
+    c.shot_text("online_detail", r"Gets the newest advice for the tips from the DS Medic server", run=first)
     c.shot_text("online_detail", r"In use: the built-in list \(\d+ tips, updated 20\d\d-\d\d-\d\d\)", run=first)
-    c.shot_text("online_detail", r"A: Check", run=first)
     c.shot_text("online_updated", r"Downloaded 1 tip \(list updated 2027-01-15\)", run=first)
     c.shot_text("online_updated", r"A copy is kept in DSMedic/fixes.txt", run=first)
     # after: the online tip, also at the next start (from the copy on the card)
@@ -2567,9 +2784,8 @@ SCENARIOS[-1]["check"] = _check
 def _(s):
     s.boot()
     repair_from_menu(s)
-    s.press("UP").press("UP").press("UP").press("UP").press("A").until("repair detail").shot("online_detail")
-    s.press("A").until("msg Online fixes").shot("no_server").press("A")
-    s.until("repair list").press("B")
+    s.repair_tool("online", "online_detail").until("msg Online fixes").shot("no_server").press("A")
+    s.repair_tools_leave().press("B")
     s.menu("tools").until("msg Install Tools").shot("tools_no_server").press("A")
     return s.exit()
 
@@ -2722,6 +2938,9 @@ def _check(c):
     c.exit_ok()
     c.shot_text("bh_unplug", r"Unplug the charger first")
     c.sec_text("Battery & Power", r"The charger was in, so the load test could not judge the battery")
+    c.sec_text("Battery & Power", r"At rest \.+ not read")
+    c.sec_text("Battery & Power", r"Battery level: only known once the charger is unplugged")
+    c.sec_text("Battery & Power", r"\d/4 bars|critically low|Charge \(approx", present=False)
     c.sec_text("Battery & Power", r"The console sees the charger")
     c.sec_text("Battery & Power", r"Battery health: not known yet")
     c.shot_text("bh_verdict", r"Unknown.*charger stayed in")
@@ -2765,7 +2984,7 @@ def more_open(s, index):
                "(1 minute), the speaker and microphone auto test, the stability test (1 minute) and the hinge "
                "cable test (a screen flickered)")
 def _(s):
-    s.boot().menu("more").until("More Tests").shot("more_menu")
+    s.boot().menu("moretests").until("More Tests").shot("more_menu")
     s.press("A").until("ask3 Clock Accuracy").shot("clock_ask").press("A")
     s.until("work").wait(300).shot("clock_running")
     s.until("extra", 20000).shot("clock_result").press("B")
@@ -2811,7 +3030,7 @@ SCENARIOS[-1]["check"] = _check
           desc="More Tests on a DS Lite (DS mode): a clock 900 ppm slow fails, both speakers work, the stability "
                "test shows the temperature; Repair Mode then has tips for the clock and the hinge")
 def _(s):
-    s.boot().menu("more")
+    s.boot().menu("moretests")
     s.until("More Tests").press("A").until("ask3 Clock Accuracy").press("A")
     s.until("extra", 20000).press("B")
     more_open(s, 1).until("ask Speaker & Mic Auto Test").press("A")
@@ -2865,11 +3084,11 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("storage_junk", r"macOS junk files: 4 file\(s\), 2 folder\(s\)")
+    c.shot_text("storage_junk", r"macOS junk files: 4 files?, 2 folders?")
     c.shot_text("junk_list", r"SD card: macOS junk files")
-    c.shot_text("junk_detail", r"4 hidden file\(s\) and 2 folder\(s\)")
-    c.shot_text("junk_done", r"6 item\(s\) moved to DSMedic/Junk")
-    c.shot_text("junk_list_after", r"SD card: macOS junk files DONE")
+    c.shot_text("junk_detail", r"4 hidden files? and 2 folders?")
+    c.shot_text("junk_done", r"6 items? moved to DSMedic/Junk")
+    c.shot_text("junk_list_after", r"SD card: macOS junk files . Repaired")
     c.sec_text("Storage / SD Card", r"No macOS junk files")
     for rel in ("._BOOT.NDS", "roms/nds/._Homebrew.nds", ".DS_Store", "roms/.DS_Store", ".Trashes", ".fseventsd"):
         c.file(rel, present=False)
@@ -2978,36 +3197,6 @@ SCENARIOS[-1]["check"] = _check
 # Install Tools: tools and replacement files from the DS Medic server's tools
 # list, each checked (size and SHA-1) before it goes on the card
 
-TOOLS_TEST = os.path.join(HERE, "tools_test.in")
-TOOLS_ARGS = ["--tools", "{out}/server"]
-
-
-def tool_files():
-    """The files of the test server, by their name under <data>/tools/."""
-    return {
-        "godmode9i/GodMode9i.nds": nds_image("GODMODE9I", "GM9I", 0x00, 0x18000),
-        "nds-bootstrap/nds-bootstrap-release.nds": nds_image("NDSBOOTSTRAP", "NDSB", 0x02, 0x24000),
-        "twlmenu/main.srldr": nds_image("TWLMENUPP", "SRLA", 0x02, 0x30000),
-        "unlaunch/UNLAUNCH.DSI": bytes((i * 13 + 5) & 0xFF for i in range(0x9000)),
-        "pico/picoLoader7.bin": bytes((i * 3 + 1) & 0xFF for i in range(0x2400)),
-        "broken.nds": nds_image("BROKEN", "BRKN", 0x00, 0x10000),
-        "cutoff.nds": nds_image("CUTOFF", "CUTF", 0x00, 0x10000),
-    }
-
-
-def tools_server(ctx):
-    """The test server's data folder, set up like a real one: the files in tools/, then
-    tools/make_tools_list.py writes tools.txt."""
-    data = os.path.join(ctx["out"], "server")
-    for rel, blob in tool_files().items():
-        put(os.path.join(data, "tools"), rel, blob)
-    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_tools_list.py"), "--data", data,
-                        "--template", TOOLS_TEST, "--date", "2026-12-20"], stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE)
-    with open(os.path.join(ctx["out"], "make_tools_list.txt"), "wb") as f:
-        f.write(p.stdout + p.stderr)
-
-
 def server_file(c, rel):
     return tool_files()[rel]
 
@@ -3037,11 +3226,17 @@ def install_log(c):
 
 
 # IT1 -----------------------------------------------------------------------
-@scenario("twl_tools_install", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, prep=tools_server,
-          args=TOOLS_ARGS + ["--tools-bad", "broken.nds", "--tools-cut", "cutoff.nds"],
+def tools_and_backup(ctx):
+    tools_server(ctx)
+    nand_backup(ctx)
+
+
+@scenario("twl_tools_install", "twl", "dsi", card_twl, settings=SETTINGS_SERVER + "nand_tools=on\r\n",
+          prep=tools_and_backup, args=TOOLS_ARGS + ["--tools-bad", "broken.nds", "--tools-cut", "cutoff.nds"],
           desc="Install Tools: the list from the DS Medic server; a new tool; the same tool again (no download); "
-               "a newer nds-bootstrap over the card's (kept as .bak); the Unlaunch installer; a DSpico file "
-               "refused on the DSi's SD card; a download that arrives damaged or cut off twice changes nothing")
+               "a newer nds-bootstrap over the card's (kept as .bak); the Unlaunch installer, after the NAND backup was "
+               "checked, with one question; a DSpico file that is only saved on the DSi's SD card; a download that "
+               "arrives damaged or cut off twice changes nothing")
 def _(s):
     s.boot()
     s.menu("tools").until("ask Install Tools").shot("tools_intro").press("A")
@@ -3054,15 +3249,14 @@ def _(s):
     s.until("ask Install?").shot("ask_replace").press("A")
     s.until("msg Installed", 20000).shot("installed_bak").press("A")
     s.until("Install Tools").press("DOWN").press("DOWN").press("A")                    # 3 Unlaunch
-    s.until("ask Install?").shot("ask_unlaunch").press("A")
-    s.until("warning strong").shot("nand_warning").press("A").wait(5).shot("nand_warning_hint")  # A alone: no
+    s.until("warning strong", 200000).shot("nand_warning").press("A").wait(5).shot("nand_warning_hint")  # A alone: no
     s.press("B").until("Install Tools").press("A")                                     # cancelled: nothing sent
-    s.until("ask Install?").press("A")
-    s.until("warning strong").press("L+R+A")
-    s.until("ask3 NAND backup first").shot("backup_first").press("Y")                 # Skip
+    s.until("warning strong", 600).press("L+R+A")                                      # the backup is not checked again
     s.until("msg Installed", 20000).shot("installed_unlaunch").press("A")
     s.until("Install Tools").press("DOWN").shot("list_pico").press("A")               # 4 Pico Loader
-    s.until("ask Not for this card").shot("pico_not_here").press("B")
+    s.until("ask Not for this card").shot("pico_not_here").press("A")                  # Save it here
+    s.until("ask Install?").shot("ask_save_here").press("A")
+    s.until("msg Installed", 20000).shot("saved_here").press("A")
     s.until("Install Tools").press("DOWN").press("A").until("ask Install?").press("A")  # 5 damaged
     s.until("msg Not installed", 20000).shot("bad_sha1").press("A")
     s.until("Install Tools").press("DOWN").press("A").until("ask Install?").press("A")  # 6 cut off
@@ -3075,7 +3269,7 @@ def _check(c):
     c.exit_ok()
     mtl = os.path.join(c.r.dir, "make_tools_list.txt")
     log = open(mtl).read() if os.path.exists(mtl) else ""
-    c.ok("7 tool(s)" in log and "left out not-there: no file missing.nds" in log,
+    c.ok("8 tool(s)" in log and "left out not-there: no file missing.nds" in log,
          "make_tools_list.py lists 7 tools and leaves out the one the server does not have")
     c.shot_text("tools_intro", r"downloads the list of tools from its server.* Only the app's version and build are sent")
     c.shot_text("tools_list", r"GodMode9i")
@@ -3094,21 +3288,22 @@ def _check(c):
     c.ok(card_bytes(c, "_nds/nds-bootstrap-release.nds.bak") == nds_image("NDSBOOTSTRAP", "NDSB", 0x02),
          "the card's old nds-bootstrap is kept as .bak")
     # an installer, with the note on how to run it
-    c.shot_text("ask_unlaunch", r"It is an installer: you run it yourself afterwards")
-    c.shot_text("ask_unlaunch", r"It changes the NAND when it runs")
-    c.shot_text("nand_warning", r"Unlaunch installer changes the DSi's NAND \(its internal memory\)")
-    c.shot_text("nand_warning", r"the console may never start again \(a brick\)")
-    c.shot_text("nand_warning", r"Never run it on a 3DS")
+    c.shot_text("nand_warning", r"It goes to /UNLAUNCH\.DSI\. It is an installer: you run it yourself afterwards")
+    c.shot_text("nand_warning", r"Unlaunch installer changes the DSi's NAND, its internal storage")
+    c.shot_text("nand_warning", r"the DSi may never start again")
+    c.shot_text("nand_warning", r"DS Medic has not been tested with it on a real DSi\. Never run it on a 3DS")
     c.shot_text("nand_warning", r"DS Medic is NOT responsible")
-    c.shot_text("nand_warning", r"You install and run Unlaunch installer at your own risk")
     c.shot_text("nand_warning_hint", r"Hold L and R, then press A")
-    c.shot_text("backup_first", r"Unlaunch installer changes the DSi's NAND when you run it")
     c.shot_text("installed_unlaunch", r"Make a NAND backup first")
     c.ok(card_bytes(c, "UNLAUNCH.DSI") == server_file(c, "unlaunch/UNLAUNCH.DSI"), "UNLAUNCH.DSI is the server's file")
     # a file for a DSpico, not for the DSi's SD card
     c.shot_text("list_pico", r"for another card")
     c.shot_text("pico_not_here", r"Use a supported card: a DSpico, with DS Medic's DSpico build")
     c.shot_text("pico_not_here", r"Save it here")
+    c.shot_text("ask_save_here", r"It goes to /DSMedic/Downloads/picoLoader7\.bin")
+    c.shot_text("saved_here", r"installed at /DSMedic/Downloads/picoLoader7\.bin and checked")
+    c.ok(card_bytes(c, "DSMedic/Downloads/picoLoader7.bin") == server_file(c, "pico/picoLoader7.bin"),
+         "picoLoader7.bin saved in DSMedic/Downloads")
     c.file("_pico/picoLoader7.bin", present=False)
     # downloads that do not match the list change nothing
     c.shot_text("bad_sha1", r"does not match the list \(its SHA-1 differs\)")
@@ -3123,7 +3318,8 @@ def _check(c):
                 r"cutoff - -> /cutoff\.nds: The connection was cut off"):
         c.ok(re.search(pat, log) is not None, f"install_log.txt: {pat}")
     check_tool_gets(c, ["tools.txt", "tools/godmode9i/GodMode9i.nds", "tools/nds-bootstrap/nds-bootstrap-release.nds",
-                        "tools/unlaunch/UNLAUNCH.DSI"] + ["tools/broken.nds"] * 2 + ["tools/cutoff.nds"] * 2)
+                        "tools/unlaunch/UNLAUNCH.DSI", "tools/pico/picoLoader7.bin"] +
+                    ["tools/broken.nds"] * 2 + ["tools/cutoff.nds"] * 2)
 
 
 SCENARIOS[-1]["check"] = _check
@@ -3132,40 +3328,27 @@ SCENARIOS[-1]["check"] = _check
 # IT2 -----------------------------------------------------------------------
 @scenario("pico_dsi_dsmode_tools", "pico", "dsi-dsmode", card_pico, basic=True, settings=SETTINGS_SERVER,
           prep=tools_server, args=TOOLS_ARGS,
-          desc="Install Tools from a DSpico on a DSi: the Unlaunch installer can't reach the DSi's SD card from "
-               "here, so it is saved on the card to copy over; Pico Loader replaces the card's copy")
+          desc="Install Tools from a DSpico on a DSi in DS mode: Pico Loader replaces the card's copy; tools that change "
+               "the NAND are not listed, and the list says where they are")
 def _(s):
     s.boot()
     s.menu("tools").until("ask Install Tools").press("A")
-    s.until("Install Tools", 20000).press("DOWN").press("DOWN").press("DOWN").shot("list_unlaunch").press("A")
-    s.until("ask Not for this card").shot("unlaunch_not_here").press("A")              # Save it here
-    s.until("ask Install?").shot("ask_save_here").press("A")
-    s.until("warning strong").shot("nand_warning").press("L+R+A")   # also when it only goes on this card
-    s.until("msg Installed", 20000).shot("saved_here").press("A")
-    s.until("Install Tools").press("DOWN").shot("list_pico").press("A")               # Pico Loader
+    s.until("Install Tools", 20000).press("DOWN").press("DOWN").press("DOWN").shot("list_pico").press("A")
     s.until("ask Install?").press("A")
     s.until("msg Installed", 20000).shot("installed_pico").press("A")
-    s.until("Install Tools").press("B")
+    s.until("Install Tools").press("RIGHT").shot("list_end").press("B")
     return s.exit()
 
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("list_unlaunch", r"Changes the NAND when you run it\. 36 KB\. For another card")
-    c.shot_text("unlaunch_not_here", r"can't reach while running from DSpico")
-    c.shot_text("unlaunch_not_here",
-                r"Use a supported card: the DSi's SD card, with DS Medic's TWiLight Menu\+\+ build")
-    c.shot_text("ask_save_here", r"It goes to /DSMedic/Downloads/UNLAUNCH\.DSI")
-    c.shot_text("nand_warning", r"DS Medic is NOT responsible")
-    c.shot_text("saved_here", r"installed at /DSMedic/Downloads/UNLAUNCH\.DSI and checked")
-    c.ok(card_bytes(c, "DSMedic/Downloads/UNLAUNCH.DSI") == server_file(c, "unlaunch/UNLAUNCH.DSI"),
-         "UNLAUNCH.DSI saved in DSMedic/Downloads")
-    c.file("UNLAUNCH.DSI", present=False)
+    c.shot_text("list_pico", r"Unlaunch", present=False)
+    c.shot_text("list_end", r"Tools that change the NAND are only listed in DSi mode")
     c.shot_text("list_pico", r"The card has another version")
     c.ok(card_bytes(c, "_pico/picoLoader7.bin") == server_file(c, "pico/picoLoader7.bin"),
          "picoLoader7.bin is the server's file")
     c.ok(card_bytes(c, "_pico/picoLoader7.bin.bak") == bytes(range(256)) * 32, "the old picoLoader7.bin is kept as .bak")
-    check_tool_gets(c, ["tools.txt", "tools/unlaunch/UNLAUNCH.DSI", "tools/pico/picoLoader7.bin"])
+    check_tool_gets(c, ["tools.txt", "tools/pico/picoLoader7.bin"])
 
 
 SCENARIOS[-1]["check"] = _check
@@ -3174,13 +3357,14 @@ SCENARIOS[-1]["check"] = _check
 # IT3 -----------------------------------------------------------------------
 @scenario("pico_dslite_tools", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_SERVER,
           prep=tools_server, args=TOOLS_ARGS,
-          desc="Install Tools on a DS Lite: the Unlaunch installer is for a DSi only, GodMode9i installs")
+          desc="Install Tools on a DS Lite: nothing for a DSi's NAND is listed, a tool that needs a DSi says so, GodMode9i "
+               "installs")
 def _(s):
     s.boot()
     s.menu("tools").until("ask Install Tools").press("A")
-    s.until("Install Tools", 20000).press("DOWN").press("DOWN").press("DOWN").shot("list_unlaunch").press("A")
-    s.until("msg Can't install here").shot("unlaunch_ds_lite").press("A")
-    s.until("Install Tools").press("UP").press("UP").press("UP").press("A")            # GodMode9i
+    s.until("Install Tools", 20000).press("RIGHT").shot("list_end").press("UP").shot("list_dsi_only").press("A")
+    s.until("msg Can't install here").shot("dsi_only").press("A")
+    s.until("Install Tools").press("LEFT").press("A")                                  # GodMode9i
     s.until("ask Install?").press("A")
     s.until("msg Installed", 20000).shot("installed").press("A")
     s.until("Install Tools").press("B")
@@ -3189,11 +3373,11 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("list_unlaunch", r"not for this console")
-    c.shot_text("unlaunch_ds_lite", r"Unlaunch installer is for the DSi and DSi XL only\. This console is a "
-                                    r"Nintendo DS Lite")
-    c.file("UNLAUNCH.DSI", present=False)
-    c.file("DSMedic/Downloads/UNLAUNCH.DSI", present=False)
+    c.shot_text("list_end", r"Unlaunch|NAND", present=False)
+    c.shot_text("list_dsi_only", r"not for this console")
+    c.shot_text("dsi_only", r"DSi tool is for the DSi and DSi XL only\. This console is a Nintendo DS Lite")
+    c.file("dsitool.nds", present=False)
+    c.file("DSMedic/Downloads/dsitool.nds", present=False)
     c.ok(card_bytes(c, "GodMode9i.nds") == server_file(c, "godmode9i/GodMode9i.nds"), "GodMode9i.nds is the server's file")
     check_tool_gets(c, ["tools.txt", "tools/godmode9i/GodMode9i.nds"])
 
@@ -3237,14 +3421,14 @@ def _check(c):
     c.sec_text("Setup Check", r"nds-bootstrap not found", present=False)
     c.sec_text("Setup Check", r"is damaged", present=False)
     c.status("setup", "WARN", min_score=95)  # only: no NAND backup in the SD root
-    c.sec_text("Setup Check", r"No NAND backup found in the SD root")
+    c.sec_text("Setup Check", r"No NAND backup found on the card")
     log = install_log(c)
     c.ok("twlmenu-main - -> /_nds/TWiLightMenu/main.srldr: installed" in log and
          "nds-bootstrap-release 1.0.0 -> /_nds/nds-bootstrap-release.nds: installed" in log,
          "install_log.txt has both files")
     rl = open(os.path.join(c.r.card, "DSMedic", "repair_log.txt"), errors="replace").read() if os.path.exists(
         os.path.join(c.r.card, "DSMedic", "repair_log.txt")) else ""
-    c.ok("missing or damaged files: 2 file(s) now right, 0 not" in rl, "repair_log.txt: 2 files now right")
+    c.ok("missing or damaged files: 2 files now right, 0 not" in rl, "repair_log.txt: 2 files now right")
     check_tool_gets(c, ["tools.txt", "tools/nds-bootstrap/nds-bootstrap-release.nds", "tools/twlmenu/main.srldr"])
 
 
@@ -3256,20 +3440,21 @@ SCENARIOS[-1]["check"] = _check
 
 # SV1 -----------------------------------------------------------------------
 @scenario("twl_simple_view", "twl", "dsi", card_twl, args2=[],
-          desc="The results in plain words: Y switches the Quick Check results to the simple view, which is "
-               "kept on the card, so the next start shows it first; A opens the details")
+          desc="The results in plain words, with buttons to tap: a line opens its details. Y shows the scores, which "
+               "is kept on the card, so the next start shows them first")
 def _(s):
-    s.boot().quick_check()
-    s.press("Y").until("results simple").shot("simple")
+    s.boot().quick_check(shot="simple")
     s.press("DOWN").press("DOWN").press("DOWN").press("DOWN").press("A")   # 4: Memory card
     s.until("storage").shot("simple_details").press("B")
-    s.until("results simple").press("B")
+    s.until("results").tap(137, 165).until("msg Report saved").press("A")      # START: Save
+    s.until("results").tap(45, 165).until("msg Repair Mode").press("A").until("repair list").press("B")  # X: Repair
+    s.until("results").press("Y").until("results scores").shot("scores").tap(220, 165)   # B: Back
     return s.exit()
 
 
 def _second(s):
-    s.boot().menu("quick").until("results simple", 200000).shot("simple_again")
-    s.press("Y").until("results").shot("detailed_again").press("B")
+    s.boot().menu("quick").until("results scores", 200000).shot("scores_again")
+    s.press("Y").until("results").shot("simple_again").press("B")
     return s.exit()
 
 
@@ -3282,19 +3467,21 @@ def _check(c):
     c.ok(first is not None, "first start ran")
     if not first:
         return
-    c.shot_text("quick_results", r"Y:plain", run=first)
     for shot, run in (("simple", first), ("simple_again", None)):
         c.shot_text(shot, r"Your DSi works\. 1 thing could be better\.", run=run)
-        c.shot_text(shot, r"In plain words", run=run)
+        c.shot_text(shot, r"Y: show the scores", run=run)
         c.shot_text(shot, r"System settings", run=run)
         c.shot_text(shot, r"Memory card", run=run)
         c.shot_text(shot, r"Check this", run=run)
         c.shot_text(shot, r"Good", run=run)
         c.shot_text(shot, r"Health score \d+ of 100", run=run)
-    c.shot_text("simple", r"Y:list START:save", run=first)
+    c.shot_text("simple", r"X: Repair START: Save B: Back", run=first)
     c.shot_text("simple_details", r"Storage / SD Card", run=first)
-    c.shot_text("detailed_again", r"Quick Health Check")
-    c.ok("simple_view=off" in settings_of(c), "settings.ini: simple_view=off after switching back")
+    for shot, run in (("scores", first), ("scores_again", None)):
+        c.shot_text(shot, r"\d+ Storage / SD Card WARN", run=run)
+        c.shot_text(shot, r"Y: in plain words", run=run)
+    c.report_saved()
+    c.ok("results=plain" in settings_of(c), "settings.ini: results=plain after switching back")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -4443,7 +4630,12 @@ def public_server(ctx):
     update_server(SELF_DSI)(ctx)
 
 
-@scenario("twl_server_lists", "twl", "dsi", card_twl, prep=public_server,
+def public_server_and_backup(ctx):
+    public_server(ctx)
+    nand_backup(ctx)
+
+
+@scenario("twl_server_lists", "twl", "dsi", card_twl, prep=public_server_and_backup, settings=SETTINGS_NAND,
           args=BUILTIN + TOOLS_ARGS + ["--fixes", FIXES_ONLINE, "--server-chunked"],
           desc="Everything read from the built-in server, in chunks: the tools list comes encrypted, a tool is "
                "installed, TWiLight Menu++ and the Unlaunch guide (after the NAND warning) open on the phone, "
@@ -4454,13 +4646,11 @@ def _(s):
     s.until("Install Tools", 20000)
     s.press("A").until("ask Install?").press("A").until("msg Installed", 20000).press("A")
     s.until("Install Tools")
-    for _ in range(7):
-        s.press("DOWN")
+    s.press("RIGHT").press("UP").press("UP")  # a page down is ten lines: to the first of the three links
     s.shot("link_twilight").press("A").until("qr").shot("qr_twilight").press("B")
     s.until("Install Tools").press("DOWN").shot("link_unlaunch").press("A")
-    s.until("warning strong").shot("nand_warning").press("B")
-    s.until("Install Tools").press("A").until("warning strong").press("L+R+A")
-    s.until("ask3 NAND backup first").shot("backup_first").press("Y")
+    s.until("warning strong", 200000).shot("nand_warning").press("B")
+    s.until("Install Tools").press("A").until("warning strong", 600).press("L+R+A")
     s.until("qr").shot("qr_unlaunch").press("B")
     s.until("Install Tools").press("DOWN").press("A").until("qr").shot("qr_pico").press("B")
     s.until("Install Tools").press("B")
@@ -4477,11 +4667,11 @@ def _check(c):
     c.ok(card_bytes(c, "GodMode9i.nds") == server_file(c, "godmode9i/GodMode9i.nds"), "GodMode9i.nds is the server's file")
     c.shot_text("link_twilight", r"Opens on your phone with a QR code")
     c.shot_text("qr_twilight", r"DS Medic cannot put it on the card itself")
-    c.shot_text("link_unlaunch", r"It changes the NAND\. Opens on your phone with a QR code")
-    c.shot_text("nand_warning", r"Unlaunch \(the official guide\) changes the DSi's NAND \(its internal memory\)\. If")
-    c.shot_text("nand_warning", r"the console may never start again \(a brick\)")
+    c.shot_text("link_unlaunch", r"EXPERIMENTAL: it changes the NAND\. Opens on your phone with a QR code")
+    c.shot_text("nand_warning", r"Unlaunch \(the official guide\) changes the DSi's NAND, its internal storage\. If")
+    c.shot_text("nand_warning", r"the DSi may never start again")
     c.shot_text("nand_warning", r"Never run it on a 3DS")
-    c.shot_text("backup_first", r"Make a NAND backup first")
+    c.shot_text("nand_warning", r"Its page opens on your phone")
     c.shot_text("qr_pico", r"goes on a flashcart's microSD card \(DSpico\), not on the DSi's SD card")
     for shot, url in (("qr_twilight", "https://github.com/DS-Homebrew/TWiLightMenu/releases/latest"),
                       ("qr_unlaunch", "https://dsi.cfw.guide/installing-unlaunch.html"),
@@ -4518,8 +4708,8 @@ def _(s):
 def _check(c):
     c.exit_ok()
     c.shot_text("files_detail", r"Get new copies from the DS Medic server")
-    c.shot_text("page", r"Pico Launcher fixes this, but DS Medic cannot put it on the card itself\. Install tools \(in "
-                        r"Repair Mode\) has its page as a QR code")
+    c.shot_text("page", r"Pico Launcher fixes this, but DS Medic cannot put it on the card itself\. More > Install "
+                        r"Tools has its page as a QR code")
     sealed(c, want=["get tools.txt"])
     c.ok(card_bytes(c, "_picoboot.nds") == b"\xff" * 0x400, "nothing on the card was changed")
 
@@ -4579,32 +4769,30 @@ def _(s):
     s.boot().touch_all().display().wifi_scan()
     s.network()
     s.menu("report").until("ask Generate Full Report").press("B").until("msg Report saved", 400000).press("A")
-    s.until("results").shot("list_top")
-    s.press("UP").until("results").shot("list_end")                   # above the first is the last
-    s.press("A").until("slots").press("B").until("results").shot("list_back")
-    s.tap(100, 21 + 0 * 15 + 7).until("results").shot("list_tapped")  # a tap selects the row that is on screen...
-    s.tap(100, 21 + 0 * 15 + 7).until("storage").press("B")           # ...and a second one opens it
-    s.until("results").tap(253, 23).until("results").shot("list_bar")  # the scroll bar's top
-    s.press("Y").until("results simple").shot("plain_top")
-    s.press("UP").until("results simple").shot("plain_end")
-    s.press("A").until("slots").press("B").until("results simple")
-    s.press("LEFT").until("results simple").shot("plain_left").press("B")
+    s.until("results").shot("plain_top")
+    s.press("UP").until("results").shot("plain_end")                  # above the first is the last
+    s.press("A").until("slots").press("B").until("results")
+    s.press("LEFT").until("results").shot("plain_left").press("RIGHT").until("results")
+    s.press("Y").until("results scores").shot("list_end")
+    s.press("A").until("slots").press("B").until("results scores").shot("list_back")
+    s.tap(100, 20 + 0 * 15 + 7).until("results scores").shot("list_tapped")  # a tap selects the row on screen...
+    s.tap(100, 20 + 0 * 15 + 7).until("power").press("B")                    # ...and a second one opens it
+    s.until("results scores").tap(253, 23).until("results scores").shot("list_bar")  # the scroll bar's top
+    s.press("B")
     return s.exit()
 
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("list_top", r"Full Report 1/12 100 NAND Health ")
-    c.shot_text("list_top", r"Slot-1 / Slot-2", present=False)      # below the window
     for shot in ("list_end", "list_back"):                          # also after opening a check and coming back
-        c.shot_text(shot, r"Full Report 12/12 90 Storage / SD Card .* 60 Setup Check FAIL Slot-1 / Slot-2 ")
+        c.shot_text(shot, r"Full Report 12/12 100 Battery & Power .* 60 Setup Check FAIL Slot-1 / Slot-2 ")
         c.shot_text(shot, r"NAND Health", present=False)
-    c.shot_text("list_tapped", r"Full Report 3/12 90 Storage / SD Card ")   # the row on the screen, not row 1 of the list
+    c.shot_text("list_tapped", r"Full Report 4/12 100 Battery & Power ")   # the row on the screen, not row 1 of the list
     c.shot_text("list_bar", r"Full Report 1/12 100 NAND Health ")
-    c.shot_text("plain_top", r"In plain words 1/12 Internal memory ")
+    c.shot_text("plain_top", r"Full Report 1/12 Internal memory ")
     c.shot_text("plain_top", r"Game card slots", present=False)
-    c.shot_text("plain_end", r"In plain words 12/12 System settings .* Homebrew setup .* Fix the setup Game card slots ")
-    c.shot_text("plain_left", r"In plain words 2/12 System settings ")
+    c.shot_text("plain_end", r"Full Report 12/12 Battery .* Homebrew setup .* Fix the setup Game card slots ")
+    c.shot_text("plain_left", r"Full Report 2/12 System settings ")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -4720,8 +4908,8 @@ SCENARIOS[-1]["check"] = _check
 def _(s):
     s.boot().menu("storage").until("storage", 200000).shot("storage_first").press("X").until("work").press("B")
     s.until("storage", 200000).shot("storage_stopped").press("B")
-    s.menu("speed").until("work").press("B").until("All Tests", 200000).shot("menu_speed")   # straight back to it
-    s.menu("memory").until("work").press("B").until("All Tests", 200000)
+    s.menu("speed").until("work").press("B").until("Memory Card", 200000).shot("menu_speed")   # straight back to it
+    s.menu("memory").until("work").press("B").until("System", 200000)
     s.sysinfo()
     return s.exit()
 
@@ -4731,7 +4919,7 @@ def _check(c):
     c.shot_text("storage_first", r"File system is FAT32")
     c.shot_text("storage_stopped", r"INFO - Cancelled")
     c.shot_text("storage_stopped", r"/100|POOR", present=False)
-    c.shot_text("menu_speed", r"Storage Speed Test .*INFO Cancelled")
+    c.shot_text("menu_speed", r"Speed test Writes, checks and reads .*INFO Cancelled")
     for sec in ("storage", "speed", "memory"):
         c.status(sec, "INFO", summary=r"^Cancelled$")
     c.text(r"Speed test failed", present=False)
@@ -4801,9 +4989,9 @@ SCENARIOS[-1]["check"] = _check
           desc="The Quick Check stopped with B: both views say so and list the check that was stopped as not done, "
                "without a word on the console as a whole; run to its end, everything is as usual")
 def _(s):
-    s.boot().menu("quick").until("work").press("B").until("results", 200000).shot("stopped").press("Y")
-    s.until("results simple").shot("stopped_plain").press("Y").until("results").press("B").until("DS Medic")
-    s.quick_check(shot="finished").press("Y").until("results simple").shot("finished_plain").press("Y")
+    s.boot().menu("quick").until("work").press("B").until("results", 200000).shot("stopped_plain").press("Y")
+    s.until("results scores").shot("stopped").press("Y").until("results").press("B").until("DS Medic")
+    s.quick_check(shot="finished_plain").press("Y").until("results scores").shot("finished").press("Y")
     s.until("results").press("B")
     return s.exit()
 
@@ -4889,7 +5077,7 @@ def _(s):
 
 def _check(c):
     c.exit_ok()
-    c.shot_text("sysinfo_wifi", r"Last scan .*7 network\(s\)")
+    c.shot_text("sysinfo_wifi", r"Last scan .*7 networks?")
     c.shot_text("stopped", r"INFO - Scan cancelled")
     c.status("wifi", "INFO", summary=r"^Scan cancelled$")
     c.sec_text("Wi-Fi", r"Last scan", present=False)
@@ -5221,30 +5409,25 @@ def fsck_fat(img, part_path, lba=None):
 NAND_MAIN = 0x877  # main partition of the test NAND
 
 
-def nand_keystream(sector):
-    """The simulator's stand-in for the console's NAND encryption (plat_host.c)."""
-    x = (0x9E3779B9 ^ (sector * 2654435761)) & 0xFFFFFFFF
-    out = bytearray(512)
-    for i in range(512):
-        x ^= (x << 13) & 0xFFFFFFFF
-        x ^= x >> 17
-        x ^= (x << 5) & 0xFFFFFFFF
-        out[i] = x & 0xFF
-    return out
-
-
-def fake_nand_backup(nand_img, path):
-    """A NAND backup file DS Medic recognises as this console's: the right size and the same first
-    sectors as the raw NAND (the rest is left sparse)."""
-    with open(nand_img, "rb") as f:
-        head = bytearray(f.read(16 * 512))
-    for s in range(16):
-        ks = nand_keystream(s)
-        for i in range(512):
-            head[s * 512 + i] ^= ks[i]
-    with open(path, "wb") as f:
-        f.write(head)
-        f.truncate(0xF000000 + 64)
+def nand_backup(ctx, name="nand_dsi_backup.bin", change=None):
+    """Puts a whole NAND backup of the simulated console on its card, as other tools make one. change(file) damages the
+    copy (its first 0xF000000 bytes are the NAND). Made once for each image: it is 240 MB."""
+    image = nand_image(os.path.basename(ctx["nand_image"]))
+    kept = image + ".backup"
+    with IMG_LOCK:
+        if not os.path.exists(kept) or os.path.getmtime(kept) < os.path.getmtime(image):
+            subprocess.run([ctx["exe"], "--profile", "dsi", "--out", ctx["out"], "--nand", image, "--save-nand",
+                            kept + ".new"], check=True, env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0"))
+            os.replace(kept + ".new", kept)
+    p = os.path.join(ctx["card"], name)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    if change:
+        shutil.copyfile(kept, p)
+        with open(p, "r+b") as f:
+            change(f)
+    else:
+        os.link(kept, p)  # it is only read
+    return p
 
 
 def card_faults(ctx, kinds):
@@ -5292,8 +5475,8 @@ def seed_card(root, seed):
 
 SETTINGS_ASKS = (f"diagnostics=on\r\nask_after_tests=off\r\nlast_version={VERSION}\r\ntold_server=yes\r\n"
                  f"unlocked_features=on\r\ndevice_secret={SECRET}\r\n")
-SETTINGS_TESTER = SETTINGS_ASKS + "tester=yes\r\nunlocked=updates history files theme\r\n"
-ALL_UNLOCKED = "updates history files theme"
+SETTINGS_TESTER = SETTINGS_ASKS + "tester=yes\r\nunlocked=updates history files theme gamecard\r\n"
+ALL_UNLOCKED = "updates history files theme gamecard"
 SERIAL = "TW1234567890"  # of the test NAND
 
 
@@ -5342,18 +5525,18 @@ def check_now(s):
                "after the next start without a connection")
 def _(s):
     s.boot().menu("reports").until("Reports").shot("reports_before").press("B")
-    s.menu("setup").until("setup").press("B").until("All Tests").shot("tests_before")
+    s.simple("setup", "setup").menu("card").until("Memory Card").shot("card_before").press("B")
     check_now(s).until("msg Features unlocked", 20000).shot("come").press("A")
     s.until("msg Thank you for testing").shot("message").press("A").until("Unlocked features").shot("list")
     s.press("A").until("msg Checked", 20000).shot("same").press("A").until("Unlocked features").press("B")
     s.until("Settings").press("B")
-    s.until("DS Medic").tile("home", "reports").until("Reports").shot("reports_after").press("B")
-    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests_after").press("B")
+    s.menu("reports").until("Reports").shot("reports_after").press("B")
+    s.menu("card").until("Memory Card").shot("card_after").press("B")
     return s.exit()
 
 
 def _second(s):
-    s.boot().tile("home", "tests").until("All Tests").shot("tests_later").press("B")
+    s.boot().menu("card").until("Memory Card").shot("card_later").press("B")
     return s.exit()
 
 
@@ -5364,14 +5547,14 @@ def _check(c):
     c.exit_ok()
     first = c.r.first
     c.shot_text("reports_before", r"Health History", present=False, run=first)
-    c.shot_text("tests_before", r"\bFiles\b.* beta\b", present=False, run=first)
+    c.shot_text("card_before", r"File Check \(beta\)", present=False, run=first)
     for what in (r"Test versions, in Check for Updates", r"Health History, in Reports", r"File Check, in All Tests",
                  r"Tester colours, in Settings > Colours", r"You can turn them off in Settings"):
         c.shot_text("come", what, run=first)
     c.shot_text("message", r"A message from the makers of DS Medic .*Shown once\. Really\.", run=first)
     c.shot_text("same", r"Nothing has changed since the last time", run=first)
     c.shot_text("reports_after", r"Health History \(beta\)", run=first)
-    c.shot_text("tests_after", r"\bFiles\b.* beta\b", run=first)
+    c.shot_text("card_after", r"File Check \(beta\)", run=first)
     q = hellos(c, 2, run=first)
     for h in q:
         c.ok(h.get("version") == VERSION and h.get("edition") == "twl", "it says the version and the build")
@@ -5380,11 +5563,11 @@ def _check(c):
         c.ok(sorted(h) == ["edition", "serial", "token", "version"], f"and nothing else ({sorted(h)})")
     c.wifi(["on", "hello", "off", "on", "hello", "off"], run=first)
     sealed(c, run=first, want=[])
-    c.shot_text("tests_later", r"\bFiles\b.* beta\b")
+    c.shot_text("card_later", r"File Check \(beta\)")
     hellos(c, 0)      # nothing was online in the second start
     c.wifi([])
     st = settings_of(c)
-    c.ok("tester=yes" in st and "unlocked=updates history files theme" in st and "last_message=12" in st,
+    c.ok("tester=yes" in st and "unlocked=updates history files theme gamecard" in st and "last_message=12" in st,
          "settings.ini: tester, the features and the message that was shown")
 
 
@@ -5423,11 +5606,11 @@ SCENARIOS[-1]["check"] = _check
           desc="Taken back on the server: at the next check (here Check for Updates) they are gone from the menus "
                "and the colours are the console's again; the next start does not have them either")
 def _(s):
-    s.boot().tile("home", "tests").until("All Tests").shot("tests_before").press("B")
+    s.boot().menu("card").until("Memory Card").shot("card_before").press("B")
     check_update(s).until("msg Up to date", 20000).press("A")
     s.until("msg Unlocked features").shot("gone").press("A")
-    s.until("DS Medic").shot("home_after").tile("home", "tests").until("All Tests").shot("tests_after").press("B")
-    s.tile("home", "reports").until("Reports").shot("reports_after").press("B")
+    s.until("DS Medic").shot("home_after").menu("card").until("Memory Card").shot("card_after").press("B")
+    s.menu("reports").until("Reports").shot("reports_after").press("B")
     return s.exit()
 
 
@@ -5435,7 +5618,7 @@ SCENARIOS[-1]["unlocked"] = "files"
 
 
 def _second(s):
-    s.boot().tile("home", "tests").until("All Tests").shot("tests_later").press("B")
+    s.boot().menu("card").until("Memory Card").shot("card_later").press("B")
     return s.exit()
 
 
@@ -5446,16 +5629,16 @@ def _check(c):
     c.exit_ok()
     first = c.r.first
     c.accent("main_menu", 28, run=first)                       # sunset, a colour for testers
-    c.shot_text("tests_before", r"\bFiles\b.* beta\b", run=first)
+    c.shot_text("card_before", r"File Check \(beta\)", run=first)
     for what in (r"Not unlocked for this console any more", r"Test versions", r"Health History", r"File Check",
                  r"Tester colours", r"Files that they made stay on the card"):
         c.shot_text("gone", what, run=first)
-    c.shot_text("tests_after", r"\bFiles\b.* beta\b", present=False, run=first)
+    c.shot_text("card_after", r"File Check \(beta\)", present=False, run=first)
     c.shot_text("reports_after", r"Health History", present=False, run=first)
     c.accent("home_after", 218, run=first)
     c.wifi(["on", "get update.txt", "hello", "off"], run=first)
     hellos(c, 1, run=first)
-    c.shot_text("tests_later", r"\bFiles\b.* beta\b", present=False)
+    c.shot_text("card_later", r"File Check \(beta\)", present=False)
     c.accent("main_menu", 218)
     st = settings_of(c)
     c.ok("tester=no" in st and re.search(r"^unlocked=\s*$", st, re.M), "settings.ini: no tester, nothing unlocked")
@@ -5474,14 +5657,12 @@ def _(s):
     to_unlock(s.boot()).shot("on").press("A").until("Unlocked features").shot("off")
     s.press("DOWN").press("A").until("msg Check now").shot("dimmed").press("A").until("Unlocked features").press("B")
     s.until("Settings").press("B")
-    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests_off").press("B")
-    s.tests.remove("files")
+    s.menu("card").until("Memory Card").shot("card_off").press("B")
     s.simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).press("A")
-    s.tests.append("files")
     to_unlock(s).press("UP").press("A").until("Unlocked features").shot("on_again").press("B")
     s.until("Settings").press("B")
-    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests_on").press("B")
+    s.menu("card").until("Memory Card").shot("card_on").press("B")
     return s.exit()
 
 
@@ -5493,9 +5674,9 @@ def _check(c):
     c.shot_text("on", r"Test versions .*Unlocked features: ON")
     c.shot_text("off", r"Off: nothing is asked or shown.*Unlocked features: OFF")
     c.shot_text("dimmed", r"Turn Unlocked features on first")
-    c.shot_text("tests_off", r"\bFiles\b.* beta\b", present=False)
+    c.shot_text("card_off", r"File Check \(beta\)", present=False)
     c.shot_text("on_again", r"Test versions .*Unlocked features: ON")
-    c.shot_text("tests_on", r"\bFiles\b.* beta\b")
+    c.shot_text("card_on", r"File Check \(beta\)")
     sealed(c, want=["upload"])
     hellos(c, 0)
     c.wifi(["on", "upload", "off"])
@@ -5536,7 +5717,7 @@ SCENARIOS[-1]["check"] = _check
 def _(s):
     check_now(s.boot()).until("msg Not checked", 20000).shot("not_checked").press("A").until("Unlocked features")
     s.press("B").until("Settings").press("B")
-    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests").press("B")
+    s.menu("card").until("Memory Card").shot("card").press("B")
     return s.exit()
 
 
@@ -5546,8 +5727,8 @@ SCENARIOS[-1]["unlocked"] = "files"
 def _check(c):
     c.exit_ok()
     c.shot_text("not_checked", r"This server does not unlock features\. What is unlocked stays as it was")
-    c.shot_text("tests", r"\bFiles\b.* beta\b")
-    c.ok("unlocked=updates history files theme" in settings_of(c), "settings.ini: as before")
+    c.shot_text("card", r"File Check \(beta\)")
+    c.ok("unlocked=updates history files theme gamecard" in settings_of(c), "settings.ini: as before")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -5562,7 +5743,7 @@ SCENARIOS[-1]["check"] = _check
 def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 40000).shot("sent").press("A")
-    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests").press("B")
+    s.menu("card").until("Memory Card").shot("card").press("B")
     return s.exit()
 
 
@@ -5574,7 +5755,7 @@ def _check(c):
     sealed(c, want=["upload"])
     hellos(c, 1)
     c.shot_text("sent", r"unlocked|did not answer", present=False)
-    c.shot_text("tests", r"\bFiles\b.* beta\b")
+    c.shot_text("card", r"File Check \(beta\)")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -5589,7 +5770,7 @@ def _(s):
     s.press("A").wait(5).shot("qr").press("B").until("Unlocked features").press("UP").press("A")
     s.until("msg Features unlocked", 20000).shot("come").press("A").until("Unlocked features").press("B")
     s.until("Settings").press("B")
-    s.until("DS Medic").tile("home", "tests").until("All Tests").shot("tests").press("B")
+    s.menu("card").until("Memory Card").shot("card").press("B")
     return s.exit()
 
 
@@ -5598,7 +5779,7 @@ def _check(c):
     c.shot_text("who", r"DS Medic ID: [0-9A-F]{4}(-[0-9A-F]{4}){3} .*on the label only")
     c.shot_text("who", r"Serial number: ", present=False)
     c.shot_text("come", r"File Check, in All Tests")
-    c.shot_text("tests", r"\bFiles\b.* beta\b")
+    c.shot_text("card", r"File Check \(beta\)")
     q = hellos(c, 1)
     c.ok(q and sorted(q[0]) == ["edition", "token", "version"] and q[0]["edition"] == "dspico",
          "no serial number, and the DSpico build")
@@ -5618,13 +5799,13 @@ def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).press("A").until("msg Hello").shot("first").press("A")
     s.simple("firmware", "firmware").upload_prompt("A")
-    s.until("msg Diagnostics sent", 20000).press("A").until("All Tests").shot("quiet")
+    s.until("msg Diagnostics sent", 20000).press("A").until("System").shot("quiet")
     return s.exit()
 
 
 def _second(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
-    s.until("msg Diagnostics sent", 20000).press("A").until("All Tests").shot("quiet")
+    s.until("msg Diagnostics sent", 20000).press("A").until("System").shot("quiet")
     s.add("says 13|News|Two.")
     s.menu("firmware").until("firmware").press("B").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).press("A").until("msg News").shot("second").press("A")
@@ -5857,17 +6038,21 @@ SCENARIOS[-1]["check"] = _check
           desc="Every tile and every menu line once with the + Control Pad: the names and descriptions fit")
 def _(s):
     s.boot()
-    for i in range(len(HOME)):
+    s.dpad = True
+    for i in range(len(s.entries("home"))):
         s.press("RIGHT").shot(f"home_{i}")
     s.press("DOWN").shot("home_down").press("UP").shot("home_up").press("UP").shot("home_wrap").press("DOWN")
-    s.shot("home_back").tile("home", "tests").until("All Tests")
-    for i in range(len(s.tests)):
-        s.shot(f"tests_{i}").press("RIGHT")
-    s.shot("tests_wrap").press("B")
-    for group, tile in (("Reports", "reports"), ("About", "about"), ("Settings", "settings")):
-        s.until("DS Medic").tile("home", tile).until(group)
-        for i in range(8):
-            s.shot(f"{tile}_{i}").press("DOWN")
+    s.shot("home_back").press("B").until("ask Exit").shot("home_exit").press("B")   # B on the start screen asks, too
+    for menu in ("tests", "more"):
+        s.menu(menu).until(MENUS[menu][0])
+        for i in range(len(s.entries(menu))):
+            s.shot(f"{menu}_{i}").press("RIGHT")
+        s.shot(f"{menu}_wrap").press("B")
+    for menu, title in [(m, MENUS[m][0]) for m in ("wireless", "card", "system", "reports", "about")] + [
+            ("settings", "Settings")]:
+        s.menu(menu).until(title)
+        for i in range(len(MENUS[menu][2] if menu in MENUS else SETTINGS_LINES)):
+            s.shot(f"{menu}_{i}").press("DOWN")
         s.press("B")
     return s.exit()
 
@@ -5878,11 +6063,15 @@ SCENARIOS[-1]["unlocked"] = "files"
 def _check(c):
     c.exit_ok()
     c.shot_text("home_0", r"Battery Health Test A guided")
-    c.shot_text("home_10", r"Quick Health Check Checks the whole console")      # once around
+    c.shot_text("home_6", r"Quick Health Check Checks the whole console")      # once around
     c.shot_text("home_down", r"Battery Health Test A guided")
     c.shot_text("home_up", r"Quick Health Check Checks the whole console")
-    c.shot_text("home_wrap", r"Exit Back to the loader")
-    c.shot_text("tests_wrap", r"NAND Health Reads the whole")
+    c.shot_text("home_wrap", r"More Tools to install, updates, settings")
+    c.shot_text("home_exit", r"Leave DS Medic and return to the loader\?")
+    c.shot_text("tests_wrap", r"Display Test pictures for dead pixels")
+    c.shot_text("tests_7", r"NAND Health The DSi's internal memory")
+    c.shot_text("more_wrap", r"Install Tools Tools and replacement files")
+    c.shot_text("card_3", r"File Check \(beta\) Size and checksums")
 
 
 SCENARIOS[-1]["check"] = _check
@@ -5984,7 +6173,7 @@ SCENARIOS[-1]["check"] = _check
                "nothing of the NAND (which has a fault) or the cameras. \"Don't show this again\" lasts")
 def _(s):
     s.until("ask3 DSi mode detected").shot("notice").press("Y").until("DS Medic").shot("home")
-    s.tile("home", "tests").until("All Tests").shot("tests").press("B")
+    s.menu("tests").until("All Tests").shot("tests").press("B")
     s.quick_check("basic_results").press("B")
     s.simple("setup", "setup", "setup")
     s.sysinfo()
@@ -6178,7 +6367,7 @@ SCENARIOS[-1]["check"] = _check
                "DSpico that Updates gets the right one; NAND and Cameras are not listed")
 def _(s):
     s.until("msg Basic Health Check").shot("first").press("A").consent("B").until("DS Medic")
-    s.tile("home", "tests").until("All Tests").shot("tests").press("B")
+    s.menu("tests").until("All Tests").shot("tests").press("B")
     s.simple("setup", "setup", "setup")
     return s.exit()
 
@@ -6205,26 +6394,23 @@ def _check(c):
                          r"the DSpico build from a DSpico\.", run=c.r.first)
     c.shot_text("tests", r"NAND|Camera", present=False, run=c.r.first)
     c.shot_text("setup", r"Original R4 / M3 Simply", run=c.r.first)
-    c.shot_text("first_dspico", r"Your card is a DSpico: its own build of DS Medic checks the whole console\. \"Updates\" on "
-                                r"the start screen gets it\.")
+    c.shot_text("first_dspico", r"Your card is a DSpico: its own build of DS Medic checks the whole console\. More > Updates "
+                                r"gets it\.")
 
 
 SCENARIOS[-1]["check"] = _check
 
 
 # TB9 -----------------------------------------------------------------------
-@scenario("flash_dsi_interrupted_nand", "pico", "dsi", card_pico, nand="dsinand_unl.img", writable=True,
-          prep=nand_backup_prep, args=["--cut-power", "1"], args2=[],
+@scenario("flash_dsi_interrupted_nand", "pico", "dsi", card_pico, **NAND_REPAIR, prep=nand_backup_prep,
+          args=["--cut-power", "1"], args2=[],
           desc="The power fails while the DSpico build repairs the NAND, and the Flashcart build is started next: it says "
                "which build puts the NAND back, and leaves the undo data alone")
 def _(s):
     s.boot().quick_check(offer="A")
     enter_from_offer(s)
     repair_open(s)
-    s.until("warning strong").press("L+R+A")
-    s.until("msg NAND backup found").press("A")
-    s.until("msg Boot protection").press("A")
-    s.until("ask Start the repair?").press("A")
+    s.until("warning strong", 200000).press("L+R+A")
     return s.wait(2000)  # the power cut ends the run
 
 
@@ -6269,6 +6455,26 @@ def _check(c):
 SCENARIOS[-1]["check"] = _check
 
 
+LANG = "en"  # --lang: the language that the console is set to
+LANGUAGES = {"en": 1, "fr": 2, "de": 3, "it": 4, "es": 5}  # the numbers in its settings
+IMG_LOCK = threading.Lock()
+
+
+def nand_image(name):
+    """A NAND image with the console's language in its settings (TWLCFG0.dat, made by mknand.py)."""
+    path = os.path.join(IMG, name)
+    if LANG == "en" or name == "dsinand_unl.img":  # that one has broken settings: the firmware's count
+        return path
+    own = os.path.join(IMG, f"{LANG}_{name}")
+    with IMG_LOCK:
+        if not os.path.exists(own) or os.path.getmtime(own) < os.path.getmtime(path):
+            tmp = sparse_copy(path, own + ".new")
+            english = bytes([0x0F, 0, 0, 1, 0, 0x4E, 1, 26])
+            patch_bytes(tmp, english, english[:6] + bytes([LANGUAGES[LANG]]) + english[7:])
+            os.replace(tmp, own)
+    return own
+
+
 def run_one(sc, bindir, outroot):
     out = os.path.join(outroot, sc["name"])
     shutil.rmtree(out, ignore_errors=True)
@@ -6281,14 +6487,15 @@ def run_one(sc, bindir, outroot):
         put(card, "DSMedic/settings.ini", sc["settings"].encode())
     imgs = {}
     sd = os.path.join(IMG, sc["sd"]) if sc["sd"] else None
-    nand = os.path.join(IMG, sc["nand"]) if sc["nand"] and sc["profile"] in ("dsi", "3ds") else None
+    nand = nand_image(sc["nand"]) if sc["nand"] and sc["profile"] in ("dsi", "3ds") else None
     if sc.get("writable"):
         os.makedirs(os.path.join(out, "img"))
         if sd:
             sd = sparse_copy(sd, os.path.join(out, "img", "sd.img"))
         if nand:
             nand = sparse_copy(nand, os.path.join(out, "img", "nand.img"))
-    ctx = dict(out=out, card=card, sd=sd, nand=nand)
+    ctx = dict(out=out, card=card, sd=sd, nand=nand, nand_image=sc["nand"],
+               exe=os.path.join(bindir, "dsmedic_sim_" + sc["edition"]))
     if sc.get("prep"):
         sc["prep"](ctx)
     if sc.get("writable"):
@@ -6309,7 +6516,7 @@ def run_one(sc, bindir, outroot):
         with open(os.path.join(run_out, "script.txt"), "w") as f:
             f.write(script.text())
         cmd = [exe, "--profile", sc["profile"], "--out", run_out, "--root", card, "--script",
-               os.path.join(run_out, "script.txt")]
+               os.path.join(run_out, "script.txt"), "--language", str(LANGUAGES[LANG])]
         if sd:
             cmd += ["--sd", sd]
         if nand:
@@ -6375,9 +6582,12 @@ def main(doc=__doc__, title="DS Medic simulator scenarios"):
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--jobs", type=int, default=max(1, min(8, os.cpu_count() or 1)))
     ap.add_argument("--keep", action="store_true", help="keep the image copies and NAND backups of the repair runs")
+    ap.add_argument("--lang", default="en", choices=list(LANGUAGES), help="the console's language: every text has to "
+                    "fit its place on the screen, and reports, logs and what is sent stay in English")
     a = ap.parse_args()
-    global KEEP
+    global KEEP, LANG
     KEEP = a.keep
+    LANG = a.lang
     if a.list:
         for sc in SCENARIOS:
             print(f"{sc['name']:24} {sc['edition']:5} {sc['profile']:11} {sc['desc']}")

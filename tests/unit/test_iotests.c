@@ -321,7 +321,7 @@ static void test_camera(void)
     sec_init(&s, "camera", "Cameras", 4);
     dm_cam_report(&good, &black, &s);
     sec_finish(&s);
-    CHECK(tt_find(&s, "15.0 fps (90 frames)") >= 0);
+    CHECK(tt_find(&s, "15.0 fps (90 pictures)") >= 0);
     CHECK_EQ(tt_find(&s, "Picture confirmed by you"), ST_PASS);
     CHECK_EQ(tt_find(&s, "The picture is completely black"), ST_WARN);
     CHECK_EQ(s.status, ST_WARN);
