@@ -27,7 +27,7 @@ import re
 import sys
 import zipfile
 
-MAX_SIZE = 16 * 1024 * 1024  # as the console (src/core/update.h)
+MAX_SIZE = 16 * 1024 * 1024  # as the console (src/core/online/update.h)
 MAX_NOTES = 8
 VERSION = re.compile(r"^\d{1,4}(\.\d{1,4}){0,3}$")
 FILES = {"twl": "DSMedic_TWL.nds", "dspico": "DSMedic_DSpico.nds", "flashcart": "DSMedic_Flashcart.nds"}

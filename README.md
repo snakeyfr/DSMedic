@@ -393,7 +393,7 @@ Python 3.
     make pico       # the Flashcart edition
     make dist       # the release zip, with screenshots, sample reports and test results
 
-A fork that publishes its own builds should change `DM_PROJECT_URL` in `src/core/dm_common.h`,
+A fork that publishes its own builds should change `DM_PROJECT_URL` in `src/core/common/dm_common.h`,
 because the QR codes for releases and feedback open that page. It should also use a
 [server of its own](server/README.md): set `SERVER` and `SERVER_KEY` at the top of the `Makefile`, or
 build with `make SERVER=http://.../ SERVER_KEY=...`.

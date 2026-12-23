@@ -1,7 +1,7 @@
 // DS Medic - the files on the card, for the checks in src/core.
 //
 // src/core has no file system of its own: it asks for files through a dm_vfs
-// (src/core/carts.h). This one is the card that DS Medic runs from. It only
+// (src/core/console/carts.h). This one is the card that DS Medic runs from. It only
 // reads.
 // SPDX-License-Identifier: MIT
 #include "app.h"

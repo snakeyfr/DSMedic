@@ -1,5 +1,5 @@
 // DS Medic - Memory Card > Fake card test: asks, runs it and says what came
-// out. The test itself is in src/core/capacity.c.
+// out. The test itself is in src/core/storage/capacity.c.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"

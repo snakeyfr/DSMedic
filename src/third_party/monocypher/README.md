@@ -3,7 +3,7 @@ Monocypher 4.0.3 by Loup Vaillant, unchanged: https://monocypher.org
 BSD-2-Clause or CC0-1.0, see LICENCE.md.
 
 DS Medic uses X25519, XChaCha20-Poly1305 and BLAKE2b from it, and SHA-512 from
-the optional part, in `src/core/seal.c`.
+the optional part, in `src/core/online/seal.c`.
 
 | File | SHA-256 |
 | --- | --- |

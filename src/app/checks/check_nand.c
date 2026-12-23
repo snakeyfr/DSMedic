@@ -1,5 +1,5 @@
 // DS Medic - the NAND check (DSi mode). It only reads the DSi's internal
-// storage; what is right and wrong there is in src/core/dsinand.c.
+// storage; what is right and wrong there is in src/core/nand/dsinand.c.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 

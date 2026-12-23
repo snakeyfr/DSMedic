@@ -2,9 +2,9 @@
 //
 // EXPERIMENTAL. repair() is the whole way:
 //   open_journal()     the undo journal, before anything is planned
-//   plan()             on a fresh read: src/core/fatfix.c says which sectors change
+//   plan()             on a fresh read: src/core/repair/fix_*.c says which sectors change
 //   ask()              one page with the risk and what will happen
-//   write_and_check()  src/core/repair.c writes; a check that fails puts everything back
+//   write_and_check()  src/core/repair/repair.c writes; a check that fails puts everything back
 //   tell()             what came of it, on the screen and in the log
 // SPDX-License-Identifier: MIT
 #include "repairmode.h"

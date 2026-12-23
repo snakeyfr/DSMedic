@@ -2,7 +2,7 @@
 //
 // Nothing here writes to the NAND. A backup is a copy of the chip as it is,
 // encrypted with the console's own keys, and then 64 bytes that other tools
-// need to decrypt it on a PC. The check itself is in src/core/nandbackup.c.
+// need to decrypt it on a PC. The check itself is in src/core/nand/nandbackup.c.
 //
 // A backup that was checked once counts for as long as DS Medic runs, so
 // nobody has to wait for the same check twice.

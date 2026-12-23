@@ -6,7 +6,7 @@ encrypted too. Whoever is in between (the Wi-Fi's owner, a provider) can see tha
 the server, how much it sends, and which tool or update files it downloads. They cannot read
 messages, change them, or answer in the server's place.
 
-The app's side is `src/core/seal.c`, the server's is `server/src/seal.js`. Both are tested against
+The app's side is `src/core/online/seal.c`, the server's is `server/src/seal.js`. Both are tested against
 each other and against the values at the end of this page.
 
 ## A message
@@ -75,9 +75,9 @@ Medic never uses anything else from an answer that is not encrypted.
 | `upload` | A diagnostics report, JSON (`dsmedic-diag/1`) | `id` |
 | `feedback` | Feedback, JSON (`dsmedic-feedback/1`) | `id` |
 | `forget` | The console's token, 64 lowercase hex digits | `deleted`, the number of reports |
-| `get fixes.txt` | | The fixes list (`src/core/fixes.h` has the format) |
-| `get tools.txt` | | The tools list (`src/core/tools.h`) |
-| `get update.txt` | Nothing, or who asks ([below](#unlocked-features)) | The newest version for this console (`src/core/update.h`) |
+| `get fixes.txt` | | The fixes list (`src/core/online/fixes.h` has the format) |
+| `get tools.txt` | | The tools list (`src/core/online/tools.h`) |
+| `get update.txt` | Nothing, or who asks ([below](#unlocked-features)) | The newest version for this console (`src/core/online/update.h`) |
 | `hello` | Who asks ([below](#unlocked-features)) | What is unlocked for this console, and a message |
 | `updated` | The version and the build that were installed, such as `1.3.1 twl` | `ok` |
 
@@ -91,8 +91,8 @@ Medic never uses anything else from an answer that is not encrypted.
 | 503 | Turned off on the admin page, enough for today, or the server is still getting its files |
 | 507 | The server's storage is full |
 
-`server/src/check.js` lists the fields of a report and of feedback, and `src/core/diag.c` and
-`src/core/feedback.c` make them. The server stores only those fields.
+`server/src/check.js` lists the fields of a report and of feedback, and `src/core/online/diag.c` and
+`src/core/online/feedback.c` make them. The server stores only those fields.
 
 Sending the same report twice gives the same ID and stores it once, for when an answer got lost. A
 `forget` message works only once. A copy that somebody recorded and sends again later deletes nothing.

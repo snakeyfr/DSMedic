@@ -48,6 +48,9 @@ SERVER     ?= http://dsmedic.excellent-lavender.workers.dev/
 SERVER_KEY ?= de79b4143cd2b51670e247023b0ec715b9b48479cd638cdd63c1d326f1ce2d3b
 SERVER_DEF := '-DDM_SERVER_URL="$(strip $(SERVER))"' '-DDM_SERVER_KEY="$(strip $(SERVER_KEY))"'
 
+# every folder of src/core that has a header
+CORE_INC := $(addprefix -I,$(sort $(patsubst %/,%,$(dir $(wildcard src/core/*/*.h)))))
+
 # ---- flags -----------------------------------------------------------------
 WARN     := -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -Werror
 COMMON   := -std=gnu11 -O2 -g -ffunction-sections -fdata-sections $(WARN) \
@@ -55,13 +58,13 @@ COMMON   := -std=gnu11 -O2 -g -ffunction-sections -fdata-sections $(WARN) \
 ARM9ARCH := -mthumb -mcpu=arm946e-s+nofp -specs=$(BLOCKSDS)/sys/crts/ds_arm9.specs
 ARM7ARCH := -mthumb -mcpu=arm7tdmi -specs=$(BLOCKSDS)/sys/crts/ds_arm7.specs
 INC      := -isystem $(BLOCKSDS)/libs/libnds/include -isystem $(BLOCKSDS)/libs/dswifi/include \
-            -Isrc/core -Isrc/app -Isrc/plat -Isrc/third_party/monocypher
+            $(CORE_INC) -Isrc/app -Isrc/plat -Isrc/third_party/monocypher
 LIBDIRS  := -L$(BLOCKSDS)/libs/libnds/lib -L$(BLOCKSDS)/libs/dswifi/lib
 LIBS9    := -Wl,--start-group -ldswifi9 -lnds9 -lc -Wl,--end-group
 LIBS7    := -Wl,--start-group -ldswifi7 -lnds7 -lc -Wl,--end-group
 
 # ---- sources ---------------------------------------------------------------
-CORE_SRC := $(sort $(wildcard src/core/*.c))
+CORE_SRC := $(sort $(wildcard src/core/*/*.c))
 # the cryptography library, unchanged (src/third_party/monocypher/README.md)
 MONO     := src/third_party/monocypher
 MONO_SRC := $(MONO)/monocypher.c $(MONO)/monocypher-ed25519.c
@@ -69,7 +72,7 @@ APP_SRC  := $(sort $(wildcard src/app/*.c src/app/*/*.c))
 PLAT_SRC := $(sort $(wildcard src/plat/ds/*.c))
 # the app's texts in other languages: made from lang/*.po
 LANG_SRC := build/gen/lang_data.c
-ARM7_SRC := arm7/source/main.c arm7/source/wifi.c src/core/hwinfo.c
+ARM7_SRC := arm7/source/main.c arm7/source/wifi.c src/core/console/hwinfo.c
 ARM9_SRC := $(CORE_SRC) $(LANG_SRC) $(APP_SRC) $(PLAT_SRC) $(MONO_SRC)
 
 # the three builds: src/app/app.h says what each is for
@@ -123,7 +126,7 @@ build/$(1)/obj/%.o: %.c
 build/$(1)/obj/src/app/online/server.o: build/server.txt
 
 # ARM instructions multiply 32 x 32 to 64 bits at once and rotate for nothing, Thumb ones do not
-build/$(1)/obj/$(MONO)/%.o build/$(1)/obj/src/core/hash.o: ARM9ARCH += -marm
+build/$(1)/obj/$(MONO)/%.o build/$(1)/obj/src/core/common/hash.o: ARM9ARCH += -marm
 
 build/$(1)/arm9.elf: $$($(1)_OBJ)
 	$$(CC) $$(ARM9ARCH) -Wl,--gc-sections $(addprefix -Wl$(,)--wrap=,$(ARM9_WRAP)) -Wl,-Map,build/$(1)/arm9.map $$^ $$(LIBDIRS) $$(LIBS9) -o $$@
@@ -171,14 +174,14 @@ $(LANG_SRC): tools/lang.py $(wildcard lang/*)
 lang:
 	$(PYTHON) tools/lang.py update
 
-# ---- built-in fixes list (tools/fixes.txt -> src/core/fixes_builtin.c) ---------------
+# ---- built-in fixes list (tools/fixes.txt -> src/core/online/fixes_builtin.c) ---------------
 fixes:
 	$(PYTHON) tools/gen_fixes.py
 
 # ---- host tests -----------------------------------------------------------------------
 HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-format-truncation -Wno-unused-parameter \
                -fsanitize=address,undefined -fno-omit-frame-pointer
-HOST_INC    := -Isrc/core -I$(MONO) -Itests/unit
+HOST_INC    := $(CORE_INC) -I$(MONO) -Itests/unit
 
 # One compiler run per file, so that make -j uses every core and only what
 # changed is built again.
@@ -211,10 +214,10 @@ SIM_$(1)_OBJ := $$(patsubst %.c,build/host/sim_$(1)/%.o,$$(SIM_SRC))
 
 build/host/sim_$(1)/%.o: %.c
 	@mkdir -p $$(dir $$@)
-	$$(HOSTCC) $$(HOST_CFLAGS) -DDM_SIM $(2) -Isrc/core -Isrc/app -Isrc/plat -I$$(MONO) -MMD -MP -c $$< -o $$@
+	$$(HOSTCC) $$(HOST_CFLAGS) -DDM_SIM $(2) $$(CORE_INC) -Isrc/app -Isrc/plat -I$$(MONO) -MMD -MP -c $$< -o $$@
 
 # a NAND backup hashes 240 MB, three times (the unit tests check this file with the sanitizers)
-build/host/sim_$(1)/src/core/hash.o: HOST_CFLAGS += -O2 -fno-sanitize=all
+build/host/sim_$(1)/src/core/common/hash.o: HOST_CFLAGS += -O2 -fno-sanitize=all
 
 build/host/dsmedic_sim_$(1): $$(SIM_$(1)_OBJ)
 	$$(HOSTCC) $$(HOST_CFLAGS) $$^ -o $$@
@@ -292,7 +295,7 @@ build/armtest/obj/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(COMMON) $(ARM9ARCH) -Wno-error -DARM9 -Itests/arm -Itests/unit $(INC) -MMD -MP -c $< -o $@
 
-build/armtest/obj/$(MONO)/%.o build/armtest/obj/src/core/hash.o: ARM9ARCH += -marm
+build/armtest/obj/$(MONO)/%.o build/armtest/obj/src/core/common/hash.o: ARM9ARCH += -marm
 
 build/armtest.nds: $(ARMTEST_OBJ) build/arm7/arm7.elf $(ICON_TWL)
 	$(CC) $(ARM9ARCH) -Wl,--gc-sections $(ARMTEST_OBJ) $(LIBDIRS) $(LIBS9) -o build/armtest/arm9.elf

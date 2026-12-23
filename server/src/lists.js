@@ -41,7 +41,7 @@ const toolFiles = new Map(
 export const toolFile = (name) => toolFiles.get(name) || null;
 export const tools = [...toolFiles.values()];
 
-// The text form the console reads (src/core/tools.h), with the tools that
+// The text form the console reads (src/core/online/tools.h), with the tools that
 // has(file) is true for.
 export function toolsList(has) {
   const out = ['[tools]', `updated = ${TOOLS.updated}`];

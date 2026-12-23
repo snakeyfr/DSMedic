@@ -1,5 +1,5 @@
 // DS Medic - the checks of the memory card: its file system and its speed
-// (src/core/storage.c).
+// (src/core/storage/storage.c).
 // SPDX-License-Identifier: MIT
 #include "app.h"
 

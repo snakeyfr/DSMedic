@@ -1,5 +1,5 @@
 // DS Medic - what goes into a diagnostics report: the results, without
-// anything private (src/core/diag.c makes the text of it). Also the last
+// anything private (src/core/online/diag.c makes the text of it). Also the last
 // errors, and what the device ID comes from.
 // SPDX-License-Identifier: MIT
 #include "diag_parts.h"

@@ -48,7 +48,7 @@ export const removeNews = (store, id) => store.sql.exec('DELETE FROM news WHERE 
 
 // ---- tips for Repair Mode ----------------------------------------------------------------------
 
-// The checks a tip can be for (src/core/fixes.h).
+// The checks a tip can be for (src/core/online/fixes.h).
 export const SECTIONS = {
   '*': 'Any check', nand: 'NAND', storage: 'SD card', speed: 'Storage speed', firmware: 'Firmware', power: 'Battery and power', clock: 'Clock',
   memory: 'Memory', touch: 'Touch screen', input: 'Buttons', display: 'Screens', audio: 'Sound', camera: 'Cameras', wifi: 'Wi-Fi',
@@ -82,7 +82,7 @@ export function fixesFor(store) {
 }
 
 // The title of the tip that Repair Mode shows for a problem of store.js, or
-// null (as dm_fixes_find in src/core/fixes.c does it).
+// null (as dm_fixes_find in src/core/online/fixes.c does it).
 export function tipFor(list, section, status, line) {
   let best = null;
   for (const t of list) {
@@ -112,7 +112,7 @@ export const wordsOf = (line) => line.split('#').map((x) => x.replace(/^[^\w]+|[
 export const ownFile = (store, name) => store.one('SELECT * FROM uploads WHERE name = ?', name);
 export const siteFiles = (store) => store.all('SELECT name, at, about, size FROM uploads WHERE site = 1 ORDER BY at DESC');
 
-// A place on the card that DS Medic installs to (dm_tool_path_ok in src/core/tools.c).
+// A place on the card that DS Medic installs to (dm_tool_path_ok in src/core/online/tools.c).
 export const pathOk = (p) =>
   p.length < 96 && /^(\/[A-Za-z0-9_+-][A-Za-z0-9._+-]*)+$/.test(p) && !/^\/(dsmedic|sys|title|ticket|shared1|shared2|import|tmp|progress)(\/|$)/i.test(p);
 

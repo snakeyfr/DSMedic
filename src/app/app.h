@@ -345,7 +345,7 @@ void reports_menu(void);
 void about_menu(void); // about.c
 void settings_menu(void);
 
-// ---- menus/language_menu.c: the language of the texts (src/core/lang.h) -------------------------
+// ---- menus/language_menu.c: the language of the texts (src/core/common/lang.h) -------------------------
 // Uses the language from A.set.language ("console" follows the console's settings).
 void lang_apply(void);
 // "Console (Deutsch)", "Deutsch", ...

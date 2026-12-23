@@ -33,7 +33,7 @@ function fromRow(r) {
 export const pushedVersions = (store) => store.all('SELECT * FROM versions').map(fromRow);
 export const pushedVersion = (store, version) => store.all('SELECT * FROM versions WHERE version = ?', version).map(fromRow)[0] || null;
 
-// The block that a console reads (src/core/update.h). The files of a version
+// The block that a console reads (src/core/online/update.h). The files of a version
 // for testers have an address that nobody can guess.
 export function updateText(u) {
   const test = u.who === 'testers';

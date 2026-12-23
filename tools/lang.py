@@ -4,7 +4,7 @@
 #
 #   lang.py update        makes lang/*.po fit the code: new texts are added
 #                         without a translation, texts that are gone are removed
-#   lang.py build OUT.c   the tables that src/core/lang.c uses
+#   lang.py build OUT.c   the tables that src/core/common/lang.c uses
 #   lang.py check         looks for mistakes in the translations
 #
 # lang/<language>.po are the usual translation files (Poedit opens them):
@@ -32,9 +32,10 @@ import zlib
 import gen_fixes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LANGUAGES = ["fr", "de", "it", "es"]  # in the order of dm_lang in src/core/lang.h
+LANGUAGES = ["fr", "de", "it", "es"]  # in the order of dm_lang in src/core/common/lang.h
 NAMES = {"fr": "French", "de": "German", "it": "Italian", "es": "Spanish"}
 BUILDS = ["-DDM_EDITION_TWL", "-DDM_EDITION_DSPICO", "-DDM_EDITION_FLASHCART"]
+CORE_INC = sorted({"-I" + os.path.dirname(p) for p in glob.glob("src/core/*/*.h", root_dir=ROOT)})  # as in the Makefile
 
 SIGNS = "✓✗▲▼◀▶•°♥➤⚠ⓘ"  # the fonts have these as 0x80, 0x81, ...
 PLAIN = {"œ": "oe", "Œ": "OE", "’": "'", "‘": "'", "“": '"', "”": '"', "„": '"', "–": "-", "—": "-", "…": "...",
@@ -52,7 +53,7 @@ def from_font(s):
 
 
 # ---------------------------------------------------------------------------
-# formats: the same rules as src/core/lang.c
+# formats: the same rules as src/core/common/lang.c
 
 SPEC = re.compile(r"%(?:(\d+)\$)?([-+ #0]*)(\*|\d+)?(?:\.(\*|\d*))?(hh|h|ll|l|j|z|t)?([a-zA-Z%])")
 
@@ -275,7 +276,7 @@ def preprocessed(path, define):
     if path.startswith("src/plat/ds/"):  # needs the DS toolchain: as it is, without its comments
         code = open(os.path.join(ROOT, path), encoding="utf-8").read()
         return re.sub(r"//[^\n]*|/\*.*?\*/|^\s*#[^\n]*", "", code, flags=re.S | re.M)
-    p = subprocess.run(["gcc", "-E", "-DDM_LANG_EXTRACT", define, "-Isrc/core", "-Isrc/app", "-Isrc/plat", "-Isrc/third_party/monocypher",
+    p = subprocess.run(["gcc", "-E", "-DDM_LANG_EXTRACT", define, *CORE_INC, "-Isrc/app", "-Isrc/plat", "-Isrc/third_party/monocypher",
                         path], capture_output=True, text=True, cwd=ROOT)
     if p.returncode:
         sys.exit(p.stderr[-2000:])

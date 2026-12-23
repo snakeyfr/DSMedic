@@ -1,5 +1,5 @@
 // DS Medic - the Battery Health Test: a guided check at rest, under load and
-// with the charger, with a verdict at the end (src/core/battest.c).
+// with the charger, with a verdict at the end (src/core/tests/battest.c).
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"

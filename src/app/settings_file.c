@@ -1,5 +1,5 @@
 // DS Medic - DSMedic/settings.ini: what the user chose, kept on the card. What
-// it may hold is in src/core/settings.h.
+// it may hold is in src/core/common/settings.h.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 

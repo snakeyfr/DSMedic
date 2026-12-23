@@ -32,7 +32,7 @@ export function linesOf(text, wide) {
   return lines;
 }
 
-// What is new, one line each: up to 8 with 99 characters (src/core/update.h).
+// What is new, one line each: up to 8 with 99 characters (src/core/online/update.h).
 export const NOTES = 8;
 export const NOTE = 99;
 export const noteLines = (text) => plain(text).split('\n').map((x) => x.replace(/^[-*]\s+/, '').trim()).filter(Boolean);

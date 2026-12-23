@@ -1,7 +1,7 @@
 ; DS Medic fixes list
 ;
 ; Repair Mode shows these as tips for the problems the checks find. A copy is
-; built into the app (make fixes turns this file into src/core/fixes_builtin.c).
+; built into the app (make fixes turns this file into src/core/online/fixes_builtin.c).
 ; "Check online for fixes" in Repair Mode downloads the newest list from your
 ; DS Medic server: tools/diag_server.py serves this file as <server>fixes.txt.
 ;

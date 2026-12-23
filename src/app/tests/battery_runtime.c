@@ -1,6 +1,6 @@
 // DS Medic - the battery runtime test: runs from a full battery until it is
 // nearly empty and keeps a log on the card. How long that took says how much
-// the battery still holds (src/core/power.c).
+// the battery still holds (src/core/console/power.c).
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"

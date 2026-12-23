@@ -14,7 +14,7 @@ import { DEVICE_ID, Refused, SERIAL, VERSION } from './check.js';
 import { DAY } from './limits.js';
 import { plain } from './text.js';
 
-// What the server can unlock. DS Medic knows the same names (src/core/unlock.h).
+// What the server can unlock. DS Medic knows the same names (src/core/online/unlock.h).
 export const FEATURES = {
   updates: { name: 'Test versions', about: 'Check for Updates also offers the versions that you push to testers.', most: 'testers' },
   history: { name: 'Health History', about: 'Keeps the score of each health check on the card and draws them as a graph.' },
@@ -82,7 +82,7 @@ export async function hello(store, text, address, now) {
   return out.join('\n') + '\n';
 }
 
-// A text as DS Medic reads it (src/core/fixes.h): lines that are joined with a
+// A text as DS Medic reads it (src/core/online/fixes.h): lines that are joined with a
 // space, and \n where a new line starts.
 export const textLines = (text) => plain(text).split('\n').map((x, i, all) => `text = ${x}${i + 1 < all.length ? '\\n' : ''}`);
 

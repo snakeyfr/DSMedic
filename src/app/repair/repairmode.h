@@ -27,7 +27,7 @@
 //   4. one page asks: the risk, and what will be written. For the NAND and the
 //      firmware it says that DS Medic is NOT responsible for damage, and only
 //      L+R+A starts the repair;
-//   5. it is written by the repair engine (src/core/repair.c): the original
+//   5. it is written by the repair engine (src/core/repair/repair.c): the original
 //      data goes into an undo journal first, every sector is read back, and a
 //      failed write puts everything back how it was;
 //   6. the result is checked again from scratch, and undone if the check fails.

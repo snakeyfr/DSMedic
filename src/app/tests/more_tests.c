@@ -1,6 +1,6 @@
 // DS Medic - More Tests: clock accuracy, speakers to microphone, stability
 // (burn-in) and the hinge cable. What their results mean is in
-// src/core/extratests.c.
+// src/core/tests/extratests.c.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks tools/fixes.txt and builds src/core/fixes_builtin.c from it.
+"""Checks tools/fixes.txt and builds src/core/online/fixes_builtin.c from it.
 
     python3 tools/gen_fixes.py [fixes.txt] [fixes_builtin.c]
     python3 tools/gen_fixes.py --check     (exit 1 if the C file is out of date)
@@ -38,7 +38,7 @@ def wrap(text, cols=COLS):
 
 
 def parse(src):
-    """Returns (fixes, problems). Mirrors src/core/fixes.c for the parts that matter."""
+    """Returns (fixes, problems). Mirrors src/core/online/fixes.c for the parts that matter."""
     fixes, problems, block, cur = [], [], None, None
 
     def commit():
@@ -125,7 +125,7 @@ def main(argv):
     args = [a for a in argv if not a.startswith("--")]
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     src_path = args[0] if args else os.path.join(root, "tools", "fixes.txt")
-    out_path = args[1] if len(args) > 1 else os.path.join(root, "src", "core", "fixes_builtin.c")
+    out_path = args[1] if len(args) > 1 else os.path.join(root, "src", "core", "online", "fixes_builtin.c")
     with open(src_path, encoding="ascii", errors="replace", newline="") as f:
         src = f.read()
     fixes, problems = parse(src)

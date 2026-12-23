@@ -343,7 +343,7 @@ SCENARIOS = []
 
 # DSMedic/settings.ini of most scenarios: diagnostics already answered (off),
 # so the question at the first start and "Upload info?" stay out of the way.
-VERSION = re.search(r'DM_VERSION_STR "([^"]+)"', open(os.path.join(ROOT, "src", "core", "dm_common.h")).read()).group(1)
+VERSION = re.search(r'DM_VERSION_STR "([^"]+)"', open(os.path.join(ROOT, "src", "core", "common", "dm_common.h")).read()).group(1)
 # a card that has seen this version (no diagnostics question, no "What's new")
 SETTINGS_OFF = f"diagnostics=off\r\nask_after_tests=on\r\nlast_version={VERSION}\r\n"
 SERVER = "http://diag.example/dsmedic/"
