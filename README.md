@@ -163,8 +163,8 @@ all of them, and the DSi's own menu started from every copy afterwards. The powe
 the NAND was as before each time. [SOURCES.md](SOURCES.md#nand-dsi) has the details. It is still an emulator, so the
 warning above stays.
 
-What else is under More repair tools: make or check a **NAND backup**, **save the photos** of a DSi to the card, and the
-log of all repairs.
+What else is under More repair tools: make or check a **NAND backup**, **save the photos** of a DSi to the card, the
+**Stuck Pixel Fixer**, and the log of all repairs.
 
 ### When a DSi does not start
 

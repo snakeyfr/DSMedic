@@ -10,7 +10,7 @@
 version = 1.4.0.2
 date    = 2026-12-24
 notes   = Taken out: scores and the quick battery test. They were guesses, as a developer pointed out
-notes   = Battery Test now measures the hours from full to empty and compares them with Nintendo's
+notes   = Battery Test now measures from full to empty, next to Nintendo's hours for a new battery
 notes   = More > Updates has two branches: Main, and Beta for whoever wants new things sooner
 notes   = Fixed: Unlaunch taken for damage, wrong motherboard names, Setup Check stuck on a DSi
 notes   = EXPERIMENTAL repairs (NAND, card file system, firmware) are off until you turn them on

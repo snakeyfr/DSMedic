@@ -99,7 +99,8 @@ puts out every version.</p>
 <h2>How it is checked</h2>
 <ul>
 <li>More than 11,000 automatic checks run before a version comes out: on a computer, on simulated consoles, and with the real files in an emulator.</li>
-<li>The tests of the repairs cut the power at every single write. Afterwards everything has to be repaired, or exactly as it was.</li>
+<li>The tests of the repairs cut the power at every single write. Afterwards everything has to be repaired, or exactly as it was. In an emulated DSi, the
+NAND repairs also fixed 11 kinds of damage in copies of a NAND, and the DSi's own menu started from every copy.</li>
 <li>Every check names the public documentation that it rests on. <a href="${PROJECT}/blob/main/SOURCES.md">The list of sources</a> also says what was not tested.</li>
 <li>It runs on real consoles, and what people report from theirs is what the next version fixes first. Up to version 1.3.2 some results were guesses, which a
 developer who read the code pointed out. Those are gone.</li>

@@ -26,6 +26,12 @@ const FEATURES = [
     'A repair or a tip for each problem. You see every change before it is made. Repairs of the NAND, the card and the firmware are experimental, and off until you turn them on.'],
   ['08_ds_lite_basic_check_melonDS', 'The Basic Health Check on a DS Lite: nothing wrong was found', 'DS and DS Lite too',
     "They get the Basic Health Check, with every test that works on them. DS Medic follows the language of the console, and its colour if you choose that."],
+  ['13_updates', 'Updates, with the branches Main and Beta and a list of all versions', 'Updates over Wi-Fi',
+    'More > Updates gets new versions over Wi-Fi, from the Main or the Beta branch, and checks each file first. You can go back to Main at any time.'],
+  ['10_experimental_tools', 'The switch for the experimental tools. It says that they were not tested on real hardware as of December 23, 2026', 'Risky tools stay hidden',
+    "Every repair that writes to the NAND, to a card's file system or to the firmware is behind one switch. It is off, and it says why."],
+  ['07_send_feedback', 'Send Feedback: a message typed on the keyboard on the touch screen', 'Feedback from the console',
+    'Something is wrong or missing? Write it right there. It goes to the same list as the feedback from this website.'],
 ];
 
 const CHECKS = [
@@ -44,6 +50,19 @@ const CHECKS = [
   ['Homebrew setup', 'TWiLight Menu++, Unlaunch or your flashcart'],
   ['Game slots', 'the DS slot, and the GBA slot of a DS or DS Lite'],
 ];
+
+// What helps when something was found, or before it is (More, Repair Mode and Reports).
+const TOOLS = [
+  ['NAND backup', 'make one of your DSi, or check one that you have'],
+  ['Photos', 'save the photos of a DSi to the card'],
+  ['Stuck pixels', 'flashes colours over a stuck dot. People report that it helped, but it is not certain'],
+  ['Install Tools', 'gets nds-bootstrap, GodMode9i and others, and checks them byte for byte'],
+  ['Reports', 'saved on the card, or a short one as a QR code for your phone'],
+  ['Search online', 'opens a search for the problem on your phone'],
+];
+const list = (all) => html`<ul class="checks">
+${all.map(([what, about]) => html`<li><b>${what}</b> <span class="quiet">${about}</span></li>
+`)}</ul>`;
 
 // The files, by build: { twl, dspico, flashcart }. Their addresses are the
 // server's own, so that it can count the downloads. GitHub gives the file
@@ -200,9 +219,10 @@ ${release.notes.map((what) => html`<li>${what}</li>
 ${release.tag && html`<p class="quiet">The <a href="${PROJECT}/releases/tag/${release.tag}">release notes</a> have the details.</p>
 `}
 `}<h2 id="checks">Everything it checks</h2>
-<ul class="checks">
-${CHECKS.map(([what, about]) => html`<li><b>${what}</b> <span class="quiet">${about}</span></li>
-`)}</ul>
+${list(CHECKS)}
+
+<h2 id="tools">Tools that come with it</h2>
+${list(TOOLS)}
 
 <h2 id="safe">Your console and your data</h2>
 <div class="two">
@@ -235,7 +255,8 @@ ${questions(three).map(([q, a]) => html`<details class="card"><summary>${q}</sum
 <li>Claude, an AI assistant, helped write the code, the tests, and the website. A person decides what DS Medic does, and puts out every version.
 <a href="/ai">More about that</a></li>
 <li>More than 11,000 automatic checks run before a version comes out: on a computer, on simulated consoles, and with the real files in an emulator.</li>
-<li>The tests of the repairs cut the power at every single write. Afterwards everything has to be repaired, or exactly as it was.</li>
+<li>The tests of the repairs cut the power at every single write. Afterwards everything has to be repaired, or exactly as it was. In an emulated DSi, the
+NAND repairs also fixed 11 kinds of damage in copies of a NAND, and the DSi's own menu started from every copy.</li>
 <li>Every check names the public documentation that it rests on, and <a href="${PROJECT}/blob/main/SOURCES.md">the list of sources</a> also says what was not tested.</li>
 <li>All of it is open: the app, this website and its server. <a href="${PROJECT}/blob/main/src/README.md">A map of the code</a> says where everything is, and
 <a href="${PROJECT}/blob/main/BUILDING.md">you can build the files yourself</a>.</li>
