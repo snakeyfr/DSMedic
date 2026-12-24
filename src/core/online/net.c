@@ -198,7 +198,10 @@ int64_t dm_http_parse_date(const char *v)
     for (int i = 0; i < 12; i++)
         if (strcmp(mon, months[i]) == 0)
             m = i + 1;
-    if (!m || d < 1 || d > 31 || hh > 23 || mm > 59 || ss > 60 || y < 1970 || strcmp(tz, "GMT") != 0)
+    // a server can send anything: only a day that exists and a time of day count (RFC 9110, 5.6.7)
+    if (y < 1970 || y > 9999 || d < 1 || d > dm_days_in_month(y, m) || strcmp(tz, "GMT") != 0)
+        return 0;
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 60)
         return 0;
     return dm_unix_from_civil(y, m, d, hh, mm, ss);
 }

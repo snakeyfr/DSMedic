@@ -9,6 +9,13 @@ static void test_net(void)
 {
     CHECK_EQ(dm_http_parse_date("Sun, 20 Dec 2026 14:30:05 GMT"), 1797777005LL);
     CHECK_EQ(dm_http_parse_date("garbage"), 0);
+    // times that no clock shows, and a day that does not exist
+    CHECK_EQ(dm_http_parse_date("Sun, 20 Dec 2026 14:-69341384:05 GMT"), 0);
+    CHECK_EQ(dm_http_parse_date("Sun, 20 Dec 2026 -4:30:05 GMT"), 0);
+    CHECK_EQ(dm_http_parse_date("Sun, 20 Dec 2026 24:00:00 GMT"), 0);
+    CHECK_EQ(dm_http_parse_date("Mon, 30 Feb 2026 14:30:05 GMT"), 0);
+    CHECK_EQ(dm_http_parse_date("Sun, 20 Dec 99999 14:30:05 GMT"), 0);
+    CHECK_EQ(dm_http_parse_date("Thu, 29 Feb 2024 23:59:60 GMT"), 1709251200LL);
     const char *resp = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\ndate: Sun, 20 Dec 2026 14:30:05 GMT\r\n\r\nbody";
     CHECK_EQ(dm_http_status(resp), 200);
     char v[64];

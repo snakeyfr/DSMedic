@@ -650,7 +650,7 @@ def _(s):
 def _(c):
     c.exit_ok()
     ctx, first = c.r.ctx, c.r.first
-    c.ok("all three builds" in (ctx["said"][0] or "") and "Tester" in (ctx["said"][1] or "") and
+    c.ok("all three files" in (ctx["said"][0] or "") and "Tester" in (ctx["said"][1] or "") and
          "Beta" in (ctx["said"][3] or ""), f"the admin page: {ctx['said']}")
     c.shot_text("main", r"DS Medic 9\.9\.0 .*is out", run=first)
     c.shot_text("test", r"DS Medic 9\.9\.0\.2 .*is a test version, only for testers so far", run=first)
