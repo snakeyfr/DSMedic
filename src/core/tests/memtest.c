@@ -1,4 +1,12 @@
 // DS Medic - RAM / VRAM tests.
+//
+// Data bus, address bus and own address are the three steps of Michael Barr's
+// "Software-Based Memory Testing" (July 2000,
+// https://barrgroup.com/embedded-systems/how-to/memory-test-suite-c): a single
+// bit through the data lines, offsets that are powers of two for the address
+// lines, then every word twice, the second time inverted. The random numbers
+// are George Marsaglia's "Xorshift RNGs" (https://doi.org/10.18637/jss.v008.i14)
+// with his shifts of 13, 17 and 5.
 // SPDX-License-Identifier: MIT
 #include "memtest.h"
 #include "lang.h"
@@ -214,7 +222,7 @@ void dm_memtest_report(const dm_memtest_result *r, dm_section *s, const char *re
         sec_pass(s, "%s: %s OK (%d tests, %lu ms)", region, a, r->tests_run, (unsigned long)r->ms);
         return;
     }
-    sec_fail(s, 60, "%s: %lu {2?error|errors} in %s", region, (unsigned long)r->errors, a);
+    sec_fail(s, "%s: %lu {2?error|errors} in %s", region, (unsigned long)r->errors, a);
     sec_note(s, "First at %08lX (%s): wrote %08lX read %08lX", (unsigned long)r->first_bad, r->failed_test,
              (unsigned long)r->expected, (unsigned long)r->got);
     if (r->stuck_high || r->stuck_low)

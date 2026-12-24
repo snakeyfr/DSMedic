@@ -6,8 +6,7 @@
 // caller checks the result with the matching dm_fix_check_* function.
 //
 //   fix_fat_copies.c      copies of the FAT that differ
-//   fix_fat_marks.c       "not safely removed", the noted free space, the
-//                         spare copy of the boot sector
+//   fix_dirty_flag.c      "not safely removed"
 //   fix_lost_clusters.c   space that belongs to no file
 //   fix_twin_file.c       a file that exists twice, and one of them is bad
 //
@@ -27,7 +26,7 @@
 // files shorter than their size). Lost clusters are not counted.
 uint32_t dm_chk_errors(const dm_chk_result *r);
 
-// FAT copies: picks the copy that gives the more consistent file system
+// FAT copies: picks the copy with which the file system has fewer errors
 // (copy 0 when both are equal) and plans copying it over the other copies.
 // *src receives the chosen copy, *nsec the number of differing sectors and
 // *src_errors the structural errors seen through the chosen copy (pass it
@@ -41,15 +40,6 @@ bool dm_fix_check_fat_sync(dm_fat *v, uint32_t errors_before, char *why, size_t 
 // errors" bit is left alone: it is a real warning.
 bool dm_fix_plan_dirty(dm_fat *v, dm_changeset *cs, dm_progress_fn cb, void *ctx, char *why, size_t wl);
 bool dm_fix_check_dirty(dm_fat *v, char *why, size_t wl);
-
-// FAT32 FSInfo sector with a bad signature: rebuilt with a counted free
-// cluster total.
-bool dm_fix_plan_fsinfo(dm_fat *v, dm_changeset *cs, char *why, size_t wl);
-bool dm_fix_check_fsinfo(dm_fat *v, char *why, size_t wl);
-
-// FAT32 backup boot sector that differs: the primary is copied over it.
-bool dm_fix_plan_backup_boot(dm_fat *v, dm_changeset *cs, char *why, size_t wl);
-bool dm_fix_check_backup_boot(dm_fat *v, char *why, size_t wl);
 
 // Lost clusters (allocated, used by no file): marked free in every copy.
 // Needs identical FAT copies and no other structural error.

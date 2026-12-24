@@ -61,13 +61,19 @@ static const char *kind_words(const fix_item *it, uint16_t *c)
         return "Advice: what you can do";
     case FIX_DONE:
         *c = C_PASS;
-        return "Repaired";
+        return "Done";
     case FIX_RECHECK:
         *c = C_DIM;
         return "To see what is left";
     case FIX_MORE:
         *c = C_DIM;
-        return "Pixel fixer, backup, online, log";
+        return nand_here() ? "Pixel fixer, backup, online, log" : "Pixel fixer, online, log";
+    case FIX_PIXELS:
+        *c = C_INFO;
+        return "You can try the Stuck Pixel Fixer";
+    case FIX_CARD_JUNK:
+        *c = C_INFO;
+        return "DS Medic can move them away";
     default:
         *c = fix_is_experimental(it->kind) ? C_WARN : C_ACC_L;
         return fix_is_experimental(it->kind) ? "EXPERIMENTAL repair" : "DS Medic can fix this";
@@ -101,8 +107,9 @@ static void list_top(const fix_item *it)
     }
     else if (it->kind == FIX_MORE)
     {
-        text = "The Stuck Pixel Fixer, a backup of the NAND, the newest advice from the internet, and a log of what "
-               "Repair Mode did.";
+        text = nand_here() ? "The Stuck Pixel Fixer, a backup of the NAND, the newest advice from the internet, and a log of "
+                             "what Repair Mode did."
+                           : "The Stuck Pixel Fixer, the newest advice from the internet, and a log of what Repair Mode did.";
         hint = "A: open";
     }
     else if (it->kind == FIX_DONE)
@@ -220,7 +227,7 @@ static const char *safety_note(fix_kind k)
     if (k == FIX_PIXELS)
         return "Flashing colours: read the photosensitivity warning first.";
     if (k == FIX_TIP)
-        return "DS Medic cannot fix this by itself.";
+        return "Advice only: DS Medic changes nothing here.";
     return "";
 }
 
@@ -267,8 +274,9 @@ static void draw_detail(const fix_item *it, bool action, bool search)
     char sl[2][64];
     int ns, nl = fix_detail_lines(it, sl, &ns);
     int ys = 186 - ns * 11;
-    ui_text(SCR_TOP, &font_small, 12, 78, it->kind == FIX_DONE ? C_PASS : C_FAIL,
-            it->kind == FIX_DONE ? "Was:" : "Problem found:");
+    const bool done = it->kind == FIX_DONE, fine = it->st == ST_INFO;
+    ui_text(SCR_TOP, &font_small, 12, 78, done ? C_PASS : (fine ? C_INFO : C_FAIL),
+            done ? "Was:" : (fine ? "Found:" : "Problem found:"));
     if (fix_is_experimental(it->kind))
         ui_text_right(SCR_TOP, &font_small, SCR_W - 12, 78, C_WARN, G_WARN " EXPERIMENTAL");
     draw_wrapped(SCR_TOP, 12, 90, 38, nl, C_TEXT, it->problem);
@@ -286,7 +294,7 @@ static void draw_detail(const fix_item *it, bool action, bool search)
                                              : "What DS Medic will do:";
     ui_text(SCR_BOT, &font_bold, 8, 22, C_ACC_L, head);
     draw_wrapped(SCR_BOT, 8, 38, 40, 9, C_TEXT, it->plan);
-    const char *go = it->kind == FIX_PIXELS ? "A: Start" : "A: Repair";
+    const char *go = it->kind == FIX_PIXELS ? "A: Start" : (it->kind == FIX_CARD_JUNK ? "A: Move them" : "A: Repair");
     if (action && search)
     {
         bot_button(6, 146, 78, 28, go, true);
@@ -354,7 +362,7 @@ bool fix_power_ok(void)
 {
     dm_battery b;
     dm_battery_decode(plat_battery_raw(), A.hw.dsi_mode, &b);
-    if (!b.valid || b.charging || b.bars >= 2)
+    if (b.charging || b.bars >= 2)
         return true;
     result_box(ST_WARN, "Battery too low",
                 "A repair must not be cut short by a flat battery.\n\nConnect the charger (or charge the console "

@@ -2,14 +2,15 @@
 //
 // Looks through the results of the checks. What DS Medic can repair gets a
 // repair, and every other warning or failure gets advice from the fixes list
-// (online/help_list.c). fix_list_make() has the order in which that happens.
+// (online/help_list.c). EXPERIMENTAL repairs are only offered when they are
+// turned on in Settings; until then their problems get advice like the others.
+// fix_list_make() has the order in which that happens.
 // SPDX-License-Identifier: MIT
 #include "repairmode.h"
 #include "fatfix.h"
 #include "lang.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #define FIX_MAX 48
@@ -19,7 +20,6 @@ static fix_item g_list[FIX_MAX];
 static int g_n;
 static fix_item g_done[DONE_MAX]; // repairs made in this session
 static int g_ndone;
-static bool g_pixels_fixed;
 
 // Report lines a repair already stands for, so no tip repeats them.
 static struct
@@ -56,15 +56,19 @@ static fix_item *fix_add(fix_kind k, dm_status st, int sec, const char *title)
     it->st = st;
     it->sec = sec;
     dm_strlcpy(it->title, title, sizeof(it->title));
-    if (k < FIX_REPAIR_END)
-        it->order = st == ST_FAIL ? 0 : 1;
-    else if (k == FIX_TIP)
-        it->order = st == ST_FAIL ? 2 : 3;
-    else if (k == FIX_DONE)
-        it->order = 4;
-    else
-        it->order = 5;
     return it;
+}
+
+// Where an item stands in the list: repairs, then advice, the worst first.
+static int place(const fix_item *it)
+{
+    if (it->kind > FIX_DONE)
+        return 6; // "Run the checks again", "More repair tools"
+    if (it->kind == FIX_DONE)
+        return 5;
+    if (it->st == ST_INFO)
+        return 4; // nothing is wrong
+    return (it->kind == FIX_TIP ? 2 : 0) + (it->st == ST_FAIL ? 0 : 1);
 }
 
 static const char *short_name(const char *path)
@@ -87,7 +91,7 @@ static void nand_advice(fix_item *it, const char *off)
                    sizeof(it->plan));
     else
         phrase(it->plan, sizeof(it->plan),
-               "%s\n\nDS Medic has an experimental repair for it, which is turned off: Settings > Experimental NAND tools.",
+               "%s\n\nDS Medic has an experimental repair for it, which is turned off: Settings > Experimental tools.",
                off);
 }
 
@@ -202,9 +206,8 @@ static void build_nand(void)
                (long)n->main_fatdiff);
         if (rw)
             phrase(it->plan, sizeof(it->plan),
-                   "Check the system partition through each FAT copy, keep the copy that gives the more "
-                   "consistent file system (the first one when they are equally good) and copy it over the other "
-                   "copy. No file is changed.");
+                   "Copy the first FAT, which the DSi uses, over the other one. Only if the file system has fewer "
+                   "errors with the other copy, that one is kept instead. No file is changed.");
         else
             nand_advice(it, "The DSi uses the first copy, so it usually works as before. Make a NAND backup now (More "
                             "repair tools) and keep it on a PC.");
@@ -229,9 +232,13 @@ static void build_nand(void)
     build_nand_files(n, rw);
 }
 
+// The card's file system. A PC can repair all of this, and the advice says how;
+// DS Medic's own repairs are EXPERIMENTAL.
 static void build_card(void)
 {
     dm_storage *st = A.stor;
+    if (!experimental_on())
+        return;
     const char *dev = app_on_dsi_sd() ? "SD card" : "Card";
     char title[48];
     if (st->fatdiff > 0)
@@ -244,11 +251,12 @@ static void build_card(void)
                "when the card was removed or the power was lost while writing.",
                (long)st->fatdiff);
         dm_strlcpy(it->plan,
-                   "Check the card through each FAT copy, keep the copy that gives the more consistent file system "
-                   "(the first one when they are equally good) and copy it over the other one. No file is changed.",
+                   "Copy the first FAT, which every console uses, over the other one. Only if the file system has "
+                   "fewer errors with the other copy, that one is kept instead. No file is changed.",
                    sizeof(it->plan));
     }
-    if (st->dirty_known && !st->clean)
+    // the mark that Linux leaves in the boot sector is left alone, as the boot sector is
+    if (st->dirty_known && !st->clean && !(st->v.boot_flags & 1))
     {
         cover(SEC_STORAGE, "not safely removed");
         phrase(title, sizeof(title), "%s: not safely removed", dev);
@@ -260,34 +268,6 @@ static void build_card(void)
         dm_strlcpy(it->plan,
                    "Check the whole file system first. Only if it has no errors, mark the card as cleanly removed "
                    "(one bit in each FAT copy). The separate \"disk errors\" flag is left alone.",
-                   sizeof(it->plan));
-    }
-    if (st->v.type == DM_FS_FAT32 && st->fsi_ok && !st->fsi.sig_ok)
-    {
-        cover(SEC_STORAGE, "FSInfo sector damaged");
-        phrase(title, sizeof(title), "%s: FSInfo damaged", dev);
-        fix_item *it = fix_add(FIX_CARD_FSINFO, ST_WARN, SEC_STORAGE, title);
-        dm_strlcpy(it->problem,
-                   "The FSInfo sector (where FAT32 keeps the free space count) has a bad signature, so devices "
-                   "have to count the free space themselves and may report it wrongly.",
-                   sizeof(it->problem));
-        dm_strlcpy(it->plan,
-                   "Count the free clusters and write a new FSInfo sector with the correct signatures and count. "
-                   "Nothing else is changed.",
-                   sizeof(it->plan));
-    }
-    if (st->v.type == DM_FS_FAT32 && st->backup_ok == 0)
-    {
-        cover(SEC_STORAGE, "Backup boot sector differs");
-        phrase(title, sizeof(title), "%s: backup boot sector", dev);
-        fix_item *it = fix_add(FIX_CARD_BACKUPBOOT, ST_WARN, SEC_STORAGE, title);
-        dm_strlcpy(it->problem,
-                   "The backup copy of the boot sector differs from the boot sector in use. Disk tools use the "
-                   "backup to rescue a card whose boot sector is damaged.",
-                   sizeof(it->problem));
-        dm_strlcpy(it->plan,
-                   "Copy the boot sector in use (which works, since the card is readable) over the backup copy. The "
-                   "boot sector in use is not changed.",
                    sizeof(it->plan));
     }
     if (st->chk_ran && st->chk.lost_clusters && dm_chk_errors(&st->chk) == 0 && !st->chk.truncated)
@@ -308,21 +288,23 @@ static void build_card(void)
     }
 }
 
+// The hidden files that a Mac leaves on a card do no harm: this is an offer, not
+// a problem. TWiLight Menu++ and Pico Launcher do not show them; users of
+// r/flashcarts report flashcart menus that take them for games.
 static void build_junk(void)
 {
     const dm_junkscan *j = &A.junk;
-    cover(SEC_STORAGE, "macOS junk files");
-    fix_item *it = fix_add(FIX_CARD_JUNK, ST_WARN, SEC_STORAGE,
-                         app_on_dsi_sd() ? "SD card: macOS junk files" : "Card: macOS junk files");
+    fix_item *it = fix_add(FIX_CARD_JUNK, ST_INFO, SEC_STORAGE,
+                           app_on_dsi_sd() ? "SD card: files from a Mac" : "Card: files from a Mac");
     if (j->dirs)
         phrase(it->problem, sizeof(it->problem),
                "A Mac left %lu hidden {1?file|files} and %lu {2?folder|folders} on the card (._ files, .DS_Store, Trash and "
-               "Spotlight folders). Some menus list them as games that do not start.",
+               "Spotlight folders). A DS does not need them. Some flashcart menus show the ._ files as extra games.",
                (unsigned long)j->files, (unsigned long)j->dirs);
     else
         phrase(it->problem, sizeof(it->problem),
-               "A Mac left %lu hidden {1?file|files} on the card: ._ files and .DS_Store files. Some menus list them as "
-               "games that do not start, and each takes up a whole cluster.",
+               "A Mac left %lu hidden {1?file|files} on the card: ._ files and .DS_Store files. A DS does not need them. "
+               "Some flashcart menus show the ._ files as extra games.",
                (unsigned long)j->files);
     dm_strlcpy(it->plan,
                "Move them into the folder DSMedic/Junk on the card, with a list (list.txt) of where each one was. "
@@ -377,33 +359,14 @@ static void build_files(void)
 
 // The settings in the firmware chip. A DSi or 3DS has its own settings on the
 // NAND and writes the ones for DS games into this chip itself, so there is
-// nothing to repair from outside.
-static void build_firmware_dsi(int damaged)
-{
-    cover(SEC_FIRMWARE, "One settings copy is damaged");
-    cover(SEC_FIRMWARE, "Both user settings copies are corrupt");
-    fix_item *it = fix_add(FIX_TIP, ST_WARN, SEC_FIRMWARE, "Settings for DS games damaged");
-    dm_strlcpy(it->problem,
-               damaged == 1 ? "One of the two copies of the settings for DS games (name, language, touch calibration) has a "
-                              "bad checksum. DS games use the other one."
-                            : "Both copies of the settings for DS games (name, language, touch calibration) have a bad "
-                              "checksum.",
-               sizeof(it->problem));
-    dm_strlcpy(it->plan,
-               A.con.is_3ds ? "Save them again in the 3DS's own menu: System Settings > Other Settings > Profile > Nintendo DS "
-                              "Profile. Choose a color there, then run this check again."
-                            : "Nothing to repair by hand: the DSi writes these settings anew each time its own menu starts, one "
-                              "copy at a time. Start the DSi's own menu twice, then run this check again.",
-               sizeof(it->plan));
-}
-
+// nothing to repair from outside. A DS writes over the damaged copy the next
+// time the settings are saved in its menu: that is the advice while the
+// EXPERIMENTAL repair is turned off.
 static void build_firmware(void)
 {
     const dm_fw_info *fi = &A.fwi;
     int damaged = !fi->copy[0].crc_ok + !fi->copy[1].crc_ok;
-    if (damaged && A.con.dsi_family)
-        build_firmware_dsi(damaged);
-    if (damaged != 1 || A.con.dsi_family)
+    if (damaged != 1 || A.con.dsi_family || !experimental_on())
         return;
     cover(SEC_FIRMWARE, "One settings copy is damaged");
     int bad = fi->copy[0].crc_ok ? 1 : 0;
@@ -419,61 +382,74 @@ static void build_firmware(void)
            bad ? 'A' : 'B');
 }
 
-static int build_year(void)
-{
-    return atoi(__DATE__ + 7);
-}
-
 static void build_clock(void)
 {
     if (A.con.is_3ds)
         return; // it only imitates a DS's clock: its own is set in its settings, which the tip says
     const dm_rtc_sample *a = &A.rtc_a;
     dm_datetime d;
-    bool valid = dm_rtc_to_datetime(a, &d);
     char what[220] = "";
     dm_status st = ST_WARN;
 #define ADD(...) phrase_add(what, sizeof(what), __VA_ARGS__)
-    if (!valid)
+    if (!dm_rtc_to_datetime(a, &d))
     {
-        ADD("The clock holds an invalid date. ");
+        ADD("The clock holds an impossible date or time. ");
         st = ST_FAIL;
-        cover(SEC_CLOCK, "RTC holds an invalid");
+        cover(SEC_CLOCK, "an impossible date or time");
     }
     else if (d.year == 2000 && d.mon == 1 && d.day == 1)
     {
-        ADD("The clock was reset to 2000-01-01 (it lost power). ");
-        cover(SEC_CLOCK, "reset value (2000-01-01)");
+        ADD("The clock was reset: it shows 2000-01-01. ");
+        cover(SEC_CLOCK, "The clock was reset");
     }
-    else if (d.year < build_year() - 1)
+    else if (d.year < app_build_year())
     {
-        ADD("The clock's year (%d) is too early. ", d.year);
-        cover(SEC_CLOCK, "looks too early");
+        ADD("The clock is set to %d. ", d.year);
+        cover(SEC_CLOCK, "before this DS Medic was made");
     }
     if (a->stat1 & 0x80)
     {
-        ADD("The power-loss flag is set. ");
-        cover(SEC_CLOCK, "Power-loss flag");
+        ADD("Its chip had no power and was reset. ");
+        cover(SEC_CLOCK, "had no power and was reset");
     }
     if (a->stat1 & 0x40)
     {
-        ADD("The low-voltage flag is set. ");
-        cover(SEC_CLOCK, "Low-voltage flag");
+        ADD("The power of its chip was too low for a while. ");
+        cover(SEC_CLOCK, "power was too low for a while");
     }
     if (a->stat2 & 0x80)
     {
-        ADD("The clock chip's test mode is on. ");
-        cover(SEC_CLOCK, "RTC test mode bit");
+        ADD("Its chip is in its test mode. ");
+        cover(SEC_CLOCK, "is in its test mode");
     }
 #undef ADD
     if (!what[0])
         return;
     fix_item *it = fix_add(FIX_CLOCK, st, SEC_CLOCK, "Clock: wrong or reset");
-    phrase(it->problem, sizeof(it->problem), "%sGames and the System Menu use this clock.", what);
+    phrase(it->problem, sizeof(it->problem), "%sGames and the console's own menu use this clock.", what);
     dm_strlcpy(it->plan,
                "You choose the date and time on the next screen. DS Medic then sets the clock (24-hour mode), clears "
                "the power-loss flags and turns test mode off, reads it back and checks that it keeps counting. If "
                "it does not, the old settings are put back.",
+               sizeof(it->plan));
+}
+
+// Dots on the screen, as the user saw them in the display test. Nintendo support
+// page 4649 on them; that flashing colours help is only known from people's reports.
+static void build_dots(void)
+{
+    cover(SEC_DISPLAY, "Stuck or dark dots");
+    if (A.dots == DOTS_GONE)
+        return;
+    fix_item *it = fix_add(FIX_PIXELS, ST_WARN, SEC_DISPLAY, "Display: stuck or dark dots");
+    dm_strlcpy(it->problem,
+               "You saw stuck or dark dots in the display test. One or two are common on LCD screens and do not get more, "
+               "says Nintendo.",
+               sizeof(it->problem));
+    dm_strlcpy(it->plan,
+               "The Stuck Pixel Fixer flashes quickly changing colours over the dots for 5 to 30 minutes. Some people say "
+               "that this freed a stuck dot, but there is no proof that it helps. Only a new screen surely removes the "
+               "dots. Nothing on the console is changed.",
                sizeof(it->plan));
 }
 
@@ -511,6 +487,31 @@ static void build_tips(void)
     }
 }
 
+#ifdef DM_SIM
+// The simulator reports texts that are cut off where fix_detail() shows them,
+// and words of cover() that are in no result line any more.
+static void check_list(void)
+{
+    for (int i = 0; i < g_n; i++)
+    {
+        char tmp[12][64], sl[2][64];
+        const fix_item *it = &g_list[i];
+        int ns, nl = fix_detail_lines(it, sl, &ns);
+        ui_wrap(it->problem, 38, tmp, nl);
+        ui_wrap(it->plan, 40, tmp, 9);
+    }
+    for (int i = 0; i < g_ncov; i++)
+    {
+        const dm_section *s = &A.sec[g_cov[i].sec];
+        bool found = false;
+        for (int k = 0; k < s->nlines; k++)
+            found |= strstr(s->lines[k].text, g_cov[i].needle) != NULL;
+        if (!found)
+            plat_text_issue("not in the results", SCR_BOT, 0, 0, g_cov[i].needle);
+    }
+}
+#endif
+
 int fix_list_make(void)
 {
     g_n = 0;
@@ -527,44 +528,22 @@ int fix_list_make(void)
         build_firmware();
     if (A.rtc_done && A.sec[SEC_CLOCK].ran && A.rtc_a.ok)
         build_clock();
-    bool pixels = A.pixels_reported && A.sec[SEC_DISPLAY].ran;
-    if (g_pixels_fixed)
-        cover(SEC_DISPLAY, "dead/stuck pixels");
-    if (pixels)
-    {
-        cover(SEC_DISPLAY, "dead/stuck pixels");
-        fix_item *it = fix_add(FIX_PIXELS, ST_WARN, SEC_DISPLAY, "Display: stuck pixels");
-        dm_strlcpy(it->problem,
-                   "The display test found dead or stuck pixels. Stuck pixels (always lit in one colour) can "
-                   "sometimes be brought back; dead pixels (always dark) cannot.",
-                   sizeof(it->problem));
-        dm_strlcpy(it->plan,
-                   "Start the Stuck Pixel Fixer: it flashes quickly changing colours over the whole screen or a small "
-                   "square you place over the pixel, for 5 to 30 minutes. Nothing on the console is changed.",
-                   sizeof(it->plan));
-    }
+    if (A.dots != DOTS_NONE && A.sec[SEC_DISPLAY].ran)
+        build_dots();
     build_tips();
     for (int i = 0; i < g_ndone && g_n < FIX_MAX; i++)
         g_list[g_n++] = g_done[i];
     fix_add(FIX_RECHECK, ST_NONE, -1, "Run the checks again");
     fix_add(FIX_MORE, ST_NONE, -1, "More repair tools");
 #ifdef DM_SIM
-    // every text has to fit where fix_detail() shows it (the simulator reports text that is cut off)
-    for (int i = 0; i < g_n; i++)
-    {
-        char tmp[12][64], sl[2][64];
-        const fix_item *it = &g_list[i];
-        int ns, nl = fix_detail_lines(it, sl, &ns);
-        ui_wrap(it->problem, 38, tmp, nl);
-        ui_wrap(it->plan, 40, tmp, 9);
-    }
+    check_list();
 #endif
-    // stable sort by group
+    // stable sort by place
     for (int i = 1; i < g_n; i++)
     {
         fix_item t = g_list[i];
         int j = i - 1;
-        while (j >= 0 && g_list[j].order > t.order)
+        while (j >= 0 && place(&g_list[j]) > place(&t))
         {
             g_list[j + 1] = g_list[j];
             j--;
@@ -584,9 +563,13 @@ void fix_list_count(int *repairs, int *tips, int *done)
     *repairs = *tips = *done = 0;
     for (int i = 0; i < g_n; i++)
     {
-        *repairs += g_list[i].kind < FIX_REPAIR_END;
-        *tips += g_list[i].kind == FIX_TIP;
-        *done += g_list[i].kind == FIX_DONE;
+        const fix_item *it = &g_list[i];
+        if (it->kind == FIX_DONE)
+            (*done)++;
+        else if (it->kind == FIX_TIP || it->kind == FIX_PIXELS) // the pixel fixer may help or not
+            (*tips)++;
+        else if (it->kind < FIX_REPAIR_END && it->st != ST_INFO)
+            (*repairs)++;
     }
 }
 
@@ -606,14 +589,13 @@ void fix_list_done(const fix_item *it, const char *result)
     *d = *it;
     d->kind = FIX_DONE;
     d->st = ST_PASS;
-    d->order = 4;
     dm_strlcpy(d->plan, result, sizeof(d->plan));
 }
 
 void fix_list_pixels_done(void)
 {
-    A.pixels_reported = false;
-    g_pixels_fixed = true;
+    if (A.dots == DOTS_SEEN)
+        A.dots = DOTS_GONE;
 }
 
 // ---------------------------------------------------------------------------

@@ -90,7 +90,7 @@ void plat_wifi_scan_get(dm_scan *sc)
         memcpy(o->bssid, base, 6);
         o->bssid[5] = (uint8_t)(0x10 + i);
         o->channel = (uint8_t)aps[i].ch;
-        // DS mode reports a raw 0..255-ish value instead of dBm
+        // a number from 0 to 255 in DS mode
         o->rssi = sc->dsi_mode ? aps[i].dbm : (aps[i].dbm + 100) * 4;
         o->security = aps[i].sec;
         o->compatible = sc->dsi_mode ? aps[i].sec != DM_SEC_OTHER : (aps[i].sec == DM_SEC_OPEN || aps[i].sec == DM_SEC_WEP);
@@ -120,10 +120,9 @@ int plat_net_connect_poll(dm_net_result *r)
     {
         r->associated = true;
         r->assoc_ms = 1830;
-        dm_ap tmp;
-        memset(&tmp, 0, sizeof(tmp));
-        tmp.rssi = prof_dsi_mode() ? -48 : (-66 + 100) * 4;
-        r->ap_signal_pct = dm_signal_percent(&tmp, prof_dsi_mode());
+        r->ap_signal_ok = true;
+        r->ap_dsi_mode = prof_dsi_mode();
+        r->ap_signal = r->ap_dsi_mode ? -48 : (-66 + 100) * 4;
     }
     if (O.dhcp_fail)
     {

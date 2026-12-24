@@ -15,7 +15,7 @@
     updates.py            Check for Updates, and What's New after one
     feedback.py           Send Feedback
     unlocked_features.py  what the server lets single consoles use before everybody else
-    views.py              colours, plain results and scores, hidden IDs, long lists, every menu line
+    views.py              colours, results, hidden IDs, long lists, every menu line
     builds.py             the differences between the three builds
 
 SPDX-License-Identifier: MIT

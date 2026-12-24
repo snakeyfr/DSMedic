@@ -84,8 +84,8 @@ def _(c):
     c.ok(set(dev) == {"model", "system_version", "mode", "flashcart"}, f"no other device facts ({sorted(dev)})")
     res = j.get("results") or []
     c.ok(any(r.get("id") == "firmware" for r in res), "the results hold the firmware check")
-    c.ok(all(set(r) == {"id", "status", "score"} and r.get("status") in ("PASS", "INFO", "WARN", "FAIL", "SKIP")
-             for r in res), "each result is id, status and score only")
+    c.ok(all(set(r) == {"id", "status"} and r.get("status") in ("PASS", "INFO", "WARN", "FAIL", "SKIP")
+             for r in res), "each result is id and status only")
     no_private(c, json.dumps(j), "feedback")
     c.ok("serial" not in body.decode(errors="replace"), "no serial number")
     c.ok(feedback_file(c) is None, "nothing saved on the card (it was sent)")

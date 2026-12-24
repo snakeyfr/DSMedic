@@ -33,8 +33,6 @@ class Run:
         self.stderr = stderr
         self.head = {}
         self.sec = {}
-        self.overall = None
-        self.overall_fails = None
         res = os.path.join(outdir, "results.tsv")
         if os.path.exists(res):
             for line in open(res, encoding="utf-8", errors="replace"):
@@ -48,12 +46,8 @@ class Run:
                         self.head["why"] = line.split(" ", 2)[2] if line.count(" ") >= 2 else ""
                     continue
                 f = line.split("\t")
-                if f[0] == "overall":
-                    self.overall = int(f[3])
-                    self.overall_fails = int(f[7])
-                    continue
-                self.sec[f[0]] = dict(ran=f[1] == "1", scored=f[2] == "1", score=int(f[3]), status=f[4],
-                                      npass=int(f[5]), nwarn=int(f[6]), nfail=int(f[7]), summary=f[8])
+                self.sec[f[0]] = dict(ran=f[1] == "1", status=f[3], npass=int(f[4]), nwarn=int(f[5]), nfail=int(f[6]),
+                                      summary=f[7])
         p = os.path.join(outdir, "sections.txt")
         self.sections = open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else ""
         self.card = os.path.join(outdir, "card")
@@ -97,18 +91,12 @@ class Checker:
         got = self.r.head.get(key)
         return self.ok(got == str(value), f"{key} = {value} (got {got})")
 
-    def status(self, sid, *allowed, min_score=None, max_score=None, summary=None):
+    def status(self, sid, *allowed, summary=None):
         s = self.r.sec.get(sid)
         if not s or not s["ran"]:
             return self.ok(False, f"{sid}: ran (it did not)")
         good = s["status"] in allowed
-        desc = f"{sid}: status in {'/'.join(allowed)} (got {s['status']} {s['score']} '{s['summary']}')"
-        if min_score is not None:
-            good = good and s["score"] >= min_score
-            desc += f", score >= {min_score}"
-        if max_score is not None:
-            good = good and s["score"] <= max_score
-            desc += f", score <= {max_score}"
+        desc = f"{sid}: status in {'/'.join(allowed)} (got {s['status']} '{s['summary']}')"
         if summary is not None:
             good = good and re.search(summary, s["summary"], re.I) is not None
             desc += f", summary ~ /{summary}/"
@@ -118,9 +106,9 @@ class Checker:
         s = self.r.sec.get(sid)
         return self.ok(s is not None and not s["ran"], f"{sid}: not run")
 
-    def overall(self, lo, hi=100):
-        o = self.r.overall
-        return self.ok(o is not None and lo <= o <= hi, f"overall score in [{lo}, {hi}] (got {o})")
+    def no_problems(self):
+        bad = [sid for sid, s in self.r.sec.items() if s["ran"] and s["status"] == "FAIL"]
+        return self.ok(self.r.sec and not bad, f"no check found a problem ({bad})")
 
     def text(self, pattern, where="sections", present=True):
         body = self.r.sections if where == "sections" else (self.r.report or "")

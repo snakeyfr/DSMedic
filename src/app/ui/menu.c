@@ -26,9 +26,7 @@ void top_describe(const char *label, const char *desc, int sec)
         ui_hline(SCR_TOP, 12, y - 4, SCR_W - 24, C_LINE);
         int x = 14;
         x += ui_status_tag(SCR_TOP, x, y, s->status) + 4;
-        // the summary starts with the score when there is one
-        ui_textn(SCR_TOP, &font_small, x, y, s->scored && s->score >= 0 ? ui_score_color(s->score) : C_DIM,
-                 sec_summary_shown(s), (SCR_W - 14 - x) / 6);
+        ui_textn(SCR_TOP, &font_small, x, y, C_DIM, sec_summary_shown(s), (SCR_W - 14 - x) / 6);
     }
 }
 
@@ -52,16 +50,7 @@ static void menu_draw(const char *title, const menu_item *items, int n, int sel,
         uint16_t col = it->disabled ? C_DIMMER : (on ? C_WHITE : C_TEXT);
         ui_text(SCR_BOT, &font_small, 16, y + 2, col, it->label);
         if (it->sec >= 0 && it->sec < SEC_COUNT && A.sec[it->sec].ran)
-        {
-            const dm_section *s = &A.sec[it->sec];
-            if (s->scored && s->score >= 0)
-            {
-                char b[8];
-                snprintf(b, sizeof(b), "%d", s->score);
-                ui_text_right(SCR_BOT, &font_small, SCR_W - 42, y + 2, ui_score_color(s->score), b);
-            }
-            ui_status_tag(SCR_BOT, SCR_W - 38, y + 2, s->status);
-        }
+            ui_status_tag(SCR_BOT, SCR_W - 38, y + 2, A.sec[it->sec].status);
         else if (it->disabled)
             ui_text_right(SCR_BOT, &font_small, SCR_W - 12, y + 2, C_DIMMER, "n/a");
     }

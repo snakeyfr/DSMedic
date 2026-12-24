@@ -28,18 +28,20 @@ def main():
         p = subprocess.run([a.program, "--case", name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return name, p.returncode, p.stdout.decode(errors="replace"), time.time() - t
 
-    t0, checks, failures, broken = time.time(), 0, 0, 0
+    t0, checks, failures, broken = time.time(), 0, 0, []
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
         for name, code, out, took in pool.map(one, names):
             end = re.search(r"\n1 test cases, (\d+) checks, (\d+) failures\n$", out)
             if end:
                 checks += int(end.group(1))
                 failures += int(end.group(2))
-            broken += code != 0
             if code or not end:
+                broken.append(name)
                 print(out.rstrip())
-            print(f"{name:34} {'ok' if code == 0 else 'FAILED'}" + (f"  ({took:.1f} s)" if took > 2 else ""), flush=True)
+            print(f"{name:34} {'FAILED' if name in broken else 'ok'}" + (f"  ({took:.1f} s)" if took > 2 else ""), flush=True)
     print(f"\n{len(names)} test cases, {checks} checks, {failures} failures ({time.time() - t0:.0f} s)")
+    if broken:
+        print("FAILED: " + ", ".join(broken))
     return 1 if broken else 0
 
 

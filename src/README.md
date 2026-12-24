@@ -15,8 +15,14 @@ There are three layers:
             sim/      a pretend console on a PC, for the tests
 
 [`arm7/`](../arm7/source/main.c) is the small program for the DS's second processor, which the battery,
-the clock and the firmware chip are connected to. `src/third_party` has the only code by others that is
-kept here: [Monocypher](third_party/monocypher/README.md), a cryptography library, unchanged.
+the clock and the firmware chip are connected to.
+
+`src/third_party` has code by others, unchanged: [Monocypher](third_party/monocypher/README.md) (encryption),
+[QR Code generator](third_party/qrcodegen/README.md) and [puff](third_party/puff/README.md) (unpacking).
+Each folder says where it comes from.
+
+[SOURCES.md](../SOURCES.md) lists where the facts come from: for everything that DS Medic checks, the public
+source, how it was tested, and what was not.
 
 ## Is it safe? Where to look
 
@@ -24,7 +30,7 @@ kept here: [Monocypher](third_party/monocypher/README.md), a cryptography librar
 | --- | --- |
 | What can write to the NAND? | `nand_dec_write()` in [plat/ds/nand.c](plat/ds/nand.c), and nothing else. It refuses everything outside the two partitions with files. Only the repair engine uses it |
 | How does a repair write? | [core/repair/repair.c](core/repair/repair.c): first a journal with the old contents, then sector by sector, each read back. A mistake puts everything back |
-| What has to be true before that? | [app/repair/nand_tools.c](app/repair/nand_tools.c): the switch in Settings, the battery, a checked NAND backup |
+| What has to be true before that? | [app/repair/experimental.c](app/repair/experimental.c): the switch in Settings, the battery, a checked NAND backup |
 | What can write to the firmware chip? | `plat_firmware_write()` in [plat/ds/hardware.c](plat/ds/hardware.c), only for [app/repair/repair_firmware.c](app/repair/repair_firmware.c): one block of 256 bytes, the damaged copy of the settings |
 | What is sent to the server? | [app/online/diag_report.c](app/online/diag_report.c) says what goes into a report, [core/online/scrub.c](core/online/scrub.c) takes private things out. Every request goes through [app/online/server.c](app/online/server.c) |
 | Who else does it connect to? | Only the Network Test does, when you start it: [app/tests/network_test.c](app/tests/network_test.c) has the list at the top |
@@ -43,8 +49,8 @@ The firmware check, as an example:
    `plat_firmware_read()`.
 2. [core/console/firmware.c](core/console/firmware.c) makes sense of the bytes, and
    [firmware_check.c](core/console/firmware_check.c) says what is right and wrong with them. It writes lines into a
-   `dm_section`: a title, lines with PASS, WARN or FAIL, and points taken off. Every check gives its result in this
-   form ([core/results/report.h](core/results/report.h)).
+   `dm_section`: a title and lines with PASS, WARN or FAIL. Every check gives its result in this form
+   ([core/results/report.h](core/results/report.h)).
 3. [app/checks/checks.c](app/checks/checks.c) starts it, and [health_check.c](app/checks/health_check.c) runs one check
    after the other.
 4. [app/checks/results.c](app/checks/results.c) shows the list, [app/ui/view.c](app/ui/view.c) one result, and
@@ -76,7 +82,7 @@ It knows nothing about screens or DS libraries, so all of it is tested on a PC.
 | [`repair/`](core/repair) | The repair engine with its undo journal, and the repairs of file systems |
 | [`tests/`](core/tests) | What the results of the tests mean: touch, buttons, sound, memory, battery, game card |
 | [`online/`](core/online) | What is sent and received: reports, encryption, lists, downloads |
-| [`results/`](core/results) | A result, the report, results in plain words, QR codes |
+| [`results/`](core/results) | A result, the report, the history, results in plain words |
 | [`common/`](core/common) | Small helpers, checksums, settings, languages |
 
 ## src/plat: the hardware

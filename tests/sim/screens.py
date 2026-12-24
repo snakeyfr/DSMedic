@@ -17,12 +17,13 @@ MENUS = {
                                "system", "setup", "moretests"]),
     "wireless": ("Wi-Fi", "list", ["wifi", "network"]),
     "card": ("Memory Card", "list", ["storage", "speed", "fakecard", "files"]),
+    "power": ("Battery & Power", "list", ["gauge", "runtime", "led"]),
     "system": ("System", "list", ["firmware", "memory", "clock", "slots", "gamecard"]),
     "reports": ("Reports", "list", ["report", "diag", "share", "history"]),
     "more": ("More", 2, ["tools", "updates", "settings", "feedback", "about", "exit"]),
     "about": ("About", "list", ["about_app", "ai", "changelog", "website", "github"]),
 }
-SETTINGS_LINES = ["privacy", "thorough", "diag", "unlock", "theme", "lang", "view", "nand"]
+SETTINGS_LINES = ["privacy", "thorough", "diag", "unlock", "theme", "lang", "experimental"]
 REPAIR_TOOLS = ["pixels", "online", "log", "photos", "backup", "check"]  # Repair Mode > More repair tools
 
 TARGETS = [(x, y) for y in (24, 96, 167) for x in (24, 128, 231)]  # of the touch accuracy test
@@ -212,18 +213,14 @@ class Script:
         self.tap(210, 155)
         return self
 
-    def touch_all(self, dsi_mode=True, offset=(0, 0)):
+    def touch_all(self):
         self.menu("touch").until("Touch Screen").press("A")
         for (x, y) in TARGETS:
             self.until("touch_accuracy").tap(x, y, 40)
         self.until("touch_accuracy_result").shot("touch_accuracy").press("A")
         self.until("touch_jitter").tap(128, 96, 200).until("touch_jitter_result").shot("touch_jitter").press("A")
-        self.until("touch_hline").add("drag 16 96 240 96 40").press("A")
-        self.until("touch_vline").add("drag 128 12 128 180 40").press("A")
         self.until("touch_paint_start").shot("touch_paint_start").add("scribble")
         self.until("touch_paint").shot("touch_paint")
-        if not dsi_mode:
-            self.until("touch_pressure").tap(128, 80, 250)
         self.until("touch").shot("touch_report").press("B")
         return self.until("Touch Screen").press("B")
 

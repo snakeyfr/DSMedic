@@ -221,8 +221,7 @@ static void check_file(const char *name)
         if (!memcmp(g_seen[i].sha256, g_sum.sha256, 32))
             same = i;
     dm_section s;
-    sec_init(&s, "file", "File Check", 0);
-    sec_unscored(&s);
+    sec_init(&s, "file", "File Check");
     dm_filesum_report(&g_sum, shown, same >= 0 && strcmp(g_seen[same].path, path) != 0 ? g_seen[same].path : NULL, &s);
     sec_finish(&s);
     if (same < 0)

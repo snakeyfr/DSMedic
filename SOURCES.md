@@ -1,0 +1,142 @@
+# Sources
+
+What DS Medic says about a console, where that comes from, how it was checked, and what was not. The files under
+`src/` name the same sources next to the code that uses them.
+
+If something here is wrong, or you know a better source, please [open an issue](https://github.com/snakeyfr/DSMedic/issues).
+
+Three things to know first:
+
+* "Tested in the simulator" means the app's own code on a PC with made-up chips and disk images
+  ([tests/sim](tests/sim)). "Tested in the emulator" means the released `.nds` files in melonDS ([tests/emu](tests/emu)).
+  Neither is a real console.
+* Confirmed on real consoles so far: the app starts and sends a report over Wi-Fi on a DSi, and an update was
+  installed on one console.
+  **The repairs that write to the NAND, to the card's file system and to the firmware chip have not been tried on a
+  real console.** That is why they are off until you turn on Settings > Experimental tools.
+* A result says what was measured or read. DS Medic gives no scores.
+
+## Console, motherboard, date
+
+| What it shows | Source | How it was checked |
+| --- | --- | --- |
+| DS, DS Lite, DSi, 3DS | [GBATEK](https://problemkaputt.de/gbatek.htm), "DS Firmware Header" (console type); DS-Homebrew's [dsbf_dump](https://github.com/DS-Homebrew/dsbf_dump) and [GodMode9i](https://github.com/DS-Homebrew/GodMode9i/blob/master/arm9/source/consoleDetection.h) | Unit tests with a made-up header for each type |
+| DSi motherboard: C/TWL-CPU-01, C/TWL-CPU-10, C/UTL-CPU-01 | The main chip's own number: [GBATEK, console IDs](https://problemkaputt.de/gbatek-dsi-console-ids.htm), [DSiBrew, Hardware](https://dsibrew.org/wiki/Hardware) | Compared with a [public list of 121 consoles](https://nands.randommeaninglesscharacters.com/) and with photos of opened ones ([1](https://makingstudio.blog/2016/09/15/nintendo-dsi-teardown/), [2](https://www.ifixit.com/Teardown/Nintendo+DSi+Teardown/714), [3](https://randommeaninglesscharacters.com/dsidev/release/proto-factory.html)). None of them contradicts it |
+| Made (DSi) | The console's own factory log, `/sys/log/product.log`: the date of the final test | 72 of 74 retail consoles in that list have a valid date there |
+| Model numbers | [3dbrew, Serials](https://www.3dbrew.org/wiki/Serials) | |
+| Region, serial number, system version | GBATEK, "DSi SD/MMC Firmware Misc Files" (`HWINFO_S.dat`) and the version data title | Tested in the emulator |
+
+Not certain: the motherboard. Only the name printed on the board is. DS Medic therefore says "Likely" at best, and "not
+sure" when a DSi does not tell its main chip's number and was made in the months when both boards were in use. Versions
+up to 1.3.2 went by the Wi-Fi card, which is a separate part, and named some boards wrongly.
+
+## Battery and power
+
+| What it shows | Source | How it was checked |
+| --- | --- | --- |
+| "OK" or "low" on a DS, bars on a DSi | GBATEK, "DS Power Management Device" and "DSi I2C Device 4Ah (BPTWL chip)"; `getBatteryLevel()` in [libnds](https://github.com/blocksds/libnds) | Unit tests for every step, some of them in the emulator |
+| "The power light turns red at around 30%" | Nintendo: [DS](https://en-americas-support.nintendo.com/app/answers/detail/a_id/4045), [DSi](https://en-americas-support.nintendo.com/app/answers/detail/a_id/3833) | |
+| Battery Test: hours from full to low and to off, next to a new battery's | Nintendo's hours: [DS, DS Lite](https://en-americas-support.nintendo.com/app/answers/detail/a_id/7464), [DSi, DSi XL](https://en-americas-support.nintendo.com/app/answers/detail/a_id/3833), [3DS family](https://en-americas-support.nintendo.com/app/answers/detail/a_id/385) | The clock and the log in the simulator and the emulator |
+
+Not possible: a quick answer on how worn a battery is. No chip in these consoles reports a voltage or a current, only
+the steps above. Up to version 1.3.2 DS Medic had such a quick test. A developer who read the code pointed out that it
+was guesswork, so it is gone. What is left is the slow way: charge the battery fully, let the console run until it
+switches off, and compare the hours. They depend on the brightness and on what runs, so a small difference means little.
+
+## NAND (DSi)
+
+| What it checks | Source | How it was checked |
+| --- | --- | --- |
+| Partitions, encryption, file system | GBATEK, "DSi SD/MMC Partition Table", "DSi SD/MMC Filesystem"; [DSiBrew, Bootloader](https://dsibrew.org/wiki/Stage2) | See below |
+| System files, settings files, titles, tickets | GBATEK, "DSi SD/MMC Files", "DSi SD/MMC DSiware Files"; [DSiBrew, Title metadata](https://dsibrew.org/wiki/TMD) | See below |
+| Unlaunch and homebrew titles | [Unlaunch](https://problemkaputt.de/unlaunch.htm), the source of the [newer installer](https://github.com/edo9300/unlaunch-installer), [NAND Title Manager](https://github.com/Epicpkmn11/NTM), [dsi.cfw.guide](https://dsi.cfw.guide/) | 20 kinds of installs, see below |
+| A NAND backup on the card | GBATEK, "DSi SD/MMC Images" (the no$gba footer); [dsi.cfw.guide](https://dsi.cfw.guide/dumping-nand.html) | Byte for byte in the emulator |
+
+Which damage matters was not taken from a book. About 40 kinds of damage were made in copies of a NAND, one at a time, and
+Nintendo's own System Menu (1.4.2, US) was started from each copy in an emulator. DS Medic calls a problem what kept that
+menu, or a part of it, from working. The same was done with the ways to install Unlaunch: up to version 1.3.2 DS Medic
+took the newer installer's files for damage.
+
+Not checked: other versions of the System Menu, and consoles from China and Korea. For these the rules follow the
+documentation only.
+
+What the DSi's own error screens mean, from GBATEK ("DSi SD/MMC Bootloader") and those tests:
+
+| On the screen | It means |
+| --- | --- |
+| `Error: 1-2435-8325` | The partition table or a file that the DSi needs to start is damaged |
+| `Error: 2-2435-8325` | The NAND could not be read, or the System Menu's program is damaged |
+| `Error: 3-2435-8325` | The System Menu failed a check of its signature or contents (from GBATEK only) |
+| "An error has occurred. Press and hold the Power Button…" | The System Menu started, but a system file or built-in title is missing or damaged |
+
+## Memory card
+
+| What it checks | Source | How it was checked |
+| --- | --- | --- |
+| FAT file systems | Microsoft's [FAT specification](https://academy.cba.mit.edu/classes/networking_communications/SD/FAT.pdf) | Compared with [fsck.fat](https://github.com/dosfstools/dosfstools) on damaged images |
+| "Not safely removed", read errors noted by a computer | The same, and [Linux's FAT driver](https://github.com/torvalds/linux/blob/master/fs/fat/inode.c) | The same |
+| exFAT and GPT cannot be read | libnds and Pico Loader build [FatFs](https://elm-chan.org/fsw/ff/) without either | In the simulator and unit tests |
+| 32 KB clusters | [dsi.cfw.guide](https://dsi.cfw.guide/sd-card-setup.html) recommends them. No source says what smaller ones do, so DS Medic does not warn about them | |
+| Fake cards | The kinds that [F3](https://github.com/AltraMayor/f3) knows | Unit tests for each kind, two of them in the simulator |
+| Setup Check: which files belong where | [TWiLight Menu++](https://wiki.ds-homebrew.com/twilightmenu/installing-dsi), [Pico Launcher](https://github.com/LNH-team/pico-launcher), [Pico Loader](https://github.com/LNH-team/pico-loader) | In the simulator |
+| Names of flashcarts | [DS-Homebrew's DLDI drivers](https://github.com/DS-Homebrew/DLDI) | |
+
+Not certain: the fake card test tries up to 1,024 places on the card. Only a test that fills the card, such as H2testw or F3 on
+a PC, looks at every byte.
+
+## Firmware chip and clock
+
+| What it checks | Source | How it was checked |
+| --- | --- | --- |
+| Header, settings, Wi-Fi data, connections and their checksums | GBATEK, "DS Firmware Serial Flash Memory" to "DS Firmware User Settings" | Unit tests, simulator, and the emulated chip |
+| Clock: no power, low power, impossible dates | GBATEK, "DS Real-Time Clock (RTC)"; data sheet of a [sister chip](https://www.ablic.com/en/doc/datasheet/real_time_clock/S35390A_E.pdf) | The emulated chip |
+| Clock Accuracy | Two quartz crystals against each other. Clock crystals are within about 20 ppm at room temperature ([data sheet](https://www.farnell.com/datasheets/2860356.pdf)) | Simulator |
+
+## Tests with you
+
+| Test | Source | How it was checked |
+| --- | --- | --- |
+| Memory | The patterns are Michael Barr's, [Software-Based Memory Testing](https://barrgroup.com/embedded-systems/how-to/memory-test-suite-c), and random numbers after [Marsaglia](https://doi.org/10.18637/jss.v008.i14) | Each kind of fault in unit tests |
+| Touch screen | GBATEK, "DS Touch Screen Controller" | Emulator |
+| Buttons: double contacts | Switch data sheets allow 5 to 10 ms of bouncing: [Omron B3F](https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf), [C&K PTS645](https://www.farnell.com/datasheets/2631234.pdf) | Simulator |
+| Lid | GBATEK, "DS Keypad": a magnetic sensor | Simulator |
+| Display | Nintendo on [dots](https://en-americas-support.nintendo.com/app/answers/detail/a_id/4649), [lines](https://en-americas-support.nintendo.com/app/answers/detail/a_id/4643) and [blotches](https://en-americas-support.nintendo.com/app/answers/detail/a_id/4642). You say what you see | |
+| Cameras | GBATEK, "DSi Cameras" | Emulator, 15 pictures per second |
+| Wi-Fi | [DSWiFi](https://github.com/blocksds/dswifi). Signals are shown as the hardware gives them, dBm on a DSi and 0 to 255 on a DS. Which networks work: [Nintendo](https://en-americas-support.nintendo.com/app/answers/detail/a_id/498) | A real DSi has sent a report over Wi-Fi. The rest in the emulator |
+| Game card, GBA cartridge | GBATEK, "DS Cartridge Header", "GBA Cartridge Header" (checksums) | Only made-up game cards in the simulator and an emulated slot |
+
+Not certain: the Stuck Pixel Fixer. People report that flashing colours woke up a stuck dot, but we found no study that
+shows it.
+
+## DS Medic's own limits
+
+These numbers are choices, not facts from a source. They only decide when a line turns yellow. The measured value
+always stands next to it.
+
+| Limit | Value |
+| --- | --- |
+| A touch is off its target | more than 10 pixels (about 2.4 mm) |
+| The touch position wanders while held | standard deviation above 2 pixels |
+| A button's double contact | 10 to 25 ms after letting go |
+| A button is stuck | on for 15 seconds without a pause |
+| The microphone or a speaker works | the level at least doubles (6 dB) |
+| The clock is inaccurate | more than 150 ppm (13 seconds a day) |
+| Battery for writing to the NAND | 3 of 4 bars, or the charger |
+
+## Tips in Repair Mode
+
+Each tip names its source in [tools/fixes.txt](tools/fixes.txt), in the comment above it. Most are Nintendo's own
+troubleshooting pages, iFixit's, or the guides of the homebrew that a tip is about.
+
+## Code by others
+
+| What | From | Licence |
+| --- | --- | --- |
+| Hardware, Wi-Fi, card and FAT drivers | [BlocksDS](https://blocksds.skylyrac.net/): libnds, DSWiFi, FatFs, lwIP, Mbed TLS | see there |
+| Encryption of what is sent | [Monocypher](src/third_party/monocypher) | BSD-2-Clause or CC0 |
+| QR codes | [QR Code generator](src/third_party/qrcodegen) by Project Nayuki | MIT |
+| Unpacking the translations | [puff](src/third_party/puff) by Mark Adler, from zlib | zlib |
+| Fonts | X11 misc-fixed | public domain |
+
+SHA-1 and SHA-256 follow [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final). They are tested with its examples
+on a PC and on the DS's processor.

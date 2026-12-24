@@ -106,9 +106,9 @@ int dm_fat_mount(dm_fat *v, const dm_blockdev *bd, uint32_t lba, uint32_t nsec)
         by_count = DM_FS_FAT16;
     else
         by_count = DM_FS_FAT32;
-    // A FAT32-style BPB (16-bit FAT size 0, no fixed root) means FAT32 even
-    // if the cluster count says otherwise; spec-following drivers such as
-    // FatFs then pick the wrong type, which is worth reporting.
+    // Only the number of clusters decides (FAT specification, 3.5). If it says
+    // FAT16 and the boot sector is one of FAT32, FatFs refuses the volume. It is
+    // still read here, so that the report can tell.
     if (fsz16 == 0 && v->root_entries == 0)
         v->type = DM_FS_FAT32;
     else
@@ -121,6 +121,7 @@ int dm_fat_mount(dm_fat *v, const dm_blockdev *bd, uint32_t lba, uint32_t nsec)
         v->root_cluster = dm_rd32le(s + 44);
         v->fsinfo_sector = dm_rd16le(s + 48);
         v->backup_boot = dm_rd16le(s + 50);
+        v->boot_flags = s[65];
         v->boot_sig = s[66];
         v->vol_id = dm_rd32le(s + 67);
         if (v->boot_sig == 0x29)
@@ -133,6 +134,7 @@ int dm_fat_mount(dm_fat *v, const dm_blockdev *bd, uint32_t lba, uint32_t nsec)
     }
     else
     {
+        v->boot_flags = s[37];
         v->boot_sig = s[38];
         v->vol_id = dm_rd32le(s + 39);
         if (v->boot_sig == 0x29)
@@ -154,6 +156,29 @@ int dm_fat_mount(dm_fat *v, const dm_blockdev *bd, uint32_t lba, uint32_t nsec)
     v->data_lba = v->root_lba + v->root_sectors;
     v->cluster_bytes = (uint32_t)v->sec_per_clus * 512;
     return DM_FAT_OK;
+}
+
+int dm_fat_mount_first(dm_fat *v, const dm_blockdev *bd, const dm_mbr *m, int *index)
+{
+    // FatFs does it like this too: ff.c, find_volume()
+    *index = -1;
+    for (int i = 0; i < 4; i++)
+    {
+        const dm_mbr_part *p = &m->p[i];
+        if (!p->type || !p->sectors || p->type == 0xEE || p->type == 0x05 || p->type == 0x0F)
+            continue;
+        if (dm_fat_mount(v, bd, p->lba, p->sectors) == DM_FAT_OK)
+        {
+            *index = i;
+            return DM_FAT_OK;
+        }
+        if (*index < 0)
+            *index = i;
+    }
+    if (*index >= 0) // none has FAT: say what is wrong with the first one
+        return dm_fat_mount(v, bd, m->p[*index].lba, m->p[*index].sectors);
+    memset(v, 0, sizeof(*v));
+    return DM_FAT_E_NOFS;
 }
 
 int dm_fat_mount_auto(dm_fat *v, const dm_blockdev *bd, dm_mbr *mbr_out)
@@ -178,12 +203,6 @@ int dm_fat_mount_auto(dm_fat *v, const dm_blockdev *bd, dm_mbr *mbr_out)
     dm_mbr_parse(s, &m);
     if (mbr_out)
         *mbr_out = m;
-    for (int i = 0; i < 4; i++)
-    {
-        if (m.p[i].type == 0 || m.p[i].sectors == 0)
-            continue;
-        return dm_fat_mount(v, bd, m.p[i].lba, m.p[i].sectors);
-    }
-    memset(v, 0, sizeof(*v));
-    return DM_FAT_E_NOFS;
+    int index;
+    return dm_fat_mount_first(v, bd, &m, &index);
 }

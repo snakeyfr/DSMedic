@@ -1,4 +1,4 @@
-// DS Medic - real-time clock checks.
+// DS Medic - the clock chip: date and time, and whether it runs.
 // SPDX-License-Identifier: MIT
 #ifndef DM_CLOCK_H
 #define DM_CLOCK_H

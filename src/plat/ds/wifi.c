@@ -115,17 +115,16 @@ static void ip_to_bytes(uint32_t a, uint8_t o[4])
     o[3] = (uint8_t)(a >> 24);
 }
 
-// Signal of the joined access point. The RSSI reads 0 until frames from the
-// AP have been received; the signal then stays unknown (-1), not 0%.
+// The signal of the access point it joined. It reads 0 until something was
+// received from there: then it is not known yet.
 static void conn_signal(dm_net_result *r)
 {
     int rssi = Wifi_GetData(WIFIGETDATA_RSSI, 0, NULL);
     if (rssi == 0)
         return;
-    dm_ap tmp;
-    memset(&tmp, 0, sizeof(tmp));
-    tmp.rssi = (int16_t)rssi;
-    r->ap_signal_pct = dm_signal_percent(&tmp, g_wifi_dsi);
+    r->ap_signal_ok = true;
+    r->ap_signal = (int16_t)rssi;
+    r->ap_dsi_mode = g_wifi_dsi;
 }
 
 int plat_net_connect_poll(dm_net_result *r)

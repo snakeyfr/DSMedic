@@ -8,10 +8,10 @@
 #include "report.h"
 
 static const dm_fb_result k_results[] = {
-    { "nand", ST_PASS, 100 },
-    { "battery", ST_WARN, 70 },
-    { "touch", ST_FAIL, 20 },
-    { "sysinfo", ST_INFO, -1 },
+    { "nand", ST_PASS },
+    { "battery", ST_WARN },
+    { "touch", ST_FAIL },
+    { "sysinfo", ST_INFO },
 };
 
 static dm_feedback sample(const char *text)
@@ -123,9 +123,8 @@ static void test_fb_json(void)
     CHECK(strstr(j, "\"feedback\":{\"kind\":\"problem\",\"rating\":4,\"text\":\"He said \\\"hi\\\" \\\\ ok\"}") != NULL);
     CHECK(strstr(j, "\"device\":{\"model\":\"Nintendo DSi\",\"system_version\":\"1.4.5U\",\"mode\":\"DSi\","
                     "\"flashcart\":null}") != NULL);
-    CHECK(strstr(j, "\"results\":[{\"id\":\"nand\",\"status\":\"PASS\",\"score\":100},{\"id\":\"battery\","
-                    "\"status\":\"WARN\",\"score\":70},{\"id\":\"touch\",\"status\":\"FAIL\",\"score\":20},"
-                    "{\"id\":\"sysinfo\",\"status\":\"INFO\",\"score\":null}]") != NULL);
+    CHECK(strstr(j, "\"results\":[{\"id\":\"nand\",\"status\":\"PASS\"},{\"id\":\"battery\",\"status\":\"WARN\"},"
+                    "{\"id\":\"touch\",\"status\":\"FAIL\"},{\"id\":\"sysinfo\",\"status\":\"INFO\"}]") != NULL);
     // nothing that names the console or its owner
     CHECK(strstr(j, "serial") == NULL);
     CHECK(strstr(j, "\"id\":\"") == strstr(j, "\"id\":\"nand\"")); // only test ids
@@ -160,7 +159,7 @@ static void test_fb_text(void)
     CHECK(strstr(t, "DS Medic 1.2.0, TWiLight build\n") != NULL);
     CHECK(strstr(t, "Console: Nintendo DSi, System Menu 1.4.5U, DSi mode\n") != NULL);
     CHECK(strstr(t, "Flashcart") == NULL);
-    CHECK(strstr(t, "\nTest results:\n  nand         PASS 100\n  battery      WARN 70\n") != NULL);
+    CHECK(strstr(t, "\nTest results:\n  nand         PASS\n  battery      WARN\n") != NULL);
     CHECK(strstr(t, "  sysinfo      INFO\n") != NULL);
     CHECK(strstr(t, "open https://example.org/me/app/issues/new on a computer") != NULL);
 

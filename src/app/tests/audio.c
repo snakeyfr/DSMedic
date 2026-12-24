@@ -132,7 +132,7 @@ static void audio_run(void)
             sec_pass(s, "%s works", sp[i].name);
         else
         {
-            sec_fail(s, 25, "%s: no sound reported", sp[i].name);
+            sec_fail(s, "%s: no sound reported", sp[i].name);
             sec_note(s, "Check the volume slider and the headphone jack: a stuck jack switch mutes the speakers.");
         }
     }
@@ -145,7 +145,7 @@ static void audio_run(void)
             sec_pass(s, "Clean sound across the range");
         else
         {
-            sec_warn(s, 15, "Crackle, buzz or drop-outs reported");
+            sec_warn(s, "Crackle, buzz or drop-outs reported");
             sec_note(s, "A torn speaker or a loose speaker wire. Crackle when moving the volume slider is a dirty "
                         "slider.");
         }

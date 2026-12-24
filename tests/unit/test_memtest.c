@@ -50,7 +50,7 @@ static void test_memtest(void)
     CHECK_EQ(r.stuck_high, 0x00010000);
     CHECK_EQ(r.first_bad, (uintptr_t)(buf + 777));
     dm_section s;
-    sec_init(&s, "mem", "Memory", 10);
+    sec_init(&s, "mem", "Memory");
     dm_memtest_report(&r, &s, "Main RAM");
     sec_finish(&s);
     CHECK_EQ(s.status, ST_FAIL);

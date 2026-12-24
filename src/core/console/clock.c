@@ -1,7 +1,9 @@
-// DS Medic - real-time clock checks.
+// DS Medic - the clock chip: date and time, and whether it runs.
 //
-// The chip is a Seiko S-35180A (DS) or S-35199A01 (DSi). Its registers are
-// described in GBATEK, "DS Real-Time Clock (RTC)".
+// The chip is a Seiko S-35180 (DS) or S-35199A01 (DSi). Its registers are in
+// GBATEK, "DS Real-Time Clock (RTC)". What its two warning flags mean is in the
+// data sheets of its sister chips, for example
+// https://www.ablic.com/en/doc/datasheet/real_time_clock/S35390A_E.pdf
 // SPDX-License-Identifier: MIT
 #include "clock.h"
 #include "lang.h"
@@ -105,14 +107,14 @@ void dm_rtc_check(const dm_rtc_sample *a, const dm_rtc_sample *b, int64_t net_un
 {
     if (!a->ok)
     {
-        sec_fail(s, 60, "RTC chip does not respond");
+        sec_fail(s, "The clock chip does not respond");
         return;
     }
     dm_datetime da, db;
     bool va = dm_rtc_to_datetime(a, &da);
     if (!va)
     {
-        sec_fail(s, 35, "RTC holds an invalid date/time");
+        sec_fail(s, "The clock holds an impossible date or time");
         sec_note(s, "Raw: %02X %02X %02X %02X %02X %02X %02X", a->dt[0], a->dt[1], a->dt[2], a->dt[3], a->dt[4],
                  a->dt[5], a->dt[6]);
         sec_note(s, "Set the date in System Settings.");
@@ -122,23 +124,26 @@ void dm_rtc_check(const dm_rtc_sample *a, const dm_rtc_sample *b, int64_t net_un
         sec_pass(s, "Date/time valid: %04d-%02d-%02d %02d:%02d:%02d", da.year, da.mon, da.day, da.hour, da.min, da.sec);
         if (da.year == 2000 && da.mon == 1 && da.day == 1)
         {
-            sec_warn(s, 10, "Clock is at its reset value (2000-01-01)");
-            sec_note(s, "The clock lost power - set the date again.");
+            sec_warn(s, "The clock was reset (it shows 2000-01-01)");
+            sec_note(s, "It starts there after it had no power. Set the date and time in System Settings.");
         }
         else
         {
-            if (build_year && da.year < build_year - 1)
-                sec_warn(s, 3, "Clock year %d looks too early", da.year);
+            if (build_year && da.year < build_year)
+            {
+                sec_warn(s, "The clock is set to %d, before this DS Medic was made", da.year);
+                sec_note(s, "Set the date and time in System Settings.");
+            }
             if (dm_weekday_from_civil(da.year, da.mon, da.day) != da.wday) // the chip only counts it, 0 = Sunday
                 sec_info(s, "Stored weekday (%s) does not match the date", dm_weekday_name(da.wday));
         }
     }
     if (a->stat1 & 0x80)
-        sec_warn(s, 10, "Power-loss flag set (POC): clock was reset");
+        sec_warn(s, "The clock chip had no power and was reset (POC flag)");
     if (a->stat1 & 0x40)
-        sec_warn(s, 5, "Low-voltage flag set (BLD): the clock's power was low");
+        sec_warn(s, "The clock chip's power was too low for a while (BLD flag)");
     if (a->stat2 & 0x80)
-        sec_warn(s, 5, "RTC test mode bit is set");
+        sec_warn(s, "The clock chip is in its test mode");
     sec_kv(s, ST_NONE, "Clock mode", "%s", (a->stat1 & 2) ? N_("24-hour") : N_("12-hour"));
 
     if (b && b->ok && va)
@@ -147,20 +152,19 @@ void dm_rtc_check(const dm_rtc_sample *a, const dm_rtc_sample *b, int64_t net_un
         int64_t rtc_dt = vb ? db.unix_time - da.unix_time : 0;
         int64_t cpu_ms = (int64_t)((b->t_us - a->t_us) / 1000);
         if (!vb)
-            sec_fail(s, 30, "Second reading of the RTC is invalid");
+            sec_fail(s, "The clock's second reading is impossible");
         else if (rtc_dt <= 0)
         {
-            sec_fail(s, 40, "RTC is not counting (stopped clock)");
-            sec_note(s, "The 32 kHz crystal may be damaged.");
+            sec_fail(s, "The clock stands still");
+            sec_note(s, "The clock chip or its quartz crystal needs a repair.");
         }
         else
         {
             int64_t diff = rtc_dt * 1000 - cpu_ms;
             if (diff < -1500 || diff > 1500)
-                sec_warn(s, 10, "RTC ticks at the wrong rate (%llds in %lldms)", (long long)rtc_dt,
-                         (long long)cpu_ms);
+                sec_warn(s, "The clock runs at the wrong speed (%lld s in %lld ms)", (long long)rtc_dt, (long long)cpu_ms);
             else
-                sec_pass(s, "RTC is ticking (%llds in %lld ms)", (long long)rtc_dt, (long long)cpu_ms);
+                sec_pass(s, "The clock runs (%lld s in %lld ms)", (long long)rtc_dt, (long long)cpu_ms);
         }
     }
     if (net_unix > 0 && va)

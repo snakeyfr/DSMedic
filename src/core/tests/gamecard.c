@@ -39,11 +39,11 @@ void dm_gamecard_report(const dm_gamecard *g, dm_section *s)
         sec_pass(s, "Game card test: all %d reads were right", g->reads);
         break;
     case ST_WARN:
-        sec_warn(s, 0, "Game card test: %d of %d reads {1?was|were} wrong", g->wrong, g->reads);
+        sec_warn(s, "Game card test: %d of %d reads {1?was|were} wrong", g->wrong, g->reads);
         sec_note(s, "The contacts of the card or of the slot are dirty or worn.");
         break;
     case ST_FAIL:
-        sec_warn(s, 0, "Game card test: the card could not be read");
+        sec_warn(s, "Game card test: the card could not be read");
         sec_note(s, "%s", g->silent == g->reads ? "Nothing came back from it."
                                                 : "The contacts of the card or of the slot are dirty or worn.");
         break;

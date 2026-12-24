@@ -101,13 +101,13 @@ R4_DLDI = ["--dldi", "R4(DS) - Revolution for DS (v3)", "R4TF", "0x23"]
 
 
 def battery_log(kind):
-    """The log of a runtime test on a DSi with medium brightness. Nintendo says 6 to 9 hours for a new battery;
-    "healthy" gets to the low-battery warning after 5 h 45 min, "worn" after 1 h 50 min."""
+    """The log of a Battery Test on a DSi with medium brightness. Nintendo says 6 to 9 hours for a new battery. "healthy"
+    is low after 5 h 45 min and off after 7 hours, "worn" after 1 h 50 min and 2 h 10 min."""
     out = ["# DSMedic battery log v1,DSi,3,1"]
     if kind == "healthy":
-        levels = [(0, 15), (3600, 15), (7200, 11), (10800, 11), (14400, 7), (18000, 7), (20700, 3)]
+        levels = [(0, 15), (3600, 15), (7200, 11), (10800, 11), (14400, 7), (18000, 7), (20700, 3), (25200, 1)]
     else:
-        levels = [(0, 15), (1800, 11), (3600, 7), (5400, 7), (6600, 3)]
+        levels = [(0, 15), (1800, 11), (3600, 7), (5400, 7), (6600, 3), (7800, 1)]
     for t, lvl in levels:
         out.append(f"{t},{lvl},0")
     return "\n".join(out) + "\n"

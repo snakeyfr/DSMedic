@@ -21,7 +21,7 @@ void top_diag_info(void)
     ui_text(SCR_TOP, &font_bold, 12, y, C_PASS, G_CHECK " Sent only when you choose to:");
     y += 14;
     static const char *const sent[] = {
-        "Test results, scores and errors",
+        "Test results and errors",
         "Model, system version, serial number",
         "A random device ID",
     };

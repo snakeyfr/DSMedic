@@ -37,21 +37,48 @@ def mbr():
     return bytes(m)
 
 
-def tmd(tid_high, tid_low, version, cid, content, unlaunch=None, safe=False):
+def crc16(data):
+    c = 0xFFFF
+    for x in data:
+        c ^= x
+        for _ in range(8):
+            c = (c >> 1) ^ (0xA001 if c & 1 else 0)
+    return c
+
+
+def unlaunch(checksum, size):
+    """A made-up file of Unlaunch's size: only the program's name and the header's checksum are the real ones."""
+    h = bytearray(0x15E)
+    h[:12] = b"UNLAUNCH.DSI"
+    # the last two bytes make the checksum come out right
+    before = crc16(h[:0x15C])
+    for a in range(0x10000):
+        c = before
+        for x in (a & 0xFF, a >> 8):
+            c ^= x
+            for _ in range(8):
+                c = (c >> 1) ^ (0xA001 if c & 1 else 0)
+        if c == checksum:
+            return bytes(h[:0x15C]) + struct.pack("<HH", a, checksum) + bytes(size - 0x160)
+    raise ValueError(checksum)
+
+
+UNLAUNCH_18 = 0x5065, 163320
+UNLAUNCH_20 = 0x299E, 196088
+
+
+def tmd(tid_high, tid_low, version, cid, content, marked=False, signed=True):
     t = bytearray(0x208)
-    struct.pack_into(">I", t, 0, 0x00010001)
-    t[0x140:0x140 + 26] = b"Root-CA00000001-CP00000007"
+    if signed:
+        struct.pack_into(">I", t, 0, 0x00010001)
+        t[0x140:0x140 + 26] = b"Root-CA00000001-CP00000007"
     t[0x180] = 0
     struct.pack_into(">II", t, 0x18C, tid_high, tid_low)
     struct.pack_into(">HH", t, 0x1DC, version, 1)
     struct.pack_into(">IHHQ", t, 0x1E4, cid, 0, 1, len(content))
     t[0x1F4:0x208] = hashlib.sha1(content).digest()
-    if safe:
+    if marked:  # what the newer Unlaunch installer changes: G instead of H
         t[0x190] = 0x47
-    if unlaunch:
-        off, val = unlaunch
-        t += bytes(off + 4 - len(t) + 64)
-        struct.pack_into("<I", t, off, val)
     return bytes(t)
 
 
@@ -140,7 +167,22 @@ def twlcfg(data, language, color, counter=5):
     return with_sha1(c, 0x88, 0x128)
 
 
-def build(name, unlaunch=False, damage=False):
+# The tests in the factory: made up, in the format of the real ones. The last
+# test went wrong at first, and the console came back once more in 2010.
+PRODUCT_LOG = b"""\
+0,BOARD,START,1.4,09/02/11,08:15,000000,TWL Ver.2.0,
+0,BOARD,OK,1.4,09/02/11,08:16,000000,TWL Ver.2.0,
+0,FINAL,START,1.5,09/02/13,10:30,000000,TWL Ver.2.0,
+0,FINAL,77-02-99,1.5,09/02/13,10:33,000000,TWL Ver.2.0,
+1,FINAL,START,1.5,09/02/13,10:40,000000,TWL Ver.2.0,
+1,FINAL,OK,1.5,09/02/13,10:42,000000,TWL Ver.2.0,
+2,FINAL,OK,1.8,10/06/02,14:05,000000,TWL Ver.2.0,
+"""
+
+
+def build(name, jailbreak=None, damage=False):
+    """jailbreak: how Unlaunch is installed: "old" = appended to the System Menu's title.tmd, "new" = in the backup
+    launcher's folder, with a homebrew title beside it."""
     rng = random.Random(42)
     rb = lambda n: bytes(rng.getrandbits(8) for _ in range(n))
     img = os.path.join(OUT, name)
@@ -168,6 +210,7 @@ def build(name, unlaunch=False, damage=False):
     put(t0, "/sys/HWID.sgn", rb(0x100))
     put(t0, "/sys/dev.kp", b"")
     put(t0, "/sys/log/sysmenu.log", b"boot ok\r\nwarm boot\r\nERR 0x12 launcher\r\n")
+    put(t0, "/sys/log/product.log", PRODUCT_LOG)
     unused = b"\xff" * 0x4000  # what a real one is filled up with
     put(t0, "/shared1/TWLCFG0.dat", twlcfg(unused, 1, 11))
     put(t0, "/shared1/TWLCFG1.dat", bytes(0x4000) if damage else twlcfg(unused, 1, 11, 4))
@@ -196,12 +239,29 @@ def build(name, unlaunch=False, damage=False):
         run("mmd", "-i", t0, "::" + base + "/content")
         run("mmd", "-i", t0, "::" + base + "/data")
         content = verdata("1.4.5U") if (th, tl) == (0x0003000F, 0x484E4C45) else rb(size)
-        unl = (0xE439, 0x382E3176) if (unlaunch and th == 0x00030017) else None
-        put(t0, base + "/content/title.tmd", tmd(th, tl, ver, cid, content, unl))
+        menu = th == 0x00030017
+        file = tmd(th, tl, ver, cid, content, marked=menu and jailbreak == "new")
+        if menu and jailbreak == "old":
+            file += unlaunch(*UNLAUNCH_18)
+        put(t0, base + "/content/title.tmd", file)
+        if menu and jailbreak == "old":
+            run("mattrib", "+r", "-i", t0, "::" + base + "/content/title.tmd")
         if damage and th == 0x00030004:
             content = content[:1000] + b"\x00" + content[1001:]
         put(t0, base + f"/content/{cid:08x}.app", content)
         put(t0, f"/ticket/{th:08x}/{tl:08x}.tik", rb(0x2C4))
+    if jailbreak == "new":
+        base = "/title/00030017/484e4141"
+        for d in ("", "/content"):
+            run("mmd", "-i", t0, "::" + base + d)
+        put(t0, base + "/content/title.tmd", bytes(0x208) + unlaunch(*UNLAUNCH_20))
+        run("mattrib", "+r", "-i", t0, "::" + base + "/content/title.tmd")
+        # as NAND Title Manager installs it: no signature, no ticket
+        base, content = "/title/00030004/4d454443", rb(70000)
+        for d in ("", "/content", "/data"):
+            run("mmd", "-i", t0, "::" + base + d)
+        put(t0, base + "/content/title.tmd", tmd(0x00030004, 0x4D454443, 0, 0, content, signed=False))
+        put(t0, base + "/content/00000000.app", content)
     run("mmd", "-i", t1, "::/photo")
     run("mmd", "-i", t1, "::/photo/DCIM")
     run("mmd", "-i", t1, "::/photo/DCIM/100NIN02")
@@ -211,5 +271,6 @@ def build(name, unlaunch=False, damage=False):
 
 
 build("dsinand.img")
-build("dsinand_unl.img", unlaunch=True, damage=True)
+build("dsinand_unl.img", jailbreak="old", damage=True)
+build("dsinand_new.img", jailbreak="new")
 print("NAND images written")

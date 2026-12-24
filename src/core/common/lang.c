@@ -1,11 +1,11 @@
 // DS Medic - its texts in the console's language.
 // SPDX-License-Identifier: MIT
 #include "lang.h"
+#include "puff.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "inflate.h"
 
 static dm_lang g_now;
 static char *g_texts; // the language's texts, in the order of dm_lang_keys. NULL: English
@@ -61,6 +61,13 @@ dm_lang dm_lang_now(void)
     return g_now;
 }
 
+// The texts are packed as "deflate" data (RFC 1951).
+static bool unpack(const dm_lang_pack *p, char *out)
+{
+    unsigned long size = p->size, packed = p->packed;
+    return puff((unsigned char *)out, &size, p->data, &packed) == 0 && size == p->size && out[size - 1] == '\0';
+}
+
 void dm_lang_set(dm_lang l)
 {
     if (l == g_now)
@@ -81,7 +88,7 @@ void dm_lang_set(dm_lang l)
     const dm_lang_pack *p = &dm_lang_packs[l];
     g_texts = malloc(p->size);
     g_at = malloc((size_t)dm_lang_nkeys * sizeof(*g_at));
-    bool ok = g_texts && g_at && dm_inflate(p->data, p->packed, (uint8_t *)g_texts, p->size) && !g_texts[p->size - 1];
+    bool ok = g_texts && g_at && unpack(p, g_texts);
     uint32_t at = 0;
     for (int i = 0; ok && i < dm_lang_nkeys; i++)
     {

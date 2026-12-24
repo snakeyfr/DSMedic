@@ -184,62 +184,6 @@ static void test_fix_dirty(void)
     }
 }
 
-static void test_fix_fsinfo_backup(void)
-{
-    rig r;
-    if (!rig_open(&r, "fat32_small.img", true))
-    {
-        CHECK(0);
-        return;
-    }
-    char why[128];
-    dm_tx_report rep;
-    dm_changeset cs;
-    dm_fat *v = rig_mount(&r, 0, 0);
-    CHECK_EQ(v->type, DM_FS_FAT32);
-    dm_fsinfo fi;
-    CHECK(dm_fat_fsinfo(v, &fi) && fi.present && fi.sig_ok);
-    dm_cs_init(&cs, &r.bd);
-    CHECK(!dm_fix_plan_fsinfo(v, &cs, why, sizeof(why)));
-    CHECK(strstr(why, "fine") != NULL);
-    CHECK(!dm_fix_plan_backup_boot(v, &cs, why, sizeof(why)));
-    CHECK(strstr(why, "already matches") != NULL);
-    dm_cs_free(&cs);
-
-    // FSInfo with a damaged signature: rebuilt with the counted free space
-    rig_poke(&r, v->part_lba + v->fsinfo_sector, 0, "XXXX", 4);
-    v = rig_remount(&r, v);
-    CHECK(dm_fat_fsinfo(v, &fi) && !fi.sig_ok);
-    dm_cs_init(&cs, &r.bd);
-    CHECK(dm_fix_plan_fsinfo(v, &cs, why, sizeof(why)));
-    CHECK_EQ(rig_apply(&r, &cs, v, DM_DEV_CARD, &rep), DM_TX_OK);
-    CHECK_EQ(rep.written, 1);
-    dm_cs_free(&cs);
-    v = rig_remount(&r, v);
-    dm_fat_usage u;
-    CHECK(dm_fat_count(v, &u, NULL, NULL));
-    CHECK(dm_fat_fsinfo(v, &fi) && fi.sig_ok);
-    CHECK_EQ(fi.free_count, u.free_clusters);
-    CHECK(dm_fix_check_fsinfo(v, why, sizeof(why)));
-
-    // backup boot sector that differs: the primary is copied over it
-    uint8_t prim[512], back[512];
-    CHECK(dm_bd_read(&r.bd, v->part_lba, 1, prim));
-    rig_poke(&r, v->part_lba + v->backup_boot, 3, "BROKEN!!", 8);
-    v = rig_remount(&r, v);
-    CHECK_EQ(dm_fat_backup_boot_ok(v), 0);
-    dm_cs_init(&cs, &r.bd);
-    CHECK(dm_fix_plan_backup_boot(v, &cs, why, sizeof(why)));
-    CHECK_EQ(rig_apply(&r, &cs, v, DM_DEV_CARD, &rep), DM_TX_OK);
-    dm_cs_free(&cs);
-    v = rig_remount(&r, v);
-    CHECK_EQ(dm_fat_backup_boot_ok(v), 1);
-    CHECK(dm_fix_check_backup_boot(v, why, sizeof(why)));
-    CHECK(dm_bd_read(&r.bd, v->part_lba, 1, back) && memcmp(prim, back, 512) == 0);
-    free(v);
-    rig_close(&r);
-}
-
 static void test_fix_lost(void)
 {
     static const char *const imgs[] = { "fat16.img", "fat32_small.img", "fat12.img" };
@@ -472,10 +416,6 @@ static void test_fix_twin(void)
     rig_close(&r);
 }
 
-// ---------------------------------------------------------------------------
-// clock helpers used by the clock repair
-
 const tt_case fatfix_tests[] = {
-    TT_CASE(test_fix_fat_sync), TT_CASE(test_fix_dirty), TT_CASE(test_fix_fsinfo_backup),
-    TT_CASE(test_fix_lost), TT_CASE(test_fix_twin), { NULL, NULL },
+    TT_CASE(test_fix_fat_sync), TT_CASE(test_fix_dirty), TT_CASE(test_fix_lost), TT_CASE(test_fix_twin), { NULL, NULL },
 };

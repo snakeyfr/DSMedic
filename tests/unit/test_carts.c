@@ -113,17 +113,17 @@ static void test_setup(void)
 
     dm_section s;
     dm_setup_opts o = { .target = DM_TARGET_PICO, .dldi_name = "DSpico" };
-    sec_init(&s, "setup", "Setup", 10);
+    sec_init(&s, "setup", "Setup");
     dm_setup_check(&fs, &o, &s);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "Pico Launcher (_picoboot.nds) OK"), ST_PASS);
     CHECK_EQ(tt_find(&s, "Pico Loader ARM7 present"), ST_PASS);
     CHECK(tt_find(&s, "biosnds7.rom") >= 0);
-    CHECK_EQ(s.score, 100);
+    CHECK_EQ(s.n_warn + s.n_fail, 0);
     sec_free(&s);
 
     dm_setup_opts t = { .target = DM_TARGET_TWL, .nand_known = true, .unlaunch_installed = true, .dsi_mode = true };
-    sec_init(&s, "setup", "Setup", 10);
+    sec_init(&s, "setup", "Setup");
     dm_setup_check(&fs, &t, &s);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "TWiLight main menu OK"), ST_PASS);
@@ -135,19 +135,19 @@ static void test_setup(void)
 
     // TWiLight Menu++ on a DS Lite flashcart: no NAND, no brick advice
     dm_setup_opts lite = { .target = DM_TARGET_TWL };
-    sec_init(&s, "setup", "Setup", 10);
+    sec_init(&s, "setup", "Setup");
     dm_setup_check(&fs, &lite, &s);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "BOOT.NDS (TWiLight launcher) OK"), ST_PASS);
     CHECK_EQ(tt_find(&s, "No NAND on this console: nothing to back up"), ST_INFO);
     CHECK(tt_find(&s, "No NAND backup found") < 0);
     CHECK(tt_find(&s, "Unlaunch") < 0);
-    CHECK_EQ(s.score, 100);
+    CHECK_EQ(s.n_warn + s.n_fail, 0);
     sec_free(&s);
 
     // a DSi running TWiLight in DS mode still gets the NAND advice
     dm_setup_opts dsmode = { .target = DM_TARGET_TWL, .dsi_family = true };
-    sec_init(&s, "setup", "Setup", 10);
+    sec_init(&s, "setup", "Setup");
     dm_setup_check(&fs, &dsmode, &s);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "BOOT.NDS (Unlaunch target) OK"), ST_PASS);
@@ -156,7 +156,7 @@ static void test_setup(void)
 
     // 3DS: the DSi NAND backup advice does not apply
     dm_setup_opts n3ds = { .target = DM_TARGET_TWL, .dsi_family = true, .is_3ds = true, .dsi_mode = true };
-    sec_init(&s, "setup", "Setup", 10);
+    sec_init(&s, "setup", "Setup");
     dm_setup_check(&fs, &n3ds, &s);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "3DS: keep a GodMode9 NAND backup on your computer"), ST_INFO);
@@ -173,7 +173,7 @@ static void test_setup(void)
         CHECK_EQ(dm_fat_mount_auto(v2, &bd2, NULL), DM_FAT_OK);
         fatvfs c2 = { v2 };
         dm_vfs fs2 = { v_stat, v_read, v_list, &c2 };
-        sec_init(&s, "setup", "Setup", 10);
+        sec_init(&s, "setup", "Setup");
         dm_setup_check(&fs2, &o, &s);
         sec_finish(&s);
         CHECK_EQ(tt_find(&s, "Pico Launcher (_picoboot.nds) missing"), ST_FAIL);

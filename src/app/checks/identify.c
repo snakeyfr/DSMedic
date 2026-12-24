@@ -30,7 +30,6 @@ static const char *const k_sec_titles[SEC_COUNT] = {
     "Audio",            "Cameras",             "Wi-Fi Scan",        "Network",       "Setup Check",
     "Slot-1 / Slot-2",  "More Tests",
 };
-static const int k_sec_weights[SEC_COUNT] = { 25, 15, 12, 4, 10, 8, 10, 8, 8, 4, 4, 4, 4, 3, 6, 0, 4 };
 
 // ---------------------------------------------------------------------------
 // identification
@@ -38,8 +37,8 @@ static const int k_sec_weights[SEC_COUNT] = { 25, 15, 12, 4, 10, 8, 10, 8, 8, 4,
 void app_identify(void)
 {
     for (int i = 0; i < SEC_COUNT; i++)
-        sec_init(&A.sec[i], k_sec_ids[i], k_sec_titles[i], k_sec_weights[i]);
-    sec_init(&A.repairs, "repairs", "Repair Mode", 0);
+        sec_init(&A.sec[i], k_sec_ids[i], k_sec_titles[i]);
+    sec_init(&A.repairs, "repairs", "Repair Mode");
     plat_hwinfo(&A.hw);
     dm_dldi_info dl;
     plat_dldi(&dl);
@@ -61,8 +60,7 @@ void app_identify(void)
     // What only a DSi has (NAND, cameras, SD slot) is switched off in DS mode, and not in the Flashcart build:
     // run the stripped-down Basic Health Check there.
     A.basic = !app_dsi();
-    // The serial number (read-only, from the NAND) tells a DSi from a DSi XL,
-    // and the Wi-Fi module byte tells the board revision.
+    // The serial number in the NAND tells a DSi from a DSi XL.
     if (app_dsi())
         app_identity();
     app_board_update();
@@ -72,12 +70,13 @@ void app_identify(void)
 
 void app_board_update(void)
 {
-    const char *serial = NULL;
-    if (A.ident_serial[0])
-        serial = A.ident_serial;
-    else if (A.nand && A.nand_done && A.nand->hwinfo_ok && A.nand->serial[0])
+    const char *serial = A.ident_serial, *made = A.ident_made;
+    if (!serial[0] && A.nand && A.nand_done && A.nand->hwinfo_ok)
+    {
         serial = A.nand->serial;
-    dm_board_guess(&A.con, A.fw_read_ok ? &A.fwi : NULL, &A.hw, serial, &A.board);
+        made = A.nand->made;
+    }
+    dm_board_guess(&A.con, A.fw_read_ok ? &A.fwi : NULL, &A.hw, serial, made, &A.board);
     dm_console_refine(&A.con, &A.board);
 }
 
@@ -110,6 +109,7 @@ void app_identity(void)
     {
         dm_strlcpy(A.ident_serial, A.nand->serial, sizeof(A.ident_serial));
         dm_strlcpy(A.ident_sysver, A.nand->sysver, sizeof(A.ident_sysver));
+        dm_strlcpy(A.ident_made, A.nand->made, sizeof(A.ident_made));
         A.ident_region = A.nand->region;
         return;
     }
@@ -123,6 +123,7 @@ void app_identity(void)
             A.ident_region = id.region;
         }
         dm_strlcpy(A.ident_sysver, id.sysver, sizeof(A.ident_sysver));
+        dm_strlcpy(A.ident_made, id.made, sizeof(A.ident_made));
         A.ident_settings = id.settings_ok;
         A.ident_language = id.language;
         A.ident_color = id.color;

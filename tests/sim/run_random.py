@@ -34,8 +34,8 @@ CARDS = {"twl": [card_twl, card_twl, card_twl_bare, card_twl_damaged, card_empty
 CONSOLES = {"twl": ["dsi", "dsi", "dsi", "3ds", "dsi-dsmode", "dslite"],
             "pico": ["dsi", "3ds", "dsi-dsmode", "dslite", "ds"],
             "flash": ["dslite", "ds", "dsi", "3ds"]}
-SETTINGS = [None, SETTINGS_OFF, SETTINGS_ON, SETTINGS_TESTER, SETTINGS_TESTER + "nand_tools=on\r\n",
-            SETTINGS_OFF + "nand_tools=on\r\n", SETTINGS_OFF + "results=scores\r\nthorough=on\r\n"]
+SETTINGS = [None, SETTINGS_OFF, SETTINGS_ON, SETTINGS_TESTER, SETTINGS_TESTER + "experimental=on\r\n",
+            SETTINGS_OFF + "experimental=on\r\n", SETTINGS_OFF + "thorough=on\r\n"]
 TROUBLES = [["--rtc-reset"], ["--rtc-stopped"], ["--rtc-invalid"], ["--rtc-write-fail"], ["--rtc-drift", "900"],
             ["--fw-bad-copy"], ["--fw-bad-copies"], ["--fw-bad-crc"], ["--fw-write-fail"], ["--wifi-fail"],
             ["--no-wfc"], ["--dhcp-fail"], ["--net-portal"], ["--net-local"], ["--server-fail"], ["--server-cut"],
@@ -51,7 +51,7 @@ def add_run(number, steps, pictures):
     build = r.choice(["twl", "twl", "pico", "flash"])
     console = r.choice(CONSOLES[build])
     dsi = console in ("dsi", "3ds") and build != "flash"
-    nand = r.choice(["dsinand.img", "dsinand_unl.img"]) if dsi else None
+    nand = r.choice(["dsinand.img", "dsinand_unl.img", "dsinand_new.img"]) if dsi else None
     faults = r.sample(["lost", "fatdiff", "dirty", "fsinfo", "backup"], r.choice([0, 0, 1, 3]))
     backup = dsi and r.random() < 0.4
     args = list(BUILTIN)

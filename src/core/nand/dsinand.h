@@ -7,11 +7,23 @@
 //   dsinand.c         the check: partition table, both partitions, then
 //   dsinand_files.c   the system's own files, and
 //   dsinand_titles.c  the installed titles
-//   dsinand_report.c  what was found, in words and points
+//   dsinand_report.c  what was found, in words
 //
 // Where the facts are from: GBATEK ("DSi SD/MMC Filesystem", "DSi SD/MMC
 // Firmware ..."), and what the DSi's own menu does with a damaged copy of its
 // files, tried out one by one in an emulator (System Menu 1.4.2).
+//
+// How the Unlaunch jailbreak is installed, so that nobody is told that it is
+// damage:
+//   https://problemkaputt.de/unlaunch.htm (the first installer: appends
+//     Unlaunch to the title.tmd of the System Menu)
+//   https://github.com/edo9300/unlaunch-installer (the one that dsi.cfw.guide
+//     recommends: Unlaunch gets the folder of the backup launcher, HNAA, and
+//     one byte of the System Menu's title.tmd is changed, so that the DSi
+//     starts the backup)
+//   https://github.com/Epicpkmn11/NTM (homebrew titles: a title.tmd without
+//     Nintendo's signature, and no ticket)
+// Both kinds of installs were tried out in the same emulator too.
 // SPDX-License-Identifier: MIT
 #ifndef DM_DSINAND_H
 #define DM_DSINAND_H
@@ -39,6 +51,10 @@ typedef struct
     uint16_t num_contents;
     uint32_t tmd_size;
     bool tmd_ok;          // parsed, title ID matches folder
+    bool homebrew;        // its title.tmd has no signature: made by a homebrew tool
+    bool backup;          // the backup launcher's folder, where the newer Unlaunch installer puts Unlaunch
+    bool in_tmd;          // the title.tmd itself holds the program: Unlaunch, or another one
+    bool marked;          // that installer changed the title ID in the System Menu's title.tmd
     bool content_present; // boot content file exists
     bool size_ok;
     bool hash_checked;
@@ -48,15 +64,14 @@ typedef struct
     uint32_t file_size;    // actual
     bool ticket_missing;   // a program without its ticket: the DSi's own menu does not start it
     bool is_system;        // came with the console
-    bool unlaunch_safe_marker;
 } dm_title;
 
 typedef struct
 {
-    bool installed;
-    bool patches; // launcher patches enabled (known version marker)
-    bool safe_install;
-    char version[16];
+    bool installed;   // it starts when the DSi is switched on
+    bool kept;        // uninstalled, but its copy is still in the backup launcher's folder
+    bool unprotected; // it is in a title.tmd that is not read-only
+    char version[8];  // "2.0", "" = not known
 } dm_unlaunch;
 
 typedef enum
@@ -106,6 +121,7 @@ typedef struct
     int nsys;
     bool devkp_present;
     uint32_t devkp_size;
+    char made[11]; // the day of the last test in the factory, "2009-02-13", "" = not known
     uint32_t sysmenu_log_size;
     uint32_t sysmenu_log_lines;
     char sysmenu_log_last[64];
@@ -114,7 +130,9 @@ typedef struct
     int ntitles;
     int n_dsiware;
     int n_system;
-    bool launcher_found;
+    int launcher;  // which title is the console's own System Menu, -1 = none
+    int backup;    // which one is the backup launcher's folder, -1 = none
+    bool backup_stops_menu; // System Menu 1.4.2 does not start next to that folder
     uint32_t gone; // built-in titles that are not there, a bit each: see dm_nand_builtin()
     dm_unlaunch unl;
     // photos
@@ -142,9 +160,21 @@ const char *dm_title_problem(const dm_title *t, bool *half);
 // The titles that every DSi comes with: name and need of number i, or NULL
 // after the last one.
 const char *dm_nand_builtin(int i, dm_need *need);
-bool dm_tmd_parse(const uint8_t *tmd, uint32_t size, uint64_t *title_id, uint16_t *version, uint16_t *ncont,
-                  uint32_t *content_id, uint64_t *content_size, uint8_t sha1[20]);
-void dm_unlaunch_detect(const uint8_t *tmd, uint32_t size, dm_unlaunch *u);
+
+// The start of a title.tmd (GBATEK, "Title metadata").
+typedef struct
+{
+    bool has_signature;
+    uint32_t tid_high, tid_low;
+    uint16_t version, num_contents;
+    uint32_t content_id;
+    uint64_t content_size;
+    uint8_t sha1[20];
+} dm_tmd;
+bool dm_tmd_parse(const uint8_t *file, uint32_t size, dm_tmd *out);
+// Is there a program behind the first 520 bytes of this title.tmd, and is it
+// Unlaunch? version = "2.0", "" when it is not a known one.
+bool dm_tmd_program(const uint8_t *file, uint32_t size, bool *unlaunch, char version[8]);
 
 // How many sectors a copy of the NAND needs. The chips in a DSi have 240 or
 // 245.5 MB; of any other one (replaced, or an emulator's) only the part up to
@@ -152,8 +182,8 @@ void dm_unlaunch_detect(const uint8_t *tmd, uint32_t size, dm_unlaunch *u);
 uint32_t dm_nand_used(const dm_blockdev *dec);
 
 // Quick identity read (no full check): serial number, region, System Menu
-// version, and the language and favourite colour chosen in System Settings.
-// Mounts the system partition read-only.
+// version, when it was made, and the language and favourite colour chosen in
+// System Settings. Mounts the system partition read-only.
 typedef struct
 {
     bool hwinfo_ok;
@@ -161,6 +191,7 @@ typedef struct
     uint8_t region;
     uint32_t launcher_tid;
     char sysver[16];
+    char made[11];    // as in dm_nand
     bool settings_ok; // the console's own settings (TWLCFG0.dat):
     uint8_t language; // as in firmware.h, 0..7
     uint8_t color;    // the favourite colour, 0..15

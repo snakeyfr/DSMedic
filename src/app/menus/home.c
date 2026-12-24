@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
+#include "plain.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -70,10 +71,10 @@ static void more_menu(void)
 
 static app_tile g_home[] = {
     { .label = "Quick Health Check", .note = "Start here: about a minute", .icon = ICO_HEART, .open = quick_check,
-      .key = "quick", .desc = "Checks the whole console in about a minute and gives it a health score." },
-    { .label = "Battery Test", .name = "Battery Health Test", .note = "2 minutes", .icon = ICO_BATTERY,
-      .secs = SEC_BIT(SEC_POWER), .open = battery_health_test, .key = "battery",
-      .desc = "A guided 2 minute test: at rest, under load, and a clear verdict." },
+      .key = "quick", .desc = "Checks everything that needs no help from you, in about a minute." },
+    { .label = "Battery Test", .note = "full to empty", .icon = ICO_BATTERY, .secs = SEC_BIT(SEC_POWER),
+      .open = battery_test, .key = "battery",
+      .desc = "Measures how long a full battery lasts and compares it with Nintendo's hours." },
     { .label = "All Tests", .note = "one by one", .icon = ICO_TESTS, .open = tests_menu,
       .desc = "Each part on its own: screens, buttons, sound, card, NAND and more." },
     { .label = "Repair Mode", .note = "fix problems", .icon = ICO_WRENCH, .open = repair_mode, .key = "repair",
@@ -88,7 +89,7 @@ static app_tile g_home[] = {
 
 // The parts of the console, each in the colour of its last result. Returns
 // how many of them were checked, *all: of how many.
-static int draw_parts(int y, int *all)
+static void draw_parts(int y)
 {
     static const struct
     {
@@ -100,7 +101,7 @@ static int draw_parts(int y, int *all)
         { ICO_TOUCH, SEC_TOUCH, false },     { ICO_BUTTONS, SEC_INPUT, false }, { ICO_DISPLAY, SEC_DISPLAY, false },
         { ICO_AUDIO, SEC_AUDIO, false },     { ICO_CAMERA, SEC_CAMERA, true }, { ICO_WIFI, SEC_WIFI, false },
     };
-    int n = 0, checked = 0, pitch = 20;
+    int n = 0, pitch = 20;
     for (unsigned i = 0; i < DM_ARRAY_LEN(k_parts); i++)
         n += !(k_parts[i].dsi && A.basic);
     int x = (SCR_W - n * pitch + pitch - UI_ICON) / 2;
@@ -110,11 +111,8 @@ static int draw_parts(int y, int *all)
             continue;
         const dm_section *s = &A.sec[k_parts[i].sec];
         ui_icon(SCR_TOP, k_parts[i].icon, x, y, s->ran ? ui_status_color(s->status) : C_DIMMER, C_BG);
-        checked += s->ran;
         x += pitch;
     }
-    *all = n;
-    return checked;
 }
 
 static void home_top(int idx)
@@ -122,25 +120,22 @@ static void home_top(int idx)
     const app_tile *t = &g_home[idx];
     top_header();
     top_identity(57);
-    int fails = 0, overall = app_overall(&fails), all, checked = draw_parts(124, &all);
+    draw_parts(124);
     ui_round_rect(SCR_TOP, 6, 84, SCR_W - 12, 36, C_PANEL);
-    if (overall >= 0)
+    dm_counts c = app_counts();
+    if (c.good + c.look + c.bad)
     {
-        uint16_t col = ui_score_color(overall);
-        char b[24];
-        snprintf(b, sizeof(b), "%d", overall);
-        int x = ui_text(SCR_TOP, &font_big, 16, 92, col, b);
-        ui_text(SCR_TOP, &font_small, x + 2, 100, C_DIM, "/100");
-        ui_text(SCR_TOP, &font_bold, 88, 88, col, dm_verdict(overall));
-        phrase(b, sizeof(b), "%d of %d checked", checked, all);
-        ui_text_right(SCR_TOP, &font_small, 240, 90, C_DIM, b);
-        ui_bar(SCR_TOP, 88, 104, 152, 8, overall, col, C_PANEL2);
+        char b[64];
+        dm_plain_result(&c, false, b, sizeof(b));
+        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 88, counts_color(&c), b);
+        phrase(b, sizeof(b), "%d {1?part|parts} checked, more in All Tests", c.good + c.look + c.bad);
+        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 104, C_DIM, b);
     }
     else
     {
-        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 88, C_TEXT, "No health score yet");
+        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 88, C_TEXT, "Nothing checked yet");
         ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 104, C_DIM,
-                       A.basic ? "Tap Basic Health Check to get one" : "Tap Quick Health Check to get one");
+                       A.basic ? "Tap Basic Health Check to start" : "Tap Quick Health Check to start");
     }
     ui_round_rect(SCR_TOP, 6, 145, SCR_W - 12, 43, C_PANEL);
     ui_text(SCR_TOP, &font_bold, 14, 148, C_ACC_L, t->name ? t->name : t->label);
@@ -157,7 +152,7 @@ void home_menu(void)
     if (A.basic)
     {
         g_home[0].label = "Basic Health Check";
-        g_home[0].desc = "Checks this console in under a minute and gives it a health score.";
+        g_home[0].desc = "Checks everything that needs no help from you, in under a minute.";
         g_home[0].note = "Start here: under a minute";
     }
     unlock_tell();

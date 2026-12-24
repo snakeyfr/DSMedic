@@ -35,25 +35,6 @@ void dm_fmt_size(char *out, size_t outlen, uint64_t bytes)
         snprintf(out, outlen, "%lu.%lu %s", (unsigned long)whole, (unsigned long)tenths, units[u]);
 }
 
-void dm_fmt_hex(char *out, size_t outlen, const uint8_t *d, size_t n, char sep)
-{
-    size_t pos = 0;
-    if (outlen == 0)
-        return;
-    out[0] = '\0';
-    for (size_t i = 0; i < n; i++)
-    {
-        int w;
-        if (sep && i > 0)
-            w = snprintf(out + pos, outlen - pos, "%c%02X", sep, d[i]);
-        else
-            w = snprintf(out + pos, outlen - pos, "%02X", d[i]);
-        if (w < 0 || (size_t)w >= outlen - pos)
-            break;
-        pos += (size_t)w;
-    }
-}
-
 void dm_fmt_mac(char *out, size_t outlen, const uint8_t mac[6], bool mask)
 {
     if (mask)

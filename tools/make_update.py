@@ -3,7 +3,7 @@
 
     make_update.py --data DIR --zip DSMedic_v1.3.0.zip [--notes TEXT ...]
     make_update.py --data DIR --nds build/DSMedic_TWL.nds build/DSMedic_DSpico.nds build/DSMedic_Flashcart.nds \
-                   --version 1.3.3
+                   --version 1.4.0
 
 Copies the release's .nds files to DIR/update/ and writes DIR/update.txt with
 their sizes and SHA-1s, which tools/diag_server.py then serves:

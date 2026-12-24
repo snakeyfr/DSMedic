@@ -15,7 +15,7 @@ static void fix_open(const fix_item *it)
     case FIX_PIXELS:
         if (pixel_fixer())
         {
-            fix_list_done(it, "The Stuck Pixel Fixer ran and the stuck pixel recovered.");
+            fix_list_done(it, "The Stuck Pixel Fixer ran, and you said that the dot is gone.");
             fix_list_pixels_done();
         }
         break;
@@ -76,8 +76,8 @@ static void more_tools(void)
                list);
         const menu_item items[] = {
             { "Stuck Pixel Fixer",
-              "Flashes quickly changing colours over a stuck pixel, which can get it working again. It has a "
-              "photosensitivity warning. Nothing on the console is changed.",
+              "Flashes quickly changing colours over a stuck dot. Some people say that this freed one, but there is no "
+              "proof. Read its photosensitivity warning first. Nothing on the console is changed.",
               -1, false, NULL },
             { "Check online for fixes", about_online, -1, false, NULL },
             { "Repair log",
@@ -145,9 +145,13 @@ void repair_mode(void)
     {
         intro_shown = true;
         msg_box("Repair Mode",
-                "Each problem is listed with a repair or advice. Nothing is changed until you open a repair, read what "
-                "it does and confirm it.\n\nEXPERIMENTAL repairs have only been tested on simulated consoles and in an "
-                "emulator so far.");
+                experimental_on()
+                    ? "Each problem is listed with a repair or advice. Nothing is changed until you open a repair, read "
+                      "what it does and confirm it.\n\nEXPERIMENTAL repairs have only been tested on simulated consoles "
+                      "and in an emulator so far."
+                    : "Each problem is listed with a repair or advice. Nothing is changed until you open a repair, read "
+                      "what it does and confirm it.\n\nRepairs that write straight to the NAND, a file system or the "
+                      "firmware chip are experimental and turned off (Settings > Experimental tools).");
     }
     int sel = 0;
     for (;;)

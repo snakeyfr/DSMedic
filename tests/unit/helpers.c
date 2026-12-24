@@ -97,7 +97,7 @@ int tt_find(const dm_section *s, const char *needle)
 
 void tt_dump(const dm_section *s)
 {
-    fprintf(stderr, "---- %s (%s) score %d status %s\n", s->title, s->id, s->score, dm_status_tag(s->status));
+    fprintf(stderr, "---- %s (%s) status %s\n", s->title, s->id, dm_status_tag(s->status));
     for (int i = 0; i < s->nlines; i++)
         fprintf(stderr, "  [%s] %s\n", dm_status_tag((dm_status)s->lines[i].status), s->lines[i].text);
 }

@@ -36,7 +36,6 @@ CREATE TABLE IF NOT EXISTS reports (
   flashcart TEXT,
   version TEXT NOT NULL,
   edition TEXT,
-  score INTEGER,
   fails INTEGER NOT NULL,
   warns INTEGER NOT NULL,
   problems TEXT NOT NULL,
@@ -318,16 +317,16 @@ export class Store extends DurableObject {
     if (had) return { ok: true, id: had.id }; // sent again after a lost answer
     this.room('reports', LIMITS.reportsDay, now);
     this.room('bytes', LIMITS.bytesDay, now);
-    const { device: d, app, overall } = report;
+    const { device: d, app } = report;
     const recent = this.one('SELECT count(*) AS n FROM reports WHERE device = ? AND at > ?', d.id, now - DAY).n;
     if (recent >= LIMITS.perConsoleDay) throw new Refused(429, 'Enough reports from this console for today.');
     const problems = problemsOf(report);
     const id = this.freeId('reports');
     this.sql.exec(
       `INSERT INTO reports (id, at, digest, device, serial, model, board, sysver, mode, flashcart, version, edition,
-         score, fails, warns, problems, size, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         fails, warns, problems, size, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, now, sum, d.id, d.serial, d.model, d.board, d.system_version, d.mode, d.flashcart, app.version, app.edition,
-      overall.score, problems.filter((p) => p[1] === 'FAIL').length, problems.filter((p) => p[1] === 'WARN').length,
+      problems.filter((p) => p[1] === 'FAIL').length, problems.filter((p) => p[1] === 'WARN').length,
       JSON.stringify(problems), body.length, body);
     this.count('reports', now);
     this.count('bytes', now, body.length);

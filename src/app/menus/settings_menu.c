@@ -16,8 +16,7 @@ void settings_menu(void)
             S_UNLOCK,
             S_THEME,
             S_LANG,
-            S_VIEW,
-            S_NAND, // last: only where the NAND can be reached
+            S_EXPERIMENTAL,
             S_COUNT
         };
         char l[S_COUNT][64], tl[40], ll[40];
@@ -29,8 +28,7 @@ void settings_menu(void)
         phrase(l[S_THEME], sizeof(l[0]), "Colours: %s", tl);
         lang_label(ll, sizeof(ll));
         phrase(l[S_LANG], sizeof(l[0]), "Language: %s", ll);
-        phrase(l[S_VIEW], sizeof(l[0]), "Results: %s", A.set.plain ? "In plain words" : "With scores");
-        phrase(l[S_NAND], sizeof(l[0]), "Experimental NAND tools: %s", A.set.nand_tools ? "ON" : "OFF");
+        phrase(l[S_EXPERIMENTAL], sizeof(l[0]), "Experimental tools: %s", A.set.experimental ? "ON" : "OFF");
         const menu_item items[S_COUNT] = {
             [S_PRIVACY] = { l[S_PRIVACY],
               "ON: serial numbers, MAC address, IP address, network names and the user name are masked in reports "
@@ -56,16 +54,12 @@ void settings_menu(void)
               "DS Medic speaks the console's language: English, French, German, Italian or Spanish. Or pick one here. "
               "Reports and logs stay in English, so that anybody can help with them.",
               -1, false, NULL },
-            [S_VIEW] = { l[S_VIEW],
-              "In plain words: after the checks, one word for each part of the console (Good, Check this, "
-              "Problem) and what to do. Or its score. Y on the results switches too.",
-              -1, false, NULL },
-            [S_NAND] = { l[S_NAND],
-              "Repairs and tools that write to the NAND, the DSi's internal storage. They have not been tested on a real "
-              "DSi yet, so they are hidden while this is off. The checks and a NAND backup only read it.",
+            [S_EXPERIMENTAL] = { l[S_EXPERIMENTAL],
+              "Repairs and tools that write straight to the NAND, the card's file system or the firmware chip. Nobody has "
+              "tried them on a real console yet, so they are hidden while this is off. The checks only read.",
               -1, false, NULL },
         };
-        switch (menu_pick("Settings", items, nand_here() ? S_COUNT : S_NAND, &sel, NULL))
+        switch (menu_pick("Settings", items, S_COUNT, &sel, NULL))
         {
         case S_PRIVACY:
             app_privacy(!A.privacy);
@@ -85,12 +79,8 @@ void settings_menu(void)
         case S_LANG:
             lang_menu();
             break;
-        case S_VIEW:
-            A.set.plain = !A.set.plain;
-            app_settings_save();
-            break;
-        case S_NAND:
-            nand_tools_switch();
+        case S_EXPERIMENTAL:
+            experimental_switch();
             break;
         default:
             return;

@@ -14,28 +14,40 @@ typedef struct
     const char *const *items;
 } cl_version;
 
-static const char *const k_v133[] = {
-    "Three builds now: TWiLight Menu++, DSpico and Flashcart. The DSpico has its own, with everything that a DSi can "
-    "do in DSi mode, and in DS mode it works as before.",
-    "The Flashcart build is only for DS mode now, and smaller. When it finds itself in DSi mode, it says so and can "
-    "get the right build for you.",
-    "Fixed: on a DSi that runs DS Medic from its own SD card, Setup Check said that there was no card driver, and "
-    "took 40 points off. It took DS Medic's own empty driver for the one of a flashcart.",
-    "Run again works in the results of a health check too, and says when a check ran again, also when the result is "
-    "the same as before.",
-    "A new start screen with icons to tap or to choose with the + Control Pad. Every test on its own is behind "
-    "All Tests, and everything you can save, send or share is behind Reports.",
-    "The start screen shows which parts of the console have been checked, and how each one did.",
-    "Unlocked features: whoever runs the DS Medic server can let a console try new things before everybody else. "
-    "While DS Medic is online anyway, it asks if some are unlocked for this one. If they are taken back, they go "
-    "away at the next check.",
-    "Settings > Unlocked features turns all of that off, checks at once, and shows this console's serial number "
-    "and its DS Medic ID, to become a tester.",
-    "New to try for testers: test versions in Check for Updates, Health History (the scores over time, as a graph), "
-    "File Check (checksums of a file, and whether it was cut off) and two more colours.",
-    "Settings > Colours has a list now, and shows each colour as you go through it.",
-    "About says how DS Medic was made: some of it with AI, all of it tested. It also opens the website and the "
-    "GitHub page on your phone.",
+static const char *const k_v140[] = {
+    "A new start screen with seven big buttons. Every test on its own is behind All Tests, and everything to save, "
+    "send or share is behind Reports.",
+    "A developer who read the code told us that parts of it were guesses. Those are gone: the scores out of 100, the "
+    "2-minute battery test with its verdict, and some touch and stress tests.",
+    "Battery Test: charge the battery, let the console run until it switches off, and compare the hours with "
+    "Nintendo's for a new battery. There is no quick way: the console only reports a few steps.",
+    "Results are in plain words: what is fine, what is not, and what you can do about it. SOURCES.md on GitHub says "
+    "where every check comes from and what was not tested.",
+    "NAND Health knows Unlaunch and homebrew titles. The newer Unlaunch installer was taken for a damaged System Menu "
+    "(\"TMD damaged\"), although nothing was wrong.",
+    "The motherboard of a DSi is read from its main chip now. The Wi-Fi card was used before, and that named some "
+    "boards wrongly. System Info also shows the day of the final factory test.",
+    "Repairs that write to the NAND, to the card's file system or to the firmware chip are off until you turn on "
+    "Settings > Experimental tools. As of December 23, 2026 they have not been tested on a real console.",
+    "Repairs of the NAND also need a battery of 70% or more, or the charger, and a NAND backup that was checked. The "
+    "POWER button waits until a repair is finished.",
+    "Repair Mode starts with your problems and asks one clear question before it changes something. Its tips were "
+    "checked against Nintendo's own help pages and other public guides.",
+    "DS Medic speaks French, German, Italian and Spanish. It follows the language of your console, or the one you "
+    "choose in Settings.",
+    "Three builds: TWiLight Menu++, DSpico and Flashcart. The DSpico has its own, with everything that a DSi can do "
+    "in DSi mode, and in DS mode it works as before. The Flashcart build is only for DS mode.",
+    "New in Repair Mode: Save your photos copies the photos of a DSi to the card, and Check a NAND backup says if a "
+    "backup is complete and from this console.",
+    "New: the fake card test finds memory cards that hold less than they say.",
+    "New: testers get test versions and new tools before everybody else. Settings > Unlocked features says how to "
+    "become one, and can turn all of that off.",
+    "Fixed: on a DSi that runs DS Medic from its own SD card, Setup Check took 40 points off. It took DS Medic's own "
+    "empty card driver for the one of a flashcart.",
+    "Fixed: Run again did nothing in the results of a health check.",
+    "Fixed: the live picture of the camera test could stand still, and the Power LED test did not work on a DSi.",
+    "Fixed: a battery that is charging in a DSi was shown as full. A DSi only knows its level without the charger.",
+    "Fixed: many small things, from texts that were cut off to private details that a report could show in rare cases.",
     NULL,
 };
 
@@ -156,7 +168,7 @@ static const char *const k_v100[] = {
 };
 
 static const cl_version k_versions[] = {
-    { "1.3.3", "December 2026", k_v133 },
+    { "1.4.0", "December 2026", k_v140 },
     { "1.3.2", "December 2026", k_v132 },
     { "1.3.1", "December 2026", k_v131 },
     { "1.3.0", "December 2026", k_v130 },
@@ -168,8 +180,7 @@ static const cl_version k_versions[] = {
 void changelog_screen(void)
 {
     dm_section s;
-    sec_init(&s, "changelog", "What's New / Changelog", 0);
-    sec_unscored(&s);
+    sec_init(&s, "changelog", "What's New / Changelog");
     for (size_t v = 0; v < DM_ARRAY_LEN(k_versions); v++)
     {
         const cl_version *cv = &k_versions[v];
@@ -219,9 +230,10 @@ void whats_new_startup(void)
     char title[40];
     phrase(title, sizeof(title), "What's new in %s", DM_VERSION_STR);
     msg_box(title,
-            G_BULLET " A new start screen. Every test on its own is behind All Tests.\n" G_BULLET
-                     " Fixed: Setup Check took 40 points off when a DSi runs DS Medic from its own SD card.\n\n"
-                     "The full list: About > What's New / Changelog.");
+            G_BULLET " A simpler start screen, and results in plain words.\n" G_BULLET
+                     " Guesses are gone, such as the quick battery test and the scores.\n" G_BULLET
+                     " Fixed: Unlaunch was taken for a damaged System Menu, and Setup Check stayed at 55.\n\n"
+                     "The full list: More > About > What's New / Changelog.");
     // and what goes online that did not before
     char t[600] = "";
     if (A.set.unlock == DM_CONSENT_IN)

@@ -128,11 +128,10 @@ void diag_fill(const char *trigger)
     in->flashcart = (A.fc.present && !app_on_dsi_sd()) ? A.fc.name : NULL;
     dm_battery b;
     dm_battery_decode(plat_battery_raw(), A.hw.dsi_mode, &b);
-    in->battery_pct = b.valid ? b.percent_approx : -1;
-    in->charging = b.valid ? b.charging : -1;
+    in->battery = dm_battery_words(&b);
+    in->charging = b.charging;
     in->heap_free_kb = plat_heap_free() / 1024;
     in->fifo_errors = A.hw.a7.fifo_errors;
-    in->overall = app_overall(&in->fails);
     for (int i = 0; i < SEC_COUNT; i++)
         diag_now.secs[i] = &A.sec[i];
     in->secs = diag_now.secs;

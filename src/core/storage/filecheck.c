@@ -88,7 +88,7 @@ static void report_nds(const dm_filesum *f, dm_section *s)
     sec_head(s, "DS program");
     if (f->size < 0x200)
     {
-        sec_fail(s, 0, "Too short: the header alone takes 512 bytes");
+        sec_fail(s, "Too short: the header alone takes 512 bytes");
         return;
     }
     dm_nds_header_parse(f->head, sizeof(f->head), &h);
@@ -99,7 +99,7 @@ static void report_nds(const dm_filesum *f, dm_section *s)
     sec_kv(s, ST_NONE, "Made for", "%s", dm_unitcode_name(h.unitcode));
     if (!h.hdr_crc_ok)
     {
-        sec_fail(s, 0, "The header is damaged (CRC %04X, it should be %04X)", h.hdr_crc_calc, h.hdr_crc_stored);
+        sec_fail(s, "The header is damaged (CRC %04X, it should be %04X)", h.hdr_crc_calc, h.hdr_crc_stored);
         sec_note(s, "Copy or download the file again. Some patched files look like this too.");
         return;
     }
@@ -110,9 +110,9 @@ static void report_nds(const dm_filesum *f, dm_section *s)
     {
         grouped(t, sizeof(t), whole - f->size);
         if (f->size < run)
-            sec_fail(s, 0, "Cut off: %s bytes are missing at the end, and it cannot start without them", t);
+            sec_fail(s, "Cut off: %s bytes are missing at the end, and it cannot start without them", t);
         else
-            sec_warn(s, 0, "Cut off: %s bytes are missing at the end", t);
+            sec_warn(s, "Cut off: %s bytes are missing at the end", t);
         sec_note(s, "Copy or download the file again, and take the card out safely.");
     }
     else
@@ -134,12 +134,12 @@ void dm_filesum_report(const dm_filesum *f, const char *name, const char *same, 
         sec_pass(s, "The same, byte for byte, as %s, which you checked before", same);
     if (!f->size)
     {
-        sec_fail(s, 0, "The file is empty");
+        sec_fail(s, "The file is empty");
         return;
     }
     if (f->one_byte && f->size > 64)
     {
-        sec_fail(s, 0, "There is nothing in it: every byte is %02X", f->head[0]);
+        sec_fail(s, "There is nothing in it: every byte is %02X", f->head[0]);
         sec_note(s, "Copying it did not work, or the card has lost it. Copy it again and run the storage check.");
     }
     else if (is_nds(name))

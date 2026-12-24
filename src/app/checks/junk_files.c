@@ -47,7 +47,7 @@ void junk_scan(dm_section *s, uint32_t cluster_bytes)
     int ndirs = 1, next = 0;
     dm_strlcpy(dirs[0], "/", DM_PATH_MAX);
     depth[0] = 0;
-    work_begin("Storage Check", "Looking for macOS junk files...");
+    work_begin("Storage Check", "Looking for files from a Mac...");
     dm_junkscan *j = &A.junk;
     while (next < ndirs && !j->truncated)
     {

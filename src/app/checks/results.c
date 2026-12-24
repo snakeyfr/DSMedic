@@ -1,8 +1,5 @@
 // DS Medic - the results of a health check: one row for each part of the
-// console. A row opens the whole result (view.c).
-//
-// There are two views, and Y switches between them: in plain words, with the
-// worst problem of a part below its name, and with the scores.
+// console, with its worst problem below. A row opens the whole result (view.c).
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
@@ -35,16 +32,43 @@ bool problem_words(const dm_section *s, char *out, size_t len)
     return true;
 }
 
+dm_counts app_counts(void)
+{
+    dm_section *list[SEC_COUNT];
+    for (int i = 0; i < SEC_COUNT; i++)
+        list[i] = &A.sec[i];
+    return dm_count_results(list, SEC_COUNT);
+}
+
+int app_worst(uint32_t secs)
+{
+    static const uint8_t k_rank[] = { [ST_PASS] = 1, [ST_WARN] = 2, [ST_FAIL] = 3, [ST_SKIP] = 0 };
+    int worst = -1;
+    for (int i = 0; i < SEC_COUNT; i++)
+        if ((secs & SEC_BIT(i)) && A.sec[i].ran &&
+            (worst < 0 || k_rank[A.sec[i].status] > k_rank[A.sec[worst].status]))
+            worst = i;
+    return worst;
+}
+
+uint16_t counts_color(const dm_counts *c)
+{
+    return ui_status_color(c->bad ? ST_FAIL : c->look ? ST_WARN : ST_PASS);
+}
+
 // ---------------------------------------------------------------------------
 // the list on the bottom screen
 
-#define RES_Y0 20
+#define ROW_H 12
+#define ROWS 11
+#define ROW_Y0 20
+
 typedef struct
 {
-    int row_h, rows;        // height of a row, rows on screen
-    int first;              // the check at the top
-    uint8_t len[SEC_COUNT]; // rows of each check: 2 with its problem below (plain view)
-    bool bar;               // a scroll bar is shown
+    int first;                  // the check at the top
+    uint8_t len[SEC_COUNT];     // rows of each check: 2 with its problem below
+    char problem[SEC_COUNT][48];
+    bool bar;                   // a scroll bar is shown
 } res_list;
 
 // The buttons below it, which the keys on them press too.
@@ -77,7 +101,7 @@ static void res_scroll(res_list *l, int n, int sel)
     for (int i = sel; i >= l->first; i--)
     {
         used += l->len[i];
-        if (used > l->rows)
+        if (used > ROWS)
         {
             l->first = i + 1;
             break;
@@ -86,7 +110,7 @@ static void res_scroll(res_list *l, int n, int sel)
     used = 0;
     for (int i = l->first; i < n; i++)
         used += l->len[i];
-    while (l->first > 0 && used + l->len[l->first - 1] <= l->rows)
+    while (l->first > 0 && used + l->len[l->first - 1] <= ROWS)
         used += l->len[--l->first];
 }
 
@@ -98,7 +122,7 @@ static int res_rows(const res_list *l, int i, int *row)
     *row = 0;
     for (int k = l->first; k < i; k++)
         *row += l->len[k];
-    return DM_CLAMP(l->rows - *row, 0, l->len[i]);
+    return DM_CLAMP(ROWS - *row, 0, l->len[i]);
 }
 
 static bool res_scrollbar(const res_list *l, int n)
@@ -110,75 +134,22 @@ static bool res_scrollbar(const res_list *l, int n)
         if (i < l->first)
             above += l->len[i];
     }
-    if (total <= l->rows)
+    if (total <= ROWS)
         return false;
-    int track = l->rows * l->row_h;
-    int h = DM_MAX(track * l->rows / total, 8);
-    int y = RES_Y0 + (track - h) * DM_MIN(above, total - l->rows) / (total - l->rows);
-    ui_rect(SCR_BOT, SCR_W - 5, RES_Y0, 3, track, C_PANEL2);
+    int track = ROWS * ROW_H;
+    int h = DM_MAX(track * ROWS / total, 8);
+    int y = ROW_Y0 + (track - h) * DM_MIN(above, total - ROWS) / (total - ROWS);
+    ui_rect(SCR_BOT, SCR_W - 5, ROW_Y0, 3, track, C_PANEL2);
     ui_rect(SCR_BOT, SCR_W - 5, y, 3, h, C_ACC_D);
     return true;
 }
 
-static void draw_buttons(const char *hint)
+static void draw_list(const int *ids, int n, int sel, const char *title, res_list *l)
 {
-    int fixes, tips;
-    repair_counts(&fixes, &tips);
-    for (unsigned i = 0; i < DM_ARRAY_LEN(k_buttons); i++)
-        bot_button(k_buttons[i].x, BTN_Y, k_buttons[i].w, BTN_H, k_buttons[i].label, k_buttons[i].key == K_X && fixes);
-    bot_footer(hint);
-}
-
-// "Repair Mode can fix 2 of them", on the top screen
-static void draw_repair_line(int y)
-{
-    int fixes, tips;
-    repair_counts(&fixes, &tips);
-    if (!fixes && !tips)
-        return;
-    char b[64];
-    phrase(b, sizeof(b), "Repair Mode: %d {1?fix|fixes}, %d {2?tip|tips}", fixes, tips);
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, y, C_ACC_L, b);
-}
-
-// ---------------------------------------------------------------------------
-// the two views
-
-static void draw_plain(const int *ids, int n, int sel, const char *title, res_list *l)
-{
-    int fails = 0, warns = 0, f2 = 0;
     for (int i = 0; i < n; i++)
     {
         const dm_section *s = &A.sec[ids[i]];
-        fails += s->ran && s->status == ST_FAIL;
-        warns += s->ran && s->status == ST_WARN;
-    }
-    int overall = app_overall(&f2);
-    top_header();
-    top_identity(58);
-    char v[96];
-    dm_plain_verdict(A.con.short_name, fails, warns, A.quick_stopped, v, sizeof(v));
-    ui_round_rect(SCR_TOP, 10, 92, SCR_W - 20, 62, C_PANEL);
-    uint16_t vc = fails ? C_FAIL : warns ? C_WARN : A.quick_stopped ? C_INFO : C_PASS;
-    char lines[3][64];
-    int nl = ui_wrap(v, 30, lines, 3);
-    for (int i = 0; i < nl; i++)
-        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 100 + i * 15 + (nl == 1 ? 8 : 0), vc, lines[i]);
-    if (overall >= 0)
-    {
-        char sc[40];
-        phrase(sc, sizeof(sc), "Health score %d of 100", overall);
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 140, C_DIM, sc);
-    }
-    draw_repair_line(166);
-
-    char words[SEC_COUNT][48]; // the problem of each check that has one
-    l->row_h = 12;
-    l->rows = 11;
-    for (int i = 0; i < n; i++)
-    {
-        const dm_section *s = &A.sec[ids[i]];
-        l->len[i] = s->ran && problem_words(s, words[i], sizeof(words[i])) ? 2 : 1;
+        l->len[i] = s->ran && problem_words(s, l->problem[i], sizeof(l->problem[i])) ? 2 : 1;
     }
     res_scroll(l, n, sel);
 
@@ -192,70 +163,58 @@ static void draw_plain(const int *ids, int n, int sel, const char *title, res_li
         int row, fit = res_rows(l, i, &row);
         if (!fit)
             break;
-        int y = RES_Y0 + row * l->row_h;
+        int y = ROW_Y0 + row * ROW_H;
         if (i == sel)
-            ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, fit * l->row_h, C_SEL);
+            ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, fit * ROW_H, C_SEL);
         ui_text(SCR_BOT, &font_small, 8, y + 1, i == sel ? C_WHITE : C_TEXT, dm_plain_name(s->id, s->title));
-        dm_status st = s->ran && !s->skipped ? (dm_status)s->status : ST_SKIP;
+        dm_status st = s->ran && !s->skipped ? s->status : ST_SKIP;
         char w[24];
         phrase(w, sizeof(w), "%s %s", ui_status_glyph(st), dm_plain_word(st));
         ui_text_right(SCR_BOT, &font_small, SCR_W - 12, y + 1, st == ST_SKIP ? C_DIM : ui_status_color(st), w);
         if (fit > 1)
         {
             char t[56];
-            snprintf(t, sizeof(t), G_RIGHT " %s", words[i]);
+            snprintf(t, sizeof(t), G_RIGHT " %s", l->problem[i]);
             ui_textn(SCR_BOT, &font_small, 16, y + 13, i == sel ? C_TEXT : C_DIM, t, -1);
         }
     }
     l->bar = res_scrollbar(l, n);
-    draw_buttons("A/tap: details  Y: show the scores");
-    plat_snapshot("results");
+    int fixes, tips;
+    repair_counts(&fixes, &tips);
+    for (unsigned i = 0; i < DM_ARRAY_LEN(k_buttons); i++)
+        bot_button(k_buttons[i].x, BTN_Y, k_buttons[i].w, BTN_H, k_buttons[i].label, k_buttons[i].key == K_X && fixes);
+    bot_footer("A/tap: details");
 }
 
-static void draw_scores(const int *ids, int n, int sel, const char *title, res_list *l)
+// ---------------------------------------------------------------------------
+// the top screen: how the console did as a whole
+
+static void draw_whole(const int *ids, int n)
 {
-    int fails = 0;
-    int overall = app_overall(&fails);
+    dm_section *list[SEC_COUNT];
+    for (int i = 0; i < n; i++)
+        list[i] = &A.sec[ids[i]];
+    dm_counts c = dm_count_results(list, n);
+
     top_header();
     top_identity(58);
-    draw_score_panel(SCR_TOP, 16, 92, 224, overall,
-                     A.quick_stopped ? "HEALTH SO FAR" : A.basic ? "BASIC HEALTH SCORE" : "OVERALL HEALTH");
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 150, C_DIM,
-                   A.quick_stopped ? "Stopped early: not every check was done"
-                   : overall >= 0  ? dm_verdict_hint(overall)
-                                   : "No scored results yet");
-    char b[48];
-    if (fails)
-    {
-        phrase(b, sizeof(b), "%d failed {1?check|checks} found", fails);
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 164, C_FAIL, b);
-    }
-    draw_repair_line(178);
+    ui_round_rect(SCR_TOP, 10, 92, SCR_W - 20, 62, C_PANEL);
+    char t[96], lines[2][64];
+    dm_plain_result(&c, A.quick_stopped, t, sizeof(t));
+    int nl = ui_wrap(t, 30, lines, 2);
+    for (int i = 0; i < nl; i++)
+        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, (nl == 1 ? 108 : 100) + i * 15, counts_color(&c), lines[i]);
+    int checked = c.good + c.look + c.bad;
+    phrase(t, sizeof(t), n < SEC_COUNT ? "%d {1?part|parts} checked, more in All Tests" : "%d {1?part|parts} checked",
+           checked);
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 138, C_DIM, t);
 
-    l->row_h = 15;
-    l->rows = 9;
-    memset(l->len, 1, sizeof(l->len));
-    res_scroll(l, n, sel);
-    ui_clear(SCR_BOT, C_BG);
-    snprintf(b, sizeof(b), "%d/%d", sel + 1, n);
-    bot_title(title, b);
-    for (int i = l->first; i < n && i < l->first + l->rows; i++)
-    {
-        const dm_section *s = &A.sec[ids[i]];
-        int y = RES_Y0 + (i - l->first) * l->row_h;
-        if (i == sel)
-            ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, l->row_h - 1, C_SEL);
-        ui_text(SCR_BOT, &font_small, 8, y + 2, i == sel ? C_WHITE : C_TEXT, s->title);
-        char tag[16];
-        sec_short_status(s, tag, sizeof(tag));
-        if (s->ran && s->scored && s->score >= 0)
-            ui_text_right(SCR_BOT, &font_bold, SCR_W - 44, y, ui_score_color(s->score), tag);
-        if (s->ran)
-            ui_status_tag(SCR_BOT, SCR_W - 38, y + 2, s->status);
-    }
-    l->bar = res_scrollbar(l, n);
-    draw_buttons("A/tap: details  Y: in plain words");
-    plat_snapshot("results scores");
+    int fixes, tips;
+    repair_counts(&fixes, &tips);
+    if (!fixes && !tips)
+        return;
+    phrase(t, sizeof(t), "Repair Mode: %d {1?fix|fixes}, %d {2?tip|tips}", fixes, tips);
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 166, C_ACC_L, t);
 }
 
 // ---------------------------------------------------------------------------
@@ -338,7 +297,9 @@ void results_screen(const int *ids, int n, const char *title, bool deep)
     {
         if (redraw)
         {
-            (A.set.plain ? draw_plain : draw_scores)(ids, n, sel, title, &l);
+            draw_whole(ids, n);
+            draw_list(ids, n, sel, title, &l);
+            plat_snapshot("results");
             redraw = false;
         }
         top_refresh();
@@ -354,27 +315,21 @@ void results_screen(const int *ids, int n, const char *title, bool deep)
             sel = DM_MIN(sel + 10, n - 1);
         if (in->repeat & K_LEFT)
             sel = DM_MAX(sel - 10, 0);
-        if (l.bar && hit(SCR_W - 8, RES_Y0, 8, l.rows * l.row_h))
-            sel = (in->py - RES_Y0) * n / (l.rows * l.row_h); // the scroll bar
+        if (l.bar && hit(SCR_W - 8, ROW_Y0, 8, ROWS * ROW_H))
+            sel = (in->py - ROW_Y0) * n / (ROWS * ROW_H); // the scroll bar
         else
             for (int i = l.first; i < n; i++)
             {
                 int row, fit = res_rows(&l, i, &row);
                 if (!fit)
                     break;
-                if (hit(0, RES_Y0 + row * l.row_h, SCR_W, fit * l.row_h))
+                if (hit(0, ROW_Y0 + row * ROW_H, SCR_W, fit * ROW_H))
                 {
                     open |= sel == i;
                     sel = i;
                     break;
                 }
             }
-        if (in->down & K_Y)
-        {
-            A.set.plain = !A.set.plain; // kept on the card for the next results
-            app_settings_save();
-            redraw = true;
-        }
         if (sel != old)
             redraw = true;
         if (open)

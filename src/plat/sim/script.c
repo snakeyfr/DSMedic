@@ -9,6 +9,7 @@
 //   scribble               paint the whole touch screen (450 frames)
 //   lid close|open         lid switch state
 //   charger on|off         plug the charger in or out
+//   battery RAW            what the battery's gauge says from now on
 //   power                  the POWER button (ends the run, unless DS Medic is
 //                          writing something that must not be cut off)
 //   mic LEVEL              microphone RMS level from now on
@@ -322,6 +323,8 @@ static void next_action(void)
             sim_mic_level = n1;
         else if (strcmp(l->cmd, "charger") == 0)
             sim_charger = strcmp(l->a[0], "on") == 0;
+        else if (strcmp(l->cmd, "battery") == 0)
+            O.battery_raw = (int)strtol(l->a[0], NULL, 0);
         else if (strcmp(l->cmd, "power") == 0)
             power_button();
         else if (strcmp(l->cmd, "bounce") == 0)
@@ -493,8 +496,8 @@ uint32_t plat_frames(void)
 
 int plat_keys_burst(uint16_t *state, uint32_t *t_us, int max)
 {
-    // A key that was just pressed bounces once: off after 1 ms, on again
-    // 8 ms later (the app must count it as chatter, not a second press).
+    // A key that was just pressed goes off again after 1 ms, and on 15 ms
+    // later: longer than a good switch bounces, and too fast for a finger.
     if (g_bounce_key && (sim_in.held & g_bounce_key) && max >= 2)
     {
         uint16_t base = (uint16_t)(sim_in.held & 0x3FF);
@@ -502,8 +505,8 @@ int plat_keys_burst(uint16_t *state, uint32_t *t_us, int max)
         state[0] = (uint16_t)(base & ~g_bounce_key);
         t_us[0] = (uint32_t)(now + 1000);
         state[1] = base;
-        t_us[1] = (uint32_t)(now + 9000);
-        sim_us = now + 9100;
+        t_us[1] = (uint32_t)(now + 16000);
+        sim_us = now + 16100;
         g_bounce_key = 0;
         return 2;
     }

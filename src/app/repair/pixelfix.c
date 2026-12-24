@@ -1,9 +1,10 @@
 // DS Medic - Stuck Pixel Fixer.
 //
-// A stuck pixel stays lit in one colour because one of its sub-pixels no
-// longer switches. Driving it through quickly changing colours for a while
-// sometimes frees it. Dead pixels (always dark) cannot be helped this way.
-// Nothing on the console is changed; the result goes into the repair log.
+// Flashes quickly changing colours over a dot that is stuck in one colour, as
+// JScreenFix and similar tools for PC screens do. That this frees a dot is only
+// known from what people say: no test was found that shows it, and the screens
+// here say so. Nothing on the console is changed; the result goes into the
+// repair log.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
@@ -50,8 +51,8 @@ static bool pf_warning(void)
     ui_clear(SCR_BOT, C_BG);
     bot_title("Stuck Pixel Fixer", "");
     draw_wrapped(SCR_BOT, 8, 24, 40, 10, C_TEXT,
-                 "A stuck pixel is lit in one colour all the time. Flashing colours over it for a while can free "
-                 "it. Dead pixels (always dark) cannot be fixed this way.\n\nNothing on the console is changed.");
+                 "This flashes quickly changing colours over a dot that is stuck in one colour. Some people say that it "
+                 "freed theirs, but there is no proof that it helps.\n\nNothing on the console is changed.");
     bot_button(14, 146, 108, 28, "A: I understand", true);
     bot_button(134, 146, 108, 28, "B: Back", false);
     bot_footer("A: continue  B: back");
@@ -89,8 +90,8 @@ static void pf_settings_draw(const pf_opts *o, int row)
         help = "Whole screen is the easiest. Small square flashes only a 16x16 square that you place over the "
                "pixel; the rest of the screen stays dark.";
     else
-        help = "Some stuck pixels recover within minutes, others need several runs, and some never do. You can "
-               "stop at any time with B or START.";
+        help = "How long it runs. Nobody knows how long is enough, or if it helps at all. You can stop at any time "
+               "with B or START.";
     draw_wrapped(SCR_TOP, 12, 80, 38, 6, C_TEXT, help);
     draw_wrapped(SCR_TOP, 12, 152, 38, 3, C_DIM, "Look away from the screens while it runs.");
 
@@ -361,19 +362,17 @@ bool pixel_fixer(void)
     bool gone = ask_yes_no("Stuck Pixel Fixer", t, "It's gone", "Still there");
     if (gone)
     {
-        repair_log(ST_PASS, "Stuck Pixel Fixer: %s for %lu min: the stuck pixel recovered", where,
+        repair_log(ST_PASS, "Stuck Pixel Fixer: %s for %lu min: the user says that the dot is gone", where,
                    (unsigned long)((ran + 30) / 60));
-        msg_box("Pixel recovered",
-                "Good news! If the pixel gets stuck again, run the fixer again: pixels that recovered once often "
-                "recover again.");
+        msg_box("The dot is gone", "Good to hear. If it comes back, you can run the fixer again.");
     }
     else
     {
-        repair_log(ST_INFO, "Stuck Pixel Fixer: %s for %lu min: the pixel is still stuck", where,
+        repair_log(ST_INFO, "Stuck Pixel Fixer: %s for %lu min: the dot is still there", where,
                    (unsigned long)((ran + 30) / 60));
-        msg_box("Still stuck",
-                "Try again for longer (20 or 30 minutes), a few times. Some stuck pixels only recover after several "
-                "runs, and some never do.\n\nA pixel that is always dark is dead: only a new screen fixes that.");
+        msg_box("Still there",
+                "You can run it again for longer, but there is no proof that it helps. Only a new screen surely removes "
+                "the dot.\n\nOne or two dots are common on LCD screens and do not get more, says Nintendo.");
     }
     return gone;
 }

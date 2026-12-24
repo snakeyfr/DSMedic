@@ -2,8 +2,8 @@
 // server answers.
 //
 // The payload holds test results (the status lines of the health checks),
-// scores, errors and basic facts about the console: model, system version
-// and, when the console has one, its serial number. It never holds Wi-Fi
+// errors and basic facts about the console: model, system version and, when
+// the console has one, its serial number. It never holds Wi-Fi
 // network names or passwords, IP or MAC addresses, card serial numbers, the
 // DSi console ID, or the user's nickname, birthday or message. Every text
 // that goes in passes dm_scrub(), which removes the private strings this
@@ -99,13 +99,10 @@ typedef struct
     int ram_mb;
     const char *storage;      // "DSi SD card", "Flashcart (DLDI)", ...
     const char *flashcart;    // identified flashcart, NULL
-    int battery_pct;          // -1 unknown
+    const char *battery;      // what the gauge says, such as "3 of 4 bars"
     int charging;             // -1 unknown
     uint32_t heap_free_kb;
     uint32_t fifo_errors;
-
-    int overall; // -1 = nothing scored
-    int fails;
 
     dm_section *const *secs;
     int nsecs;
@@ -125,7 +122,7 @@ size_t dm_diag_payload(const dm_diag_input *in, char *out, size_t cap);
 int dm_diag_count_lines(const dm_diag_input *in, int *problems);
 
 // Short plain-text summary for a QR code (at most cap-1 characters):
-// "DS Medic 1.2.0|DSi|92|nand:P100|storage:W90 ...". Same privacy rules.
+// the version, the console, "nand P storage W ..." and the problems. Same privacy rules.
 size_t dm_diag_summary(const dm_diag_input *in, char *out, size_t cap);
 
 // ---- the server's answer -------------------------------------------------------------------------

@@ -136,8 +136,7 @@ void diag_view(const char *trigger)
     diag_fill(trigger);
     size_t n = dm_diag_payload(&diag_now.in, json, DIAG_MAX);
     dm_section s;
-    sec_init(&s, "data", "Diagnostics data", 0);
-    sec_unscored(&s);
+    sec_init(&s, "data", "Diagnostics data");
     sec_note(&s, "This is exactly what is sent (%lu bytes). Wi-Fi names, addresses and personal info are "
                  "removed before it is built.",
              (unsigned long)n);

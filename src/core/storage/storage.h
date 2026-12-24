@@ -1,6 +1,5 @@
 // DS Medic - the memory card: what is on it and what is wrong with it
-// (storage.c), its speed (card_speed.c), and sectors that cannot be read
-// (surface_scan.c).
+// (storage.c), and its speed (card_speed.c).
 // SPDX-License-Identifier: MIT
 #ifndef DM_STORAGE_H
 #define DM_STORAGE_H
@@ -25,8 +24,7 @@ typedef struct
     dm_mbr mbr;
     bool superfloppy;
     bool gpt;
-    int part_index;
-    uint8_t part_type;
+    int part_index; // the partition that counts, -1: none
     dm_fat v;
     int rc;
     dm_fsinfo fsi;
@@ -60,7 +58,7 @@ typedef struct
     uint32_t size_kb;
     uint32_t write_kbs, read_kbs;
     uint32_t write_ms, read_ms;
-    uint32_t rand_iops; // 4 KB random reads per second
+    uint32_t rand_iops; // reads of 4 KB per second, all over the file
     bool verify_ok;
     uint32_t mismatch_at;
     bool cancelled;
@@ -69,23 +67,6 @@ typedef struct
 
 bool dm_bench_run(const char *path, uint32_t size_kb, dm_progress_fn cb, void *ctx, dm_bench *b);
 void dm_bench_report(const dm_bench *b, dm_section *s);
-const char *dm_speed_rating(uint32_t kbs, bool write);
-
-// Sector read scan of a block device.
-typedef struct
-{
-    uint32_t sectors_read;
-    uint32_t errors;     // unreadable sectors
-    uint32_t first_error;
-    uint32_t slow_chunks;
-    uint32_t avg_kbs, min_kbs, max_kbs;
-    uint32_t elapsed_ms;
-    bool cancelled;
-} dm_scan_result;
-
-bool dm_surface_scan(const dm_blockdev *bd, uint32_t start, uint32_t count, uint32_t chunk, dm_progress_fn cb,
-                     void *ctx, dm_scan_result *r);
-void dm_surface_report(const dm_scan_result *r, dm_section *s, const char *what, bool critical);
 
 // Deterministic test pattern (xorshift32)
 void dm_pattern_fill(uint8_t *buf, uint32_t len, uint32_t *state);

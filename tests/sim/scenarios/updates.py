@@ -21,7 +21,7 @@ def _(s):
     s.until("msg What goes online").shot("goes_online").press("A")
     s.until("DS Medic").menu("changelog")
     s.until("changelog").shot("changelog")
-    for _ in range(18):  # to the last page (paging stops there)
+    for _ in range(24):  # to the last page (paging stops there)
         s.press("RIGHT")
     s.shot("changelog_2").press("B")
     return s.exit()
@@ -30,13 +30,13 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"Fixed: Setup Check took 40 points off")
-    c.shot_text("whats_new", r"The full list: About > What's New / Changelog")
+    c.shot_text("whats_new", r"Guesses are gone, such as the quick battery test")
+    c.shot_text("whats_new", r"The full list: More > About > What's New / Changelog")
     c.shot_text("goes_online", r"DS Medic has its own server now\. What you send goes to it encrypted")
     c.shot_text("goes_online", r"An installed update is counted")
     c.shot_text("goes_online", r"unlocked", present=False)     # opted out of diagnostics: it does not look for any
     c.shot_text("changelog", r"Version " + re.escape(VERSION) + r", this one")
-    c.shot_text("changelog", r"Setup Check said that there was no card driver")
+    c.shot_text("changelog", r"the scores out of 100")
     c.shot_text("changelog_2", r"Version 1\.0\.0 \(December 2026\)")
     st = settings_of(c)
     c.ok("last_version=" + VERSION in st, f"settings.ini: last_version={VERSION}")
@@ -56,7 +56,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"The full list: About > What's New / Changelog")
+    c.shot_text("whats_new", r"The full list: More > About > What's New / Changelog")
     c.shot_text("goes_online", r"looks for features unlocked for this console\. Settings > Unlocked features turns that off")
     c.shot_text("goes_online", r"An installed update is counted: only its version and build are sent")
     c.shot_text("goes_online", r"own server", present=False)
@@ -77,7 +77,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"The full list: About > What's New / Changelog")
+    c.shot_text("whats_new", r"The full list: More > About > What's New / Changelog")
     c.shot_text("goes_online", r"looks for features unlocked for this console")
     c.shot_text("goes_online", r"is counted", present=False)
     c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")

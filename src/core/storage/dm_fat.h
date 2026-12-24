@@ -89,13 +89,14 @@ typedef struct
     uint32_t hidden;
     uint32_t root_cluster;
     uint16_t fsinfo_sector, backup_boot;
+    uint8_t boot_flags; // marks that Linux and Windows NT leave in the boot sector
     uint16_t ext_flags;
     uint8_t boot_sig;
     uint32_t vol_id;
     char label[12];
     char fstype[9];
     bool vbr_sig_ok;
-    bool type_mismatch; // FAT type by layout differs from the cluster count rule
+    bool type_mismatch; // laid out like FAT32, but with too few clusters for it
     // derived
     uint32_t fat_lba;   // relative to device
     uint32_t root_lba;  // FAT12/16 fixed root
@@ -154,7 +155,10 @@ typedef struct
 #define DM_ATTR_LFN 0x0F
 
 int dm_fat_mount(dm_fat *v, const dm_blockdev *bd, uint32_t part_lba, uint32_t part_sectors);
-// Mount by inspecting sector 0: MBR first partition, or a bare VBR.
+// The partition that homebrew would use: the first one with FAT. index gets its
+// number, -1 if there is none at all.
+int dm_fat_mount_first(dm_fat *v, const dm_blockdev *bd, const dm_mbr *m, int *index);
+// The same for a whole card: with or without a partition table.
 int dm_fat_mount_auto(dm_fat *v, const dm_blockdev *bd, dm_mbr *mbr_out);
 const char *dm_fs_name(dm_fs_type t);
 
@@ -224,12 +228,13 @@ typedef struct
 } dm_fsinfo;
 
 bool dm_fat_fsinfo(dm_fat *v, dm_fsinfo *fi);
-// FAT[1] flags: clean shutdown / no hard errors. Returns false if unknown.
+// Was it removed properly, and has no computer noted read or write errors?
+// Returns false if that could not be read.
 bool dm_fat_dirty_flags(dm_fat *v, bool *clean, bool *no_errors);
 // Number of differing sectors between FAT copy 0 and copy n (-1 on error).
 #define DM_FATCMP_STOPPED (-2) // cb returned false
 int32_t dm_fat_compare_copies(dm_fat *v, int copy, dm_progress_fn cb, void *ctx);
-// FAT32 backup boot sector matches the primary BPB?
+// Does the backup boot sector of a FAT32 volume match the first one?
 int dm_fat_backup_boot_ok(dm_fat *v); // 1 ok, 0 mismatch, -1 n/a
 
 typedef struct
@@ -267,9 +272,8 @@ typedef struct
 
 bool dm_fat_check(dm_fat *v, const dm_chk_opts *o, dm_chk_result *r);
 
-// Report helpers
+// As lines of a result.
 void dm_fat_describe(dm_fat *v, dm_section *s);
-// Adds scored lines for a check result. 'critical' raises penalties (NAND).
-void dm_chk_report(const dm_chk_result *r, dm_section *s, bool critical);
+void dm_chk_report(const dm_chk_result *r, dm_section *s);
 
 #endif // DM_FAT_H

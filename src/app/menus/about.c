@@ -27,20 +27,20 @@ static void page_qr(const char *title, const char *url, const char *what)
 static void about(void)
 {
     dm_section s;
-    sec_init(&s, "about", "About DS Medic", 0);
-    sec_unscored(&s);
-    sec_head(&s, "DS Medic " DM_VERSION_STR ", " DM_EDITION_NAME);
+    sec_init(&s, "about", "About DS Medic");
+    sec_head(&s, "DS Medic %s, %s", DM_VERSION_STR, DM_EDITION_NAME);
     sec_add(&s, ST_NONE, LN_TEXT, "A health checker and repair tool for the DS, DS Lite, DSi and DSi XL, inspired by "
                                   "WiiMedic. Free and open source.");
+    sec_head(&s, "This build");
     sec_add(&s, ST_NONE, LN_TEXT,
 #if defined(DM_EDITION_DSPICO)
-            "This build is for a DSpico: every check on a DSi in DSi mode, the Basic Health Check in DS mode, and the "
+            "It is for a DSpico: every check on a DSi in DSi mode, the Basic Health Check in DS mode, and the "
             "Pico Launcher files on the card.");
 #elif defined(DM_EDITION_FLASHCART)
-            "This build is for flashcarts: it checks what a DS and a DS Lite have, on a DSi too, and which card you "
-            "use. It is without the parts for a DSi's NAND and cameras, which leaves more memory free.");
+            "It is for flashcarts: it checks what a DS and a DS Lite have, on a DSi too, and which card you use. It is "
+            "without the parts for a DSi's NAND and cameras, which leaves more memory free.");
 #else
-            "This build is for a console's own SD card, started from TWiLight Menu++ or Unlaunch: every check, with "
+            "It is for a console's own SD card, started from TWiLight Menu++ or Unlaunch: every check, with "
             "the NAND, the cameras and the TWiLight Menu++ files.");
 #endif
     sec_head(&s, "It keeps getting better");
@@ -48,9 +48,8 @@ static void about(void)
                                   "Feedback takes a minute.");
     sec_head(&s, "How it keeps your console safe");
     sec_add(&s, ST_NONE, LN_TEXT, "The checks only read. Repair Mode explains and asks before every change, keeps "
-                                  "undo data, checks its work and undoes a repair that fails. What has only been "
-                                  "tested on simulated consoles so far is marked EXPERIMENTAL. Use it at your own "
-                                  "risk.");
+                                  "undo data, checks its work and undoes a repair that fails. What nobody has tried "
+                                  "on a real console yet is marked EXPERIMENTAL. Use it at your own risk.");
     sec_head(&s, "Where its files are");
     sec_add(&s, ST_NONE, LN_TEXT, "In the DSMedic folder on your card: settings, reports, logs and backups. Test "
                                   "results are not kept: every start of DS Medic begins from nothing, and every check "
@@ -96,18 +95,19 @@ static bool ai_open(int idx)
 static void ai_notice(void)
 {
     dm_section s;
-    sec_init(&s, "ai", "AI notice", 0);
-    sec_unscored(&s);
+    sec_init(&s, "ai", "AI notice");
     sec_head(&s, "DS Medic was made with the help of AI");
-    sec_add(&s, ST_NONE, LN_TEXT, "Claude, an AI assistant, helped write the code, the tests, the texts and the "
-                                  "website. A person decides what DS Medic does, and puts out every version.");
+    sec_add(&s, ST_NONE, LN_TEXT, "Claude, an AI assistant, helped write the code, the tests, and the website. A "
+                                  "person decides what DS Medic does, and puts out every version.");
     sec_head(&s, "How it is tested");
     sec_add(&s, ST_NONE, LN_TEXT, "More than " DM_CHECKS_TEXT " automatic checks run before a version comes out: on "
                                   "simulated consoles with healthy and broken parts, and with the real files in an "
                                   "emulator. The tests of the repairs cut the power at every single write.");
     sec_head(&s, "What is still experimental");
-    sec_add(&s, ST_NONE, LN_TEXT, "The NAND repairs have only run on simulated consoles so far. They say so, and they "
-                                  "need a backup first.");
+    sec_add(&s, ST_NONE, LN_TEXT, "The repairs that write to the NAND of a DSi, to the file system of the card or to "
+                                  "the firmware chip. As of December 23, 2026 they have only run on simulated "
+                                  "consoles and in an emulator, not on a real one. They stay hidden until you turn "
+                                  "them on in Settings.");
     sec_head(&s, "Inside the app");
     sec_add(&s, ST_NONE, LN_TEXT, "There is no AI in it. The results come from fixed rules, and the checks need no "
                                   "internet.");

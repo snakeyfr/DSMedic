@@ -1,6 +1,7 @@
-// DS Medic - Wi-Fi scan analysis and connectivity verdict.
+// DS Medic - what the Wi-Fi scan and the network test found.
 // SPDX-License-Identifier: MIT
 #include "net.h"
+#include "lang.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -25,102 +26,55 @@ const char *dm_sec_name(dm_sec s)
     }
 }
 
-int dm_signal_percent(const dm_ap *ap, bool dsi_mode)
+void dm_signal(char *out, size_t len, int rssi, bool dsi_mode)
 {
-    if (dsi_mode || ap->rssi < 0)
-    {
-        // dBm: -90 -> 0%, -40 -> 100%
-        int p = (ap->rssi + 90) * 2;
-        return DM_CLAMP(p, 0, 100);
-    }
-    // DS-mode dswifi RSSI is a raw 0..~110 value
-    int p = ap->rssi * 100 / 100;
-    return DM_CLAMP(p, 0, 100);
+    if (dsi_mode)
+        phrase(out, len, "%d dBm", rssi);
+    else
+        phrase(out, len, "%d of 255", rssi);
 }
 
-int dm_best_channel(const dm_scan *sc)
+int dm_signal_bar(int rssi, bool dsi_mode)
 {
-    static const int cands[3] = { 1, 6, 11 };
-    int best = 1, bestload = 1 << 30;
-    for (int c = 0; c < 3; c++)
-    {
-        int load = 0;
-        for (int i = 0; i < sc->n; i++)
-        {
-            int d = sc->ap[i].channel - cands[c];
-            if (d < 0)
-                d = -d;
-            if (d <= 4)
-                load += (5 - d) * (1 + dm_signal_percent(&sc->ap[i], sc->dsi_mode) / 25);
-        }
-        if (load < bestload)
-        {
-            bestload = load;
-            best = cands[c];
-        }
-    }
-    return best;
+    if (dsi_mode)
+        return DM_CLAMP((rssi + 90) * 2, 0, 100); // -90 dBm: empty, -40 dBm: full
+    return DM_CLAMP(rssi * 100 / 255, 0, 100);
 }
 
 void dm_wifi_scan_report(const dm_scan *sc, dm_section *s, bool privacy)
 {
-    sec_kv(s, ST_NONE, "Scan mode", "%s", sc->dsi_mode ? "DSi (WPA2 capable)" : "DS (open/WEP only)");
     if (sc->n == 0)
     {
-        sec_warn(s, 20, "No access points found");
-        sec_note(s, "Check that a 2.4 GHz network is nearby. If networks exist, the Wi-Fi antenna may be faulty.");
+        sec_warn(s, "No access points found");
+        sec_note(s, "These consoles only see 2.4 GHz networks. Try again close to a router that has one.");
         return;
     }
-    int compat = 0, strongest = -1, bestpct = -1;
-    int perch[15] = { 0 };
+    int compat = 0, strongest = 0;
     for (int i = 0; i < sc->n; i++)
     {
-        const dm_ap *a = &sc->ap[i];
-        if (a->compatible)
-            compat++;
-        int pct = dm_signal_percent(a, sc->dsi_mode);
-        if (pct > bestpct)
-        {
-            bestpct = pct;
+        compat += sc->ap[i].compatible ? 1 : 0;
+        if (sc->ap[i].rssi > sc->ap[strongest].rssi)
             strongest = i;
-        }
-        if (a->channel >= 1 && a->channel <= 14)
-            perch[a->channel]++;
     }
-    sec_pass(s, "Wi-Fi radio works: %d {1?network|networks} found", sc->n);
+    sec_pass(s, "Wi-Fi receives: %d {1?network|networks} found", sc->n);
     sec_kv(s, ST_NONE, "Joinable here", "%d (%s)", compat, sc->dsi_mode ? "open/WEP/WPA/WPA2" : "open/WEP");
-    if (strongest >= 0)
-    {
-        const dm_ap *a = &sc->ap[strongest];
-        sec_kv(s, ST_NONE, "Strongest", "%s ch %u, %d%%", privacy ? "(hidden)" : (a->ssid[0] ? a->ssid : "(hidden SSID)"),
-               a->channel, bestpct);
-        if (bestpct < 25)
-            sec_warn(s, 8, "All networks are weak (antenna problem?)");
-    }
+    char sig[24];
+    const dm_ap *best = &sc->ap[strongest];
+    dm_signal(sig, sizeof(sig), best->rssi, sc->dsi_mode);
+    sec_kv(s, ST_NONE, "Strongest", "%s ch %u, %s", privacy ? "(hidden)" : (best->ssid[0] ? best->ssid : "(hidden SSID)"),
+           best->channel, sig);
     if (compat == 0)
     {
+        sec_info(s, "This console cannot join any of these networks");
         if (!sc->dsi_mode)
-        {
-            sec_warn(s, 5, "No open/WEP networks: DS mode can't join WPA");
-            sec_note(s, "DS-mode Wi-Fi only supports open and WEP.");
-        }
-        else
-            sec_warn(s, 5, "No joinable networks found");
+            sec_note(s, "In DS mode, Wi-Fi only works with open and WEP networks.");
     }
-    char line[64];
-    size_t pos = 0;
-    for (int c = 1; c <= 13; c++)
-        pos += (size_t)snprintf(line + pos, sizeof(line) - pos, "%c", perch[c] ? (char)('0' + DM_MIN(perch[c], 9)) : '.');
-    sec_kv(s, ST_NONE, "APs/channel", "%s (ch 1-13)", line);
-    sec_kv(s, ST_NONE, "Least busy", "channel %d (of 1/6/11)", dm_best_channel(sc));
     sec_kv(s, ST_NONE, "Scan time", "%lu ms", (unsigned long)sc->scan_ms);
     sec_head(s, "Networks");
     for (int i = 0; i < sc->n && i < 16; i++)
     {
         const dm_ap *a = &sc->ap[i];
-        char mac[24];
-        dm_fmt_mac(mac, sizeof(mac), a->bssid, privacy);
-        sec_bar(s, ST_NONE, dm_signal_percent(a, sc->dsi_mode), "%-16.16s c%-2u %-4s%s",
+        sec_bar(s, ST_NONE, dm_signal_bar(a->rssi, sc->dsi_mode), "%-16.16s c%-2u %-4s%s",
                 privacy ? "(hidden)" : (a->ssid[0] ? a->ssid : "(hidden)"), a->channel, dm_sec_name(a->security),
                 a->compatible ? "" : " x");
     }
@@ -142,21 +96,6 @@ dm_net_level dm_net_verdict(const dm_net_result *r)
     return DM_NET_PARTIAL;
 }
 
-const char *dm_net_level_name(dm_net_level l)
-{
-    switch (l)
-    {
-        case DM_NET_FULL:
-            return "FULL";
-        case DM_NET_PARTIAL:
-            return "PARTIAL";
-        case DM_NET_LOCAL:
-            return "LOCAL ONLY";
-        default:
-            return "NONE";
-    }
-}
-
 static void ipstr(char *o, size_t n, const uint8_t ip[4])
 {
     snprintf(o, n, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
@@ -167,7 +106,7 @@ void dm_net_report(const dm_net_result *r, dm_section *s, bool privacy)
     char a[20];
     if (!r->wifi_hw_ok)
     {
-        sec_fail(s, 40, "Wi-Fi hardware did not initialise");
+        sec_fail(s, "The Wi-Fi hardware did not start");
         return;
     }
     if (!r->attempted)
@@ -177,7 +116,7 @@ void dm_net_report(const dm_net_result *r, dm_section *s, bool privacy)
     }
     if (!r->associated)
     {
-        sec_fail(s, 30, "Could not connect to an access point");
+        sec_fail(s, "Could not connect to an access point");
         if (r->error[0])
             sec_note(s, "%s", r->error);
         sec_note(s, "Set up a connection in System Settings (DSi) or a WFC-compatible game; DS mode needs open/WEP.");
@@ -185,11 +124,14 @@ void dm_net_report(const dm_net_result *r, dm_section *s, bool privacy)
         return;
     }
     sec_pass(s, "Connected to %s in %lu ms", privacy ? "access point" : r->ap_ssid, (unsigned long)r->assoc_ms);
-    if (r->ap_signal_pct >= 0)
-        sec_bar(s, ST_NONE, r->ap_signal_pct, "Signal %d%%", r->ap_signal_pct);
+    if (r->ap_signal_ok)
+    {
+        dm_signal(a, sizeof(a), r->ap_signal, r->ap_dsi_mode);
+        sec_kv(s, ST_NONE, "Signal", "%s", a);
+    }
     if (!r->dhcp_ok)
     {
-        sec_fail(s, 25, "No IP address (DHCP failed)");
+        sec_fail(s, "No IP address (DHCP failed)");
         if (r->error[0])
             sec_note(s, "%s", r->error);
         sec_note(s, "Check the router's DHCP server and MAC filter.");
@@ -227,26 +169,20 @@ void dm_net_report(const dm_net_result *r, dm_section *s, bool privacy)
             sec_pass(s, "Internet: FULL");
             break;
         case DM_NET_PARTIAL:
-            sec_warn(s, 10, "Internet: PARTIAL (some services failed)");
+            sec_warn(s, "Internet: PARTIAL (some services failed)");
             break;
         case DM_NET_LOCAL:
-            sec_warn(s, 20, "Internet: LOCAL ONLY (router has no internet?)");
+            sec_warn(s, "Internet: LOCAL ONLY (router has no internet?)");
             break;
         default:
-            sec_fail(s, 30, "Internet: NONE");
+            sec_fail(s, "Internet: NONE");
     }
-    // latency rating
     uint32_t best = 0;
-    bool have = false;
     for (int i = 0; i < r->ntcp; i++)
-        if (r->tcp[i].ok && (!have || r->tcp[i].ms < best))
-        {
-            best = r->tcp[i].ms;
-            have = true;
-        }
-    if (have)
-        sec_kv(s, best < 80 ? ST_PASS : (best < 250 ? ST_INFO : ST_WARN), "Latency", "%lu ms (%s)", (unsigned long)best,
-               best < 80 ? "good" : best < 250 ? "ok" : "high");
+        if (r->tcp[i].ok && (!best || r->tcp[i].ms < best))
+            best = DM_MAX(r->tcp[i].ms, 1u);
+    if (best)
+        sec_kv(s, ST_NONE, "Latency", "%lu ms", (unsigned long)best);
 }
 
 static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };

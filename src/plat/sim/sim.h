@@ -41,7 +41,7 @@ typedef struct
     bool spk_dead_l, spk_dead_r; // --speaker-dead left|right|both: no sound reaches the mic
     long rtc_ppm;                // --rtc-drift PPM: the clock runs this much fast (+) or slow (-)
     int wifi_board;              // --wifi-board N: DSi firmware byte 1FDh (1 DWM-W015, 2 DWM-W024), -1 default
-    int batt_sag;                // --battery-sag N: N bars fewer while the backlight is at full
+    int main_chip;               // --main-chip N: 1 "CPU TWL", 2 "CPU TWL A", 0 = its ID cannot be read
     int temp10;                  // --temp N: the touch controller measures N/10 degrees C (DS mode)
     long io_us;                  // --io-us N: reading a sector of the NAND or card takes N microseconds
     long cpu_us;                 // --cpu-us N: ...and every look at the time (25)

@@ -151,8 +151,8 @@ def make_handler(data_dir, prefix):
                                  dev.get("model"), dev.get("system_version") or dev.get("mode"))
                 return self.answer(200, {"ok": True, "id": rid})
             ov = doc.get("overall") or {}
-            self.log_message("report %s: %s, %s, health %s, %s failed", rid, dev.get("model"),
-                             dev.get("system_version") or dev.get("mode"), ov.get("score"), ov.get("fails"))
+            self.log_message("report %s: %s, %s, %s with a problem", rid, dev.get("model"),
+                             dev.get("system_version") or dev.get("mode"), ov.get("fails"))
             return self.answer(200, {"ok": True, "id": rid})
 
     return Handler
@@ -170,11 +170,11 @@ def list_reports(data_dir):
                     doc = json.load(f)
             except (OSError, ValueError):
                 continue
-            dev, ov = doc.get("device") or {}, doc.get("overall") or {}
+            dev = doc.get("device") or {}
             probs = [f"{r.get('id')}: {t}" for r in doc.get("results", []) for st, t in r.get("lines", [])
                      if st in ("WARN", "FAIL")]
             print(f"{os.path.basename(dirpath)} {name[:-5]:16} {dev.get('id', '?'):19} {dev.get('model', '?'):22} "
-                  f"{dev.get('system_version') or dev.get('mode') or '?':7} health {ov.get('score')} "
+                  f"{dev.get('system_version') or dev.get('mode') or '?':7} "
                   f"({len(probs)} problem(s), {len(doc.get('errors', []))} error(s))")
             for p in probs[:8]:
                 print("        " + p)

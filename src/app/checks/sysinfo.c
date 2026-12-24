@@ -19,7 +19,6 @@ void info_name(int page)
     dm_section *s = &A.info[page];
     dm_strlcpy(s->id, k_info_ids[page], sizeof(s->id));
     dm_strlcpy(s->title, k_info_titles[page], sizeof(s->title));
-    sec_unscored(s);
 }
 
 static const char *onoff(bool b)
@@ -127,12 +126,7 @@ static void page_power(dm_section *s)
     dm_battery b;
     dm_battery_decode(plat_battery_raw(), A.hw.dsi_mode, &b);
     sec_kv(s, ST_NONE, "Battery raw", "%02X", b.raw);
-    if (b.ds_style)
-        sec_kv(s, ST_NONE, "Battery", "%s", b.level >= 8 ? "OK (high)" : "LOW");
-    else if (b.bars < 0)
-        sec_kv(s, ST_NONE, "Battery", "level not known on the charger");
-    else
-        sec_kv(s, ST_NONE, "Battery", "level %u/15, %d of 4 bars, ~%d%%", b.level, b.bars, b.percent_approx);
+    sec_kv(s, ST_NONE, "Battery", "%s", dm_battery_words(&b));
     sec_kv(s, ST_NONE, "Charger", "%s", b.charging ? "connected" : "not connected");
     dm_pm_describe(&A.hw, &A.con, s);
     if (A.hw.dsi_mode)
@@ -147,9 +141,6 @@ static void page_power(dm_section *s)
         dm_fmt_tenths(t, sizeof(t), (int32_t)((int64_t)a7.tsc_temp * 10 / 4096), false);
         sec_kv(s, ST_NONE, "Temperature", "%s " G_DEGREE "C (TSC raw %u/%u)", t, a7.tsc_temp1, a7.tsc_temp2);
     }
-    if (A.bh.have_result)
-        sec_kv(s, ST_NONE, "Battery health", "~%d%% (%lu of %lu min)", A.bh.health_pct, (unsigned long)A.bh.runtime_min,
-               (unsigned long)A.bh.nominal_min);
 }
 
 static void page_clock(dm_section *s)
@@ -298,8 +289,7 @@ void build_sysinfo(void)
             continue;
         }
         sec_clear(&A.info[i]);
-        sec_init(&A.info[i], k_info_ids[i], k_info_titles[i], 0);
-        sec_unscored(&A.info[i]);
+        sec_init(&A.info[i], k_info_ids[i], k_info_titles[i]);
     }
     page_console(&A.info[INFO_CONSOLE]);
     page_cpu(&A.info[INFO_CPUMEM]);
@@ -333,10 +323,7 @@ void build_sysinfo(void)
     page_regs(&A.info[INFO_REGS]);
     page_software(&A.info[INFO_SOFTWARE]);
     for (int i = 0; i < INFO_COUNT; i++)
-    {
-        A.info[i].scored = false;
         sec_finish(&A.info[i]);
-    }
     A.info_built = true;
 }
 

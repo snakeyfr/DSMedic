@@ -200,18 +200,18 @@ let seq = 0;
 export function report(device, { serial = 'TW1234567890', model = 'Nintendo DSi', lines, results, errors = [], repairs = [], ...top } = {}) {
   return {
     schema: 'dsmedic-diag/1',
-    app: { name: 'DS Medic', version: '1.3.0', edition: 'TWiLight' },
+    app: { name: 'DS Medic', version: '1.4.0', edition: 'TWiLight' },
     upload: { trigger: 'after-test:quick', session: 'E4536372', seq: ++seq, uptime_s: 3, console_time: '2026-12-20T10:00:03' },
     device: {
       id: device, serial, model, model_no: 'TWL-001', board: 'C/TWL-CPU-01', board_sure: 'Likely', mode: 'DSi', basic: false,
       unit: 'retail', emulator: null, region: 'USA', language: 'English', system_version: '1.4.5U', firmware: 'DSi/3DS (TWL)',
-      console_type: '57', ram_mb: 16, storage: 'DSi SD card', flashcart: null, battery_pct: 100, charging: false,
+      console_type: '57', ram_mb: 16, storage: 'DSi SD card', flashcart: null, battery: '4 of 4 bars', charging: false,
       heap_free_kb: 12288, fifo_errors: 0,
     },
-    overall: { score: 92, verdict: 'EXCELLENT', fails: 0 },
+    overall: { fails: 0, warns: 1, good: 0 },
     results: results || [
-      { id: 'storage', title: 'Storage / SD Card', status: 'WARN', score: 90, ms: 66, pass: 8, warn: 1, fail: 0,
-        summary: '90/100 EXCELLENT', lines: lines || [['PASS', 'File system is FAT32'], ['WARN', 'FAT32 volume with only 2013 clusters']], cut: 0 },
+      { id: 'storage', title: 'Storage / SD Card', status: 'WARN', ms: 66, pass: 8, warn: 1, fail: 0,
+        summary: '1 warning', lines: lines || [['PASS', 'File system is FAT32'], ['WARN', 'FAT32 volume with only 2013 clusters']], cut: 0 },
     ],
     repairs,
     errors,

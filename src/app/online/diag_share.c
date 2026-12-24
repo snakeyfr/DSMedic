@@ -14,8 +14,7 @@ void diag_share_qr(void)
     if (!n || !qr_screen("Share with a phone", text,
                          "Point your phone's camera at the top screen: it reads a short summary of the results, "
                          "with no Wi-Fi needed.\n\nThe summary holds the model, system version, serial number, "
-                         "device ID, health score and the problems found. No Wi-Fi names, addresses or personal "
-                         "info.",
+                         "device ID and the problems found. No Wi-Fi names, addresses or personal info.",
                          info))
         msg_box("Share with a phone", "The summary could not be turned into a QR code.");
 }

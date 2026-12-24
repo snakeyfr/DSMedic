@@ -18,21 +18,27 @@ static void test_plain_words(void)
     CHECK_STR(dm_plain_word(ST_SKIP), "Not run");
 
     char t[80];
-    dm_plain_verdict("DSi", 0, 0, false, t, sizeof(t));
-    CHECK_STR(t, "Your DSi is in great shape.");
-    dm_plain_verdict("DS Lite", 0, 2, false, t, sizeof(t));
-    CHECK_STR(t, "Your DS Lite works. 2 things could be better.");
-    dm_plain_verdict("DSi", 1, 3, false, t, sizeof(t));
-    CHECK_STR(t, "1 thing needs fixing. Repair Mode can help.");
-    dm_plain_verdict("", 2, 0, false, t, sizeof(t));
-    CHECK_STR(t, "2 things need fixing. Repair Mode can help.");
-    // stopped by the user: nothing good about the console as a whole
-    dm_plain_verdict("DSi", 0, 0, true, t, sizeof(t));
-    CHECK_STR(t, "Stopped early. No problems found so far.");
-    dm_plain_verdict("DSi", 0, 1, true, t, sizeof(t));
-    CHECK_STR(t, "Stopped early. 1 thing could be better so far.");
-    dm_plain_verdict("DSi", 1, 0, true, t, sizeof(t));
-    CHECK_STR(t, "1 thing needs fixing. Repair Mode can help.");
+    static const struct
+    {
+        dm_counts c;
+        bool stopped;
+        const char *words;
+    } k[] = {
+        { { 9, 0, 0 }, false, "Nothing wrong was found" },
+        { { 9, 1, 0 }, false, "1 thing to check" },
+        { { 9, 2, 0 }, false, "2 things to check" },
+        { { 9, 0, 1 }, false, "1 problem" },
+        { { 9, 0, 2 }, false, "2 problems" },
+        { { 9, 3, 1 }, false, "1 problem, 3 things to check" },
+        // the user stopped the check: that is all it can say
+        { { 2, 0, 0 }, true, "Stopped early. So far: Nothing wrong was found" },
+        { { 2, 1, 0 }, true, "Stopped early. So far: 1 thing to check" },
+    };
+    for (size_t i = 0; i < DM_ARRAY_LEN(k); i++)
+    {
+        dm_plain_result(&k[i].c, k[i].stopped, t, sizeof(t));
+        CHECK_STR(t, k[i].words);
+    }
 
     dm_plain_line("nds-bootstrap not found - DS games won't run", 40, t, sizeof(t));
     CHECK_STR(t, "nds-bootstrap not found");

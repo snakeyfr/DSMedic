@@ -14,7 +14,6 @@ void dm_settings_defaults(dm_settings *s)
     memset(s, 0, sizeof(*s));
     s->diag_consent = DM_CONSENT_UNSET;
     s->ask_after_tests = true;
-    s->plain = true;
     s->unlock = DM_CONSENT_UNSET;
     dm_strlcpy(s->theme, "console", sizeof(s->theme));
     dm_strlcpy(s->language, "console", sizeof(s->language));
@@ -84,12 +83,10 @@ void dm_settings_parse(dm_settings *s, const char *text)
                     s->diag_consent = b ? DM_CONSENT_IN : DM_CONSENT_OUT;
                 else if (!strcmp(k, "ask_after_tests") && parse_bool(v, &b))
                     s->ask_after_tests = b;
-                else if (!strcmp(k, "results") && (!strcmp(v, "plain") || !strcmp(v, "scores")))
-                    s->plain = v[0] == 'p';
                 else if (!strcmp(k, "dsi_mode_notice") && parse_bool(v, &b))
                     s->no_build_notice = !b;
-                else if (!strcmp(k, "nand_tools") && parse_bool(v, &b))
-                    s->nand_tools = b;
+                else if (!strcmp(k, "experimental") && parse_bool(v, &b))
+                    s->experimental = b;
                 else if (!strcmp(k, "server") && strlen(v) < sizeof(s->server) && printable_value(v))
                     dm_strlcpy(s->server, v, sizeof(s->server));
                 else if (!strcmp(k, "server_key")) // a wrong one is reported when it is used, never skipped
@@ -154,7 +151,6 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      "; diagnostics: on = OK, off = opted out\r\n"
                      "diagnostics=%s\r\n"
                      "ask_after_tests=%s\r\n"
-                     "results=%s\r\n"
                      "theme=%s\r\n"
                      "language=%s\r\n"
                      "last_version=%s\r\n"
@@ -169,11 +165,11 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      "%s%s%s"
                      "%s%s%s"
                      "%s%s%s",
-                     consent_word(s->diag_consent), s->ask_after_tests ? "on" : "off", s->plain ? "plain" : "scores",
-                     s->theme, s->language, s->last_version, (unsigned long)s->uploads, (unsigned long)s->reports,
+                     consent_word(s->diag_consent), s->ask_after_tests ? "on" : "off", s->theme, s->language,
+                     s->last_version, (unsigned long)s->uploads, (unsigned long)s->reports,
                      s->told_server ? "yes" : "no", consent_word(s->unlock), s->tester ? "yes" : "no", features,
                      (unsigned long)s->last_message, s->no_build_notice ? "dsi_mode_notice=off\r\n" : "",
-                     s->nand_tools ? "nand_tools=on\r\n" : "",
+                     s->experimental ? "experimental=on\r\n" : "",
                      s->have_secret ? "device_secret=" : "", sec, s->have_secret ? "\r\n" : "",
                      s->server[0] ? "server=" : "", s->server, s->server[0] ? "\r\n" : "",
                      s->server_key[0] ? "server_key=" : "", s->server_key, s->server_key[0] ? "\r\n" : "");

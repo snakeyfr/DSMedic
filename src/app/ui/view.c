@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
+#include "plain.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,6 +75,15 @@ static void wrap_into(uint8_t kind, uint8_t status, uint8_t col, uint8_t cont_co
     }
 }
 
+// A page to read (About, the changelog) has only headings and texts.
+static bool only_text(const dm_section *s)
+{
+    for (int i = 0; i < s->nlines; i++)
+        if (s->lines[i].status > ST_INFO || (s->lines[i].kind != LN_HEAD && s->lines[i].kind != LN_TEXT))
+            return false;
+    return true;
+}
+
 static void layout(const dm_section *s)
 {
     g_nrows = 0;
@@ -83,10 +93,13 @@ static void layout(const dm_section *s)
         push_row(LN_NOTE, ST_NONE, true, 0, tr("Press X (or tap Run) to start it."), 0, 0);
         return;
     }
+    bool airy = only_text(s);
     for (int i = 0; i < s->nlines; i++)
     {
         const dm_line *l = &s->lines[i];
         bool has = l->status != ST_NONE;
+        if (airy && i && l->kind == LN_HEAD)
+            push_row(LN_TEXT, ST_NONE, true, 0, "", 0, 0);
         int kl;
         const char *text = dm_line_shown(l, &kl);
         switch (l->kind)
@@ -214,20 +227,21 @@ static void draw_rows(int scroll)
     }
 }
 
+// The pages of System Info, About and the changelog are only to read.
+static bool has_result(const dm_section *s)
+{
+    return s->n_pass || s->n_warn || s->n_fail || s->skipped;
+}
+
 static void draw_top_title(const dm_section *s, int idx, int n)
 {
     ui_rect(SCR_TOP, 0, 0, SCR_W, 18, C_HEADER);
     ui_text(SCR_TOP, &font_bold, 5, 3, C_ACC_L, s->title);
-    char right[24];
-    if (s->ran && s->scored && s->score >= 0)
-    {
-        snprintf(right, sizeof(right), "%d/100", s->score);
-        ui_text_right(SCR_TOP, &font_bold, SCR_W - 5, 3, ui_score_color(s->score), right);
-    }
-    else if (s->ran)
-        ui_status_tag(SCR_TOP, SCR_W - 31, 4, s->status);
+    if (has_result(s))
+        ui_status_tag(SCR_TOP, SCR_W - 31, 4, s->skipped ? ST_SKIP : s->status);
     else if (n > 1)
     {
+        char right[16];
         snprintf(right, sizeof(right), "%d/%d", idx + 1, n);
         ui_text_right(SCR_TOP, &font_small, SCR_W - 5, 4, C_DIM, right);
     }
@@ -265,24 +279,16 @@ static void draw_tabs(dm_section *const *secs, int n, int idx)
     }
 }
 
-// How a check went: its score, what it counted, its worst problem and when it ran.
+// How a check went, in a word, what it counted, its worst problem and when it ran.
 static void draw_verdict(const dm_section *s)
 {
     char line[64];
-    // a page to read (the changelog, About) has nothing to count
-    bool counts = s->scored || s->n_pass || s->n_warn || s->n_fail;
-    if (s->ran && s->scored && s->score >= 0)
-        draw_score_panel(SCR_BOT, 8, 24, 240, s->score, "SCORE");
-    else
+    ui_round_rect(SCR_BOT, 8, 24, 240, 52, C_PANEL);
+    if (has_result(s))
     {
-        ui_round_rect(SCR_BOT, 8, 24, 240, 52, C_PANEL);
-        ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 43, s->ran ? C_INFO : C_DIM,
-                       s->ran ? "Read it on the top screen" : "Not run yet: tap Run");
-    }
-    if (!s->ran)
-        return;
-    if (counts)
-    {
+        dm_status st = s->skipped ? ST_SKIP : s->status;
+        ui_text_center(SCR_BOT, &font_big, SCR_W / 2, 40, st == ST_SKIP ? C_DIM : ui_status_color(st),
+                       dm_plain_word(st));
         int x = 10;
         phrase(line, sizeof(line), "%d passed", s->n_pass);
         x = ui_text(SCR_BOT, &font_small, x, 82, C_PASS, G_CHECK " ");
@@ -297,13 +303,19 @@ static void draw_verdict(const dm_section *s)
         if (problem_words(s, worst, sizeof(worst)))
             ui_textn(SCR_BOT, &font_small, (SCR_W - (int)strlen(worst) * 6) / 2, 98,
                      s->n_fail ? C_FAIL : C_WARN, worst, -1);
-        else if (s->scored && s->score >= 0)
-            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 98, C_PASS, "Nothing wrong was found");
-        else if (strcmp(s->summary, "Done"))
-            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 98, C_ACC_L, sec_summary_shown(s));
+        else
+            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 98, st == ST_PASS ? C_PASS : C_ACC_L,
+                           sec_summary_shown(s));
     }
-    else if (s->summary[0] && strcmp(s->summary, "Done"))
-        ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 90, C_ACC_L, sec_summary_shown(s));
+    else
+    {
+        ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 43, s->ran ? C_INFO : C_DIM,
+                       s->ran ? "Read it on the top screen" : "Not run yet: tap Run");
+        if (s->summary[0] && strcmp(s->summary, "Done"))
+            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 90, C_ACC_L, sec_summary_shown(s));
+    }
+    if (!s->ran)
+        return;
     if (g_opts && g_opts->y_label)
         return; // its button stands there
     // the same result as before is a result too: say that it is a new one
@@ -312,7 +324,7 @@ static void draw_verdict(const dm_section *s)
         phrase(line, sizeof(line), "checked again at %s", g_again);
         ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 114, C_TEXT, line);
     }
-    else if (s->run_ms)
+    else if (s->run_ms >= 100)
     {
         phrase(line, sizeof(line), "took %lu.%lu s", (unsigned long)(s->run_ms / 1000),
                (unsigned long)((s->run_ms % 1000) / 100));

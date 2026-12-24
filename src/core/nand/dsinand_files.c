@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: MIT
 #include "dsinand_parts.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -211,6 +212,29 @@ static void read_menu_log(dm_nand *n)
     free(lb);
 }
 
+// The day on which the console passed its last test in the factory. The tests
+// wrote down what they did, a line each:
+//   0,FINAL,OK,1.5,09/02/13,10:42,...
+// (a count, the test, how it went, the program's version, year/month/day, the
+// time). The first FINAL that went well counts: some consoles were tested
+// again much later. On a few the factory's clock was not set.
+static void read_factory_log(dm_fat *v, char made[11])
+{
+    char log[1024];
+    uint32_t size;
+    made[0] = '\0';
+    if (!nand_read_start(v, "/sys/log/product.log", (uint8_t *)log, sizeof(log) - 1, &size))
+        return;
+    log[DM_MIN(size, sizeof(log) - 1)] = '\0';
+    const char *p = strstr(log, ",FINAL,OK,");
+    p = p ? strchr(p + strlen(",FINAL,OK,"), ',') : NULL; // behind the program's version
+    unsigned year, month, day;
+    if (!p || sscanf(p, ",%2u/%2u/%2u", &year, &month, &day) != 3)
+        return;
+    if (year >= 8 && year <= 15 && month >= 1 && month <= 12 && day >= 1 && day <= 31)
+        snprintf(made, 11, "20%02u-%02u-%02u", year, month, day);
+}
+
 bool nand_check_files(dm_nand *n, const dm_nand_opts *o)
 {
     uint8_t *buf = (uint8_t *)malloc(START_SIZE);
@@ -272,6 +296,7 @@ bool nand_check_files(dm_nand *n, const dm_nand_opts *o)
         n->devkp_size = e.size;
     }
     read_menu_log(n);
+    read_factory_log(&n->main, n->made);
     return go_on;
 }
 
@@ -332,6 +357,7 @@ bool dm_nand_identity(const dm_blockdev *bd, dm_nand_ident *id)
             id->launcher_tid = h.launcher_tid;
         }
         read_settings(v, id);
+        read_factory_log(v, id->made);
         nand_system_version(v, id->launcher_tid, id->sysver, sizeof(id->sysver));
     }
     free(v);

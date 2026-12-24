@@ -45,7 +45,9 @@ static void test_nand_clean(void)
     CHECK_EQ(n->n_system, 11);
     CHECK_EQ(n->gone, 0);
     CHECK_STR(n->sysver, "1.4.5U");
-    CHECK(n->launcher_found);
+    CHECK_STR(n->made, "2009-02-13");
+    CHECK(n->launcher >= 0);
+    CHECK_EQ(n->backup, -1);
     CHECK(!n->unl.installed);
     for (int i = 0; i < n->ntitles; i++)
     {
@@ -68,12 +70,12 @@ static void test_nand_clean(void)
     CHECK_EQ(n->main_fatdiff, 0);
 
     dm_section h, info;
-    sec_init(&h, "nand", "NAND Health", 30);
-    sec_init(&info, "nandinfo", "NAND info", 0);
+    sec_init(&h, "nand", "NAND Health");
+    sec_init(&info, "nandinfo", "NAND info");
     dm_nand_report(n, &h, &info, true);
     sec_finish(&h);
     sec_finish(&info);
-    CHECK_EQ(h.score, 100);
+    CHECK_EQ(h.n_warn + h.n_fail, 0);
     CHECK_EQ(tt_find(&h, "Partition table matches"), ST_PASS);
     CHECK_EQ(tt_find(&h, "All 6 essential files are fine"), ST_PASS);
     CHECK_EQ(tt_find(&h, "11 system titles OK (SHA-1 verified)"), ST_PASS);
@@ -134,17 +136,18 @@ static void test_nand_damaged(void)
         return;
     }
     CHECK(n->unl.installed);
-    CHECK(n->unl.patches);
+    CHECK(!n->unl.unprotected);
     CHECK_STR(n->unl.version, "1.8");
     dm_section h;
-    sec_init(&h, "nand", "NAND Health", 30);
+    sec_init(&h, "nand", "NAND Health");
     dm_nand_report(n, &h, NULL, true);
     sec_finish(&h);
     CHECK_EQ(tt_find(&h, "Missing: /sys/TWLFontTable.dat"), ST_FAIL);
     CHECK_EQ(tt_find(&h, "Blank/erased: /shared1/TWLCFG1.dat"), ST_WARN);
     CHECK_EQ(tt_find(&h, "DSiWare KGUE: SHA-1 mismatch"), ST_WARN);
-    CHECK_EQ(tt_find(&h, "Unlaunch installed (1.8)"), ST_PASS);
-    CHECK_EQ(h.score, 69); // two warnings and a failure
+    CHECK_EQ(tt_find(&h, "Unlaunch 1.8 is installed"), ST_PASS);
+    CHECK_EQ(h.n_warn, 2);
+    CHECK_EQ(h.n_fail, 1);
     CHECK_EQ(h.status, ST_FAIL);
     sec_free(&h);
     free(n);
@@ -207,49 +210,48 @@ static const struct
     uint32_t at;
     const char *line; // NULL = nothing to worry about
     dm_status st;
-    int points;
     const char *note;
 } k_damage[] = {
-    { 'd', "/sys/HWINFO_S.dat", 0, "Missing: /sys/HWINFO_S.dat", ST_FAIL, 40, NO_START },
-    { 'b', "/sys/HWINFO_S.dat", 0, "Blank/erased: /sys/HWINFO_S.dat", ST_FAIL, 40, NO_START },
-    { 'x', "/sys/HWINFO_S.dat", 0x90, "Damaged: /sys/HWINFO_S.dat", ST_FAIL, 40, NO_START }, // the region
-    { 'd', "/sys/HWINFO_N.dat", 0, "Missing: /sys/HWINFO_N.dat", ST_FAIL, 40, NO_START },
-    { 'x', "/sys/HWINFO_N.dat", 0x90, "Damaged: /sys/HWINFO_N.dat", ST_FAIL, 40, NO_START },
-    { 'x', "/sys/HWINFO_N.dat", 0x2000, NULL, ST_PASS, 0, NULL }, // the unused rest
-    { 'd', "/sys/cert.sys", 0, "Missing: /sys/cert.sys", ST_FAIL, 40, NO_START },
-    { 'x', "/sys/cert.sys", 0x300, "Damaged: /sys/cert.sys", ST_FAIL, 40, NO_START },
-    { 'x', "/sys/cert.sys", 0xDC5, "Damaged: /sys/cert.sys", ST_FAIL, 40, NO_START },
-    { 'd', "/sys/TWLFontTable.dat", 0, "Missing: /sys/TWLFontTable.dat", ST_FAIL, 20, "Without the font file" },
-    { 'x', "/sys/TWLFontTable.dat", 0x90, "Damaged: /sys/TWLFontTable.dat", ST_FAIL, 20, "Without the font file" },
-    { 'x', "/sys/TWLFontTable.dat", 0x10000, "Damaged: /sys/TWLFontTable.dat", ST_FAIL, 20, "Without the font file" },
-    { 'd', "/shared1/TWLCFG0.dat", 0, "Missing: /shared1/TWLCFG0.dat", ST_WARN, 4, "has its settings twice" },
-    { 'b', "/shared1/TWLCFG1.dat", 0, "Blank/erased: /shared1/TWLCFG1.dat", ST_WARN, 4, "has its settings twice" },
-    { 'x', "/shared1/TWLCFG1.dat", 0x90, "Damaged: /shared1/TWLCFG1.dat", ST_WARN, 4, "has its settings twice" },
-    { 'x', "/shared1/TWLCFG1.dat", 0x1000, NULL, ST_PASS, 0, NULL }, // the unused rest
-    { 'd', "/sys/HWID.sgn", 0, NULL, ST_PASS, 0, NULL },
-    { 'd', "/shared2/0000", 0, NULL, ST_PASS, 0, NULL },
+    { 'd', "/sys/HWINFO_S.dat", 0, "Missing: /sys/HWINFO_S.dat", ST_FAIL, NO_START },
+    { 'b', "/sys/HWINFO_S.dat", 0, "Blank/erased: /sys/HWINFO_S.dat", ST_FAIL, NO_START },
+    { 'x', "/sys/HWINFO_S.dat", 0x90, "Damaged: /sys/HWINFO_S.dat", ST_FAIL, NO_START }, // the region
+    { 'd', "/sys/HWINFO_N.dat", 0, "Missing: /sys/HWINFO_N.dat", ST_FAIL, NO_START },
+    { 'x', "/sys/HWINFO_N.dat", 0x90, "Damaged: /sys/HWINFO_N.dat", ST_FAIL, NO_START },
+    { 'x', "/sys/HWINFO_N.dat", 0x2000, NULL, ST_PASS, NULL }, // the unused rest
+    { 'd', "/sys/cert.sys", 0, "Missing: /sys/cert.sys", ST_FAIL, NO_START },
+    { 'x', "/sys/cert.sys", 0x300, "Damaged: /sys/cert.sys", ST_FAIL, NO_START },
+    { 'x', "/sys/cert.sys", 0xDC5, "Damaged: /sys/cert.sys", ST_FAIL, NO_START },
+    { 'd', "/sys/TWLFontTable.dat", 0, "Missing: /sys/TWLFontTable.dat", ST_FAIL, "Without the font file" },
+    { 'x', "/sys/TWLFontTable.dat", 0x90, "Damaged: /sys/TWLFontTable.dat", ST_FAIL, "Without the font file" },
+    { 'x', "/sys/TWLFontTable.dat", 0x10000, "Damaged: /sys/TWLFontTable.dat", ST_FAIL, "Without the font file" },
+    { 'd', "/shared1/TWLCFG0.dat", 0, "Missing: /shared1/TWLCFG0.dat", ST_WARN, "has its settings twice" },
+    { 'b', "/shared1/TWLCFG1.dat", 0, "Blank/erased: /shared1/TWLCFG1.dat", ST_WARN, "has its settings twice" },
+    { 'x', "/shared1/TWLCFG1.dat", 0x90, "Damaged: /shared1/TWLCFG1.dat", ST_WARN, "has its settings twice" },
+    { 'x', "/shared1/TWLCFG1.dat", 0x1000, NULL, ST_PASS, NULL }, // the unused rest
+    { 'd', "/sys/HWID.sgn", 0, NULL, ST_PASS, NULL },
+    { 'd', "/shared2/0000", 0, NULL, ST_PASS, NULL },
 
-    { 'd', "/title/00030017/484e4145", 0, "System Menu (launcher) title not found", ST_FAIL, 40, NO_TITLE },
-    { 'd', "/title/00030017/484e4145/content/title.tmd", 0, "System Menu (E): TMD missing", ST_FAIL, 40, NO_TITLE },
-    { 'd', "/title/0003000f/484e4341", 0, "Wi-Fi Firmware title not found", ST_FAIL, 40, NO_TITLE },
-    { 'd', "/title/0003000f/484e4c45", 0, "Version Data title not found", ST_FAIL, 40, NO_TITLE },
-    { 'd', "/title/00030005/484e4945", 0, "DSi Camera title not found", ST_FAIL, 40, NO_TITLE },
-    { 'd', TITLE_SETTINGS, 0, "System Settings is not installed", ST_WARN, 10, NULL },
-    { 'd', TITLE_SETTINGS "/content/00000004.app", 0, "System Settings (E): content missing", ST_FAIL, 40, NO_TITLE },
-    { 'd', TITLE_SETTINGS "/content/title.tmd", 0, "System Settings (E): TMD missing", ST_FAIL, 40, NO_TITLE },
-    { 'b', TITLE_SETTINGS "/content/title.tmd", 0, "System Settings (E): TMD damaged", ST_FAIL, 40, NO_TITLE },
-    { 'x', TITLE_SETTINGS "/content/00000004.app", 0x9000, "System Settings (E): SHA-1 mismatch", ST_FAIL, 15, NULL },
-    { 'd', "/title/00030015/484e4645", 0, "DSi Shop is not installed", ST_INFO, 0, NULL },
-    { 'd', TITLE_ZONE, 0, NULL, ST_PASS, 0, NULL }, // not on every DSi
-    { 'd', TITLE_ZONE "/content/00000003.app", 0, "Nintendo Zone (E): content missing", ST_FAIL, 40, NO_TITLE },
-    { 'd', "/title/0003000f/484e4841", 0, NULL, ST_PASS, 0, NULL },
-    { 'd', "/title/0003000f/484e4841/content/00000001.app", 0, "DS Cart Whitelist (A): content missing", ST_WARN, 4, NULL },
-    { 'd', "/title/00030004/4b475545/content/00000000.app", 0, "DSiWare KGUE: content missing", ST_WARN, 4, NULL },
+    { 'd', "/title/00030017/484e4145", 0, "System Menu (launcher) title not found", ST_FAIL, NO_TITLE },
+    { 'd', "/title/00030017/484e4145/content/title.tmd", 0, "System Menu (E): TMD missing", ST_FAIL, NO_TITLE },
+    { 'd', "/title/0003000f/484e4341", 0, "Wi-Fi Firmware title not found", ST_FAIL, NO_TITLE },
+    { 'd', "/title/0003000f/484e4c45", 0, "Version Data title not found", ST_FAIL, NO_TITLE },
+    { 'd', "/title/00030005/484e4945", 0, "DSi Camera title not found", ST_FAIL, NO_TITLE },
+    { 'd', TITLE_SETTINGS, 0, "System Settings is not installed", ST_WARN, NULL },
+    { 'd', TITLE_SETTINGS "/content/00000004.app", 0, "System Settings (E): content missing", ST_FAIL, NO_TITLE },
+    { 'd', TITLE_SETTINGS "/content/title.tmd", 0, "System Settings (E): TMD missing", ST_FAIL, NO_TITLE },
+    { 'b', TITLE_SETTINGS "/content/title.tmd", 0, "System Settings (E): TMD damaged", ST_FAIL, NO_TITLE },
+    { 'x', TITLE_SETTINGS "/content/00000004.app", 0x9000, "System Settings (E): SHA-1 mismatch", ST_FAIL, NULL },
+    { 'd', "/title/00030015/484e4645", 0, "DSi Shop is not installed", ST_INFO, NULL },
+    { 'd', TITLE_ZONE, 0, NULL, ST_PASS, NULL }, // not on every DSi
+    { 'd', TITLE_ZONE "/content/00000003.app", 0, "Nintendo Zone (E): content missing", ST_FAIL, NO_TITLE },
+    { 'd', "/title/0003000f/484e4841", 0, NULL, ST_PASS, NULL },
+    { 'd', "/title/0003000f/484e4841/content/00000001.app", 0, "DS Cart Whitelist (A): content missing", ST_WARN, NULL },
+    { 'd', "/title/00030004/4b475545/content/00000000.app", 0, "DSiWare KGUE: content missing", ST_WARN, NULL },
 
-    { 'd', "/ticket/00030015/484e4245.tik", 0, "System Settings (E): ticket missing", ST_WARN, 4, "without its ticket" },
-    { 'd', "/ticket/00030004/4b475545.tik", 0, "DSiWare KGUE: ticket missing", ST_WARN, 4, "without its ticket" },
-    { 'd', "/ticket/00030017/484e4145.tik", 0, NULL, ST_PASS, 0, NULL },
-    { 'd', "/ticket/0003000f/484e4341.tik", 0, NULL, ST_PASS, 0, NULL },
+    { 'd', "/ticket/00030015/484e4245.tik", 0, "System Settings (E): ticket missing", ST_WARN, "without its ticket" },
+    { 'd', "/ticket/00030004/4b475545.tik", 0, "DSiWare KGUE: ticket missing", ST_WARN, "without its ticket" },
+    { 'd', "/ticket/00030017/484e4145.tik", 0, NULL, ST_PASS, NULL },
+    { 'd', "/ticket/0003000f/484e4341.tik", 0, NULL, ST_PASS, NULL },
 };
 
 static void test_nand_one_damage(void)
@@ -270,20 +272,16 @@ static void test_nand_one_damage(void)
         damage(&img, &bd, k_damage[i].how, k_damage[i].path, k_damage[i].at);
         CHECK(dm_nand_analyze(n, &bd, NULL, &o));
         dm_section h;
-        sec_init(&h, "nand", "NAND Health", 30);
+        sec_init(&h, "nand", "NAND Health");
         dm_nand_report(n, &h, NULL, true);
         sec_finish(&h);
-        int score = 100 - k_damage[i].points;
-        if (k_damage[i].st == ST_FAIL || k_damage[i].st == ST_WARN) // the most that a section with one of these gets
-            score = DM_MIN(score, k_damage[i].st == ST_FAIL ? 69 : 95);
-        bool ok = h.score == score && (h.n_warn > 0) == (k_damage[i].st == ST_WARN) &&
-                  h.n_fail == (k_damage[i].st == ST_FAIL);
+        bool ok = (h.n_warn > 0) == (k_damage[i].st == ST_WARN) && h.n_fail == (k_damage[i].st == ST_FAIL);
         ok = ok && (!k_damage[i].line || tt_find(&h, k_damage[i].line) == (int)k_damage[i].st);
         ok = ok && (!k_damage[i].note || tt_find(&h, k_damage[i].note) >= 0);
         CHECK(ok);
         if (!ok)
         {
-            fprintf(stderr, "    %c %s: score %d\n", k_damage[i].how, k_damage[i].path, h.score);
+            fprintf(stderr, "    %c %s\n", k_damage[i].how, k_damage[i].path);
             tt_dump(&h);
         }
         sec_free(&h);
@@ -295,10 +293,10 @@ static void test_nand_one_damage(void)
     damage(&img, &bd, 'x', "/shared1/TWLCFG1.dat", 0x90);
     CHECK(dm_nand_analyze(n, &bd, NULL, &o));
     dm_section h;
-    sec_init(&h, "nand", "NAND Health", 30);
+    sec_init(&h, "nand", "NAND Health");
     dm_nand_report(n, &h, NULL, true);
     sec_finish(&h);
-    CHECK_EQ(h.score, 92);
+    CHECK_EQ(h.n_warn, 2);
     CHECK_EQ(h.n_fail, 0);
     CHECK(tt_find(&h, "starts its first-time setup") >= 0);
     CHECK(tt_find(&h, "has its settings twice") < 0);
@@ -383,6 +381,51 @@ static void test_nand_settings(void)
     tt_img_close(&img);
 }
 
+// The day the console was made, from the log of its tests in the factory.
+static void test_nand_factory_log(void)
+{
+    static const char k_log[] = "/sys/log/product.log";
+    static const struct
+    {
+        const char *log, *made;
+    } k[] = {
+        { "0,FINAL,OK,1.5,11/12/31,23:59,\n", "2011-12-31" },
+        { "0,FINAL,START,1.5,09/02/13,10:42,\n", "" },
+        { "0,FINAL,OK,1.5,05/01/01,00:12,\n", "" }, // its clock was not set
+        { "0,FINAL,OK,1.5,09/13/01,10:42,\n", "" },
+        { "0,FINAL,OK,1.5\n1,MIC,OK,1.5,09/02/13\n", "" },
+        { "0,FINAL,OK,", "" },
+        { "", "" },
+    };
+    static dm_blockdev bd;
+    tt_img img;
+    if (!tt_img_open(&img, tt_path("dsinand.img"), false))
+    {
+        CHECK(0);
+        return;
+    }
+    tt_img_bd(&img, &bd);
+    dm_nand_ident id;
+    CHECK(dm_nand_identity(&bd, &id));
+    CHECK_STR(id.made, "2009-02-13");
+    spot p = find(&bd, k_log, 0, false);
+    for (size_t i = 0; i < DM_ARRAY_LEN(k); i++)
+    {
+        uint8_t s[512] = { 0 };
+        memcpy(s, k[i].log, strlen(k[i].log));
+        img.npatch = 0;
+        tt_img_patch(&img, p.lba, s);
+        CHECK(dm_nand_identity(&bd, &id));
+        CHECK_STR(id.made, k[i].made);
+    }
+    img.npatch = 0;
+    damage(&img, &bd, 'd', k_log, 0);
+    CHECK(dm_nand_identity(&bd, &id));
+    CHECK(id.hwinfo_ok);
+    CHECK_STR(id.made, "");
+    tt_img_close(&img);
+}
+
 static void test_nand_bad_mbr_and_io(void)
 {
     tt_img img;
@@ -400,7 +443,7 @@ static void test_nand_bad_mbr_and_io(void)
     CHECK(n->mbr_ok);
     CHECK(!n->mbr_layout_ok);
     dm_section h;
-    sec_init(&h, "nand", "NAND", 30);
+    sec_init(&h, "nand", "NAND");
     dm_nand_report(n, &h, NULL, false);
     sec_finish(&h);
     CHECK_EQ(tt_find(&h, "Partition table differs"), ST_FAIL);
@@ -421,7 +464,7 @@ static void test_nand_bad_mbr_and_io(void)
     img.bad_hi = lba + 1;
     CHECK(dm_nand_analyze(n, &bd, NULL, &o));
     CHECK(n->titles[li].read_error);
-    sec_init(&h, "nand", "NAND", 30);
+    sec_init(&h, "nand", "NAND");
     dm_nand_report(n, &h, NULL, false);
     sec_finish(&h);
     CHECK_EQ(tt_find(&h, "System Menu (E): read error"), ST_FAIL);
@@ -448,34 +491,206 @@ static void test_nand_3ds(void)
         return;
     CHECK(n->is_3ds);
     dm_section h;
-    sec_init(&h, "nand", "NAND", 30);
+    sec_init(&h, "nand", "NAND");
     dm_nand_report(n, &h, NULL, false);
     sec_finish(&h);
-    CHECK_EQ(h.score, -1);
+    CHECK_EQ(h.n_warn + h.n_fail, 0);
     sec_free(&h);
     free(n);
     tt_img_close(&img);
 }
 
-static void test_unlaunch_markers(void)
+// ---------------------------------------------------------------------------
+// Unlaunch and homebrew titles: how the public installers put them there, and what can be left of them. Each of these was
+// tried out in an emulator with the DSi's own start program and menu, see dsinand.h.
+
+#define MENU_TMD "/title/00030017/484e4145/content/title.tmd"
+#define BACKUP "/title/00030017/484e4141"
+#define BACKUP_TMD BACKUP "/content/title.tmd"
+#define BREW "/title/00030004/4d454443"
+#define NO_START_142 "This System Menu does not start next to a backup launcher"
+
+static void set_byte(tt_img *img, const dm_blockdev *bd, const char *path, uint32_t at, uint8_t value)
 {
-    uint8_t t[0x10000];
-    memset(t, 0, sizeof(t));
-    dm_unlaunch u;
-    dm_unlaunch_detect(t, 520, &u);
-    CHECK(!u.installed);
-    t[0x190] = 0x47;
-    dm_unlaunch_detect(t, 520, &u);
-    CHECK(u.installed && u.safe_install && u.patches);
-    t[0x190] = 0x48;
-    dm_wr32le(t + 0xB07C, 0x17484E41);
-    dm_unlaunch_detect(t, 0xC000, &u);
-    CHECK(u.installed && u.patches);
-    CHECK_STR(u.version, "1.9");
-    memset(t + 0xB07C, 0, 4);
-    dm_unlaunch_detect(t, 0xC000, &u);
-    CHECK(u.installed && !u.patches);
-    CHECK_STR(u.version, "unknown");
+    spot p = find(bd, path, at, false);
+    uint8_t s[512];
+    CHECK(dm_bd_read(bd, p.lba, 1, s));
+    s[p.off] = value;
+    tt_img_patch(img, p.lba, s);
+}
+
+static const struct
+{
+    const char *image;
+    struct
+    {
+        char how; // as in damage(), or '=' = this byte is set to a value
+        const char *path;
+        uint32_t at;
+        uint8_t value;
+    } change[4];
+    int n_warn, n_fail;
+    const char *line;
+    dm_status st;
+    const char *line2, *not_there;
+} k_installs[] = {
+    // appended to the System Menu's title.tmd (the damage in this image is another matter)
+    { "dsinand_unl.img", { { 0 } }, 2, 1, "Unlaunch 1.8 is installed", ST_PASS, NULL, "System Menu (E)" },
+    // the newer installer
+    { "dsinand_new.img", { { 0 } }, 0, 0, "Unlaunch 2.0 is installed", ST_PASS, "1 homebrew title, not signed",
+      "backup launcher" },
+    // the same when it was uninstalled, but is kept as a backup
+    { "dsinand_new.img", { { '=', MENU_TMD, 0x190, 'H' } }, 1, 0, "Unlaunch is kept as a backup launcher", ST_PASS,
+      "1 homebrew title, but no Unlaunch", "is installed" },
+    // only the folder is left
+    { "dsinand_new.img", { { '=', MENU_TMD, 0x190, 'H' }, { 'd', BACKUP_TMD, 0, 0 } }, 1, 0, "Unlaunch is not installed",
+      ST_INFO, NULL, "backup launcher" },
+    // the changed letter without Unlaunch: the DSi does not start
+    { "dsinand_new.img", { { 'd', BACKUP, 0, 0 } }, 1, 1, "System Menu (E): TMD changed for Unlaunch, which is gone", ST_FAIL,
+      NO_TITLE, "is installed" },
+    // the System Menu is damaged, and the DSi starts Unlaunch
+    { "dsinand_new.img", { { 'b', MENU_TMD, 0, 0 } }, 0, 1, "System Menu (E): TMD damaged", ST_FAIL,
+      "Unlaunch 2.0 is installed", NULL },
+    { "dsinand_new.img", { { 'd', "/title/00030017/484e4145", 0, 0 } }, 0, 1, "System Menu (launcher) title not found", ST_FAIL,
+      "Unlaunch 2.0 is installed", NULL },
+    // System Menu 1.4.2
+    { "dsinand_new.img", { { '=', MENU_TMD, 0x1DC, 4 } }, 0, 1, NO_START_142, ST_FAIL, "Unlaunch 2.0 is installed", NULL },
+    { "dsinand_new.img", { { '=', MENU_TMD, 0x1DC, 4 }, { '=', MENU_TMD, 0x190, 'H' } }, 1, 1, NO_START_142, ST_FAIL,
+      "Unlaunch is kept", NULL },
+    { "dsinand.img", { { '=', MENU_TMD, 0x1DC, 4 } }, 0, 0, "Unlaunch is not installed", ST_INFO, NULL, "next to" },
+    // another program in its place ("not-unlaunch.dsi" of the same installer): name, checksum
+    { "dsinand_new.img", { { '=', BACKUP_TMD, 0x208, 'X' }, { '=', BACKUP_TMD, 0x366, 0xBC }, { '=', BACKUP_TMD, 0x367, 0xA9 } },
+      1, 0, "Another program is in the backup launcher's folder", ST_INFO, NULL, "System Menu (E)" },
+    // a development console has only the backup launcher
+    { "dsinand_new.img", { { '=', "/sys/HWINFO_S.dat", 0xA0, 'A' } }, 0, 0, "Unlaunch 2.0 is installed", ST_PASS, NULL,
+      "System Menu" },
+    // homebrew titles and tickets
+    { "dsinand_new.img", { { 'x', BREW "/content/00000000.app", 0x3000, 0 } }, 1, 0, "DSiWare MEDC: SHA-1 mismatch", ST_WARN,
+      NULL, NULL },
+    { "dsinand_new.img", { { 'b', BREW "/content/title.tmd", 0, 0 } }, 1, 0, "DSiWare MEDC: TMD damaged", ST_WARN, NULL, NULL },
+    { "dsinand_new.img", { { 'd', "/ticket/00030004/4b475545.tik", 0, 0 } }, 0, 0, "1 title has no ticket", ST_INFO, NULL,
+      "ticket missing" },
+    // what came with the console has Nintendo's signature
+    { "dsinand_new.img",
+      { { '=', TITLE_SETTINGS "/content/title.tmd", 1, 0 }, { '=', TITLE_SETTINGS "/content/title.tmd", 3, 0 },
+        { '=', TITLE_SETTINGS "/content/title.tmd", 0x140, 0 } },
+      0, 1, "System Settings (E): TMD damaged", ST_FAIL, NULL, NULL },
+};
+
+static void test_nand_unlaunch(void)
+{
+    static dm_blockdev bd;
+    static const dm_nand_opts o = { .verify_hashes = true, .include_dsiware = true };
+    dm_nand *n = (dm_nand *)malloc(sizeof(dm_nand));
+    const char *open = "";
+    tt_img img;
+    for (size_t i = 0; i < DM_ARRAY_LEN(k_installs); i++)
+    {
+        if (strcmp(open, k_installs[i].image) != 0)
+        {
+            if (open[0])
+                tt_img_close(&img);
+            open = k_installs[i].image;
+            CHECK(tt_img_open(&img, tt_path(open), true));
+            tt_img_bd(&img, &bd);
+        }
+        img.npatch = 0;
+        for (int k = 0; k < 4 && k_installs[i].change[k].how; k++)
+        {
+            if (k_installs[i].change[k].how == '=')
+                set_byte(&img, &bd, k_installs[i].change[k].path, k_installs[i].change[k].at, k_installs[i].change[k].value);
+            else
+                damage(&img, &bd, k_installs[i].change[k].how, k_installs[i].change[k].path, k_installs[i].change[k].at);
+        }
+        CHECK(dm_nand_analyze(n, &bd, NULL, &o));
+        dm_section h;
+        sec_init(&h, "nand", "NAND Health");
+        dm_nand_report(n, &h, NULL, true);
+        sec_finish(&h);
+        bool ok = h.n_warn == k_installs[i].n_warn && h.n_fail == k_installs[i].n_fail;
+        ok = ok && tt_find(&h, k_installs[i].line) == (int)k_installs[i].st;
+        ok = ok && (!k_installs[i].line2 || tt_find(&h, k_installs[i].line2) >= 0);
+        ok = ok && (!k_installs[i].not_there || tt_find(&h, k_installs[i].not_there) < 0);
+        CHECK(ok);
+        if (!ok)
+        {
+            fprintf(stderr, "    install %d: %s\n", (int)i, k_installs[i].line);
+            tt_dump(&h);
+        }
+        sec_free(&h);
+    }
+
+    // not write-protected: the attribute is in the file's folder entry
+    img.npatch = 0;
+    spot p = find(&bd, BACKUP_TMD, 0, true);
+    uint8_t s[512];
+    CHECK(dm_bd_read(&bd, p.lba, 1, s));
+    CHECK_EQ(s[p.off + 11] & DM_ATTR_RO, DM_ATTR_RO);
+    s[p.off + 11] &= (uint8_t)~DM_ATTR_RO;
+    tt_img_patch(&img, p.lba, s);
+    CHECK(dm_nand_analyze(n, &bd, NULL, &o));
+    CHECK(n->unl.installed && n->unl.unprotected);
+    dm_section h, info;
+    sec_init(&h, "nand", "NAND Health");
+    sec_init(&info, "nandinfo", "NAND info");
+    dm_nand_report(n, &h, &info, true);
+    CHECK_EQ(tt_find(&h, "Unlaunch's file is not write-protected"), ST_WARN);
+    CHECK(tt_find(&info, "11 system, 2 DSiWare") >= 0);
+    CHECK(tt_find(&info, "Backup launcher (HNAA)") >= 0);
+    sec_free(&h);
+    sec_free(&info);
+
+    // something in the unused start of the partition table: the DSi does not mind
+    img.npatch = 0;
+    CHECK(dm_bd_read(&bd, 0, 1, s));
+    s[0] = 1;
+    tt_img_patch(&img, 0, s);
+    CHECK(dm_nand_analyze(n, &bd, NULL, &o));
+    sec_init(&h, "nand", "NAND Health");
+    dm_nand_report(n, &h, NULL, true);
+    CHECK_EQ(tt_find(&h, "The boot area of the partition table is not empty"), ST_INFO);
+    CHECK_EQ(h.n_warn + h.n_fail, 0);
+    sec_free(&h);
+    free(n);
+    tt_img_close(&img);
+}
+
+static void test_tmd(void)
+{
+    uint8_t f[0x208 + 0x700] = { 0 };
+    dm_tmd t;
+    bool unlaunch;
+    char version[8];
+    // nothing in it, and too short
+    CHECK(!dm_tmd_parse(f, 0x208, &t));
+    CHECK(!dm_tmd_program(f, sizeof(f), &unlaunch, version) || !unlaunch);
+    CHECK(!dm_tmd_program(f, 0x208, &unlaunch, version));
+    f[0x1DF] = 1;
+    CHECK(!dm_tmd_parse(f, 0x207, &t));
+    CHECK(dm_tmd_parse(f, 0x208, &t));
+    CHECK(!t.has_signature);
+    f[0x140] = 'R'; // who signed it, but no signature
+    CHECK(!dm_tmd_parse(f, 0x208, &t));
+    dm_wr32be(f, 0x00010001);
+    CHECK(dm_tmd_parse(f, 0x208, &t));
+    CHECK(t.has_signature);
+    // as it comes from Nintendo's server: the certificates behind it are no program
+    dm_wr32be(f + 0x208, 0x00010001);
+    memset(f + 0x20C, 0x5A, 0x100);
+    CHECK(!dm_tmd_program(f, sizeof(f), &unlaunch, version));
+    // a program with another name, and an Unlaunch that is not one of the public ones
+    memset(f + 0x208, 0, 0x700);
+    memcpy(f + 0x208, "SOMETHING", 9);
+    dm_wr16le(f + 0x208 + 0x15E, dm_crc16(0xFFFF, f + 0x208, 0x15E));
+    CHECK(dm_tmd_program(f, sizeof(f), &unlaunch, version));
+    CHECK(!unlaunch);
+    memcpy(f + 0x208, "UNLAUNCH.DSI", 12);
+    CHECK(!dm_tmd_program(f, sizeof(f), &unlaunch, version)); // the checksum is wrong
+    dm_wr16le(f + 0x208 + 0x15E, dm_crc16(0xFFFF, f + 0x208, 0x15E));
+    CHECK(dm_tmd_program(f, sizeof(f), &unlaunch, version));
+    CHECK(unlaunch);
+    CHECK_STR(version, "");
+
     char buf[32];
     CHECK_STR(dm_title_name(0x00030017, 0x484E4150, buf, sizeof(buf)), "System Menu (P)");
     CHECK_STR(dm_title_name(0x00030004, 0x4B475545, buf, sizeof(buf)), "DSiWare KGUE");
@@ -483,6 +698,7 @@ static void test_unlaunch_markers(void)
 
 const tt_case nand_tests[] = {
     TT_CASE(test_nand_clean), TT_CASE(test_nand_stopped), TT_CASE(test_nand_damaged), TT_CASE(test_nand_bad_mbr_and_io),
-    TT_CASE(test_nand_one_damage), TT_CASE(test_nand_settings), TT_CASE(test_nand_3ds), TT_CASE(test_unlaunch_markers),
+    TT_CASE(test_nand_one_damage), TT_CASE(test_nand_settings), TT_CASE(test_nand_factory_log), TT_CASE(test_nand_3ds), TT_CASE(test_nand_unlaunch),
+    TT_CASE(test_tmd),
     { NULL, NULL },
 };

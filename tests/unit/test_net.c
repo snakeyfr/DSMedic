@@ -36,13 +36,13 @@ static void test_net(void)
     strcpy(r.http_host, "example.com");
     CHECK_EQ(dm_net_verdict(&r), DM_NET_FULL);
     dm_section s;
-    sec_init(&s, "net", "Network", 10);
+    sec_init(&s, "net", "Network");
     dm_net_report(&r, &s, true);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "Internet: FULL"), ST_PASS);
-    CHECK_EQ(tt_find(&s, "Latency"), ST_PASS);
+    CHECK_EQ(tt_find(&s, "Latency: 35 ms"), ST_NONE); // the fastest one
     CHECK(tt_find(&s, "(hidden)") >= 0);
-    CHECK_EQ(s.score, 100);
+    CHECK_EQ(s.n_warn + s.n_fail, 0);
     sec_free(&s);
     // privacy mode hides every address of the user's network, also the router's
     static const uint8_t ip[4] = { 192, 168, 7, 23 }, gw[4] = { 192, 168, 7, 1 }, ns[4] = { 192, 168, 7, 2 };
@@ -51,7 +51,7 @@ static void test_net(void)
     memcpy(r.dns1, ns, 4);
     for (int k = 0; k < 2; k++)
     {
-        sec_init(&s, "net", "Network", 10);
+        sec_init(&s, "net", "Network");
         dm_net_report(&r, &s, k == 0);
         sec_finish(&s);
         CHECK_EQ(tt_find(&s, "192.168.7.23") >= 0, k == 1);
@@ -67,10 +67,9 @@ static void test_net(void)
     memset(&d, 0, sizeof(d));
     d.wifi_hw_ok = d.attempted = d.associated = true;
     d.assoc_ms = 1234;
-    d.ap_signal_pct = -1;
     strcpy(d.ap_ssid, "HomeNet");
     strcpy(d.error, "DHCP timed out");
-    sec_init(&s, "net", "Network", 10);
+    sec_init(&s, "net", "Network");
     dm_net_report(&d, &s, true);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "Connected to access point in 1234 ms"), ST_PASS);
@@ -79,11 +78,22 @@ static void test_net(void)
     CHECK(tt_find(&s, "Signal") < 0);
     CHECK(tt_find(&s, "HomeNet") < 0); // privacy
     sec_free(&s);
-    sec_init(&s, "net", "Network", 10);
+    sec_init(&s, "net", "Network");
     dm_net_report(&d, &s, false);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "Connected to HomeNet in 1234 ms"), ST_PASS);
     sec_free(&s);
+    // the signal as the console gives it: dBm in DSi mode, 0 to 255 in DS mode
+    for (int k = 0; k < 2; k++)
+    {
+        d.ap_signal_ok = true;
+        d.ap_dsi_mode = k;
+        d.ap_signal = k ? -48 : 136;
+        sec_init(&s, "net", "Network");
+        dm_net_report(&d, &s, true);
+        CHECK(tt_find(&s, k ? "Signal: -48 dBm" : "Signal: 136 of 255") >= 0);
+        sec_free(&s);
+    }
 
     dm_scan sc;
     memset(&sc, 0, sizeof(sc));
@@ -102,22 +112,32 @@ static void test_net(void)
     sc.ap[2].rssi = 30;
     sc.ap[2].security = DM_SEC_OPEN;
     sc.ap[2].compatible = true;
-    CHECK_EQ(dm_best_channel(&sc), 11);
-    sec_init(&s, "wifi", "Wi-Fi", 10);
+    sec_init(&s, "wifi", "Wi-Fi");
     dm_wifi_scan_report(&sc, &s, false);
     sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "Wi-Fi radio works: 3 networks found"), ST_PASS);
-    CHECK(tt_find(&s, "11.........") < 0);
-    CHECK(tt_find(&s, "11...1.......") >= 0);
+    CHECK_EQ(tt_find(&s, "Wi-Fi receives: 3 networks found"), ST_PASS);
+    CHECK(tt_find(&s, "WPAnet ch 1, 80 of 255") >= 0); // the strongest one
+    CHECK(tt_find(&s, "Joinable here: 1 (open/WEP)") >= 0);
+    CHECK_EQ(s.n_warn, 0);
+    sec_free(&s);
+    sc.ap[2].compatible = false;
+    sec_init(&s, "wifi", "Wi-Fi");
+    dm_wifi_scan_report(&sc, &s, true);
+    sec_finish(&s);
+    CHECK_EQ(tt_find(&s, "This console cannot join any of these networks"), ST_INFO);
+    CHECK(tt_find(&s, "WPAnet") < 0); // privacy
     sec_free(&s);
     sc.n = 0;
-    sec_init(&s, "wifi", "Wi-Fi", 10);
+    sec_init(&s, "wifi", "Wi-Fi");
     dm_wifi_scan_report(&sc, &s, false);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "No access points found"), ST_WARN);
     sec_free(&s);
-    dm_ap ap = { .rssi = -65 };
-    CHECK_EQ(dm_signal_percent(&ap, true), 50);
+    CHECK_EQ(dm_signal_bar(-95, true), 0);
+    CHECK_EQ(dm_signal_bar(-65, true), 50);
+    CHECK_EQ(dm_signal_bar(-30, true), 100);
+    CHECK_EQ(dm_signal_bar(51, false), 20);
+    CHECK_EQ(dm_signal_bar(300, false), 100);
 }
 
 const tt_case net_tests[] = {

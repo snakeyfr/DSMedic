@@ -473,7 +473,7 @@ def _(c):
     c.shot_text("nand_warning", r"the DSi may never start again")
     c.shot_text("nand_warning", r"Never run it on a 3DS")
     c.shot_text("nand_warning", r"Its page opens on your phone")
-    c.shot_text("qr_pico", r"goes on a flashcart's microSD card \(DSpico\), not on the DSi's SD card")
+    c.shot_text("qr_pico", r"goes on a flashcart's microSD card \(DSpico\), not on the console's SD card")
     for shot, url in (("qr_twilight", "https://github.com/DS-Homebrew/TWiLightMenu/releases/latest"),
                       ("qr_unlaunch", "https://dsi.cfw.guide/installing-unlaunch.html"),
                       ("qr_pico", "https://github.com/LNH-team/pico-launcher/releases/latest")):

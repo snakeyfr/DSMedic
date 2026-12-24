@@ -124,8 +124,8 @@ test('own tips come first in the list for Repair Mode', async () => {
   assert.equal(after.length - before.length, 128);
   // the overview says which common problems have a tip
   const lines = [['FAIL', 'Card has 12 bad sectors'], ['WARN', 'Something nobody has seen before 7'], ['WARN', 'File system is FAT12']];
-  await s.ask('upload', report(await deviceId(token()), { lines, results: [{ id: 'nonsense', title: 'x', status: 'WARN', score: 50, warn: 1, fail: 0, summary: 'x', lines: [['WARN', 'Odd: 5 things of 9']] },
-    { id: 'storage', title: 'x', status: 'FAIL', score: 50, warn: 1, fail: 1, summary: 'x', lines }] }), { ip: '198.51.100.94' });
+  await s.ask('upload', report(await deviceId(token()), { lines, results: [{ id: 'nonsense', title: 'x', status: 'WARN', warn: 1, fail: 0, summary: 'x', lines: [['WARN', 'Odd: 5 things of 9']] },
+    { id: 'storage', title: 'x', status: 'FAIL', warn: 1, fail: 1, summary: 'x', lines }] }), { ip: '198.51.100.94' });
   const page = (await b.get('/admin')).text;
   assert.match(page, /Card has # bad sectors<\/a><\/div><\/td><td data-th="Tip"><div><span class="quiet">Replace this card</);
   const link = /Odd: # things of #<\/a><\/div><\/td><td data-th="Tip"><div><a href="([^"]+)">Write one/.exec(page)[1].replaceAll('&amp;', '&');

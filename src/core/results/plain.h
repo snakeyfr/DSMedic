@@ -1,6 +1,5 @@
 // DS Medic - results in plain words: everyday names for the checks, one word
-// for each result, and one sentence for the whole console. Used by the
-// simple results view.
+// for each result, and a few words for all of them.
 // SPDX-License-Identifier: MIT
 #ifndef DM_PLAIN_H
 #define DM_PLAIN_H
@@ -16,10 +15,9 @@ const char *dm_plain_name(const char *id, const char *title);
 // PASS "Good", INFO "OK", WARN "Check this", FAIL "Problem", else "Not run".
 const char *dm_plain_word(dm_status st);
 
-// The sentence for the whole console, e.g. "Your DSi is in great shape."
-// console: a short name ("DSi"); fails/warns: checks with that result.
-// stopped: the user stopped the checks, so they say nothing about the console as a whole.
-void dm_plain_verdict(const char *console, int fails, int warns, bool stopped, char *out, size_t len);
+// How several checks ended: "1 problem, 2 things to check". stopped: the user
+// stopped them, so this is only what they had found by then.
+void dm_plain_result(const dm_counts *c, bool stopped, char *out, size_t len);
 
 // A result line made short and plain: the text before " - " or " (", at
 // most max_chars characters (cut at a word, with "...").

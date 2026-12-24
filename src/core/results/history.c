@@ -3,17 +3,17 @@
 #include "history.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 
 size_t dm_hist_line(const dm_hist_entry *e, char *out, size_t len)
 {
-    int n = snprintf(out, len, "%s,%s,%u,", e->when, e->check, e->score);
+    int n = snprintf(out, len, "%s,%s,", e->when, e->check);
     if (n < 0 || (size_t)n >= len)
         return 0;
     size_t w = (size_t)n;
     for (int i = 0; i < e->n; i++)
     {
-        n = snprintf(out + w, len - w, "%s%s=%u", i ? " " : "", e->part[i].id, e->part[i].score);
+        n = snprintf(out + w, len - w, "%s%s=%s", i ? " " : "", e->part[i].id,
+                     dm_status_tag((dm_status)e->part[i].status));
         if (n < 0 || (size_t)n >= len - w)
             return 0;
         w += (size_t)n;
@@ -22,17 +22,6 @@ size_t dm_hist_line(const dm_hist_entry *e, char *out, size_t len)
         return 0;
     memcpy(out + w, "\r\n", 3);
     return w + 2;
-}
-
-// A score at s that ends at one of the characters in stop. -1: it is none.
-static int read_score(const char *s, const char *stop, const char **end)
-{
-    char *e;
-    long v = *s >= '0' && *s <= '9' ? strtol(s, &e, 10) : -1;
-    if (v < 0 || v > 100 || (*e && !strchr(stop, *e)))
-        return -1;
-    *end = e;
-    return (int)v;
 }
 
 // Copies what stands before stop. False when that is nothing, too long, or
@@ -52,29 +41,32 @@ static bool read_field(const char **s, char stop, char *out, size_t len)
     return true;
 }
 
+// "PASS", "INFO", "WARN" or "FAIL" at s, with a space or the end behind it.
+static dm_status read_status(const char *s)
+{
+    for (dm_status st = ST_PASS; st <= ST_FAIL; st++)
+        if (!strncmp(s, dm_status_tag(st), 4) && (s[4] == ' ' || !s[4]))
+            return st;
+    return ST_NONE;
+}
+
 static bool read_line(const char *s, dm_hist_entry *e)
 {
     memset(e, 0, sizeof(*e));
-    const char *end;
     if (!read_field(&s, ',', e->when, sizeof(e->when)) || !read_field(&s, ',', e->check, sizeof(e->check)))
         return false;
-    int v = read_score(s, ",", &end);
-    if (v < 0) // the first line, or something else
-        return false;
-    e->score = (uint8_t)v;
-    if (*end == ',')
-        end++;
-    while (*end && e->n < DM_HIST_PARTS)
+    while (e->n < DM_HIST_PARTS)
     {
-        s = end + strspn(end, " ");
-        if (!*s || !read_field(&s, '=', e->part[e->n].id, sizeof(e->part[0].id)))
+        s += strspn(s, " ");
+        if (!read_field(&s, '=', e->part[e->n].id, sizeof(e->part[0].id)))
             break;
-        v = read_score(s, " ", &end);
-        if (v < 0)
+        dm_status st = read_status(s);
+        if (st == ST_NONE)
             break;
-        e->part[e->n++].score = (uint8_t)v;
+        e->part[e->n++].status = (uint8_t)st;
+        s += 4;
     }
-    return true;
+    return e->n > 0; // the first line of the file has no parts
 }
 
 int dm_hist_parse(const char *text, size_t len, dm_hist_entry *out, int max)
@@ -101,10 +93,25 @@ int dm_hist_parse(const char *text, size_t len, dm_hist_entry *out, int max)
     return n;
 }
 
-int dm_hist_part(const dm_hist_entry *e, const char *id)
+dm_status dm_hist_part(const dm_hist_entry *e, const char *id)
 {
     for (int i = 0; i < e->n; i++)
         if (!strcmp(e->part[i].id, id))
-            return e->part[i].score;
-    return -1;
+            return (dm_status)e->part[i].status;
+    return ST_NONE;
+}
+
+dm_counts dm_hist_counts(const dm_hist_entry *e)
+{
+    dm_counts c = { 0, 0, 0 };
+    for (int i = 0; i < e->n; i++)
+    {
+        if (e->part[i].status == ST_FAIL)
+            c.bad++;
+        else if (e->part[i].status == ST_WARN)
+            c.look++;
+        else
+            c.good++;
+    }
+    return c;
 }

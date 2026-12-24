@@ -1,5 +1,5 @@
-// DS Medic - "More Tests": clock accuracy, speaker-to-microphone test,
-// stability (burn-in) test, hinge cable test, and macOS junk files on the card.
+// DS Medic - "More Tests": clock accuracy, speakers to microphone, hinge cable;
+// and macOS's extra files on the card.
 // SPDX-License-Identifier: MIT
 #ifndef DM_EXTRATESTS_H
 #define DM_EXTRATESTS_H
@@ -8,7 +8,13 @@
 #include "report.h"
 
 // ---- clock accuracy -----------------------------------------------------------
-// The RTC is timed against the CPU timer between two edges of its seconds.
+// The clock chip is timed against the CPU's clock, from one change of its
+// seconds to another. Both run from a quartz crystal. One for clocks is within
+// 20 ppm (parts per million) at 25 degrees, loses 14 ppm more at 45 degrees, and
+// ages by 5 ppm a year at most (https://www.farnell.com/datasheets/2860356.pdf).
+// DS Medic warns from 150 ppm on, about 13 seconds a day: its own limit, far
+// outside of what the two crystals explain.
+#define DM_CLOCK_OFF_PPM 150
 typedef struct
 {
     bool ran;
@@ -26,6 +32,8 @@ int32_t dm_ppm_to_day10(int32_t ppm);
 void dm_clockacc_report(const dm_clockacc *c, dm_section *s);
 
 // ---- speakers to microphone -----------------------------------------------------
+// A tone counts as heard when the microphone's level is at least twice as high
+// as in the quiet room before. DS Medic's own limit.
 typedef struct
 {
     bool ran;
@@ -37,33 +45,8 @@ typedef struct
 bool dm_audioloop_heard(int quiet, int level);
 void dm_audioloop_report(const dm_audioloop *a, dm_section *s);
 
-// ---- stability (burn-in) -------------------------------------------------------------
-typedef struct
-{
-    bool ran;
-    bool cancelled;   // stopped with B
-    uint32_t planned; // seconds asked for
-    uint32_t seconds; // seconds it ran
-    uint32_t rounds;
-    uint32_t errors;
-    uint32_t first_bad; // round of the first error (when errors)
-    uint32_t kb;        // memory used
-    int batt0, batt1;   // battery % at the start and the end, -1 unknown
-    bool charging;
-    bool temp_ok;           // temperature known (DS mode only)
-    int32_t temp0, temp1;   // tenths of a degree Celsius at the start and the end
-} dm_stability;
-
-// The pattern word i of a round (never all zeros or all ones over a chunk).
-uint32_t dm_stability_word(uint32_t round, uint32_t i);
-// Checks that chunk still holds the pattern of round 'old' (skipped when old
-// is DM_STAB_NONE), then fills it with the pattern of 'round', sums it two
-// ways and reads it back. Returns how many words were wrong.
-#define DM_STAB_NONE 0xFFFFFFFFu
-uint32_t dm_stability_chunk(uint32_t *chunk, size_t words, uint32_t old, uint32_t round);
-void dm_stability_report(const dm_stability *r, dm_section *s);
-
 // ---- hinge cable ----------------------------------------------------------------------
+// Only the user can see this one: DS Medic shows a picture and asks.
 typedef struct
 {
     bool ran;
@@ -71,7 +54,9 @@ typedef struct
 } dm_hinge;
 void dm_hinge_report(const dm_hinge *h, dm_section *s);
 
-// ---- macOS junk files on the card --------------------------------------------------
+// ---- macOS's extra files on the card -------------------------------------------------
+// TWiLight Menu++ and Pico Launcher skip them (names that begin with a dot), so
+// they only take up space.
 typedef enum
 {
     DM_JUNK_NONE = 0,

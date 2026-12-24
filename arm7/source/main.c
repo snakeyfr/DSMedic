@@ -264,9 +264,11 @@ static void read_storage_ids(dm_arm7_info *o)
     }
     o->sd_sectors = SDMMC_getSectors(SDMMC_DEV_CARD);
     o->sd_status = SDMMC_getDiskStatus(SDMMC_DEV_CARD);
-    // Only record whether the console ID can be read: the value itself is
-    // a per-console secret and never leaves the ARM7.
-    o->consoleid_ok = getConsoleID() != 0;
+    // The console ID is a secret of this console and never leaves the ARM7:
+    // only whether it can be read, and which main chip it belongs to.
+    u64 id = getConsoleID();
+    o->consoleid_ok = id != 0;
+    o->chip_version = dm_dsi_chip_version((uint32_t)(id >> 32));
 }
 
 // Repair Mode: sets the clock. d[0] status 1 (24-hour and scratch bits),

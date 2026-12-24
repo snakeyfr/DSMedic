@@ -222,7 +222,6 @@ void repair_log(dm_status st, const char *fmt, ...)
     vphrase(msg, sizeof(msg), fmt, ap);
     va_end(ap);
     sec_add(&A.repairs, st, LN_TEXT, "%s", msg);
-    sec_unscored(&A.repairs);
     sec_finish(&A.repairs);
     A.result_gen++;
     if (st == ST_FAIL)

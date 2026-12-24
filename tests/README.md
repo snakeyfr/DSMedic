@@ -2,7 +2,7 @@
 
 A health check that is wrong is worse than none, and a repair must never make things worse. So most of the work on
 DS Medic goes into these tests. All of them run on a PC, without a console, and `make check-all` runs them one after
-the other. The last two are not part of it: they go on for as long as you let them.
+the other. The last three are not part of it: they go on for as long as you let them.
 
 | Command | What it does | Needs |
 | --- | --- | --- |
@@ -14,6 +14,7 @@ the other. The last two are not part of it: they go on for as long as you let th
 | `make emu-online` | The real files go **online** in the emulator, to the real server code on this PC | the same, and Node.js |
 | `make armtest` | The unit tests that need no disk images, on the DS's own processor in the emulator | as for `make emu` |
 | `make random` | **Random users**: they press and tap whatever comes along, each on another pretend console with other faults | as for `make sim` |
+| `make emu-random` | The same with the real `.nds` files in the emulator. Slower: a user takes about a minute | as for `make emu` |
 | `make fuzz` | **Broken data**: disks, lists, answers and files with random damage, made by [libFuzzer](https://llvm.org/docs/LibFuzzer.html) | clang with libFuzzer (on Ubuntu 24.04: `clang` and `libclang-rt-18-dev`) |
 
 `make emu` and the ones after it fetch and build melonDS once, with [`tests/emu/build_melonds.sh`](emu/build_melonds.sh).

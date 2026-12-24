@@ -28,7 +28,7 @@ static void test_cid_decode(void)
     hw.a7.cid_ok = 1;
     memcpy(hw.a7.cid, raw, 16);
     dm_section s;
-    sec_init(&s, "e", "eMMC", 0);
+    sec_init(&s, "e", "eMMC");
     dm_emmc_describe(&hw, &s, true);
     CHECK(tt_find(&s, "Samsung") >= 0);
     CHECK(tt_find(&s, "BAG4FA rev 1.0") >= 0);
@@ -57,14 +57,14 @@ static void test_sd_cid_decode(void)
     hw.a7.sd_cid_ok = 1;
     memcpy(hw.a7.sd_cid, be, 16);
     dm_section s;
-    sec_init(&s, "sd", "SD", 0);
+    sec_init(&s, "sd", "SD");
     dm_sdcard_describe(&hw, &s, true);
     CHECK(tt_find(&s, "SanDisk (MID 03, OEM \"SD\")") >= 0);
     CHECK(tt_find(&s, "SC32G rev 8.0") >= 0);
     CHECK(tt_find(&s, "06/2019") >= 0);
     CHECK(tt_find(&s, "12345678") < 0); // serial hidden in privacy mode
     sec_free(&s);
-    sec_init(&s, "sd", "SD", 0);
+    sec_init(&s, "sd", "SD");
     dm_sdcard_describe(&hw, &s, false);
     CHECK(tt_find(&s, "SD serial: 12345678") >= 0);
     // privacy mode switched while the result is there: the serial goes, nothing else, and comes back
@@ -80,7 +80,7 @@ static void test_sd_cid_decode(void)
     CHECK_EQ(s.nlines, lines);
     sec_free(&s);
     // a result without the card's lines stays as it is
-    sec_init(&s, "sd", "SD", 0);
+    sec_init(&s, "sd", "SD");
     sec_skip(&s, "Cancelled");
     dm_sdcard_privacy(&hw, &s, false);
     CHECK_EQ(s.nlines, 1);
@@ -89,7 +89,7 @@ static void test_sd_cid_decode(void)
     // unbranded card: no manufacturer ID
     be[0] = 0x00;
     memcpy(hw.a7.sd_cid, be, 16);
-    sec_init(&s, "sd", "SD", 0);
+    sec_init(&s, "sd", "SD");
     dm_sdcard_describe(&hw, &s, true);
     CHECK(tt_find(&s, "counterfeit") >= 0);
     sec_free(&s);

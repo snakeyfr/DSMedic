@@ -124,7 +124,7 @@ static void buttons_draw(const dm_btn_test *t, int hold)
     ui_text(SCR_BOT, &font_small, 6, 153, C_DIMMER, "Sampled ~1000x per frame");
     bot_button(DONE_X, DONE_Y, DONE_W, DONE_H, "Done", true);
     if (hold > 0)
-        ui_bar(SCR_BOT, DONE_X, DONE_Y + DONE_H + 2, DONE_W, 4, hold * 100 / 120, C_ACC, C_PANEL2);
+        ui_bar(SCR_BOT, DONE_X, DONE_Y + DONE_H + 2, DONE_W, 4, hold, C_ACC, C_PANEL2);
     bot_footer("Tap Done, or hold START+SELECT for 2 s");
 }
 
@@ -147,7 +147,7 @@ static void buttons_run(void)
     dm_btn_test t;
     dm_btn_init(&t, plat_in()->held & mask, (uint32_t)dm_time_us());
     uint64_t start = dm_time_us();
-    int hold = 0;
+    uint64_t held_since = 0; // START+SELECT; 0 = not held
     uint32_t last_sig = 0xFFFFFFFFu;
     static uint16_t st[128];
     static uint32_t ts[128];
@@ -159,13 +159,10 @@ static void buttons_run(void)
         plat_frame();
         const plat_input *in = plat_in();
         dm_btn_feed(&t, in->held & mask, mask, (uint32_t)dm_time_us());
-        if ((in->held & (K_START | K_SELECT)) == (K_START | K_SELECT))
-            hold++;
-        else
-            hold = 0;
-        if (hold >= 120 || hit(DONE_X, DONE_Y, DONE_W, DONE_H) || plat_quit_requested())
+        int hold = held_percent(&held_since, (in->held & (K_START | K_SELECT)) == (K_START | K_SELECT));
+        if (hold >= 100 || hit(DONE_X, DONE_Y, DONE_W, DONE_H) || plat_quit_requested())
             break;
-        uint32_t sig = btn_signature(&t, hold / 6);
+        uint32_t sig = btn_signature(&t, hold / 5);
         if (sig != last_sig)
         {
             bool first = last_sig == 0xFFFFFFFFu;
@@ -204,10 +201,7 @@ static void buttons_run(void)
 
     dm_section *s = sec_begin(SEC_INPUT);
     if (nmiss == DM_BTN_COUNT && t.lid_closes == 0)
-    {
         sec_skip(s, "No buttons were pressed");
-        sec_unscored(s);
-    }
     else
         dm_btn_report(&t, pressed_missing, lid_tested, s);
     sec_head(s, "Test details");

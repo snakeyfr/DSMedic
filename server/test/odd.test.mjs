@@ -103,7 +103,7 @@ test('odd messages from consoles get a sealed answer', async () => {
   const tok = token();
   const docs = await Promise.all(some(20, async () => report(await deviceId(token()), {
     errors: ['Something failed'], repairs: [['PASS', 'Repaired']],
-    results: ['nand', 'power'].map((id) => ({ id, title: id, status: 'WARN', score: 70, ms: 9, pass: 3, warn: 1, fail: 0, summary: '70/100 GOOD', lines: [['PASS', 'Fine'], ['WARN', 'Not fine']], cut: 0 })),
+    results: ['nand', 'power'].map((id) => ({ id, title: id, status: 'WARN', ms: 9, pass: 3, warn: 1, fail: 0, summary: '1 warning', lines: [['PASS', 'Fine'], ['WARN', 'Not fine']], cut: 0 })),
   })));
   // the ways to every place in a message, and the message with something else there
   const ways = (at) => Object.keys(at).flatMap((k) => [[k], ...(at[k] && typeof at[k] === 'object' ? ways(at[k]).map((w) => [k, ...w]) : [])]);

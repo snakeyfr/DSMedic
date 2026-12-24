@@ -92,7 +92,6 @@ static void cameras_run(void)
     if (!app_dsi())
     {
         sec_skip(s, "Cameras need DSi mode");
-        sec_unscored(s);
         sec_end(s);
         return;
     }
@@ -104,8 +103,8 @@ static void cameras_run(void)
     work_end();
     if (!ok)
     {
-        sec_fail(s, 50, "The camera hardware did not start");
-        sec_note(s, "Both cameras share one connection; a damaged ribbon cable stops them both.");
+        sec_fail(s, "The camera hardware did not start");
+        sec_note(s, "When neither camera answers, their connector or the cable to them may be broken.");
         sec_end(s);
         return;
     }

@@ -101,10 +101,6 @@ size_t dm_fb_json(const dm_feedback *f, char *out, size_t cap)
             dm_json_obj(&j, NULL);
             dm_json_str(&j, "id", nz(r->id));
             dm_json_str(&j, "status", dm_status_tag((dm_status)r->status));
-            if (r->score >= 0)
-                dm_json_int(&j, "score", r->score);
-            else
-                dm_json_str(&j, "score", NULL);
             dm_json_end_obj(&j);
         }
         dm_json_end_arr(&j);
@@ -179,10 +175,7 @@ size_t dm_fb_text(const dm_feedback *f, const char *when, const char *project_ur
         for (int i = 0; i < f->nresults; i++)
         {
             const dm_fb_result *r = &f->results[i];
-            if (r->score >= 0)
-                tput(&t, "  %-12s %s %d\n", nz(r->id) ? r->id : "?", dm_status_tag((dm_status)r->status), r->score);
-            else
-                tput(&t, "  %-12s %s\n", nz(r->id) ? r->id : "?", dm_status_tag((dm_status)r->status));
+            tput(&t, "  %-12s %s\n", nz(r->id) ? r->id : "?", dm_status_tag((dm_status)r->status));
         }
     }
     else

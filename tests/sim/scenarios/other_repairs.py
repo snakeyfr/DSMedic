@@ -8,7 +8,7 @@ from cards import card_pico, card_r4, card_twl
 from harness import check, scenario
 from pictures import decode_qr
 from pretend_server import uploads
-from steps import enter_from_offer, repair_from_menu, repair_open
+from steps import SETTINGS_NAND, enter_from_offer, repair_from_menu, repair_open
 
 
 @scenario("twl_repair_clock", "twl", "dsi", card_twl, args=["--rtc-reset"],
@@ -60,8 +60,10 @@ def _(c):
 
 
 @scenario("pico_dslite_repair_firmware", "pico", "dslite", card_pico, basic=True, args=["--fw-bad-copy"],
-          desc="A DS Lite with one damaged copy of its settings in the firmware: L+R+A warning, firmware backup on the "
-               "card, the copy is rebuilt from the good one and both read back intact")
+          settings=SETTINGS_NAND,
+          desc="A DS Lite with one damaged copy of its settings in the firmware, and the experimental tools switched on: "
+               "L+R+A warning, firmware backup on the card, the copy is rebuilt from the good one and both read back "
+               "intact")
 def _(s):
     s.boot().quick_check(offer="A")
     enter_from_offer(s)
@@ -83,7 +85,29 @@ def _(c):
     c.screen("warning_fw")
 
 
+@scenario("pico_dslite_firmware_advice", "pico", "dslite", card_pico, basic=True, args=["--fw-bad-copy"],
+          desc="The same console with the experimental tools switched off, as DS Medic comes: the advice names the "
+               "console's own menu, and nothing is written")
+def _(s):
+    s.boot().quick_check().press("B")
+    s.menu("repair").until("msg Repair Mode").press("A").until("repair list").press("A")
+    s.until("repair detail").shot("advice").press("B")
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.status("firmware", "WARN")
+    c.shot_text("advice", r"Write the settings anew .*change any setting in the console's menu and save it")
+    c.shot_text("advice", r"A: Repair|EXPERIMENTAL", present=False)
+    c.file("DSMedic/firmware_backup.bin", present=False)
+    c.file("DSMedic/repair_log.txt", present=False)
+
+
 @scenario("flash_dslite_repair_firmware_fail", "flash", "dslite", card_r4, basic=True, args=["--fw-bad-copy", "--fw-write-fail"],
+          settings=SETTINGS_NAND,
           desc="The flash chip fails the page write half-way: the damaged copy is put back as it was and the good "
                "copy is never touched")
 def _(s):
@@ -100,7 +124,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.status("firmware", "WARN") # the console still has a good copy
+    c.status("firmware", "WARN")  # the console still has a good copy
     c.sec_text("Firmware & Settings", r"One settings copy is damaged")
     c.card_text("DSMedic/repair_log.txt", r"write failed .*old data put back", count=1)
     c.screen("fw_put_back")
@@ -113,7 +137,7 @@ def _(s):
     s.boot().quick_check().press("B")
     s.menu("repair").until("msg Repair Mode").press("A")
     s.until("repair list").shot("list").press("A")
-    s.until("repair detail").shot("tip").press("A") # A only goes back: there is nothing to start
+    s.until("repair detail").shot("tip").press("A")  # A only goes back: there is nothing to start
     s.until("repair list").press("B")
     return s.exit()
 
@@ -125,8 +149,8 @@ def _(c):
     c.sec_text("Firmware & Settings", r"Both user settings copies are corrupt")
     c.sec_text("Firmware & Settings", r"one copy at each start")
     c.sec_text("Firmware & Settings", r"Capacity \.+ 4 KB")
-    c.shot_text("quick_results", r"Rewrite the user settings")
-    c.shot_text("tip", r"DSi's own menu twice")
+    c.shot_text("quick_results", r"Write the settings anew")
+    c.shot_text("tip", r"DSi: its own menu writes one copy at each start, so start it twice")
     c.shot_text("tip", r"EXPERIMENTAL|A: Repair", present=False)
 
 
@@ -150,10 +174,10 @@ def _(c):
 
 
 @scenario("twl_repair_pixels", "twl", "dsi", card_twl,
-          desc="Stuck pixels reported in the display test: Repair Mode offers the Stuck Pixel Fixer (warning, "
-               "settings, square placed over the pixel, flashing, stopped early with B)")
+          desc="A dot reported in the display test: Repair Mode offers the Stuck Pixel Fixer (warning, settings, square "
+               "placed over the dot, flashing, stopped early with B)")
 def _(s):
-    s.boot().display(answers=("A", "B", "B", "B"))
+    s.boot().display(answers=("A", "B", "B"))
     s.menu("repair")
     enter_from_offer(s).shot("pixel_list")
     repair_open(s)
@@ -162,7 +186,7 @@ def _(s):
     s.until("pixel place").press("RIGHT").press("RIGHT").press("X").wait(20).shot("pixel_place").press("A")
     s.until("pixel run").wait(30).shot("pixel_run").wait(120).press("B")
     s.until("ask Stuck Pixel Fixer").shot("pixel_ask").press("A")
-    s.until("msg Pixel recovered").press("A")
+    s.until("msg The dot is gone").press("A")
     s.until("repair list").shot("pixel_done").press("B")
     return s.exit()
 
@@ -170,10 +194,12 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.card_text("DSMedic/repair_log.txt", r"Stuck Pixel Fixer: Top screen, small square .*recovered", count=1)
+    c.card_text("DSMedic/repair_log.txt", r"Stuck Pixel Fixer: Top screen, small square .*the dot is gone", count=1)
     for n in ["pixel_list", "pixel_warning", "pixel_settings", "pixel_place", "pixel_run", "pixel_ask", "pixel_done"]:
         c.screen(n)
+    c.shot_text("pixel_list", r"Display: stuck or dark dots")
     c.shot_text("pixel_place", r"Move the frame on the top screen over the stuck pixel")
+    c.shot_text("pixel_done", r"Display: stuck or dark dots . Done")
 
 
 @scenario("pico_dslite_repair", "pico", "dslite", card_pico, basic=True,

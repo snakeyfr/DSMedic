@@ -15,7 +15,7 @@ static void made_up(uint8_t h[512])
 
 static const char *report(const dm_gamecard *g, dm_section *s)
 {
-    sec_init(s, "slots", "Slots", 1);
+    sec_init(s, "slots", "Slots");
     dm_gamecard_report(g, s);
     return s->nlines ? s->lines[0].text : "";
 }

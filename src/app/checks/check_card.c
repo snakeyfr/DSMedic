@@ -52,7 +52,7 @@ bool run_storage(bool chkdsk)
     const dm_blockdev *bd = plat_bd_card();
     if (!bd)
     {
-        sec_fail(s, 40, "No SD card / flashcart storage found");
+        sec_fail(s, "No SD card / flashcart storage found");
         sec_note(s, "DS Medic could not access the card it was started from.");
         sec_end(s);
         return true;
@@ -62,7 +62,6 @@ bool run_storage(bool chkdsk)
     if (!A.stor)
     {
         sec_skip(s, "Not enough memory for the storage check");
-        sec_unscored(s);
         sec_end(s);
         return true;
     }
@@ -80,7 +79,6 @@ bool run_storage(bool chkdsk)
     if (!ok)
     {
         sec_skip(s, "Cancelled");
-        sec_unscored(s);
         sec_end(s);
         return false;
     }
@@ -96,7 +94,6 @@ bool run_speed(void)
     if (!plat_root()[0])
     {
         sec_skip(s, "No writable storage available");
-        sec_unscored(s);
         sec_end(s);
         return true;
     }
@@ -105,7 +102,6 @@ bool run_speed(void)
     {
         sec_skip(s, "Not possible on this card");
         sec_note(s, "%s", why);
-        sec_unscored(s);
         sec_end(s);
         return true;
     }
@@ -121,7 +117,6 @@ bool run_speed(void)
     if (A.bench.cancelled)
     {
         sec_skip(s, "Cancelled");
-        sec_unscored(s);
         sec_end(s);
         return false;
     }

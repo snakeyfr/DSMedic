@@ -101,13 +101,13 @@ def seeds():
         "card": plain + [bytes([i, 1, 3, 0]) for i in range(4)] + [bytes([i, 2, 3, 0]) for i in range(4)],
         "nand": [bytes([i, 0, 0, 0]) for i in (0, 3, 7, 16, 128, 131)] + [bytes([i, 1, 2, 0]) for i in (0, 128)],
         "settings": [b"; DS Medic settings\r\nprivacy=on\r\ntheme=surprise\r\nlanguage=fr\r\nunlocked=updates history\r\n",
-                     b"diagnostics=on\nserver=http://example.com/\nresults=scores\nnand_tools=on\nlast_message=5\n",
+                     b"diagnostics=on\nserver=http://example.com/\nexperimental=on\nlast_message=5\n",
                      b"[SRLOADER]\r\nROM_PATH = sd:/game.nds\r\nAUTORUNGAME = 0\r\nTHEME=0\r\n\r\n[OTHER]\r\nA=1\r\n",
                      b"[OTHER]\nA=1\n[SRLOADER]\nLAUNCH_TYPE = 1\nPREVIOUS_USED_DEVICE = 1"],
         "logs": [b"\x8F\1# DSMedic battery log v1,DSi,4,1\r\n0,15,0\r\n60,15,0\r\n9000,7,0\r\n18000,1,0\r\n# end\r\n",
                  b"\0\0# DSMedic battery log v1,DS Lite,3,0\n0,0,0\n3600,0,0\n40000,1,0\n",
-                 b"\3\1date,check,score,parts\r\n2026-12-23 14:05,Quick,92,nand=100 storage=85 clock=100\r\n"
-                 b"(clock not set),Full,40,memory=100\r\n"],
+                 b"\3\1date,check,parts\r\n2026-12-23 14:05,Quick,nand=PASS storage=WARN clock=PASS\r\n"
+                 b"(clock not set),Full,memory=FAIL\r\n"],
         "help": [b"\2nand\0\0\0\0\0\0\0" + b"MBR signature missing".ljust(79, b"\0") + fixes[:1500],
                  b"\1*\0\0\0\0\0\0\0\0\0\0" + b"exFAT".ljust(79, b"\0") + fixes[1500:4500]],
         "tools": [b"\5[tools]\nupdated = 2026-12-23\n[tool]\nid = test\nname = Test\nversion = 1.0\nfile = test.nds\n"
@@ -140,7 +140,7 @@ def seeds():
 WORDS = {
     "settings": "privacy= theme= language= unlocked= server= diagnostics= [SRLOADER] ROM_PATH AUTORUNGAME LAUNCH_TYPE "
                 "PREVIOUS_USED_DEVICE = on off",
-    "logs": "# DSMedic battery log v1,|DSi|DS Lite|# end|date,check,score,parts|nand=|(clock not set)".replace("|", "\0"),
+    "logs": "# DSMedic battery log v1,|DSi|DS Lite|# end|date,check,parts|nand=|(clock not set)".replace("|", "\0"),
     "help": "[fixes] [fix] section status contains title text = WARN FAIL any * | \\n updated",
     "tools": "[tools] [tool] [link] id name version file install size sha1 where console card kind nand fixes about note url "
              "= sd any dsi ds installer yes no https:// /_nds/ .. / |",

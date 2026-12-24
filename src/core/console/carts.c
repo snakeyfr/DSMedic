@@ -118,14 +118,14 @@ static bool fs_exists(const dm_vfs *fs, const char *p, uint32_t *size, bool *dir
 }
 
 // Checks that an .nds file exists and its header CRC is intact.
-static int check_nds(const dm_vfs *fs, dm_section *s, const char *path, const char *what, bool required, int pen)
+static int check_nds(const dm_vfs *fs, dm_section *s, const char *path, const char *what, bool required)
 {
     uint32_t size;
     bool dir;
     if (!fs_exists(fs, path, &size, &dir) || dir)
     {
         if (required)
-            sec_fail(s, pen, "%s missing (%s)", what, path);
+            sec_fail(s, "%s missing (%s)", what, path);
         else
             sec_kv(s, ST_NONE, what, "not found");
         return 0;
@@ -135,35 +135,36 @@ static int check_nds(const dm_vfs *fs, dm_section *s, const char *path, const ch
     if (size < 0x200 || fs->read(fs->ctx, path, 0, h, sizeof(h)) != (int32_t)sizeof(h) ||
         !dm_nds_header_parse(h, sizeof(h), &nh))
     {
-        sec_fail(s, pen, "%s is damaged (bad header)", what);
+        sec_fail(s, "%s is damaged (bad header)", what);
         return -1;
     }
     char sz[24];
     dm_fmt_size(sz, sizeof(sz), size);
     if (size < nh.arm9_size)
     {
-        sec_fail(s, pen, "%s is truncated (%s)", what, sz);
+        sec_fail(s, "%s is truncated (%s)", what, sz);
         return -1;
     }
     sec_pass(s, "%s OK (%s, header CRC %04X)", what, sz, nh.hdr_crc_stored);
     return 1;
 }
 
-static void check_file(const dm_vfs *fs, dm_section *s, const char *path, const char *what, bool required, int pen,
+// unless: what to say when the file is not there, NULL when it has to be.
+static void check_file(const dm_vfs *fs, dm_section *s, const char *path, const char *what, const char *unless,
                        uint32_t min_size)
 {
     uint32_t size;
     bool dir;
     if (!fs_exists(fs, path, &size, &dir) || dir)
     {
-        if (required)
-            sec_fail(s, pen, "%s missing (%s)", what, path);
+        if (unless)
+            sec_kv(s, ST_NONE, what, "%s", unless);
         else
-            sec_kv(s, ST_NONE, what, "not found (optional)");
+            sec_fail(s, "%s missing (%s)", what, path);
         return;
     }
     if (size < min_size)
-        sec_fail(s, pen, "%s looks truncated (%lu bytes)", what, (unsigned long)size);
+        sec_fail(s, "%s looks truncated (%lu bytes)", what, (unsigned long)size);
     else
         sec_pass(s, "%s present (%lu bytes)", what, (unsigned long)size);
 }
@@ -173,8 +174,8 @@ static bool check_twlm(const dm_vfs *fs, dm_section *s)
     bool dir;
     if (!fs_exists(fs, "/_nds/TWiLightMenu", NULL, &dir) || !dir)
         return false;
-    check_nds(fs, s, "/_nds/TWiLightMenu/main.srldr", "TWiLight main menu", true, 20);
-    check_file(fs, s, "/_nds/TWiLightMenu/settings.ini", "TWiLight settings", false, 3, 1);
+    check_nds(fs, s, "/_nds/TWiLightMenu/main.srldr", "TWiLight main menu", true);
+    check_file(fs, s, "/_nds/TWiLightMenu/settings.ini", "TWiLight settings", N_("made at its first start"), 1);
     return true;
 }
 
@@ -187,32 +188,37 @@ void dm_twlm_on_flashcart(const dm_vfs *fs, dm_section *s)
     check_twlm(fs, s);
 }
 
+// Which files have to be where, by the projects' own instructions:
+//   DSpico              https://github.com/LNH-team/pico-launcher (README, "Compiling")
+//                       https://github.com/LNH-team/pico-loader (README, "Compiling"; the loader does start without
+//                       its three lists, but then some games do not work: arm7/source/loader/NdsLoader.cpp)
+//   TWiLight Menu++     https://wiki.ds-homebrew.com/twilightmenu/installing-dsi and .../installing-flashcard
 void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
 {
     bool dir;
     if (o->target == DM_TARGET_PICO)
     {
         sec_head(s, "DSpico files");
-        check_nds(fs, s, "/_picoboot.nds", "Pico Launcher (_picoboot.nds)", true, 30);
+        check_nds(fs, s, "/_picoboot.nds", "Pico Launcher (_picoboot.nds)", true);
         if (!fs_exists(fs, "/_pico", NULL, &dir) || !dir)
         {
-            sec_fail(s, 30, "/_pico folder missing");
+            sec_fail(s, "/_pico folder missing");
             sec_note(s, "Copy the Pico Launcher release files to the SD.");
         }
         else
         {
-            check_file(fs, s, "/_pico/picoLoader7.bin", "Pico Loader ARM7", true, 25, 1024);
-            check_file(fs, s, "/_pico/picoLoader9.bin", "Pico Loader ARM9", true, 25, 1024);
-            check_file(fs, s, "/_pico/aplist.bin", "AP patch list", false, 5, 16);
-            check_file(fs, s, "/_pico/savelist.bin", "Save type list", false, 5, 16);
-            check_file(fs, s, "/_pico/patchlist.bin", "Patch list", false, 5, 16);
+            check_file(fs, s, "/_pico/picoLoader7.bin", "Pico Loader ARM7", NULL, 1024);
+            check_file(fs, s, "/_pico/picoLoader9.bin", "Pico Loader ARM9", NULL, 1024);
+            check_file(fs, s, "/_pico/aplist.bin", "AP patch list", N_("not found: some games need it"), 16);
+            check_file(fs, s, "/_pico/savelist.bin", "Save type list", N_("not found: some games need it"), 16);
+            check_file(fs, s, "/_pico/patchlist.bin", "Patch list", N_("not found: some games need it"), 16);
             uint32_t bsz;
             if (fs_exists(fs, "/_pico/biosnds7.rom", &bsz, &dir) && !dir)
             {
                 if (bsz == 0x4000)
                     sec_pass(s, "biosnds7.rom present");
                 else
-                    sec_warn(s, 5, "biosnds7.rom has wrong size (%lu)", (unsigned long)bsz);
+                    sec_warn(s, "biosnds7.rom has wrong size (%lu)", (unsigned long)bsz);
             }
             else
                 sec_kv(s, ST_NONE, "biosnds7.rom", "not found (for DSiWare and encrypted games)");
@@ -230,17 +236,17 @@ void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
         bool twl = check_twlm(fs, s);
         if (!twl)
         {
-            sec_warn(s, 10, "TWiLight Menu++ folder not found");
+            sec_warn(s, "TWiLight Menu++ folder not found");
             sec_note(s, "Expected /_nds/TWiLightMenu on the SD card.");
         }
         // NAND, Unlaunch and hiyaCFW only exist on a DSi
         bool dsi = (o->dsi_family || o->dsi_mode) && !o->is_3ds;
-        check_nds(fs, s, "/BOOT.NDS", dsi ? "BOOT.NDS (Unlaunch target)" : "BOOT.NDS (TWiLight launcher)", false, 10);
+        check_nds(fs, s, "/BOOT.NDS", dsi ? "BOOT.NDS (Unlaunch target)" : "BOOT.NDS (TWiLight launcher)", false);
         sec_head(s, "nds-bootstrap");
-        int r1 = check_nds(fs, s, "/_nds/nds-bootstrap-release.nds", "nds-bootstrap release", false, 15);
-        int r2 = check_nds(fs, s, "/_nds/nds-bootstrap-nightly.nds", "nds-bootstrap nightly", false, 15);
+        int r1 = check_nds(fs, s, "/_nds/nds-bootstrap-release.nds", "nds-bootstrap release", false);
+        int r2 = check_nds(fs, s, "/_nds/nds-bootstrap-nightly.nds", "nds-bootstrap nightly", false);
         if (r1 == 0 && r2 == 0 && twl)
-            sec_warn(s, 15, "nds-bootstrap not found - DS games won't run");
+            sec_warn(s, "nds-bootstrap not found - DS games won't run");
 
         sec_head(s, "Custom firmware / brick protection");
         if (!dsi)
@@ -264,7 +270,7 @@ void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
         dm_nb_file nb;
         if (!dm_nand_backup_files(fs, &nb, 1))
         {
-            sec_warn(s, 5, "No NAND backup found on the card");
+            sec_warn(s, "No NAND backup found on the card");
             sec_note(s, "Make one in DSi mode (Repair Mode > More repair tools) and keep a copy on your computer.");
         }
         else
@@ -272,7 +278,7 @@ void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
             // only the file's name: other tools name its folder after the console's NAND chip
             const char *name = strrchr(nb.path, '/') + 1;
             if (nb.size < DM_NB_FILE_MIN)
-                sec_warn(s, 5, "NAND backup not complete: %s", name);
+                sec_warn(s, "NAND backup not complete: %s", name);
             else
                 sec_pass(s, "NAND backup on the card: %s", name);
         }

@@ -21,15 +21,15 @@ static void test_settings_file(void)
     CHECK_EQ(s.unlock, DM_CONSENT_UNSET);
     CHECK(!s.tester && !s.features && !s.last_message);
 
-    CHECK(s.plain && !s.no_build_notice && !s.nand_tools);
+    CHECK(!s.no_build_notice && !s.experimental);
     char first[800];
     CHECK(dm_settings_format(&s, first, sizeof(first)) > 0 && !strstr(first, "dsi_mode_notice"));
-    CHECK(!strstr(first, "nand_tools")); // hidden tools are not named in the file
+    CHECK(!strstr(first, "experimental")); // hidden tools are not named in the file
     dm_settings_parse(&s, "; comment\r\ndiagnostics = on\r\nask_after_tests=off\ntheme=mint\r\nresults=scores\r\n"
                           "device_secret=00112233445566778899aabbccddeeff\r\nuploads=7\r\nreports=12\r\n"
                           "server=http://example.com/dsm/\r\nlast_version=1.2.0\r\nbogus line\r\nunknown=1\r\n"
                           "language=de\r\ntold_server=yes\r\nunlocked_features=on\r\ntester=yes\r\nlast_message=12\r\n"
-                          "unlocked=history later files\r\ndsi_mode_notice=off\r\nnand_tools=on\r\n"
+                          "unlocked=history later files\r\ndsi_mode_notice=off\r\nexperimental=on\r\n"
                           "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d\r\n");
     CHECK_EQ(s.diag_consent, DM_CONSENT_IN);
     CHECK(!s.ask_after_tests);
@@ -44,13 +44,12 @@ static void test_settings_file(void)
     CHECK_STR(s.server_key, "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d");
     CHECK(s.told_server);
     CHECK_STR(s.last_version, "1.2.0");
-    CHECK(!s.plain);
     CHECK_EQ(s.unlock, DM_CONSENT_IN);
     CHECK(s.tester);
     CHECK_EQ(s.features, 1u << DM_FEAT_HISTORY | 1u << DM_FEAT_FILES);
     CHECK_EQ(s.last_message, 12);
     CHECK(s.no_build_notice);
-    CHECK(s.nand_tools);
+    CHECK(s.experimental);
 
     // round trip
     char buf[800];
@@ -63,8 +62,8 @@ static void test_settings_file(void)
 
     // opted out survives; bad secret and control characters are ignored
     dm_settings_defaults(&t);
-    dm_settings_parse(&t, "diagnostics=off\ndevice_secret=xyz\ntheme=a\x01" "b\nnand_tools=maybe\n");
-    CHECK(!t.nand_tools); // only a clear "on" turns them on
+    dm_settings_parse(&t, "diagnostics=off\ndevice_secret=xyz\ntheme=a\x01" "b\nexperimental=maybe\n");
+    CHECK(!t.experimental); // only a clear "on" turns them on
     CHECK_EQ(t.diag_consent, DM_CONSENT_OUT);
     CHECK(!t.have_secret);
     CHECK_STR(t.theme, "console");
@@ -302,10 +301,8 @@ static void fill_input(dm_diag_input *in, dm_section *secs[], int nsecs, dm_sect
     in->console_type = 0x57;
     in->ram_mb = 16;
     in->storage = "DSi SD card";
-    in->battery_pct = 100;
+    in->battery = "3 of 4 bars";
     in->charging = 0;
-    in->overall = 92;
-    in->fails = 1;
     in->secs = secs;
     in->nsecs = nsecs;
     in->repairs = rep;
@@ -317,21 +314,21 @@ static void fill_input(dm_diag_input *in, dm_section *secs[], int nsecs, dm_sect
 static void test_payload(void)
 {
     dm_section net, sto, notrun, rep;
-    sec_init(&net, "network", "Network", 3);
+    sec_init(&net, "network", "Network");
     sec_pass(&net, "Connected to %s in %d ms", "HomeNet", 1830);
     sec_kv(&net, ST_PASS, "IP address", "%s", "192.168.1.50");
     sec_kv(&net, ST_NONE, "Gateway", "%s", "192.168.1.1"); // plain data: not sent
     sec_note(&net, "a note \"quoted\"");                    // notes: not sent
-    sec_fail(&net, 10, "DNS lookup failed\t(timeout) \x86 retry");
+    sec_fail(&net, "DNS lookup failed\t(timeout) \x86 retry");
     sec_finish(&net);
-    sec_init(&sto, "storage", "Storage / SD Card", 12);
+    sec_init(&sto, "storage", "Storage / SD Card");
     sec_kv(&sto, ST_NONE, "SD serial", "8BADF00D");
-    sec_warn(&sto, 10, "FAT32 volume with only 2013 clusters");
+    sec_warn(&sto, "FAT32 with only 2013 clusters");
     for (int i = 0; i < 60; i++)
         sec_pass(&sto, "check %d ok", i);
     sec_finish(&sto);
-    sec_init(&notrun, "nand", "NAND Health", 25);
-    sec_init(&rep, "repairs", "Repair Mode", 0);
+    sec_init(&notrun, "nand", "NAND Health");
+    sec_init(&rep, "repairs", "Repair Mode");
     sec_add(&rep, ST_PASS, LN_TEXT, "Card: FAT copies made identical");
     sec_finish(&rep);
 
@@ -354,7 +351,9 @@ static void test_payload(void)
     CHECK(strstr(big, "\"console_type\":\"57\"") != NULL);
     CHECK(strstr(big, "\"session\":\"1A2B3C4D\"") != NULL);
     CHECK(strstr(big, "\"emulator\":null") != NULL);
-    CHECK(strstr(big, "\"score\":92") != NULL);
+    CHECK(strstr(big, "\"battery\":\"3 of 4 bars\"") != NULL);
+    CHECK(strstr(big, "\"overall\":{\"fails\":1,\"warns\":1,\"good\":0}") != NULL);
+    CHECK(strstr(big, "score") == NULL);
     // privacy: no network name, IP, card serial; notes and plain data lines left out
     CHECK(strstr(big, "HomeNet") == NULL);
     CHECK(strstr(big, "192.168") == NULL);
@@ -378,7 +377,7 @@ static void test_payload(void)
     n = dm_diag_payload(&in, small, sizeof(small));
     CHECK(n > 0);
     CHECK(json_ok(small));
-    CHECK(strstr(small, "FAT32 volume with only 2013 clusters") != NULL);
+    CHECK(strstr(small, "FAT32 with only 2013 clusters") != NULL);
     CHECK(strstr(small, "DNS lookup failed") != NULL);
     char tiny[100];
     CHECK_EQ(dm_diag_payload(&in, tiny, sizeof(tiny)), 0);
@@ -393,8 +392,8 @@ static void test_payload(void)
     CHECK(n > 0 && n < sizeof(sum));
     CHECK(strstr(sum, "DS Medic 1.2.0") == sum);
     CHECK(strstr(sum, "Serial TW1234567890") != NULL);
-    CHECK(strstr(sum, "network F69 storage W90") != NULL);
-    CHECK(strstr(sum, "- storage: FAT32 volume with only 2013 clusters") != NULL);
+    CHECK(strstr(sum, "network F storage W") != NULL);
+    CHECK(strstr(sum, "- storage: FAT32 with only 2013 clusters") != NULL);
     CHECK(strstr(sum, "HomeNet") == NULL);
     // only whole lines when it does not fit
     char sum2[120];

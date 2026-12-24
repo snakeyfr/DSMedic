@@ -4,8 +4,8 @@
 #include <stdarg.h>
 #include <stdlib.h>
 
-#include "inflate.h"
 #include "lang.h"
+#include "puff.h"
 #include "report.h"
 #include "tt.h"
 
@@ -26,44 +26,51 @@ static const uint8_t k_own_codes[] = {
     0xBB, 0x3F, 0xA3, 0x01, 0x9F, 0xDF, 0xF4, 0xDF, 0xF4, 0xDF, 0xF4, 0xFE, 0x02,
 };
 
-static void test_inflate(void)
+// puff() as lang.c uses it: exactly n bytes must come out
+static bool unpack(const uint8_t *in, size_t len, uint8_t *out, size_t n)
+{
+    unsigned long size = (unsigned long)n, packed = (unsigned long)len;
+    return puff(out, &size, in, &packed) == 0 && size == n;
+}
+
+static void test_unpacking(void)
 {
     uint8_t out[1400];
     // stored as it is, in two blocks
     static const uint8_t k_stored[] = { 0x00, 3, 0, 0xFC, 0xFF, 'a', 'b', 'c', 0x01, 2, 0, 0xFD, 0xFF, 'd', 0 };
-    CHECK(dm_inflate(k_stored, sizeof(k_stored), out, 5) && !memcmp(out, "abcd", 5));
-    CHECK(!dm_inflate(k_stored, sizeof(k_stored), out, 4)); // not all of it
-    CHECK(!dm_inflate(k_stored, sizeof(k_stored), out, 6)); // more than there is
-    CHECK(!dm_inflate(k_stored, sizeof(k_stored) - 1, out, 5));
+    CHECK(unpack(k_stored, sizeof(k_stored), out, 5) && !memcmp(out, "abcd", 5));
+    CHECK(!unpack(k_stored, sizeof(k_stored), out, 4)); // not all of it
+    CHECK(!unpack(k_stored, sizeof(k_stored), out, 6)); // more than there is
+    CHECK(!unpack(k_stored, sizeof(k_stored) - 1, out, 5));
 
     // the codes that everybody knows, with a piece that repeats itself
     static const uint8_t k_known[] = { 115, 9, 86, 240, 77, 77, 201, 76, 86, 112, 65, 103, 0, 0 };
-    CHECK(dm_inflate(k_known, sizeof(k_known), out, 26) && !memcmp(out, "DS Medic DS Medic DS Medic", 26));
-    CHECK(!dm_inflate(k_known, sizeof(k_known), out, 25) && !dm_inflate(k_known, sizeof(k_known), out, 27));
+    CHECK(unpack(k_known, sizeof(k_known), out, 26) && !memcmp(out, "DS Medic DS Medic DS Medic", 26));
+    CHECK(!unpack(k_known, sizeof(k_known), out, 25) && !unpack(k_known, sizeof(k_known), out, 27));
 
     char want[1400] = "";
     size_t n = 0;
     for (int i = 0; i < 300; i++)
         n += (size_t)snprintf(want + n, sizeof(want) - n, "%s%d", i ? ", " : "", i * i % 97);
-    CHECK(dm_inflate(k_own_codes, sizeof(k_own_codes), out, n) && !memcmp(out, want, n));
+    CHECK(unpack(k_own_codes, sizeof(k_own_codes), out, n) && !memcmp(out, want, n));
 
     // damaged: never more than there is room for, whatever comes out
     uint8_t *bad = malloc(sizeof(k_own_codes)), *room = malloc(n);
     int same = 0;
     for (size_t cut = 0; cut < sizeof(k_own_codes); cut++)
-        CHECK(!dm_inflate(k_own_codes, cut, room, n));
+        CHECK(!unpack(k_own_codes, cut, room, n));
     for (size_t i = 0; bad && room && i < sizeof(k_own_codes) - 1; i++) // the last byte has bits that nobody reads
     {
         memcpy(bad, k_own_codes, sizeof(k_own_codes));
         bad[i] ^= (uint8_t)(1 << i % 8);
-        same += dm_inflate(bad, sizeof(k_own_codes), room, n) && !memcmp(room, want, n);
+        same += unpack(bad, sizeof(k_own_codes), room, n) && !memcmp(room, want, n);
     }
     CHECK_EQ(same, 0);
     free(bad);
     free(room);
     static const uint8_t k_type3[] = { 0x07, 0 }; // there is no such block
-    CHECK(!dm_inflate(k_type3, 2, out, 1));
-    CHECK(!dm_inflate(NULL, 0, out, 0));
+    CHECK(!unpack(k_type3, 2, out, 1));
+    CHECK(!unpack(NULL, 0, out, 0));
 }
 
 // ---------------------------------------------------------------------------
@@ -136,9 +143,9 @@ static void test_say(void)
         CHECK_STR(t, "32 sectors");
         CHECK_STR(tr(t), "32 sectors"); // no translation: in English, too
         dm_section sec;
-        sec_init(&sec, "test", "Test", 1);
-        sec_warn(&sec, 5, "%lu {1?cluster|clusters} marked bad", 1ul);
-        sec_warn(&sec, 5, "%lu {1?cluster|clusters} marked bad", 7ul);
+        sec_init(&sec, "test", "Test");
+        sec_warn(&sec, "%lu {1?cluster|clusters} marked bad", 1ul);
+        sec_warn(&sec, "%lu {1?cluster|clusters} marked bad", 7ul);
         CHECK_STR(sec.lines[0].text, "1 cluster marked bad");
         CHECK_STR(sec.lines[1].text, "7 clusters marked bad");
         sec_free(&sec);
@@ -261,8 +268,8 @@ static void test_shown_lines(void)
     phrase_known("a text", "ein Text");
     phrase_known("a key", "ein Schl\xFCssel");
     dm_section s, copy;
-    sec_init(&s, "x", "X", 1);
-    sec_warn(&s, 5, "%s", "a text");
+    sec_init(&s, "x", "X");
+    sec_warn(&s, "%s", "a text");
     sec_kv(&s, ST_NONE, "a key", "%s %d", "a text", 7);
     sec_kv(&s, ST_NONE, "name", "%-s", "a text");
     sec_finish(&s);
@@ -280,7 +287,7 @@ static void test_shown_lines(void)
     CHECK_STR(s.lines[1].text, "a key: a text 8");
     CHECK_STR(dm_line_shown(&s.lines[1], &kl), "ein Schl\xFCssel: ein Text 8");
     // on another page
-    sec_init(&copy, "y", "Y", 1);
+    sec_init(&copy, "y", "Y");
     sec_copy_lines(&copy, &s);
     CHECK_EQ(copy.nlines, 3);
     CHECK_EQ(copy.n_warn, 1);
@@ -298,7 +305,7 @@ static void test_shown_lines(void)
 }
 
 const tt_case lang_tests[] = {
-    TT_CASE(test_inflate),   TT_CASE(test_hash),    TT_CASE(test_say),
+    TT_CASE(test_unpacking),   TT_CASE(test_hash),    TT_CASE(test_say),
     TT_CASE(test_languages), TT_CASE(test_phrases), TT_CASE(test_shown_lines),
     { NULL, NULL },
 };

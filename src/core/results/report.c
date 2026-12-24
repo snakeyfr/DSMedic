@@ -7,14 +7,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-void sec_init(dm_section *s, const char *id, const char *title, int weight)
+void sec_init(dm_section *s, const char *id, const char *title)
 {
     memset(s, 0, sizeof(*s));
     dm_strlcpy(s->id, id, sizeof(s->id));
     dm_strlcpy(s->title, title, sizeof(s->title));
-    s->weight = weight;
-    s->score = 100;
-    s->scored = true;
 }
 
 void sec_clear(dm_section *s)
@@ -27,8 +24,6 @@ void sec_clear(dm_section *s)
     s->nlines = 0;
     s->cap = 0;
     s->status = ST_NONE;
-    s->score = 100;
-    s->scored = true;
     s->ran = false;
     s->skipped = false;
     s->n_pass = s->n_warn = s->n_fail = 0;
@@ -199,24 +194,10 @@ void sec_bar(dm_section *s, dm_status st, int percent, const char *fmt, ...)
     va_end(ap);
 }
 
-void sec_penalty(dm_section *s, int penalty)
-{
-    if (penalty > 0)
-        s->score -= penalty;
-}
-
-void sec_unscored(dm_section *s)
-{
-    s->scored = false;
-}
-
 void sec_stopped(dm_section *s, const char *what)
 {
     if (s->n_warn + s->n_fail == 0)
-    {
         sec_clear(s);
-        sec_unscored(s);
-    }
     sec_skip(s, "%s", what);
 }
 
@@ -236,22 +217,20 @@ void sec_info(dm_section *s, const char *fmt, ...)
     va_end(ap);
 }
 
-void sec_warn(dm_section *s, int penalty, const char *fmt, ...)
+void sec_warn(dm_section *s, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
     sec_push(s, ST_WARN, LN_TEXT, 0, fmt, ap);
     va_end(ap);
-    sec_penalty(s, penalty);
 }
 
-void sec_fail(dm_section *s, int penalty, const char *fmt, ...)
+void sec_fail(dm_section *s, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
     sec_push(s, ST_FAIL, LN_TEXT, 0, fmt, ap);
     va_end(ap);
-    sec_penalty(s, penalty);
 }
 
 void sec_skip(dm_section *s, const char *fmt, ...)
@@ -286,24 +265,11 @@ void sec_finish(dm_section *s)
     }
     s->status = worst == ST_NONE ? ST_INFO : worst;
     s->skipped = skipped && !result;
-    if (!s->scored)
-    {
-        s->score = -1;
-    }
-    else
-    {
-        s->score = DM_CLAMP(s->score, 0, 100);
-        // A failed check can never produce an "excellent" result, and a
-        // warning caps the score below a perfect 100.
-        if (s->n_fail > 0 && s->score > 69)
-            s->score = 69;
-        if (s->n_warn > 0 && s->score > 95)
-            s->score = 95;
-    }
     if (s->summary[0] == '\0')
     {
-        if (s->score >= 0)
-            phrase(s->summary, sizeof(s->summary), "%d/100 %s", s->score, dm_verdict(s->score));
+        if (s->n_fail && s->n_warn)
+            phrase(s->summary, sizeof(s->summary), "%d {1?problem|problems}, %d {2?warning|warnings}", s->n_fail,
+                   s->n_warn);
         else if (s->n_fail)
             phrase(s->summary, sizeof(s->summary), "%d {1?problem|problems}", s->n_fail);
         else if (s->n_warn)
@@ -313,6 +279,8 @@ void sec_finish(dm_section *s)
             dm_strlcpy(s->summary, skipped->text, sizeof(s->summary)); // "Cancelled", "Not possible on this card"
             phrase_known(s->summary, dm_line_shown(skipped, NULL));
         }
+        else if (s->n_pass)
+            dm_strlcpy(s->summary, "Nothing wrong was found", sizeof(s->summary));
         else
             dm_strlcpy(s->summary, "Done", sizeof(s->summary));
     }
@@ -379,53 +347,20 @@ const char *dm_status_tag(dm_status st)
     }
 }
 
-const char *dm_verdict(int score)
+dm_counts dm_count_results(dm_section *const *secs, int n)
 {
-    if (score < 0)
-        return "N/A";
-    if (score >= 90)
-        return "EXCELLENT";
-    if (score >= 75)
-        return "GOOD";
-    if (score >= 50)
-        return "FAIR";
-    return "POOR";
-}
-
-const char *dm_verdict_hint(int score)
-{
-    if (score < 0)
-        return "Not enough data to score";
-    if (score >= 90)
-        return "EXCELLENT - your system is in great shape";
-    if (score >= 75)
-        return "GOOD - minor things worth a look";
-    if (score >= 50)
-        return "FAIR - keep an eye on it";
-    return "POOR - action recommended";
-}
-
-int dm_overall_score(dm_section *const *secs, int n, int *worst_fail_count)
-{
-    long sum = 0, wsum = 0;
-    int fails = 0;
+    dm_counts c = { 0, 0, 0 };
     for (int i = 0; i < n; i++)
     {
         const dm_section *s = secs[i];
-        if (s == NULL || !s->ran)
+        if (!s || !s->ran || s->skipped || strncmp(s->id, "i_", 2) == 0)
             continue;
-        fails += s->n_fail;
-        if (s->score < 0 || s->weight <= 0)
-            continue;
-        sum += (long)s->score * s->weight;
-        wsum += s->weight;
+        if (s->status == ST_FAIL)
+            c.bad++;
+        else if (s->status == ST_WARN)
+            c.look++;
+        else
+            c.good++;
     }
-    if (worst_fail_count)
-        *worst_fail_count = fails;
-    if (wsum == 0)
-        return -1;
-    int score = (int)((sum + wsum / 2) / wsum);
-    if (fails > 0 && score > 74)
-        score = 74; // any hard failure keeps the console out of GOOD/EXCELLENT
-    return score;
+    return c;
 }

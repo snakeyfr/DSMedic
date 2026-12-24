@@ -97,19 +97,17 @@ static void test_fc_identify(void)
         dm_flashcart_identify(&none, true, &n);
         CHECK(!n.present);
         dm_section s;
-        sec_init(&s, "setup", "Setup Check", 10);
+        sec_init(&s, "setup", "Setup Check");
         dm_flashcart_check(&n, NULL, true, true, &s);
         sec_finish(&s);
-        CHECK_EQ(s.score, 100);
         CHECK_EQ(s.n_fail + s.n_warn, 0);
         sec_free(&s);
     }
     // the same empty driver without the SD card: started from a flashcart that gave DS Medic none
     dm_section s;
-    sec_init(&s, "setup", "Setup Check", 10);
+    sec_init(&s, "setup", "Setup Check");
     dm_flashcart_check(&e, NULL, false, false, &s);
     sec_finish(&s);
-    CHECK_EQ(s.score, 60);
     CHECK_EQ(s.n_fail, 1);
     sec_free(&s);
     // every model has a name and an io type of 4 characters per entry

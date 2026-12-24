@@ -30,15 +30,15 @@ def _(c):
     c.head("basic", 0)
     c.head("dsi_mode", 1)
     c.head("model", "DSi")
-    c.status("nand", "PASS", min_score=95)
-    c.status("firmware", "PASS", min_score=95)
-    c.status("storage", "PASS", "WARN", min_score=80)
-    c.status("power", "PASS", min_score=95)
-    c.status("clock", "PASS", min_score=95)
-    c.status("memory", "PASS", min_score=100)
-    c.status("setup", "PASS", min_score=95)
+    c.status("nand", "PASS")
+    c.status("firmware", "PASS")
+    c.status("storage", "PASS", "WARN")
+    c.status("power", "PASS")
+    c.status("clock", "PASS")
+    c.status("memory", "PASS")
+    c.status("setup", "PASS")
     c.status("slots", "INFO", "PASS")
-    c.overall(90)
+    c.no_problems()
     c.report_saved()
     c.file("DSMedic/DSMedic_Report_2.txt", present=False)
     for t in ["Console", "CPU & Memory", "Firmware", "Wi-Fi", "Power", "Clock", "Storage", "NAND", "Slots",
@@ -58,7 +58,7 @@ def _(c):
     c.shot_text("full_report_saved", r"Running diagnostics", present=False)     # the checks are done
     c.shot_text("result_firmware", r"Run again")
     c.shot_text("result_again", r"checked again at 10:0\d:\d\d")
-    c.shot_text("menu_nand", r"NAND Health The DSi's internal .* PASS 100/100 EXCELLENT All Tests")   # the score once
+    c.shot_text("menu_nand", r"NAND Health The DSi's internal .* PASS Nothing wrong was found All Tests")
     c.shot_text("sysinfo_cpu", r"CPU & Memory 2/11 Console CPU & Memory Firmware Wi-Fi Power Clock Storage NAND Slots "
                                r"Registers Software")   # a button for every page
 
@@ -80,7 +80,7 @@ def _(c):
 
 
 @scenario("twl_dsi_faults", "twl", "dsi", card_twl_damaged, nand="dsinand_unl.img",
-          settings=SETTINGS_OFF + "nand_tools=on\r\n",
+          settings=SETTINGS_OFF + "experimental=on\r\n",
           args=["--rtc-stopped", "--fw-bad-crc", "--battery", "0x01", "--cam-dead", "--mic-dead"],
           desc="Fault injection: stopped clock, firmware CRC error, damaged NAND with Unlaunch, almost empty "
                "battery, damaged TWiLight files, dead cameras and microphone")
@@ -104,18 +104,17 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.status("clock", "FAIL")
-    c.text(r"not ticking|stopped")
-    c.status("firmware", "FAIL", "WARN", max_score=90)
+    c.sec_text("Clock (RTC)", r"\[FAIL\] The clock stands still")
+    c.status("firmware", "FAIL", "WARN")
     c.text(r"CRC")
-    c.status("nand", "WARN", "FAIL", max_score=95)
+    c.status("nand", "WARN", "FAIL")
     c.text(r"Unlaunch")
     c.status("power", "WARN", "FAIL")
-    c.status("setup", "FAIL", "WARN", max_score=80)
+    c.status("setup", "FAIL", "WARN")
     c.text(r"main menu is damaged|damaged \(bad header\)")
     c.status("camera", "FAIL")
-    c.status("audio", "FAIL")
-    c.text(r"no sound|microphone")
-    c.overall(0, 79)
+    c.status("audio", "WARN")
+    c.sec_text("Audio", r"\[WARN\] The microphone hardly responded to sound")
     c.report_saved()
     for n in ["quick_results_offer", "repair_intro", "repair_list", "repair_detail", "repair_list_tip"]:
         c.screen(n)
@@ -147,7 +146,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.status("storage", "PASS", "WARN", min_score=80)
+    c.status("storage", "PASS", "WARN")
     c.text(r"FAT32")
     c.text(r"32 KB")
 
@@ -165,8 +164,10 @@ def _(c):
     c.exit_ok()
     c.head("basic", 1)
     c.head("dsi_mode", 0)
-    # DS mode has no serial number, but the firmware's Wi-Fi module byte (01, DWM-W015) only came in a DSi
+    # DS mode shows neither the serial number nor the main chip's: nothing is claimed about the board
     c.ok(c.r.head.get("model") == "DSi", "model is a DSi (%s)" % c.r.head.get("model"))
+    c.sec_text("Console", r"Model \.+ Nintendo DSi / DSi XL")
+    c.sec_text("Console", r"Motherboard \.+ not known")
     c.not_ran("nand")
     c.status("firmware", "PASS")
     c.status("clock", "PASS")
@@ -199,7 +200,7 @@ def _(s):
     s.sysinfo()
     s.buttons()
     s.until("input").press("B")
-    s.touch_all(dsi_mode=False)
+    s.touch_all()
     s.display()
     s.audio()
     s.wifi_scan()
@@ -216,13 +217,12 @@ def _(c):
     c.ok("Lite" in c.r.head.get("model", ""), "model is a DS Lite (%s)" % c.r.head.get("model"))
     c.not_ran("nand")
     c.not_ran("camera")
-    c.status("setup", "PASS", min_score=95)
+    c.status("setup", "PASS")
     c.text(r"Pico Loader ARM9 present")
     c.status("slots", "PASS", "INFO")
     c.text(r"DSMEDIC TEST")
-    c.status("input", "PASS", min_score=100)
-    c.status("touch", "PASS", min_score=90)
-    c.text(r"[Pp]ressure")
+    c.status("input", "PASS")
+    c.status("touch", "PASS")
     c.status("display", "PASS")
     c.text(r"Backlight responds to all 4 settings")
     c.status("audio", "PASS")
@@ -238,11 +238,11 @@ def _(c):
 
 
 @scenario("pico_ds_phat", "pico", "ds", card_pico, basic=True,
-          desc="Original DS (phat): Basic Health Check, backlight on/off, pressure test")
+          desc="Original DS (phat): Basic Health Check, backlight on/off, touch tests")
 def _(s):
     s.boot().quick_check("basic_results").press("B")
     s.display()
-    s.touch_all(dsi_mode=False)
+    s.touch_all()
     s.sysinfo(shots=False)
     return s.exit()
 
@@ -254,7 +254,7 @@ def _(c):
     c.ok(c.r.head.get("model") == "DS", "model is an original DS (%s)" % c.r.head.get("model"))
     c.status("firmware", "PASS")
     c.status("power", "PASS", "INFO")
-    c.text(r"A DS or DS Lite can only report high or low")
+    c.sec_text("Battery & Power", r"A DS or DS Lite only tells OK from low")
     c.status("display", "PASS")
     c.text(r"Backlight responds to both settings")
     c.status("touch", "PASS")
@@ -273,7 +273,6 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.head("basic", 1)
-    # DS mode has no serial number, but the firmware's Wi-Fi module byte (01, DWM-W015) only came in a DSi
     c.ok(c.r.head.get("model") == "DSi", "model is a DSi (%s)" % c.r.head.get("model"))
     c.status("setup", "PASS")
     c.not_ran("nand")
@@ -403,9 +402,9 @@ def nand_serial_xl(ctx):
 
 
 @scenario("twl_board_dsi_xl", "twl", "dsi", card_twl, writable=True, prep=nand_serial_xl,
-          args=["--wifi-board", "2"],
-          desc="A DSi XL (serial W..., Wi-Fi module DWM-W024): DS Medic calls it a Nintendo DSi XL and System Info "
-               "names its motherboard, C/UTL-CPU-01, with the clues behind it")
+          args=["--main-chip", "2", "--wifi-board", "2"],
+          desc="A DSi XL (its serial number begins with W): DS Medic calls it a Nintendo DSi XL, and System Info names "
+               "its motherboard, C/UTL-CPU-01, how sure that is, and the day of the final factory test")
 def _(s):
     s.boot().shot("xl_main")
     s.menu("sysinfo").until("i_console").shot("xl_console")
@@ -423,20 +422,19 @@ def _(c):
     c.sec_text("Console", r"Model \.+ Nintendo DSi XL")
     c.sec_text("Console", r"Model number \.+ UTL-001")
     c.sec_text("Console", r"Motherboard \.+ C/UTL-CPU-01")
-    c.sec_text("Console", r"Revision \.+ none: the only XL board")
+    c.sec_text("Console", r"How sure \.+ Likely")
     c.sec_text("Console", r"Main chip \.+ CPU TWL A")
-    c.sec_text("Console", r"Wi-Fi module \.+ DWM-W024 or J27H020 \(AR6013\)")
-    c.sec_text("Console", r"How sure \.+ Sure")
-    c.sec_text("Console", r"Clue: Serial starts with W: a DSi XL")
-    c.sec_text("Console", r"Clue: Wi-Fi module byte 02")
+    c.sec_text("Console", r"Wi-Fi card \.+ DWM-W024 or J27H020")
+    c.sec_text("Console", r"Made \.+ 2009-02-13 \(factory log\)")
+    c.sec_text("Console", r"Only the name printed on the board makes it certain")
     c.sec_text("Console", r"Serial \.+ WW\*+ \(masked\)")
     c.text(r"WW1234567890", present=False)  # privacy mode: the serial is masked
     c.shot_text("xl_console", r"C/UTL-CPU-01")
 
 
-@scenario("twl_board_dsi_reva", "twl", "dsi", card_twl, args=["--wifi-board", "2"],
-          desc="A small DSi with the later Wi-Fi module (DWM-W024): System Info names the second of its two boards, "
-               "C/TWL-CPU-10 (RevA), and what differs from the first")
+@scenario("twl_board_dsi_reva", "twl", "dsi", card_twl, args=["--main-chip", "2", "--wifi-board", "1"],
+          desc="Reported from a real DSi: the wrong motherboard. The Wi-Fi card is a part that can be exchanged and "
+               "says nothing about the board; the main chip's own number does: the second kind means C/TWL-CPU-10")
 def _(s):
     s.boot().menu("sysinfo").until("i_console").shot("reva_console")
     return s.press("B").exit()
@@ -449,11 +447,26 @@ def _(c):
     c.sec_text("Console", r"Model \.+ Nintendo DSi$")
     c.sec_text("Console", r"Model number \.+ TWL-001")
     c.sec_text("Console", r"Motherboard \.+ C/TWL-CPU-10")
-    c.sec_text("Console", r"Revision \.+ 2nd of 2: RevA")
-    c.sec_text("Console", r"Made \.+ late 2009 and after")
+    c.sec_text("Console", r"How sure \.+ Likely")
     c.sec_text("Console", r"Main chip \.+ CPU TWL A")
-    c.sec_text("Console", r"The small DSi has two boards")
+    c.sec_text("Console", r"Wi-Fi card \.+ DWM-W015")
     c.shot_text("reva_console", r"C/TWL-CPU-10")
+
+
+@scenario("twl_board_not_sure", "twl", "dsi", card_twl, args=["--main-chip", "0"],
+          desc="The main chip's number cannot be read: the month of the NAND chip still gives a best guess, and System "
+               "Info says that it is one")
+def _(s):
+    s.boot().menu("sysinfo").until("i_console").shot("console")
+    return s.press("B").exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.sec_text("Console", r"Main chip \.+", present=False)
+    c.sec_text("Console", r"How sure \.+ Best guess")
+    c.sec_text("Console", r"The NAND chip is from 2009-02")
 
 
 def _no_backup(ctx):
@@ -476,7 +489,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.status("setup", "WARN", min_score=95, max_score=95)     # only the backup is missing
+    c.status("setup", "WARN")     # only the backup is missing
     c.shot_text("setup", r"Flashcart not used \(DS Medic runs from the console's own SD card\)")
     c.shot_text("setup", r"took|No card driver", present=False)
     c.shot_text("again", r"checked again at 10:0\d:\d\d")
@@ -500,22 +513,20 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.status("setup", "FAIL", min_score=60, max_score=60)
+    c.status("setup", "FAIL")
     c.shot_text("setup", r"No card driver in DS Medic .*Start DS Medic from your card's menu")
 
 
 @scenario("pico_ds_cold", "pico", "dslite", card_pico, basic=True, args=["--temp", "-5"],
-          desc="A cold DS Lite: a temperature just below zero keeps its minus sign")
+          desc="A cold DS Lite: a temperature just below zero keeps its minus sign in System Info")
 def _(s):
-    s.boot().menu("power").until("Battery & Power").press("A").until("power").shot("power").press("B")
-    s.until("Battery & Power").press("B").sysinfo()
+    s.boot().menu("gauge").until("power").shot("power").press("B").sysinfo()
     return s.exit()
 
 
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("power", r"Temperature -0\.5 .C")
-    c.sec_text("Battery & Power", r"Temperature \.+ -0\.5 .C")
+    c.sec_text("Battery & Power", r"Temperature", present=False)     # it says nothing about the battery
     c.sec_text("Power", r"Temperature \.+ -0\.5 .C")
     c.text(r"Temperature \.+ 0\.5", present=False)

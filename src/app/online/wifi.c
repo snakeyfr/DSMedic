@@ -45,7 +45,6 @@ int app_wifi_connect(char *err, size_t len)
     plat_sleep_allowed(false); // a closed lid must not break the connection
     dm_net_result r;
     memset(&r, 0, sizeof(r));
-    r.ap_signal_pct = -1;
     uint64_t t0 = dm_time_us();
     for (;;)
     {

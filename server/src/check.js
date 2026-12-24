@@ -69,6 +69,8 @@ function parse(json, schema) {
   return doc;
 }
 
+// Up to version 1.3.2 the app also sent scores out of 100. They were made up,
+// so they are not kept.
 export function checkReport(json) {
   const doc = parse(json, 'dsmedic-diag/1');
   const up = obj(doc.upload);
@@ -76,6 +78,7 @@ export function checkReport(json) {
   const all = obj(doc.overall);
   const id = like(d.id, DEVICE_ID);
   const model = text(d.model, 40);
+  const pct = int(d.battery_pct, 0, 100);
   if (!id || !model) throw new Refused(400, 'The report is not complete.');
   const out = {
     schema: 'dsmedic-diag/1',
@@ -106,16 +109,13 @@ export function checkReport(json) {
       ram_mb: int(d.ram_mb, 0, 256),
       storage: text(d.storage, 40),
       flashcart: text(d.flashcart, 48),
-      battery_pct: int(d.battery_pct, 0, 100),
+      battery: text(d.battery, 32) ?? (pct === null ? null : `${pct}%`), // up to 1.3.2 a number
       charging: bool(d.charging),
       heap_free_kb: int(d.heap_free_kb, 0, 1e6),
       fifo_errors: int(d.fifo_errors, 0, 0xffffffff),
     },
-    overall: {
-      score: int(all.score, 0, 100),
-      verdict: text(all.verdict, 16),
-      fails: int(all.fails, 0, 1000),
-    },
+    // checks with a problem, with a warning, and without either
+    overall: { fails: int(all.fails, 0, 1000), warns: int(all.warns, 0, 1000), good: int(all.good, 0, 1000) },
     results: [],
     repairs: list(doc.repairs, 40).map(statusLine).filter(Boolean),
     errors: list(doc.errors, 32).map((x) => text(x, 200)).filter(Boolean),
@@ -127,7 +127,6 @@ export function checkReport(json) {
       id: sec,
       title: text(r.title, 40),
       status: oneOf(r.status, STATUS),
-      score: int(r.score, 0, 100),
       ms: int(r.ms, 0, 1e9),
       pass: int(r.pass, 0, 1000),
       warn: int(r.warn, 0, 1000),
@@ -173,7 +172,7 @@ export function checkFeedback(json) {
   };
   if (Array.isArray(doc.results))
     out.results = list(doc.results, 40)
-      .map((r) => ({ id: like(obj(r).id, SECTION), status: oneOf(obj(r).status, STATUS), score: int(obj(r).score, 0, 100) }))
+      .map((r) => ({ id: like(obj(r).id, SECTION), status: oneOf(obj(r).status, STATUS) }))
       .filter((r) => r.id);
   if (!out.feedback.text && !out.feedback.rating) throw new Refused(400, 'The feedback is empty.');
   return out;

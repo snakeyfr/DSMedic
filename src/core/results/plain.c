@@ -45,19 +45,21 @@ const char *dm_plain_word(dm_status st)
     }
 }
 
-void dm_plain_verdict(const char *console, int fails, int warns, bool stopped, char *out, size_t len)
+void dm_plain_result(const dm_counts *c, bool stopped, char *out, size_t len)
 {
-    const char *c = console && console[0] ? console : N_("console");
-    if (fails > 0)
-        phrase(out, len, "%d {1?thing|things} {1?needs|need} fixing. Repair Mode can help.", fails);
-    else if (stopped && warns > 0)
-        phrase(out, len, "Stopped early. %d {1?thing|things} could be better so far.", warns);
-    else if (stopped)
-        phrase(out, len, "Stopped early. No problems found so far.");
-    else if (warns > 0)
-        phrase(out, len, "Your %s works. %d {2?thing|things} could be better.", c, warns);
+    char words[64];
+    if (c->bad && c->look)
+        phrase(words, sizeof(words), "%d {1?problem|problems}, %d {2?thing|things} to check", c->bad, c->look);
+    else if (c->bad)
+        phrase(words, sizeof(words), "%d {1?problem|problems}", c->bad);
+    else if (c->look)
+        phrase(words, sizeof(words), "%d {1?thing|things} to check", c->look);
     else
-        phrase(out, len, "Your %s is in great shape.", c);
+        dm_strlcpy(words, "Nothing wrong was found", sizeof(words));
+    if (stopped)
+        phrase(out, len, "Stopped early. So far: %s", words);
+    else
+        dm_strlcpy(out, words, len);
 }
 
 void dm_plain_line(const char *line, size_t max_chars, char *out, size_t len)

@@ -1,5 +1,9 @@
-// DS Medic - the display test: colours, patterns, dead pixels and the
-// backlight.
+// DS Medic - the display test: colours, patterns and the backlight.
+//
+// Software cannot see the screens, so this test only shows pictures and asks.
+// What the notes say about a fault comes from Nintendo's support pages
+// (https://en-americas-support.nintendo.com/app/answers/detail/a_id/...):
+//   4649 dots, 4643 lines, 4642 blotches
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
@@ -55,7 +59,7 @@ static void pat_bars(int scr)
 
 static void pat_gradient(int scr)
 {
-    // 32 steps per channel: a missing step means a dead colour bit/line
+    // white, red, green and blue in all the 32 steps that 15-bit colours have
     for (int x = 0; x < SCR_W; x++)
     {
         int v = x * 32 / SCR_W;
@@ -95,16 +99,16 @@ static const struct
     const char *look;
     pattern_fn fn;
 } k_patterns[] = {
-    { "Red", "Look for dark or bright dots.", pat_red },
-    { "Green", "Look for dark or bright dots.", pat_green },
-    { "Blue", "Look for dark or bright dots.", pat_blue },
-    { "White", "Dark dots = dead pixels. Check for yellow tint or dim corners.", pat_white },
-    { "Black", "Bright dots = stuck pixels. Look for light bleed.", pat_black },
-    { "Gray", "Should be even. Blotches or bands mean pressure damage.", pat_gray },
+    { "Red", "Look for dots in another colour.", pat_red },
+    { "Green", "Look for dots in another colour.", pat_green },
+    { "Blue", "Look for dots in another colour.", pat_blue },
+    { "White", "Look for dark dots, stains and uneven light.", pat_white },
+    { "Black", "Look for dots that are lit.", pat_black },
+    { "Gray", "It should be even, without blotches or bands.", pat_gray },
     { "Colour bars", "Eight clean bars: white, yellow, cyan, green, magenta, red, blue, black.", pat_bars },
-    { "Gradients", "Four smooth ramps. Missing steps or bands = a bad colour line.", pat_gradient },
-    { "Checkerboard", "Fine pattern. Flicker or crawling lines mean a cable or LCD fault.", pat_checker },
-    { "Edges & grid", "The white border must touch every edge. Lines should be straight.", pat_border },
+    { "Gradients", "Four ramps from dark to bright, 32 steps each, without gaps.", pat_gradient },
+    { "Checkerboard", "Black and white dots in turn, without lines. LCDs may flicker a little here.", pat_checker },
+    { "Edges & grid", "The white frame must touch every edge, and the lines must be straight.", pat_border },
 };
 #define NPAT ((int)DM_ARRAY_LEN(k_patterns))
 
@@ -228,7 +232,7 @@ static void display_run(void)
 {
     msg_box("Display test",
             "Both screens will show test patterns.\n\nA or tap: next pattern\nLeft: previous\nY: hide/show the "
-            "label\nB: stop\n\nLook closely for dead or stuck pixels, lines, stains and uneven colours.");
+            "label\nB: stop\n\nLook closely for stuck or dark dots, lines, stains and uneven colours.");
     wait_release();
     bool completed = show_patterns();
     wait_release();
@@ -236,41 +240,35 @@ static void display_run(void)
     if (!completed)
     {
         sec_skip(s, "Pattern test stopped early");
-        sec_unscored(s);
         sec_end(s);
         return;
     }
-    sec_head(s, "Panels");
-    bool pixels = ask_yes_no("Display test", "Did you see any dead (dark) or stuck (bright) pixels on either screen?",
-                             "Yes", "No");
-    if (pixels)
+    sec_head(s, "What you saw");
+    bool dots = ask_yes_no("Display test", "Did you see dots that stay dark, or lit in one colour, on either screen?",
+                           "Yes", "No");
+    if (dots)
     {
-        bool many = ask_yes_no("Display test", "More than 3 bad pixels, or a cluster of them?", "Yes", "No");
-        if (many)
-            sec_warn(s, 20, "Several dead/stuck pixels reported");
-        else
-            sec_warn(s, 8, "A few dead/stuck pixels reported");
-        sec_note(s, "Dead pixels cannot be repaired, only by replacing the screen. Stuck pixels sometimes recover: "
-                    "try the Stuck Pixel Fixer in Repair Mode.");
+        sec_warn(s, "Stuck or dark dots reported");
+        sec_note(s, "One or two are common on LCD screens and do not get more, says Nintendo.");
     }
     else
-        sec_pass(s, "No dead or stuck pixels reported");
-    A.pixels_reported = pixels;
+        sec_pass(s, "No stuck or dark dots reported");
+    A.dots = dots ? DOTS_SEEN : DOTS_NONE;
     bool faults = ask_yes_no("Display test",
                              "Did any pattern show lines, wrong or missing colours, flicker or a shifted image?",
                              "Yes", "No");
     if (faults)
     {
-        sec_fail(s, 35, "Lines, colour or flicker fault reported");
-        sec_note(s, "This is usually a loose, dirty or damaged screen ribbon cable. Reseating it often helps.");
+        sec_fail(s, "Lines, colour or flicker fault reported");
+        sec_note(s, "Lines mean that a part of the screen is damaged, usually after a drop or a hit, says Nintendo.");
     }
     else
         sec_pass(s, "Colours, gradients and fine detail look correct");
     bool stains = ask_yes_no("Display test", "Any stains, dark patches, uneven light or yellow tint?", "Yes", "No");
     if (stains)
     {
-        sec_warn(s, 10, "Stains or uneven backlight reported");
-        sec_note(s, "Pressure marks or a worn backlight/diffuser layer.");
+        sec_warn(s, "Stains or uneven backlight reported");
+        sec_note(s, "Blotches that stay when the console is off mean that the screen is cracked, says Nintendo.");
     }
     else
         sec_pass(s, "Even backlight, no stains reported");
@@ -282,10 +280,7 @@ static void display_run(void)
         if (ok)
             sec_pass(s, nl == 2 ? "Backlight responds to both settings" : "Backlight responds to all %d settings", nl);
         else
-        {
-            sec_warn(s, 15, "Backlight did not respond to every setting");
-            sec_note(s, "A dim or dead backlight can be a failing LED or a loose screen cable.");
-        }
+            sec_warn(s, "Backlight did not respond to every setting");
     }
     else
         sec_skip(s, "Backlight test skipped");

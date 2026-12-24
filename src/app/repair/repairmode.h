@@ -1,7 +1,9 @@
 // DS Medic - Repair Mode: what its files share.
 //
 // Repair Mode turns the results of the checks into a list of problems. Each
-// one has either a repair or, when software cannot fix it, advice.
+// one has advice, or a repair. The EXPERIMENTAL repairs are only listed when
+// they are turned on in Settings; the advice for the same problem names a
+// safer way.
 //
 //   repairmode.c       the way through it: the offer after a check, the list, what a choice opens
 //   repair_list.c      makes the list from the results of the checks
@@ -9,9 +11,9 @@
 //   repair_fat.c       file systems: the NAND's and the card's (EXPERIMENTAL)
 //   repair_firmware.c  the damaged copy of the settings in the firmware (EXPERIMENTAL)
 //   repair_clock.c     sets the clock
-//   repair_files.c     files on the card: macOS junk, missing or damaged ones
+//   repair_files.c     files on the card: hidden ones from a Mac, missing or damaged ones
 //   repair_io.c        the undo journal, the log, and undoing an interrupted repair
-//   nand_tools.c       the switch for all that writes to the NAND, and what is checked before
+//   experimental.c     the switch for all that is EXPERIMENTAL, and what is checked before a write to the NAND
 //   nand_backup.c      finds, checks and makes NAND backups
 //   photo_save.c       copies the photos of the internal memory to the card
 //   bootguard.c        lets DS Medic start again when the power fails during a NAND repair
@@ -20,9 +22,8 @@
 // Every repair goes the same way:
 //   1. the problem and the planned repair are explained;
 //   2. what has to be there is checked, and only something missing is
-//      mentioned: enough battery or the charger, and for the NAND also the
-//      switch in Settings and a checked NAND backup. Firmware repairs save a
-//      copy of the flash;
+//      mentioned: enough battery or the charger, and for the NAND also a
+//      checked NAND backup. Firmware repairs save a copy of the flash;
 //   3. the repair is planned on a fresh read of the device;
 //   4. one page asks: the risk, and what will be written. For the NAND and the
 //      firmware it says that DS Medic is NOT responsible for damage, and only
@@ -45,13 +46,11 @@ typedef enum
     FIX_NAND_TWIN, // a settings file (TWLCFG) from its good twin
     FIX_CARD_FATSYNC,
     FIX_CARD_DIRTY,
-    FIX_CARD_FSINFO,
-    FIX_CARD_BACKUPBOOT,
     FIX_CARD_LOST,
     FIX_FW_USERCOPY,
     FIX_CLOCK,
     FIX_PIXELS,
-    FIX_CARD_JUNK,  // macOS junk files: moved to DSMedic/Junk
+    FIX_CARD_JUNK,  // hidden files from a Mac: moved to DSMedic/Junk
     FIX_CARD_FILES, // missing or damaged menu/loader files: new copies from the DS Medic server
     FIX_REPAIR_END, // the kinds above are repairs
     // other lines of the list
@@ -64,9 +63,8 @@ typedef enum
 typedef struct
 {
     fix_kind kind;
-    dm_status st; // how bad it is
+    dm_status st; // how bad it is; ST_INFO: nothing is wrong, DS Medic only offers to tidy up
     int sec;      // the check it came from, -1 = none
-    int order;    // its group in the list
     char title[96];
     char problem[288];
     char plan[DM_FIX_TEXT + 7]; // repair: what DS Medic will do; tip: the advice; done: what it did
@@ -77,7 +75,7 @@ typedef struct
 // ---- repair_list.c -----------------------------------------------------------------
 int fix_list_make(void); // makes the list from the results as they are now; returns its length
 const fix_item *fix_list_at(int i);
-void fix_list_count(int *repairs, int *tips, int *done);
+void fix_list_count(int *repairs, int *tips, int *done); // problems with a repair, problems with advice
 bool fix_is_nand(fix_kind k);
 bool fix_is_card(fix_kind k);
 // It changes the NAND, the firmware or a file system, and has only been
@@ -85,7 +83,7 @@ bool fix_is_card(fix_kind k);
 bool fix_is_experimental(fix_kind k);
 // Keeps a repair that worked for the list, as done.
 void fix_list_done(const fix_item *it, const char *result);
-void fix_list_pixels_done(void); // the user said that a stuck pixel recovered
+void fix_list_pixels_done(void); // the user said that the stuck dot is gone
 // FIX_CARD_FILES: the result lines of the damaged files.
 int fix_list_files(const char *lines[], int max);
 
@@ -118,7 +116,7 @@ uint32_t repair_fingerprint(uint32_t device);
 // Saves a copy of the firmware on the card and reads it back; shown is its path, for the user.
 bool firmware_backup_save(const uint8_t *fw, uint32_t size, char *shown, size_t len);
 
-// ---- nand_tools.c, nand_backup.c ------------------------------------------------------------
+// ---- experimental.c, nand_backup.c ----------------------------------------------------------
 bool nand_power_ok(void);    // 70% or the charger. Else it says so, until that is so or the user gives up
 bool nand_backup_need(void); // a checked backup is on the card. Else it checks one, or offers to make one
 const char *nand_backup_checked(void); // its file name, NULL = none was checked yet

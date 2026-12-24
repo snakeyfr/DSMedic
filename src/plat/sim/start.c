@@ -48,7 +48,7 @@ static void usage(void)
         "[--server-says TEXT] [--server-deleted N] [--server-outer N] [--server-forged] [--server-chunked] "
         "[--server-cut] [--fixes FILE] [--fixes-cut] [--dldi NAME IO FEATURES] [--on-sd] "
         "[--self fat:/PATH] "
-        "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--battery-sag N] [--temp TENTHS] [--io-us N] [--cpu-us N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
+        "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--main-chip N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--temp TENTHS] [--io-us N] [--cpu-us N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
         "[--corrupt-write N[:K]] [--cut-power N] [--power-at N] [--save-nand FILE] [--fail-restore] [--rtc-reset] [--rtc-invalid] [--rtc-write-fail] "
         "[--fw-bad-copy] [--fw-bad-copies] [--fw-chip HEX] [--fw-write-fail] [--card-free-mb N] [--card-lost-mb N] [--card-repeat-mb N] [--slot1 WHAT] [--fault NAME]");
 }
@@ -70,6 +70,7 @@ void plat_init(int argc, char **argv)
     O.battery_raw = -1;
     O.card_free_mb = -1;
     O.wifi_board = -1;
+    O.main_chip = 1;
     O.language = 1; // English
     O.temp10 = 315;
     O.cpu_us = 25;
@@ -143,8 +144,6 @@ void plat_init(int argc, char **argv)
             O.spk_dead_l = !strcmp(w, "left") || !strcmp(w, "both");
             O.spk_dead_r = !strcmp(w, "right") || !strcmp(w, "both");
         }
-        else if (strcmp(a, "--battery-sag") == 0)
-            O.batt_sag = atoi(NEXT());
         else if (strcmp(a, "--temp") == 0)
             O.temp10 = atoi(NEXT());
         else if (strcmp(a, "--io-us") == 0)
@@ -155,6 +154,8 @@ void plat_init(int argc, char **argv)
             O.rtc_ppm = strtol(NEXT(), NULL, 10);
         else if (strcmp(a, "--wifi-board") == 0)
             O.wifi_board = (int)strtol(NEXT(), NULL, 0);
+        else if (strcmp(a, "--main-chip") == 0)
+            O.main_chip = (int)strtol(NEXT(), NULL, 0);
         else if (strcmp(a, "--fw-bad-crc") == 0)
             O.fw_bad_crc = true;
         else if (strcmp(a, "--battery") == 0)

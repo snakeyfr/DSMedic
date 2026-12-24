@@ -276,7 +276,7 @@ def preprocessed(path, define):
     if path.startswith("src/plat/ds/"):  # needs the DS toolchain: as it is, without its comments
         code = open(os.path.join(ROOT, path), encoding="utf-8").read()
         return re.sub(r"//[^\n]*|/\*.*?\*/|^\s*#[^\n]*", "", code, flags=re.S | re.M)
-    p = subprocess.run(["gcc", "-E", "-DDM_LANG_EXTRACT", define, *CORE_INC, "-Isrc/app", "-Isrc/plat", "-Isrc/third_party/monocypher",
+    p = subprocess.run(["gcc", "-E", "-DDM_LANG_EXTRACT", define, *CORE_INC, "-Isrc/app", "-Isrc/plat", "-Isrc/third_party/monocypher", "-Isrc/third_party/qrcodegen", "-Isrc/third_party/puff",
                         path], capture_output=True, text=True, cwd=ROOT)
     if p.returncode:
         sys.exit(p.stderr[-2000:])
@@ -322,8 +322,10 @@ def too_long(text, places):
 
 
 def looks_like_text(s):
-    if "\r" in s:  # for files and for the server
+    if "\r" in s or re.fullmatch(r"[A-Z][a-z]{2} [ \d]\d \d{4}", s):  # for files and for the server; the day of the build
         return False
+    if re.fullmatch(r"[ABXYLR+]+: %s", s):  # what a button does: some languages put a space before the colon
+        return True
     words = SPEC.sub("", s)
     return bool(re.search(r"[A-Za-z]{2}", words)) and not CODE.fullmatch(s)
 

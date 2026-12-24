@@ -193,6 +193,115 @@ private:
         }
     }
 
+    std::string last_screen()
+    {
+        return g.snaps.empty() ? "" : g.snaps.back();
+    }
+
+    int press(const char *keys, long n)
+    {
+        g.snap_mark = g.snaps.size();
+        held = parse_keys(keys);
+        int rc = run_frames(n);
+        held = 0;
+        return rc >= 0 ? rc : run_frames(4);
+    }
+
+    int stroke(int x0, int y0, int x1, int y1, long n)
+    {
+        g.snap_mark = g.snaps.size();
+        int rc = -1;
+        for (long i = 0; i <= n && rc < 0; i++)
+        {
+            nds.TouchScreen((u16)(x0 + (x1 - x0) * i / n), (u16)(y0 + (y1 - y0) * i / n));
+            rc = run_frames(1);
+        }
+        nds.ReleaseScreen();
+        return rc >= 0 ? rc : run_frames(4);
+    }
+
+    // The same things, as often, as in the simulator: random_action() in src/plat/sim/script.c.
+    int random_user(long n, u32 seed)
+    {
+        static const char *keys[] = { "A", "A", "A", "A", "A", "A", "B", "B", "B", "X", "Y", "L", "R", "L+R+A", "START",
+                                      "SELECT", "UP", "UP", "DOWN", "DOWN", "DOWN", "LEFT", "RIGHT", "RIGHT" };
+        auto any = [&](int m) {
+            seed = seed * 1664525u + 1013904223u;
+            return (int)((seed >> 8) % (u32)m);
+        };
+        bool lid = false, charger = false;
+        int rc = -1;
+        for (long i = 0; i < n && rc < 0; i++)
+        {
+            int what = any(100);
+            if (last_screen() == "ask Exit")
+                rc = press("B", 4);
+            else if (what < 62)
+            {
+                const char *k = keys[any(sizeof(keys) / sizeof(keys[0]))];
+                rc = press(k, any(12) ? 4 : 4 + any(60));
+            }
+            else if (what < 84)
+            {
+                int x = any(SCR_W), y = any(SCR_H);
+                rc = stroke(x, y, x, y, 3 + any(4));
+            }
+            else if (what < 88)
+            {
+                int x0 = any(SCR_W), y0 = any(SCR_H), x1 = any(SCR_W), y1 = any(SCR_H);
+                rc = stroke(x0, y0, x1, y1, 5 + any(40));
+            }
+            else
+            {
+                if (what == 97)
+                    nds.SetLidClosed(lid = !lid);
+                else if (what == 98 && o.dsi)
+                    bptwl()->SetBatteryCharging(charger = !charger);
+                else if (what == 99)
+                    g.mic_level = any(9000);
+                rc = run_frames(any(6) ? 1 + any(40) : 1 + any(1500));
+            }
+        }
+        nds.SetLidClosed(false);
+        return rc;
+    }
+
+    // The user looks for the way back. Most screens go back with B, a few want it held, or something else.
+    int go_home()
+    {
+        const std::string start = "DS Medic"; // the name of the start screen
+        for (int i = 0; i < 600; i++)
+        {
+            int rc = run_frames(20);
+            if (rc < 0 && last_screen() == start)
+            {
+                // is it still alive? Then B asks whether to leave, and B again stays
+                rc = press("B", 4);
+                for (int k = 0; k < 60 && rc < 0 && last_screen() != "ask Exit"; k++)
+                    rc = run_frames(1);
+                if (rc < 0 && last_screen() == "ask Exit")
+                    rc = press("B", 4);
+                for (int k = 0; k < 60 && rc < 0 && last_screen() != start; k++)
+                    rc = run_frames(1);
+                if (rc < 0 && last_screen() == start)
+                    return -1;
+            }
+            else if (rc < 0 && i % 5 == 3 && last_screen().compare(0, 4, "ask ") == 0 && last_screen() != "ask Exit")
+                rc = press("A", 4); // "Cancel?"
+            else if (rc < 0 && i % 10 == 4)
+                rc = press("B", 130);
+            else if (rc < 0 && i % 10 == 7)
+                rc = press("SELECT", 4);
+            else if (rc < 0 && i % 10 == 9)
+                rc = press("START+SELECT", 130);
+            else if (rc < 0)
+                rc = press("B", 4);
+            if (rc >= 0)
+                return rc;
+        }
+        return finish(4, "no way back to the start screen");
+    }
+
     int step(const Line &l)
     {
         auto arg = [&](size_t i, long def) -> long { return i < l.a.size() ? std::stol(l.a[i]) : def; };
@@ -303,6 +412,10 @@ private:
             bptwl()->SetPowerButtonReleased((double)frames / 60);
             return run_frames(1);
         }
+        if (c == "random")
+            return random_user(arg(0, 100), (u32)arg(1, 1));
+        if (c == "home")
+            return go_home();
         if (c == "shot")
         {
             shot(l.a.empty() ? "shot" : l.a[0]);

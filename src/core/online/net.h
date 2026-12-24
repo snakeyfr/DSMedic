@@ -1,4 +1,4 @@
-// DS Medic - Wi-Fi scan analysis and internet connectivity verdict.
+// DS Medic - what the Wi-Fi scan and the network test found.
 // SPDX-License-Identifier: MIT
 #ifndef DM_NET_H
 #define DM_NET_H
@@ -22,23 +22,27 @@ typedef struct
     char ssid[33];
     uint8_t bssid[6];
     uint8_t channel;
-    int rssi;        // dBm in DSi mode, 0..255-ish raw in DS mode
+    int rssi;        // signal strength, see dm_signal()
     dm_sec security;
     bool compatible; // this mode can join it
 } dm_ap;
 
 typedef struct
 {
-    bool dsi_mode; // rssi in dBm, WPA2 support
+    bool dsi_mode; // the DSi's own Wi-Fi hardware, which can do WPA2
     int n;
     dm_ap ap[DM_MAX_APS];
     uint32_t scan_ms;
 } dm_scan;
 
-int dm_signal_percent(const dm_ap *ap, bool dsi_mode);
+// The signal strength as text. In DSi mode it is in dBm: usually from -40
+// (strong) to -90 (weak). In DS mode the hardware only gives a number from 0 to
+// 255 (dswifi, dswifi_common.h).
+void dm_signal(char *out, size_t len, int rssi, bool dsi_mode);
+// The same as a bar from 0 to 100, for the scan's list.
+int dm_signal_bar(int rssi, bool dsi_mode);
 const char *dm_sec_name(dm_sec s);
 void dm_wifi_scan_report(const dm_scan *sc, dm_section *s, bool privacy);
-int dm_best_channel(const dm_scan *sc); // least congested of 1/6/11
 
 typedef struct
 {
@@ -54,7 +58,9 @@ typedef struct
     bool associated;
     uint32_t assoc_ms;
     char ap_ssid[33];
-    int ap_signal_pct;
+    bool ap_signal_ok;
+    int ap_signal; // as dm_ap.rssi
+    bool ap_dsi_mode;
     bool dhcp_ok;
     uint8_t ip[4], gw[4], mask[4], dns1[4], dns2[4];
     bool gw_ok;              // TCP to gateway port 80 or ARP reply
@@ -83,7 +89,6 @@ typedef enum
 } dm_net_level;
 
 dm_net_level dm_net_verdict(const dm_net_result *r);
-const char *dm_net_level_name(dm_net_level l);
 void dm_net_report(const dm_net_result *r, dm_section *s, bool privacy);
 
 // HTTP helpers

@@ -52,22 +52,17 @@ void dm_btn_feed(dm_btn_test *t, uint32_t state, uint32_t valid, uint32_t now_us
             uint32_t gap = now_us - b->last_release_us;
             if (had_release && gap < DM_BOUNCE_MIN_US)
             {
-                // Sub-millisecond contact noise: every switch does this a
-                // little and games never see it. Not counted.
+                // ordinary bounce
             }
             else if (had_release && gap < DM_CHATTER_US)
             {
-                // Bounce: the switch re-made contact right after letting
-                // go. Treat it as a continuation of the previous press.
-                b->chatter++;
+                b->chatter++; // still the same press
             }
             else
             {
                 b->presses++;
                 b->press_start_us = now_us;
             }
-            if (had_release && gap >= DM_BOUNCE_MIN_US && (b->shortest_gap_us == 0 || gap < b->shortest_gap_us))
-                b->shortest_gap_us = gap;
             b->down = true;
             b->seen = true;
         }
@@ -88,8 +83,8 @@ void dm_btn_feed(dm_btn_test *t, uint32_t state, uint32_t valid, uint32_t now_us
                 b->longest_hold_ms = held_ms;
         }
     }
-    // A D-pad is a rocker: opposite directions cannot close together unless
-    // the membrane or contacts are damaged/dirty. Count each onset once.
+    // The D-pad is one piece that tilts, so one of two opposite sides should be
+    // off. Each time that both go on counts once.
     const uint32_t lr = (1u << DM_BTN_LEFT) | (1u << DM_BTN_RIGHT);
     const uint32_t ud = (1u << DM_BTN_UP) | (1u << DM_BTN_DOWN);
     if ((merged & lr) == lr && (t->state & lr) != lr)
@@ -135,9 +130,8 @@ void dm_btn_report(const dm_btn_test *t, bool user_pressed_missing, bool lid_tes
         if (is_stuck)
         {
             stuck++;
-            sec_kv(s, ST_FAIL, name, "held down for %lu s without release: stuck?",
+            sec_kv(s, ST_FAIL, name, "on for %lu s and never let go",
                    (unsigned long)(b->longest_hold_ms / 1000));
-            sec_penalty(s, 20);
             continue;
         }
         if (!b->seen)
@@ -146,77 +140,67 @@ void dm_btn_report(const dm_btn_test *t, bool user_pressed_missing, bool lid_tes
             size_t l = strlen(missing_list);
             snprintf(missing_list + l, sizeof(missing_list) - l, "%s%s", l ? ", " : "", name);
             if (user_pressed_missing)
-            {
                 sec_kv(s, ST_FAIL, name, "no response when pressed");
-                sec_penalty(s, 20);
-            }
             else
                 sec_kv(s, ST_SKIP, name, "not tested");
             continue;
         }
         tested++;
-        char gap[32] = "";
-        if (b->shortest_gap_us)
-            phrase(gap, sizeof(gap), ", fastest re-press %lu ms", (unsigned long)(b->shortest_gap_us / 1000));
         if (b->chatter == 0)
-            sec_kv(s, ST_PASS, name, "%u {1?press|presses}, clean%s", b->presses,
-                   b->presses > 1 ? gap : "");
-        else if (b->chatter <= 2)
-        {
-            bouncy++;
-            sec_kv(s, ST_WARN, name, "%u {1?press|presses}, %u {2?bounce|bounces}", b->presses, b->chatter);
-            sec_penalty(s, 6);
-        }
+            sec_kv(s, ST_PASS, name, "%u {1?press|presses}", b->presses);
         else
         {
             bouncy++;
-            sec_kv(s, ST_FAIL, name, "%u {1?press|presses}, %u bounces (double inputs)", b->presses, b->chatter);
-            sec_penalty(s, 15);
+            sec_kv(s, ST_WARN, name, "%u {1?press|presses}, %u double {2?contact|contacts}", b->presses, b->chatter);
         }
     }
     sec_kv(s, ST_NONE, "Tested", "%d of %d buttons", tested, DM_BTN_COUNT);
     if (bouncy)
     {
-        sec_note(s, "Bounce = the switch flickered off and on within 25 ms, faster than a finger can. Worn or "
-                    "dirty contacts cause double presses; cleaning or a new membrane usually fixes it.");
+        sec_note(s, "Double contact: the button went off and on again within 25 ms, faster than a finger can. Games "
+                    "may see two presses. Clean around the button first.");
     }
     if (missing && !user_pressed_missing)
         sec_note(s, "Not pressed during the test: %s.", missing_list);
     if (missing && user_pressed_missing)
-        sec_note(s, "Buttons that never respond usually have a worn conductive pad or a dirty contact.");
+        sec_note(s, "Clean around the button first. If that does not help, its rubber pad or the board may need "
+                    "a repair.");
 
     sec_head(s, "D-pad");
     if (t->opposite_lr || t->opposite_ud)
     {
-        sec_warn(s, 10, "Opposite directions registered together (%u left+right, %u up+down)", t->opposite_lr,
-                 t->opposite_ud);
-        sec_note(s, "A rocking D-pad cannot press both sides. Debris or a damaged membrane can short them.");
+        sec_warn(s, "Opposite sides were on together (%u left+right, %u up+down)", t->opposite_lr, t->opposite_ud);
+        sec_note(s, "The D-pad is one piece that tilts, so normally only one of the two can be on. Pressing hard on "
+                    "its middle can do this too.");
     }
     else if (t->b[DM_BTN_LEFT].seen || t->b[DM_BTN_UP].seen)
-        sec_pass(s, "No impossible direction combinations");
+        sec_pass(s, "Opposite sides were never on together");
     else
         sec_skip(s, "D-pad not tested");
 
-    sec_head(s, "Hinge / lid switch");
+    // A magnetic sensor: it reacts to the magnet of the right speaker when the
+    // lid is closed (GBATEK, "DS Keypad").
+    sec_head(s, "Lid sensor");
     if (t->lid_closes > 0)
         sec_pass(s, "Lid close detected and released (%u {1?time|times})", t->lid_closes);
     else if (t->lid_closed)
     {
-        sec_warn(s, 10, "Lid switch still reads closed");
-        sec_note(s, "If the lid is open, the hinge sensor is stuck: the console may go to sleep by itself.");
+        sec_warn(s, "The lid sensor still reads closed");
+        sec_note(s, "Open the lid all the way. The sensor reacts to a magnet, so one close to the console can set it "
+                    "off.");
     }
     else if (lid_tested)
     {
-        sec_fail(s, 15, "Closing the lid was not detected");
-        sec_note(s, "The console may not sleep when closed (worn hinge switch or magnet).");
+        sec_fail(s, "Closing the lid was not detected");
+        sec_note(s, "Games then do not go to sleep when you close the lid.");
     }
     else
-        sec_skip(s, "Lid switch not tested");
+        sec_skip(s, "Lid sensor not tested");
     if (t->lid_closed_at_start)
         sec_note(s, "The lid read as closed when the test started.");
 
     if (stuck)
-        sec_note(s, "A stuck button can be a sticky membrane or a short on the board.");
+        sec_note(s, "A button that is always on may be stuck: clean around it first.");
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +244,7 @@ void dm_mic_report(const dm_mic_result *m, dm_section *s)
     sec_head(s, "Microphone");
     if (!m->started)
     {
-        sec_fail(s, 30, "Microphone capture could not start");
+        sec_fail(s, "Microphone capture could not start");
         return;
     }
     sec_kv(s, ST_NONE, "Quiet level", "RMS %d, peak %d", m->quiet_rms, m->quiet_peak);
@@ -269,23 +253,13 @@ void dm_mic_report(const dm_mic_result *m, dm_section *s)
     char db[16];
     dm_fmt_tenths(db, sizeof(db), gain10, true);
     sec_kv(s, ST_NONE, "Response", "%s dB above the quiet level", db);
-    bool noisy = m->quiet_rms > 2500 || m->quiet_peak >= 30000;
-    if (m->loud_peak < 1200 && m->loud_rms < 300)
-    {
-        sec_fail(s, 40, "No sound picked up");
-        sec_note(s, "The microphone, its wire or its connector may be broken or unplugged.");
-    }
-    else if (gain10 < 60)
-    {
-        sec_warn(s, 15, "Very weak response to sound (%s dB)", db);
-        sec_note(s, "Blocked mic hole or a weak microphone. Try again closer to the mic.");
-    }
+    if (gain10 >= DM_MIC_RISE_DB10)
+        sec_pass(s, "The microphone responds to sound");
     else
-        sec_pass(s, "Microphone responds to sound");
-    if (noisy)
     {
-        sec_warn(s, 10, "Lots of noise while silent (RMS %d)", m->quiet_rms);
-        sec_note(s, "Crackling or hum often comes from a loose microphone connector.");
+        sec_warn(s, "The microphone hardly responded to sound (%s dB)", db);
+        sec_note(s, "Try again closer to it, and check that nothing covers its hole. If the level stays the same, the "
+                    "microphone or its wire needs a repair.");
     }
 }
 
@@ -296,10 +270,7 @@ void dm_cam_frame_stats(const uint16_t *px, int w, int h, dm_cam_result *r)
 {
     uint64_t sum = 0, sum2 = 0;
     int mn = 255, mx = 0;
-    int dead = 0;
     for (int y = 0; y < h; y++)
-    {
-        int row_max = 0;
         for (int x = 0; x < w; x++)
         {
             uint16_t c = px[y * w + x];
@@ -312,12 +283,7 @@ void dm_cam_frame_stats(const uint16_t *px, int w, int h, dm_cam_result *r)
                 mn = l;
             if (l > mx)
                 mx = l;
-            if (l > row_max)
-                row_max = l;
         }
-        if (row_max < 4)
-            dead++;
-    }
     uint32_t n = (uint32_t)(w * h);
     if (n == 0)
         return;
@@ -330,8 +296,6 @@ void dm_cam_frame_stats(const uint16_t *px, int w, int h, dm_cam_result *r)
     r->sd_luma = sd;
     r->min_luma = mn;
     r->max_luma = mx;
-    // Black rows only matter when the rest of the picture is lit.
-    r->dead_lines = (mean > 30 && dead < h) ? dead : 0;
 }
 
 static void cam_one(const char *name, const dm_cam_result *c, dm_section *s)
@@ -344,13 +308,12 @@ static void cam_one(const char *name, const dm_cam_result *c, dm_section *s)
     }
     if (!c->present)
     {
-        sec_fail(s, 35, "%s camera did not respond", name);
-        sec_note(s, "The camera or its ribbon cable may be disconnected or broken.");
+        sec_fail(s, "%s camera did not respond", name);
         return;
     }
     if (c->frames <= 0)
     {
-        sec_fail(s, 35, "No picture received from the %s camera", name);
+        sec_fail(s, "No picture received from the %s camera", name);
         return;
     }
     uint32_t fps10 = c->ms ? (uint32_t)c->frames * 10000u / c->ms : 0;
@@ -358,29 +321,17 @@ static void cam_one(const char *name, const dm_cam_result *c, dm_section *s)
            c->frames);
     sec_kv(s, ST_NONE, "Brightness", "average %d, range %d-%d, contrast %d", c->mean_luma, c->min_luma, c->max_luma,
            c->sd_luma);
-    if (fps10 < 50)
-        sec_warn(s, 10, "Very slow frame rate");
-    if (c->mean_luma < 8 && c->sd_luma < 3)
+    if (c->max_luma - c->min_luma < 4) // the camera's colours have 32 steps: all of one
     {
-        sec_warn(s, 15, "The picture is completely black");
-        sec_note(s, "Lens covered, too dark, or a dead image sensor. Point it at a light and retest.");
+        sec_warn(s, c->max_luma < 4 ? "The picture is completely black" : "The picture is all one colour");
+        sec_note(s, "Is something in front of the lens? Point it at something bright with detail and try again.");
     }
-    else if (c->sd_luma < 2)
-    {
-        sec_warn(s, 15, "The picture is one flat colour");
-        sec_note(s, "A healthy sensor always shows some detail or noise.");
-    }
-    if (c->dead_lines > 2)
-        sec_warn(s, 10, "%d black lines across the picture", c->dead_lines);
     if (c->user_ok == 1)
-        sec_pass(s, "Picture confirmed by you");
+        sec_pass(s, "You said the picture looks right");
     else if (c->user_ok == 0)
-    {
-        sec_fail(s, 25, "You reported a bad picture");
-        sec_note(s, "Lines, wrong colours or noise point to a damaged camera or ribbon cable.");
-    }
-    else if (fps10 >= 50 && c->sd_luma >= 2)
-        sec_pass(s, "The camera delivers live images");
+        sec_fail(s, "You said the picture looks wrong");
+    else
+        sec_pass(s, "The camera sends pictures");
 }
 
 void dm_cam_report(const dm_cam_result *inner, const dm_cam_result *outer, dm_section *s)

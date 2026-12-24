@@ -45,6 +45,10 @@ typedef struct
 #define DM_BPTWL_NREGS 32
 extern const uint8_t dm_bptwl_regs[DM_BPTWL_NREGS];
 
+// The version of a DSi's main chip, from the upper half of its console ID:
+// 1 = "CPU TWL", 2 = "CPU TWL A", 0 = not known.
+uint8_t dm_dsi_chip_version(uint32_t id_high);
+
 typedef struct dm_arm7_info
 {
     uint32_t magic;
@@ -92,7 +96,8 @@ typedef struct dm_arm7_info
     uint8_t cid[16]; // raw CID as returned by the controller (NAND crypto order)
     uint8_t cid_parsed_ok;
     uint8_t cid_parsed[16]; // big-endian MMC CID, CRC byte zeroed
-    uint8_t consoleid_ok; // the console ID itself is never copied out
+    uint8_t consoleid_ok; // the console ID itself is never copied out,
+    uint8_t chip_version; // only what it says about the main chip: dm_dsi_chip_version()
     uint32_t emmc_sectors;
     uint8_t emmc_status;
     uint8_t sd_status;

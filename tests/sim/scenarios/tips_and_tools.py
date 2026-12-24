@@ -61,8 +61,8 @@ def _(c):
     if not first:
         return
     # before: the built-in tip for this warning
-    c.shot_text("tip_builtin", r"FAT32 volume with only \d+ clusters", run=first)
-    c.shot_text("tip_builtin", r"Check the card on a PC", run=first)
+    c.shot_text("tip_builtin", r"FAT32 with only \d+ clusters", run=first)
+    c.shot_text("tip_builtin", r"Format the card again", run=first)
     c.shot_text("online_detail", r"Gets the newest advice for the tips from the DS Medic server", run=first)
     c.shot_text("online_detail", r"In use: the built-in list \(\d+ tips, updated 20\d\d-\d\d-\d\d\)", run=first)
     c.shot_text("online_updated", r"Downloaded 1 tip \(list updated 2027-01-15\)", run=first)
@@ -71,7 +71,7 @@ def _(c):
     for shot, run in (("tip_online", first), ("tip_cached", None), ("tip_still_cached", None)):
         c.shot_text(shot, r"Online tip: small FAT32 volume", run=run)
         c.shot_text(shot, r"This advice came from the online fixes list\.", run=run)
-        c.shot_text(shot, r"Check the card on a PC", present=False, run=run)
+        c.shot_text(shot, r"SD Card Formatter", present=False, run=run)
     c.shot_text("online_detail_cached", r"the downloaded list \(1 tip, updated 2027-01-15\) and the built-in list")
     c.shot_text("online_404", r"The server has no fixes\.txt yet")
     c.shot_text("online_404", r"The tips use the list they had")
@@ -137,7 +137,7 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("cut_off", r"The connection was cut off", run=c.r.first)
-    c.shot_text("tip_builtin", r"Check the card on a PC", run=c.r.first)
+    c.shot_text("tip_builtin", r"Format the card again", run=c.r.first)
     c.shot_text("not_a_list", r"The server's answer is not a fixes list")
     c.file("DSMedic/fixes.txt", present=False)
     c.file("DSMedic/fixes.tmp", present=False)
@@ -148,7 +148,7 @@ def tools_and_backup(ctx):
     nand_backup(ctx)
 
 
-@scenario("twl_tools_install", "twl", "dsi", card_twl, settings=SETTINGS_SERVER + "nand_tools=on\r\n",
+@scenario("twl_tools_install", "twl", "dsi", card_twl, settings=SETTINGS_SERVER + "experimental=on\r\n",
           prep=tools_and_backup, args=TOOLS_ARGS + ["--tools-bad", "broken.nds", "--tools-cut", "cutoff.nds"],
           desc="Install Tools: the list from the DS Medic server; a new tool; the same tool again (no download); "
                "a newer nds-bootstrap over the card's (kept as .bak); the Unlaunch installer, after the NAND backup was "
@@ -329,7 +329,7 @@ def _(c):
     c.sec_text("Setup Check", r"nds-bootstrap release OK")
     c.sec_text("Setup Check", r"nds-bootstrap not found", present=False)
     c.sec_text("Setup Check", r"is damaged", present=False)
-    c.status("setup", "WARN", min_score=95)  # only: no NAND backup in the SD root
+    c.status("setup", "WARN")  # only: no NAND backup in the SD root
     c.sec_text("Setup Check", r"No NAND backup found on the card")
     log = install_log(c)
     c.ok("twlmenu-main - -> /_nds/TWiLightMenu/main.srldr: installed" in log and

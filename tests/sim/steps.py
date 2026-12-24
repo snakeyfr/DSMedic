@@ -38,7 +38,8 @@ def enter_from_offer(s):
     return s.until("repair list")
 
 
-SETTINGS_NAND = SETTINGS_OFF + "nand_tools=on\r\n"
+SETTINGS_NAND = SETTINGS_OFF + "experimental=on\r\n"
+CARD_REPAIR = dict(writable=True, settings=SETTINGS_NAND)     # repairs of the card need the same switch
 NAND_REPAIR = dict(nand="dsinand_unl.img", writable=True, settings=SETTINGS_NAND)
 
 

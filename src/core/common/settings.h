@@ -27,9 +27,8 @@ typedef struct
     char theme[16];        // colour theme name ("console", "pink", ...)
     char language[8];      // "console" (its own), or one from lang.h ("en", "fr", ...)
     char last_version[16]; // version whose "What's new" was shown
-    bool plain;            // the results of a health check in plain words, not with their scores
     bool no_build_notice;  // Flashcart build: "DSi mode detected" is not shown any more
-    bool nand_tools;       // the tools that write to the NAND can be used (experimental: off until turned on)
+    bool experimental;     // the experimental tools can be used (off until turned on)
     int unlock;            // unlocked features on or off (dm_consent); not chosen yet: as diagnostics
     bool tester;           // what the DS Medic server said last: this console is on its list,
     uint8_t features;      // and may use these (unlock.h)

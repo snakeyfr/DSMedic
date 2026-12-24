@@ -1,12 +1,15 @@
-// DS Medic - QR encoder tests: a small independent reader checks the
-// patterns, reads the bits back, verifies every Reed-Solomon block and
-// compares the decoded bytes.
+// DS Medic - the QR codes as the app makes them (byte mode, versions 1 to 15).
+// The generator is a library; a small reader written after ISO/IEC 18004
+// checks the patterns, every Reed-Solomon block and the bytes that come out.
 // SPDX-License-Identifier: MIT
 #include "tt.h"
 
 #include <stdlib.h>
 
-#include "qr.h"
+#include "qrcodegen.h"
+
+#define MAX_VERSION 15
+#define ROOM qrcodegen_BUFFER_LEN_FOR_VERSION(MAX_VERSION)
 
 // Alignment pattern centres from ISO/IEC 18004 annex E.
 static const uint8_t k_align[16][5] = {
@@ -95,11 +98,11 @@ static int get_bits(const uint8_t *dat, int *bp, int n)
 }
 
 // Reads the symbol back. Returns the decoded length, or -1 on any error.
-static int qr_read(const dm_qr *q, uint8_t *out, int outcap, int *ecc_out)
+static int qr_read(const uint8_t *q, uint8_t *out, int outcap, int *ecc_out)
 {
     static uint8_t cw[700], dat[700];
-    int v = q->version, s = q->size;
-    if (v < 1 || v > 15 || s != 17 + 4 * v)
+    int s = qrcodegen_getSize(q), v = (s - 17) / 4;
+    if (v < 1 || v > MAX_VERSION || s != 17 + 4 * v)
         return -1;
 
     // Finder patterns, with their light separators.
@@ -112,11 +115,11 @@ static int qr_read(const dm_qr *q, uint8_t *out, int outcap, int *ecc_out)
                 if (x < 0 || y < 0 || x >= s || y >= s)
                     continue;
                 int d = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
-                if (dm_qr_dark(q, x, y) != (d != 2 && d != 4))
+                if (qrcodegen_getModule(q, x, y) != (d != 2 && d != 4))
                     return -1;
             }
     for (int i = 8; i < s - 8; i++)
-        if (dm_qr_dark(q, i, 6) != (i % 2 == 0) || dm_qr_dark(q, 6, i) != (i % 2 == 0))
+        if (qrcodegen_getModule(q, i, 6) != (i % 2 == 0) || qrcodegen_getModule(q, 6, i) != (i % 2 == 0))
             return -1;
     int n = align_count(v);
     for (int i = 0; i < n; i++)
@@ -128,26 +131,26 @@ static int qr_read(const dm_qr *q, uint8_t *out, int outcap, int *ecc_out)
                 for (int dx = -2; dx <= 2; dx++)
                 {
                     int d = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
-                    if (dm_qr_dark(q, k_align[v][i] + dx, k_align[v][j] + dy) != (d != 1))
+                    if (qrcodegen_getModule(q, k_align[v][i] + dx, k_align[v][j] + dy) != (d != 1))
                         return -1;
                 }
         }
-    if (!dm_qr_dark(q, 8, s - 8))
+    if (!qrcodegen_getModule(q, 8, s - 8))
         return -1;
 
     // Format information, both copies, BCH checked.
     int f1 = 0, f2 = 0;
     for (int i = 0; i <= 5; i++)
-        f1 |= dm_qr_dark(q, 8, i) << i;
-    f1 |= dm_qr_dark(q, 8, 7) << 6;
-    f1 |= dm_qr_dark(q, 8, 8) << 7;
-    f1 |= dm_qr_dark(q, 7, 8) << 8;
+        f1 |= qrcodegen_getModule(q, 8, i) << i;
+    f1 |= qrcodegen_getModule(q, 8, 7) << 6;
+    f1 |= qrcodegen_getModule(q, 8, 8) << 7;
+    f1 |= qrcodegen_getModule(q, 7, 8) << 8;
     for (int i = 9; i < 15; i++)
-        f1 |= dm_qr_dark(q, 14 - i, 8) << i;
+        f1 |= qrcodegen_getModule(q, 14 - i, 8) << i;
     for (int i = 0; i < 8; i++)
-        f2 |= dm_qr_dark(q, s - 1 - i, 8) << i;
+        f2 |= qrcodegen_getModule(q, s - 1 - i, 8) << i;
     for (int i = 8; i < 15; i++)
-        f2 |= dm_qr_dark(q, 8, s - 15 + i) << i;
+        f2 |= qrcodegen_getModule(q, 8, s - 15 + i) << i;
     if (f1 != f2)
         return -1;
     int fmt = f1 ^ 0x5412;
@@ -169,9 +172,9 @@ static int qr_read(const dm_qr *q, uint8_t *out, int outcap, int *ecc_out)
         for (int i = 0; i < 18; i++)
         {
             int a = s - 11 + i % 3, b = i / 3;
-            if (dm_qr_dark(q, a, b) != dm_qr_dark(q, b, a))
+            if (qrcodegen_getModule(q, a, b) != qrcodegen_getModule(q, b, a))
                 return -1;
-            bits |= (long)dm_qr_dark(q, a, b) << i;
+            bits |= (long)qrcodegen_getModule(q, a, b) << i;
         }
         if ((bits >> 12) != v)
             return -1;
@@ -191,7 +194,7 @@ static int qr_read(const dm_qr *q, uint8_t *out, int outcap, int *ecc_out)
                 int x = right - c, y = up ? s - 1 - k : k;
                 if (is_function(v, x, y))
                     continue;
-                bool bit = dm_qr_dark(q, x, y) ^ mask_at(mask, x, y);
+                bool bit = qrcodegen_getModule(q, x, y) ^ mask_at(mask, x, y);
                 if (nbits < total * 8 && bit)
                     cw[nbits >> 3] |= (uint8_t)(0x80 >> (nbits & 7));
                 nbits++;
@@ -257,78 +260,51 @@ static int qr_read(const dm_qr *q, uint8_t *out, int outcap, int *ecc_out)
     return len;
 }
 
+static bool encode(const uint8_t *data, int len, int ecc, int max_version, uint8_t *code)
+{
+    static uint8_t temp[ROOM];
+    if ((size_t)len > sizeof(temp))
+        return false;
+    memcpy(temp, data, (size_t)len);
+    return qrcodegen_encodeBinary(temp, (size_t)len, code, (enum qrcodegen_Ecc)ecc, 1, max_version, qrcodegen_Mask_AUTO, false);
+}
+
 static void check_roundtrip(const char *what, const uint8_t *data, int len, int ecc, int want_version)
 {
-    static dm_qr q;
-    static uint8_t back[600];
+    static uint8_t code[ROOM], back[600];
     tt_current = what;
-    CHECK(dm_qr_encode(data, (size_t)len, ecc, DM_QR_MAX_VERSION, &q));
-    if (want_version)
-        CHECK_EQ(q.version, want_version);
+    CHECK(encode(data, len, ecc, MAX_VERSION, code));
+    CHECK_EQ((qrcodegen_getSize(code) - 17) / 4, want_version);
     int got_ecc = -1;
-    int n = qr_read(&q, back, (int)sizeof(back), &got_ecc);
+    int n = qr_read(code, back, (int)sizeof(back), &got_ecc);
     CHECK_EQ(n, len);
     CHECK_EQ(got_ecc, ecc);
     CHECK(n == len && memcmp(back, data, (size_t)len) == 0);
-    // Function modules are marked, and the marks match the spec's map.
-    int wrong = 0;
-    for (int y = 0; y < q.size; y++)
-        for (int x = 0; x < q.size; x++)
-            if (((q.m[y * q.size + x] & 2) != 0) != is_function(q.version, x, y))
-                wrong++;
-    CHECK_EQ(wrong, 0);
 }
 
-static void test_qr_capacity(void)
+static void test_qr_codes(void)
 {
-    // Byte mode capacities from ISO/IEC 18004 table 7.
-    CHECK_EQ(dm_qr_capacity(1, DM_QR_ECC_L), 17);
-    CHECK_EQ(dm_qr_capacity(1, DM_QR_ECC_M), 14);
-    CHECK_EQ(dm_qr_capacity(2, DM_QR_ECC_L), 32);
-    CHECK_EQ(dm_qr_capacity(5, DM_QR_ECC_M), 84);
-    CHECK_EQ(dm_qr_capacity(7, DM_QR_ECC_L), 154);
-    CHECK_EQ(dm_qr_capacity(9, DM_QR_ECC_L), 230);
-    CHECK_EQ(dm_qr_capacity(10, DM_QR_ECC_L), 271);
-    CHECK_EQ(dm_qr_capacity(10, DM_QR_ECC_M), 213);
-    CHECK_EQ(dm_qr_capacity(14, DM_QR_ECC_M), 362);
-    CHECK_EQ(dm_qr_capacity(15, DM_QR_ECC_L), 520);
-    CHECK_EQ(dm_qr_capacity(15, DM_QR_ECC_M), 412);
-    CHECK_EQ(dm_qr_capacity(16, DM_QR_ECC_L), 0);
-    CHECK_EQ(dm_qr_capacity(0, DM_QR_ECC_L), 0);
-    CHECK_EQ(dm_qr_capacity(3, 2), 0);
-}
-
-static void test_qr_roundtrip(void)
-{
+    // bytes that fit, from ISO/IEC 18004 table 7
+    static const int k_fit[2][MAX_VERSION + 1] = {
+        { 0, 17, 32, 53, 78, 106, 134, 154, 192, 230, 271, 321, 367, 425, 458, 520 },
+        { 0, 14, 26, 42, 62, 84, 106, 122, 152, 180, 213, 251, 287, 331, 362, 412 },
+    };
     gf_init();
     static uint8_t buf[600];
-    const char *hello = "DS Medic 1.2.0";
-    check_roundtrip("qr 1-L", (const uint8_t *)hello, (int)strlen(hello), DM_QR_ECC_L, 1);
-    check_roundtrip("qr empty", (const uint8_t *)"", 0, DM_QR_ECC_M, 1);
-    // Every version and both levels, filled to capacity and to one byte
-    // past the previous version, with every byte value.
-    for (int v = 1; v <= DM_QR_MAX_VERSION; v++)
+    check_roundtrip("qr empty", (const uint8_t *)"", 0, 1, 1);
+    // every version and both levels, full and with one byte more than fits in the version before, with every byte value
+    for (int v = 1; v <= MAX_VERSION; v++)
         for (int e = 0; e < 2; e++)
         {
-            int cap = dm_qr_capacity(v, e);
-            for (int i = 0; i < cap; i++)
+            for (int i = 0; i < k_fit[e][v]; i++)
                 buf[i] = (uint8_t)(i * 37 + v * 11 + e);
-            check_roundtrip("qr full", buf, cap, e, v);
-            int prev = v > 1 ? dm_qr_capacity(v - 1, e) + 1 : 1;
-            check_roundtrip("qr just over", buf, prev, e, v);
+            check_roundtrip("qr full", buf, k_fit[e][v], e, v);
+            check_roundtrip("qr just over", buf, k_fit[e][v - 1] + 1, e, v);
         }
     tt_current = "qr limits";
-    static dm_qr q;
-    CHECK(!dm_qr_encode(buf, 521, DM_QR_ECC_L, DM_QR_MAX_VERSION, &q));
-    CHECK(!dm_qr_encode(buf, 100, DM_QR_ECC_L, 4, &q));
-    CHECK(dm_qr_encode(buf, 100, DM_QR_ECC_L, 5, &q));
-    CHECK_EQ(q.version, 5);
-    CHECK(!dm_qr_encode(buf, 10, 7, 15, &q));
-    CHECK(!dm_qr_encode(NULL, 10, DM_QR_ECC_L, 15, &q));
+    static uint8_t code[ROOM];
+    CHECK(!encode(buf, 521, 0, MAX_VERSION, code));
+    CHECK(!encode(buf, 107, 0, 5, code));
 }
 
-const tt_case qr_tests[] = {
-    TT_CASE(test_qr_capacity),
-    TT_CASE(test_qr_roundtrip),
-    { NULL, NULL },
-};
+const tt_case qr_tests[] = { TT_CASE(test_qr_codes), { NULL, NULL } };

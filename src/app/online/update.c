@@ -72,8 +72,10 @@ void top_update(void)
 {
     top_header();
     ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 66, C_ACC_L, "Check for Updates");
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 90, C_TEXT, "This is DS Medic " DM_VERSION_STR ",");
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 102, C_TEXT, DM_EDITION_NAME ".");
+    char t[48];
+    phrase(t, sizeof(t), "You have DS Medic %s", DM_VERSION_STR);
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 90, C_TEXT, t);
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 102, C_TEXT, DM_EDITION_NAME);
     if (unlocked(DM_FEAT_UPDATES))
         ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 122, C_ACC_L, "Test versions are unlocked.");
 }
@@ -103,10 +105,12 @@ void releases_qr(void)
 {
     const char *url = DM_PROJECT_URL "/releases";
     const char *shown = strncmp(url, "https://", 8) == 0 ? url + 8 : url;
-    qr_screen("Releases", url,
-              "Point your phone's camera at the top screen to open DS Medic's releases page: every version, what "
-              "changed, and the files to download.\n\nThis is " DM_VERSION_STR ", " DM_EDITION_NAME ".",
-              shown);
+    char t[400];
+    phrase(t, sizeof(t),
+           "Point your phone's camera at the top screen to open DS Medic's releases page: every version, what "
+           "changed, and the files to download.\n\nThis is %s, %s.",
+           DM_VERSION_STR, DM_EDITION_NAME);
+    qr_screen("Releases", url, t, shown);
 }
 
 // Where this copy of DS Medic is on the card ("/DSMedic_TWL.nds"), from the

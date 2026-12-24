@@ -89,7 +89,7 @@ static inline char *take_text(pieces *d)
     return t;
 }
 
-// What every result has to be: a score from 0 to 100, and lines that are texts.
+// What every result has to be: one of the known results, and lines that are texts.
 void look_at_section(dm_section *s);
 
 void fuzz_card(const uint8_t *data, size_t n);

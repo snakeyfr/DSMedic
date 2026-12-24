@@ -176,14 +176,14 @@ void dm_capacity_report(const dm_capacity *c, dm_section *s)
     dm_fmt_size(real, sizeof(real), (uint64_t)dm_capacity_real(c) * 512);
     sec_head(s, "Fake card test");
     if (dm_capacity_real(c))
-        sec_fail(s, 60, "Fake card: it holds about %s, not %s", real, claims);
+        sec_fail(s, "Fake card: it holds about %s, not %s", real, claims);
     else if (c->lost && c->lost == c->places)
     {
-        sec_fail(s, 60, "The card keeps nothing that is written to it");
+        sec_fail(s, "The card keeps nothing that is written to it");
         sec_note(s, "It is worn out or write-protected. Copy your files to another card.");
     }
     else if (c->lost)
-        sec_fail(s, 45, "%lu of %lu test {2?place|places} on the card lost {1?its|their} data", (unsigned long)c->lost,
+        sec_fail(s, "%lu of %lu test {2?place|places} on the card lost {1?its|their} data", (unsigned long)c->lost,
                  (unsigned long)c->places);
     else if (c->places < DM_CAP_FEW)
         sec_info(s, "Not a fake card as far as tested: only %lu free {1?place|places}", (unsigned long)c->places);

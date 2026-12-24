@@ -45,9 +45,9 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.status("network", "FAIL", "WARN", max_score=75)
+    c.status("network", "FAIL", "WARN")
     c.text(r"Connected to access point in 1830 ms")
-    c.text(r"Signal \d+%")
+    c.text(r"Signal \.+ -48 dBm")
     c.text(r"No IP address \(DHCP failed\)")
     c.text(r"DHCP timed out")
     c.text(r"HomeNet", present=False)  # privacy mode

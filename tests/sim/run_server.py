@@ -99,11 +99,11 @@ def _(c):
          f"the full report has {len(full['results'])} tests with their lines")
     c.ok((full["upload"]["trigger"], test["upload"]["trigger"]) == ("after-test:report", "after-test:firmware"),
          "what each was made after")
-    c.ok(full["device"]["board"] and full["device"]["system_version"] == "1.4.5U" and full["overall"]["score"],
-         f"motherboard, system version and score ({full['device']['board']}, {full['overall']['score']})")
-    rows = c.r.ctx["server"].sql("SELECT serial, model, sysver, score FROM reports ORDER BY n LIMIT 1")
+    c.ok(full["device"]["board"] and full["device"]["system_version"] == "1.4.5U" and full["overall"]["good"] >= 5,
+         f"motherboard, system version and what was fine ({full['device']['board']}, {full['overall']})")
+    rows = c.r.ctx["server"].sql("SELECT serial, model, sysver, fails FROM reports ORDER BY n LIMIT 1")
     c.ok(rows == [dict(serial="TW1234567890", model=full["device"]["model"], sysver="1.4.5U",
-                       score=full["overall"]["score"])], f"its columns for the admin page ({rows})")
+                       fails=0)], f"its columns for the admin page ({rows})")
     check_wire(c, ["box", "box"] * 2)  # each report, then: is anything unlocked?
 
 
@@ -615,7 +615,7 @@ def pushed(ctx):
         put(ctx["out"], "pushed/" + name, ds_medic(NEXT, build, ctx["key"]))
         paths[name] = os.path.join(ctx["out"], "pushed", name)
     ctx["said"] = [sv.upload("version", paths),
-                   sv.admin("version", version=NEXT, to="testers", notes="A graph of the scores\nFaster checks"),
+                   sv.admin("version", version=NEXT, to="testers", notes="A list of older results\nFaster checks"),
                    sv.admin("tester-add", who=SERIAL)]
 
 
@@ -647,7 +647,7 @@ def _(c):
     c.ok("all three builds" in (ctx["said"][0] or "") and "Testers are offered" in (ctx["said"][1] or "") and
          "is taken back" in (ctx["said"][3] or ""), f"the admin page: {ctx['said']}")
     c.shot_text("test", r"DS Medic 9\.9\.0\.2 is a test version, only for testers so far", run=c.r.first)
-    c.shot_text("test", r"A graph of the scores .*Faster checks", run=c.r.first)
+    c.shot_text("test", r"A list of older results .*Faster checks", run=c.r.first)
     c.shot_text("everyone", r"DS Medic 9\.9\.0 is out")
     c.ok(card_bytes(c, SELF_DSI) == ds_medic(NEXT, "TWiLight Menu++", ctx["key"]), "the test version is on the card")
     c.ok(f"{NEXT} -> test version: only for testers so far" in told(c), f"the log: {told(c)}")

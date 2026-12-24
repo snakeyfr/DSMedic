@@ -1,7 +1,6 @@
 // DS Medic - Health History (an unlocked feature): every complete check adds
-// its scores to DSMedic/history.csv on the card, and this shows them as a
-// graph and a list, with what changed from one check to the next. Nothing of
-// it is sent anywhere.
+// how each part did to DSMedic/history.csv on the card. This shows the list,
+// and what changed from one check to the next. Nothing of it is sent anywhere.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 
@@ -11,8 +10,9 @@
 
 #include "history.h"
 #include "lang.h"
+#include "plain.h"
 
-#define SHOWN 60          // the newest checks; the graph has room for all of them
+#define SHOWN 60            // the newest checks
 #define FILE_MAX_READ 32768 // more than SHOWN lines ever take
 
 static dm_hist_entry *g_h; // oldest first
@@ -20,22 +20,20 @@ static int g_n;
 
 void history_add(const char *check)
 {
-    int fails, score = app_overall(&fails);
     char path[DM_PATH_MAX], line[400];
-    if (!unlocked(DM_FEAT_HISTORY) || score < 0 || !repair_path("history.csv", path, sizeof(path)))
+    if (!unlocked(DM_FEAT_HISTORY) || !repair_path("history.csv", path, sizeof(path)))
         return;
     dm_hist_entry e;
     memset(&e, 0, sizeof(e));
     app_now_string(e.when, sizeof(e.when));
     dm_strlcpy(e.check, check, sizeof(e.check));
-    e.score = (uint8_t)DM_MIN(score, 100);
     for (int i = 0; i < SEC_COUNT && e.n < DM_HIST_PARTS; i++)
-        if (A.sec[i].ran && A.sec[i].scored && A.sec[i].score >= 0)
+        if (A.sec[i].ran && !A.sec[i].skipped)
         {
             dm_strlcpy(e.part[e.n].id, A.sec[i].id, sizeof(e.part[0].id));
-            e.part[e.n++].score = (uint8_t)DM_MIN(A.sec[i].score, 100);
+            e.part[e.n++].status = (uint8_t)A.sec[i].status;
         }
-    size_t n = dm_hist_line(&e, line, sizeof(line));
+    size_t n = e.n ? dm_hist_line(&e, line, sizeof(line)) : 0;
     FILE *f = n ? fopen(path, "ab") : NULL;
     if (!f)
         return;
@@ -71,103 +69,89 @@ static void load(void)
     fclose(f);
 }
 
-// ---------------------------------------------------------------------------
-// the graph
-
-#define PLOT_X 30
-#define PLOT_W 212
-#define PLOT_Y 78
-#define PLOT_H 74
-
-static int g_low; // the score at the bottom of the graph
-
-static int plot_x(int i)
+static const char *part_name(const char *id)
 {
-    return g_n < 2 ? PLOT_X + PLOT_W / 2 : PLOT_X + 4 + i * (PLOT_W - 8) / (g_n - 1);
+    for (int k = 0; k < SEC_COUNT; k++)
+        if (!strcmp(A.sec[k].id, id))
+            return dm_plain_name(id, A.sec[k].title);
+    return id;
 }
 
-static int plot_y(int score)
+// How a part did the last time before check cur that had it.
+static dm_status part_before(int cur, const char *id)
 {
-    return PLOT_Y + (100 - score) * (PLOT_H - 1) / (100 - g_low);
+    dm_status st = ST_NONE;
+    for (int k = cur - 1; k >= 0 && st == ST_NONE; k--)
+        st = dm_hist_part(&g_h[k], id);
+    return st;
 }
 
-static const char *change_words(char *out, size_t len, int now, int before)
+static const char *check_name(const dm_hist_entry *e)
 {
-    if (now == before)
-        phrase(out, len, "the same as the check before");
-    else
-        phrase(out, len, now > before ? "%d better than the check before" : "%d worse than the check before",
-               abs(now - before));
-    return out;
+    return !strcmp(e->check, "Full") ? "Full Report"
+           : !strcmp(e->check, "Basic") ? "Basic Health Check"
+                                        : "Quick Health Check";
 }
 
-// The list has the newest check first.
-static void draw_graph(int idx)
+// The top screen for the check that is highlighted: how it ended, and what
+// changed since the one before. The list has the newest check first.
+static void draw_changes(int idx)
 {
     int cur = g_n - 1 - idx;
+    const dm_hist_entry *e = &g_h[cur];
     top_header();
     ui_round_rect(SCR_TOP, 4, 57, SCR_W - 8, 132, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 12, 60, C_ACC_L, "Health score");
-    char t[64];
-    phrase(t, sizeof(t), "%d {1?check|checks}", g_n);
-    ui_text_right(SCR_TOP, &font_small, SCR_W - 12, 62, C_DIM, t);
-    int low = 100;
-    for (int i = 0; i < g_n; i++)
-        low = DM_MIN(low, g_h[i].score);
-    g_low = low >= 60 ? 50 : 0;
-    for (int s = g_low; s <= 100; s += (100 - g_low) / 2)
+    ui_text(SCR_TOP, &font_bold, 12, 60, C_ACC_L, check_name(e));
+    ui_text_right(SCR_TOP, &font_small, SCR_W - 12, 62, C_DIM, e->when);
+    char t[80];
+    dm_counts c = dm_hist_counts(e);
+    dm_plain_result(&c, false, t, sizeof(t));
+    ui_text(SCR_TOP, &font_bold, 12, 76, counts_color(&c), t);
+    ui_hline(SCR_TOP, 12, 94, SCR_W - 24, C_LINE);
+
+    int y = 99, left = 0;
+    for (int i = 0; i < e->n; i++)
     {
-        int y = plot_y(s);
-        ui_hline(SCR_TOP, PLOT_X, y, PLOT_W, C_LINE);
-        snprintf(t, sizeof(t), "%d", s);
-        ui_text_right(SCR_TOP, &font_small, PLOT_X - 3, y - 5, C_DIM, t);
+        dm_status now = (dm_status)e->part[i].status, before = part_before(cur, e->part[i].id);
+        if (before == ST_NONE || before == now)
+            continue;
+        if (y > 165)
+        {
+            left++;
+            continue;
+        }
+        phrase(t, sizeof(t), "%s: %s (it was: %s)", part_name(e->part[i].id), dm_plain_word(now),
+               dm_plain_word(before));
+        ui_text(SCR_TOP, &font_small, 12, y, ui_status_color(now), t);
+        y += 11;
     }
-    ui_vline(SCR_TOP, plot_x(cur), PLOT_Y, PLOT_H, C_ACC_D);
-    for (int i = 1; i < g_n; i++)
-        for (int k = 0; k < 2; k++) // two pixels thick
-            ui_line(SCR_TOP, plot_x(i - 1), plot_y(g_h[i - 1].score) + k, plot_x(i), plot_y(g_h[i].score) + k, C_ACC);
-    for (int i = 0; i < g_n; i++)
-        if (g_n <= 30 || i == cur)
-            ui_circle(SCR_TOP, plot_x(i), plot_y(g_h[i].score), i == cur ? 4 : 2, ui_score_color(g_h[i].score), true);
-    const dm_hist_entry *e = &g_h[cur];
-    phrase(t, sizeof(t), "%s  %d/100", e->when, e->score);
-    ui_text(SCR_TOP, &font_bold, 12, 159, ui_score_color(e->score), t);
-    if (cur)
-        change_words(t, sizeof(t), e->score, g_h[cur - 1].score);
-    else
-        dm_strlcpy(t, g_n < SHOWN ? "the first one" : "the oldest one shown", sizeof(t));
-    ui_text(SCR_TOP, &font_small, 12, 174, C_DIM, t);
+    if (left)
+    {
+        phrase(t, sizeof(t), "and %d more", left);
+        ui_text(SCR_TOP, &font_small, 12, y, C_DIM, t);
+    }
+    else if (y == 99)
+        ui_text(SCR_TOP, &font_small, 12, y, C_DIM,
+                cur            ? "Nothing changed since the check before."
+                : g_n < SHOWN ? "This is the first one."
+                              : "This is the oldest one shown.");
 }
 
 // One check: each part, and how it did the last time it was checked.
 static void show_entry(int cur)
 {
     const dm_hist_entry *e = &g_h[cur];
-    char t[64];
     dm_section s;
-    sec_init(&s, "history", "Health History", 0);
-    sec_unscored(&s);
-    sec_head(&s, "%s: %s", e->when, !strcmp(e->check, "Full") ? "Full Report" : !strcmp(e->check, "Basic")
-                                                                                   ? "Basic Health Check"
-                                                                                   : "Quick Health Check");
-    sec_kv(&s, ST_NONE, "Health score", "%d of 100, %s", e->score, dm_verdict(e->score));
-    if (cur)
-        sec_note(&s, "%s", change_words(t, sizeof(t), e->score, g_h[cur - 1].score));
-    sec_head(&s, "Each part");
+    sec_init(&s, "history", "Health History");
+    sec_head(&s, "%s: %s", e->when, check_name(e));
     for (int i = 0; i < e->n; i++)
     {
-        const char *title = e->part[i].id;
-        for (int k = 0; k < SEC_COUNT; k++)
-            if (!strcmp(A.sec[k].id, e->part[i].id))
-                title = A.sec[k].title;
-        int now = e->part[i].score, before = -1;
-        for (int k = cur - 1; k >= 0 && before < 0; k--)
-            before = dm_hist_part(&g_h[k], e->part[i].id);
-        dm_status st = before < 0 || now == before ? ST_NONE : now > before ? ST_PASS : ST_WARN;
-        if (before < 0 || now == before)
-            sec_add(&s, st, LN_TEXT, "%s: %d", title, now);
+        dm_status now = (dm_status)e->part[i].status, before = part_before(cur, e->part[i].id);
+        const char *name = part_name(e->part[i].id);
+        if (before == ST_NONE || before == now)
+            sec_add(&s, now, LN_TEXT, "%s: %s", name, dm_plain_word(now));
         else
-            sec_add(&s, st, LN_TEXT, "%s: %d (it was %d before)", title, now, before);
+            sec_add(&s, now, LN_TEXT, "%s: %s (it was: %s)", name, dm_plain_word(now), dm_plain_word(before));
     }
     sec_finish(&s);
     view_section(&s, NULL);
@@ -184,12 +168,8 @@ void history_screen(void)
         if (!g_n)
         {
             msg_box("Health History",
-                    A.basic ? "There is nothing here yet.\n\nFrom now on, every complete Basic Health Check and Full "
-                              "Report adds its scores, so you can see whether something gets worse over time.\n\nThey "
-                              "stay on your card, in DSMedic/history.csv."
-                            : "There is nothing here yet.\n\nFrom now on, every complete Quick Health Check and Full "
-                              "Report adds its scores, so you can see whether something gets worse over time.\n\nThey "
-                              "stay on your card, in DSMedic/history.csv.");
+                    "There is nothing here yet.\n\nFrom now on, every complete health check and Full Report adds how "
+                    "each part did, so you can see what changed.\n\nIt stays on your card, in DSMedic/history.csv.");
             break;
         }
         static menu_item items[SHOWN];
@@ -197,10 +177,12 @@ void history_screen(void)
         for (int i = 0; i < g_n; i++)
         {
             const dm_hist_entry *e = &g_h[g_n - 1 - i];
-            snprintf(labels[i], sizeof(labels[i]), "%-16s  %-8s %3d", e->when, e->check, e->score);
+            dm_counts c = dm_hist_counts(e);
+            snprintf(labels[i], sizeof(labels[i]), "%-16s  %-8s %s", e->when, tr(e->check),
+                     ui_status_glyph(c.bad ? ST_FAIL : c.look ? ST_WARN : ST_PASS));
             items[i] = (menu_item){ labels[i], NULL, -1, false, NULL };
         }
-        int c = menu_pick_ex("Health History", items, g_n, &sel, draw_graph, &k_delete);
+        int c = menu_pick_ex("Health History", items, g_n, &sel, draw_changes, &k_delete);
         if (c >= 0)
             show_entry(g_n - 1 - c);
         else if (c != MENU_FOOTER)
@@ -212,6 +194,8 @@ void history_screen(void)
             if (repair_path("history.csv", path, sizeof(path)))
                 remove(path);
             load();
+            top_header();
+            top_identity(58);
         }
     }
     free(g_h);

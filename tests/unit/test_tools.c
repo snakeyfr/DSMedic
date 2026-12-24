@@ -174,12 +174,21 @@ static void test_tools_check(void)
     // Unlaunch from a flashcart: the DSi's SD card is out of reach
     CHECK_EQ(dm_tool_check(unl, &dsi_fc, why, sizeof(why)), DM_TOOL_NEEDS_DSI_SD);
     CHECK(strstr(why, "can't reach while running from R4i Gold") != NULL);
-    CHECK(strstr(why, "Use a supported card: the DSi's SD card, with DS Medic's TWiLight Menu++ build") != NULL);
+    CHECK(strstr(why, "Use a supported card: the console's SD card, with DS Medic's TWiLight Menu++ build") != NULL);
     // ... on a DS Lite or a 3DS: never
     CHECK_EQ(dm_tool_check(unl, &lite, why, sizeof(why)), DM_TOOL_WRONG_CONSOLE);
     CHECK(strstr(why, "This console is a Nintendo DS Lite") != NULL);
     CHECK_EQ(dm_tool_check(unl, &n3ds, why, sizeof(why)), DM_TOOL_NOT_ON_3DS);
     CHECK(strstr(why, "never be used on a 3DS") != NULL);
+    // a tool for the SD card that fits every console: a 3DS has an SD card of its own, a DS Lite does not
+    static dm_tool any;
+    any = *unl;
+    any.console = DM_TC_ANY;
+    dm_tool_env n3ds_fc = { true, true, false, true, "Nintendo 3DS/2DS family", "R4i Gold" };
+    CHECK_EQ(dm_tool_check(&any, &n3ds_fc, why, sizeof(why)), DM_TOOL_NEEDS_DSI_SD);
+    CHECK(strstr(why, "goes on the console's own SD card, which DS Medic can't reach") != NULL);
+    CHECK_EQ(dm_tool_check(&any, &lite, why, sizeof(why)), DM_TOOL_NEEDS_DSI_SD);
+    CHECK(strstr(why, "A Nintendo DS Lite has no SD card slot") != NULL);
     // flashcart files from the DSi's SD card
     CHECK_EQ(dm_tool_check(pico, &dsi_sd, why, sizeof(why)), DM_TOOL_NEEDS_CARD);
     CHECK(strstr(why, "with DS Medic's Flashcart build") != NULL);
@@ -271,7 +280,7 @@ static void test_tools_links(void)
     CHECK_EQ(dm_tool_check(p, &lite, why, sizeof(why)), DM_TOOL_NEEDS_CARD);
     CHECK_STR(why, "Pico Loader is for a DSpico only, and DS Medic is running from R4i Gold.");
     CHECK_EQ(dm_tool_check(p, &dsi_sd, why, sizeof(why)), DM_TOOL_NEEDS_CARD);
-    CHECK_STR(why, "Pico Loader goes on a flashcart's microSD card (DSpico), not on the DSi's SD card.");
+    CHECK_STR(why, "Pico Loader goes on a flashcart's microSD card (DSpico), not on the console's SD card.");
 
     // addresses
     CHECK(dm_tool_url_ok("https://github.com/DS-Homebrew/TWiLightMenu/releases/latest"));

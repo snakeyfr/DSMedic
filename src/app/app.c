@@ -18,7 +18,9 @@ static void splash_draw(const char *status, int beat)
     int w = ui_text_width(&font_bold, DM_EDITION_NAME) + 16;
     ui_round_rect(SCR_TOP, (SCR_W - w) / 2, 140, w, 17, C_PANEL);
     ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 142, DM_EDITION_COLOR, DM_EDITION_NAME);
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 160, C_DIMMER, "Version " DM_VERSION_STR);
+    char version[40];
+    phrase(version, sizeof(version), "Version %s", DM_VERSION_STR);
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 160, C_DIMMER, version);
 
     ui_clear(SCR_BOT, C_BG);
     // heartbeat line

@@ -21,11 +21,9 @@ void finish(int code, const char *why)
         for (int i = 0; i < SEC_COUNT; i++)
         {
             const dm_section *s = &A.sec[i];
-            fprintf(f, "%s\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%s\n", s->id, s->ran, s->scored, s->score,
-                    dm_status_tag(s->status), s->n_pass, s->n_warn, s->n_fail, s->summary);
+            fprintf(f, "%s\t%d\t%d\t%s\t%d\t%d\t%d\t%s\n", s->id, s->ran, s->skipped, dm_status_tag(s->status),
+                    s->n_pass, s->n_warn, s->n_fail, s->summary);
         }
-        int fails = 0;
-        fprintf(f, "overall\t1\t1\t%d\t-\t0\t0\t%d\t-\n", app_overall(&fails), fails);
         fclose(f);
     }
     // full text of every section that ran, in report format

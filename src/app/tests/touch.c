@@ -1,5 +1,5 @@
-// DS Medic - touch screen (digitizer) test suite: accuracy, steadiness,
-// straight lines, full-screen coverage, pressure and a live raw view.
+// DS Medic - the touch screen tests: accuracy, steadiness, the whole screen,
+// and a live view of the readings. What they mean is in src/core/tests/touch.c.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
@@ -14,13 +14,7 @@ static dm_tpoint g_pts[MAXPTS];
 static dm_tpoint tp_now(void)
 {
     const plat_input *in = plat_in();
-    dm_tpoint p;
-    p.x = in->px;
-    p.y = in->py;
-    p.rawx = in->rawx;
-    p.rawy = in->rawy;
-    p.z1 = in->z1;
-    p.z2 = in->z2;
+    dm_tpoint p = { in->px, in->py };
     return p;
 }
 
@@ -148,7 +142,7 @@ static bool touch_accuracy(void)
         crosshair(tg.tx[i], tg.ty[i], C_PASS);
         wait_touch_release();
     }
-    dm_touch_accuracy(&tg, user_cal(), &A.touch.acc);
+    dm_touch_accuracy(&tg, &A.touch.acc);
     A.touch.have_acc = true;
 
     // result picture: targets and where the touches landed
@@ -161,10 +155,10 @@ static bool touch_accuracy(void)
         ui_circle(SCR_BOT, mx, my, 2, C_ACC, true);
     }
     char b[64];
-    phrase(b, sizeof(b), "Average error %d.%d px, worst %d.%d px", A.touch.acc.mean_err10 / 10,
+    phrase(b, sizeof(b), "Average error %d.%d px, largest %d.%d px", A.touch.acc.mean_err10 / 10,
            A.touch.acc.mean_err10 % 10, A.touch.acc.max_err10 / 10, A.touch.acc.max_err10 % 10);
     touch_top("Accuracy", "Dots: where the touches landed. Lines show the error from each target.");
-    top_status(b, A.touch.acc.max_err10 <= 100 ? C_PASS : (A.touch.acc.max_err10 <= 180 ? C_WARN : C_FAIL));
+    top_status(b, A.touch.acc.max_err10 <= DM_TOUCH_OFF_PX * 10 ? C_PASS : C_WARN);
     plat_snapshot("touch_accuracy_result");
     for (int f = 0; f < 600; f++)
     {
@@ -182,8 +176,7 @@ static bool touch_accuracy(void)
 static bool touch_jitter(void)
 {
     touch_top("Steady hold",
-              "Press the stylus on the dot and keep it perfectly still for 3 seconds. A healthy digitizer "
-              "reports a steady position.\n\nB: stop");
+              "Press the stylus on the dot and keep it still for 3 seconds.\n\nB: stop");
     faint_grid();
     crosshair(128, 96, C_ACC);
     top_status("Waiting for the stylus...", C_DIM);
@@ -249,10 +242,10 @@ static bool touch_jitter(void)
     }
     ui_text_center(SCR_BOT, &font_small, 128, 164, C_DIM, "Spread of the readings, magnified 8x");
     char b[64];
-    phrase(b, sizeof(b), "Wobble %d.%02d x %d.%02d px, %d dropouts", A.touch.jit.sd_x100 / 100,
-           A.touch.jit.sd_x100 % 100, A.touch.jit.sd_y100 / 100, A.touch.jit.sd_y100 % 100, A.touch.jit.dropouts);
-    touch_top("Steady hold", "Each dot is one reading. A tight cluster is good; scattered dots mean a noisy digitizer.");
-    top_status(b, A.touch.jit.dropouts > 3 ? C_WARN : C_TEXT);
+    phrase(b, sizeof(b), "Spread %d x %d px, touch lost %d {3?time|times}", A.touch.jit.range_x, A.touch.jit.range_y,
+           A.touch.jit.dropouts);
+    touch_top("Steady hold", "Each dot is one reading. The closer together they are, the better.");
+    top_status(b, C_TEXT);
     plat_snapshot("touch_jitter_result");
     for (int f = 0; f < 600; f++)
     {
@@ -265,94 +258,7 @@ static bool touch_jitter(void)
 }
 
 // ---------------------------------------------------------------------------
-// straight lines
-
-static bool touch_line(bool horizontal)
-{
-    for (int attempt = 0; attempt < 3; attempt++)
-    {
-        touch_top(horizontal ? "Straight line (horizontal)" : "Straight line (vertical)",
-                  "Drag the stylus along the line, from one end to the other, in one smooth stroke. "
-                  "Kinks or gaps in your trail point to a worn digitizer strip.\n\nB: stop");
-        faint_grid();
-        if (horizontal)
-        {
-            ui_hline(SCR_BOT, 16, 95, 224, C_ACC_D);
-            ui_hline(SCR_BOT, 16, 96, 224, C_ACC);
-            ui_hline(SCR_BOT, 16, 97, 224, C_ACC_D);
-        }
-        else
-        {
-            ui_vline(SCR_BOT, 127, 12, 168, C_ACC_D);
-            ui_vline(SCR_BOT, 128, 12, 168, C_ACC);
-            ui_vline(SCR_BOT, 129, 12, 168, C_ACC_D);
-        }
-        top_status("Waiting for the stylus...", C_DIM);
-        plat_snapshot(horizontal ? "touch_hline" : "touch_vline");
-        wait_release();
-        // The stroke ends once the stylus has been up for half a second, so
-        // a dead strip shows up as a jump (gap) in one stroke instead of
-        // cutting the line in two.
-        int n = 0, up = 0;
-        bool started = false;
-        int px = 0, py = 0;
-        for (;;)
-        {
-            plat_frame();
-            const plat_input *in = plat_in();
-            if (in->down & K_B)
-                return false;
-            if (in->touching)
-            {
-                if (n < MAXPTS)
-                    g_pts[n++] = tp_now();
-                if (started)
-                    ui_line(SCR_BOT, px, py, in->px, in->py, up ? C_FAIL : C_WHITE);
-                px = in->px;
-                py = in->py;
-                started = true;
-                up = 0;
-            }
-            else if (started && ++up >= 30)
-                break;
-        }
-        dm_touch_line l; // kept once the stroke is long enough: a short try leaves an earlier result alone
-        dm_touch_line_eval(g_pts, n, horizontal, &l);
-        int need = horizontal ? 150 : 110;
-        if (l.length < need && attempt < 2)
-        {
-            top_status("Too short: draw along the whole line.", C_WARN);
-            for (int f = 0; f < 60; f++)
-                plat_frame();
-            continue;
-        }
-        if (horizontal)
-        {
-            A.touch.hline = l;
-            A.touch.have_hline = true;
-        }
-        else
-        {
-            A.touch.vline = l;
-            A.touch.have_vline = true;
-        }
-        char b[64];
-        phrase(b, sizeof(b), "Deviation %d.%02d px RMS, biggest gap %d px", l.rms_dev100 / 100, l.rms_dev100 % 100,
-               l.max_gap);
-        top_status(b, l.max_gap > 20 ? C_WARN : C_PASS);
-        for (int f = 0; f < 90; f++)
-        {
-            plat_frame();
-            if (plat_in()->down & (K_A | K_B))
-                break;
-        }
-        return true;
-    }
-    return false;
-}
-
-// ---------------------------------------------------------------------------
-// coverage
+// the whole screen
 
 #define CELL 16
 
@@ -366,8 +272,7 @@ static bool touch_paint(void)
     dm_touch_grid grid, *g = &grid; // kept once finished: stopping with B leaves an earlier result alone
     memset(g, 0, sizeof(*g));
     touch_top("Paint the screen",
-              "Scribble over the whole bottom screen until every square is filled. Squares that stay empty "
-              "are dead spots.\n\nA: finish   B: stop");
+              "Scribble over the whole bottom screen until every square is filled.\n\nA: finish   B: stop");
     ui_clear(SCR_BOT, C_BG);
     for (int x = 0; x <= SCR_W; x += CELL)
         ui_vline(SCR_BOT, DM_MIN(x, SCR_W - 1), 0, SCR_H, C_PANEL2);
@@ -375,7 +280,6 @@ static bool touch_paint(void)
         ui_hline(SCR_BOT, 0, DM_MIN(y, SCR_H - 1), SCR_W, C_PANEL2);
     plat_snapshot("touch_paint_start");
     wait_release();
-    int edges = 0;
     bool have_prev = false;
     int lx = 0, ly = 0;
     int total = DM_GRID_W * DM_GRID_H, last_count = -1;
@@ -391,8 +295,8 @@ static bool touch_paint(void)
         if (in->touching)
         {
             int x = DM_CLAMP(in->px, 0, SCR_W - 1), y = DM_CLAMP(in->py, 0, SCR_H - 1);
-            // fill the gap between frames, but never across a jump (a jump
-            // over a dead strip must not paint it)
+            // fill the gap between two readings, but not a jump: the squares
+            // under it did not answer
             int steps = 1;
             if (have_prev && isq(x - lx) + isq(y - ly) < 28 * 28)
                 steps = DM_MAX(DM_MAX(abs(x - lx), abs(y - ly)) / 4, 1);
@@ -405,14 +309,6 @@ static bool touch_paint(void)
                     paint_cell(cx, cy);
                 dm_touch_grid_add(g, ix, iy);
             }
-            if (x <= 3)
-                edges |= 1;
-            if (x >= SCR_W - 4)
-                edges |= 2;
-            if (y <= 3)
-                edges |= 4;
-            if (y >= SCR_H - 4)
-                edges |= 8;
             lx = x;
             ly = y;
             have_prev = true;
@@ -434,68 +330,17 @@ static bool touch_paint(void)
     }
     A.touch.grid = grid;
     A.touch.have_grid = true;
-    A.touch.edge_hits = ((edges >> 0) & 1) + ((edges >> 1) & 1) + ((edges >> 2) & 1) + ((edges >> 3) & 1);
     plat_snapshot("touch_paint");
     wait_release();
     return true;
 }
 
 // ---------------------------------------------------------------------------
-// pressure (DS mode)
-
-static bool touch_pressure(void)
-{
-    if (A.hw.dsi_mode)
-    {
-        msg_box("Pressure", "Pressure readings are only available in DS mode. In DSi mode the touch controller does "
-                            "not report them.");
-        return false;
-    }
-    touch_top("Pressure",
-              "Press on the box very lightly, then slowly press harder, for about 4 seconds. The bars should "
-              "follow your pressure.\n\nB: stop");
-    ui_clear(SCR_BOT, C_BG);
-    bot_title("Pressure", "DS mode");
-    ui_round_rect(SCR_BOT, 64, 40, 128, 80, C_PANEL2);
-    ui_text_center(SCR_BOT, &font_small, 128, 76, C_DIM, "press here");
-    plat_snapshot("touch_pressure");
-    wait_release();
-    int n = 0;
-    int frames = 0;
-    for (;;)
-    {
-        plat_frame();
-        const plat_input *in = plat_in();
-        if (in->down & K_B)
-            return false;
-        if (in->touching)
-        {
-            if (n < MAXPTS)
-                g_pts[n++] = tp_now();
-            frames++;
-            ui_rect(SCR_BOT, 8, 128, 240, 40, C_BG);
-            ui_textf(SCR_BOT, &font_small, 10, 130, C_DIM, "Z1 %4u", in->z1);
-            ui_bar(SCR_BOT, 60, 131, 180, 8, in->z1 * 100 / 4095, C_ACC, C_PANEL2);
-            ui_textf(SCR_BOT, &font_small, 10, 146, C_DIM, "Z2 %4u", in->z2);
-            ui_bar(SCR_BOT, 60, 147, 180, 8, in->z2 * 100 / 4095, C_ACC_L, C_PANEL2);
-        }
-        if (frames >= 240)
-            break;
-    }
-    dm_touch_pressure_eval(g_pts, n, &A.touch.pres);
-    A.touch.have_pressure = true;
-    wait_release();
-    return true;
-}
-
-// ---------------------------------------------------------------------------
-// live view (unscored)
+// live view
 
 static void touch_live(void)
 {
-    touch_top("Live digitizer view",
-              "Raw readings straight from the touch controller. Drag around to look for jumps, dead spots or a "
-              "drifting position.\n\nB: back");
+    touch_top("Live view", "The readings of the touch controller. Drag the stylus around to see them change.\n\nB: back");
     plat_snapshot("touch_live");
     wait_release();
     int trail_x[48], trail_y[48];
@@ -558,9 +403,8 @@ static void touch_build_report(uint32_t ms)
 static void touch_run_all(void)
 {
     uint64_t t0 = dm_time_us();
-    bool ok = touch_accuracy() && touch_jitter() && touch_line(true) && touch_line(false) && touch_paint();
-    if (ok && !A.hw.dsi_mode)
-        touch_pressure();
+    if (touch_accuracy() && touch_jitter())
+        touch_paint();
     touch_build_report((uint32_t)((dm_time_us() - t0) / 1000));
 }
 
@@ -576,31 +420,21 @@ void test_touch_menu(void)
     for (;;)
     {
         menu_item items[] = {
-            { "Run all touch tests",
-              "Accuracy, steady hold, straight lines, full-screen coverage" " and (DS mode) pressure. About two minutes.",
-              SEC_TOUCH, false, NULL },
-            { "Accuracy (9 targets)",
-              "Tap nine targets. Measures how far each reading lands from where you touched, and checks the stored "
-              "calibration.",
-              -1, false, NULL },
-            { "Steady hold (jitter)", "Hold the stylus still for 3 seconds. A noisy digitizer wobbles or drops out.",
-              -1, false, NULL },
-            { "Straight lines", "Draw along a horizontal and a vertical line. Finds kinks, gaps and dead strips.", -1,
-              false, NULL },
-            { "Paint the screen", "Cover the whole screen. Squares that never register are dead spots.", -1, false,
+            { "Run all touch tests", "The three tests below, one after the other. About a minute.", SEC_TOUCH, false,
               NULL },
-            { "Pressure", "Press lightly then harder: checks that the pressure readings respond (DS mode only).", -1,
-              A.hw.dsi_mode, "Pressure readings are only available when DS Medic runs in DS mode." },
-            { "Live digitizer view", "Shows raw and pixel coordinates and pressure live, with a trail.", -1, false,
+            { "Accuracy (9 targets)", "Touch nine targets. Measures how far off each touch lands.", -1, false, NULL },
+            { "Steady hold", "Hold the stylus still for 3 seconds. Measures how much the position moves.", -1, false,
               NULL },
-            { "View touch results", "The combined touch screen report.", SEC_TOUCH, false, NULL },
+            { "Paint the screen", "Go over the whole screen. Finds spots that do not answer.", -1, false, NULL },
+            { "Live view", "Shows the readings of the touch controller while you touch.", -1, false, NULL },
+            { "View touch results", "The latest result of each test above.", SEC_TOUCH, false, NULL },
         };
         int n = (int)DM_ARRAY_LEN(items);
         int c = menu_pick("Touch Screen", items, n, &sel, NULL);
         if (c < 0)
             return;
         uint64_t t0 = dm_time_us();
-        bool show = true, half = false; // half: something was measured before the user stopped
+        bool show = true;
         switch (c)
         {
         case 0:
@@ -613,25 +447,18 @@ void test_touch_menu(void)
             show = touch_jitter();
             break;
         case 3:
-            half = touch_line(true);
-            show = half && touch_line(false);
-            break;
-        case 4:
             show = touch_paint();
             break;
-        case 5:
-            show = touch_pressure();
-            break;
-        case 6:
+        case 4:
             touch_live();
             show = false;
             break;
         default:
             break;
         }
-        if (c >= 1 && c <= 5 && (show || half))
+        if (c >= 1 && c <= 3 && show)
             touch_build_report((uint32_t)((dm_time_us() - t0) / 1000));
-        if (show || c == 7)
+        if (show)
         {
             if (!A.sec[SEC_TOUCH].ran)
                 touch_build_report(0);

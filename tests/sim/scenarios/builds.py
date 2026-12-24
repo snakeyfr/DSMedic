@@ -14,7 +14,7 @@ from pretend_server import (FLASH_AT, FLASH_SELF, OLD_SELF, SELF_DSI, SETTINGS_S
 from steps import card_bytes, install_log
 
 
-@scenario("flash_dslite_basic", "flash", "dslite", card_r4, basic=True, settings=None,
+@scenario("flash_dslite_basic", "flash", "dslite", card_r4, basic=True, settings=None, sd="fat16.img",
           desc="The Flashcart build on a DS Lite, first start: what the Basic Health Check is, then everything that a "
                "DS has. The next start says nothing first")
 def _(s):
@@ -24,7 +24,7 @@ def _(s):
     s.sysinfo()
     s.buttons()
     s.until("input").press("B")
-    s.touch_all(dsi_mode=False)
+    s.touch_all()
     s.display()
     s.audio()
     s.wifi_scan()
@@ -45,14 +45,13 @@ def _(c):
     r = c.r.first
     c.shot_text("basic_notice", r"A Nintendo DS Lite was detected\. It has no NAND, cameras or SD slot", run=r)
     c.shot_text("home", r"DS mode . Flashcart build . Basic", run=r)
-    c.shot_text("about", r"DS Medic " + re.escape(VERSION) + r", Flashcart build .* This build is for flashcarts: it checks what a DS",
+    c.shot_text("about", r"DS Medic " + re.escape(VERSION) + r", Flashcart build .* This build It is for flashcarts: it checks what a DS",
                 run=r)
     for sid in ("nand", "camera"):
         c.ok(not r.sec[sid]["ran"], f"{sid}: not run")
     for sid in ("storage", "firmware", "power", "clock", "memory", "setup", "input", "touch", "display", "audio", "wifi",
                 "network"):
-        c.ok(r.sec[sid]["ran"] and (r.sec[sid]["status"] in ("PASS", "INFO") or r.sec[sid]["score"] >= 90),
-             f"{sid}: fine ({r.sec[sid]['status']} {r.sec[sid]['score']})")
+        c.ok(r.sec[sid]["ran"] and r.sec[sid]["status"] in ("PASS", "INFO"), f"{sid}: fine ({r.sec[sid]['status']})")
     c.card_text("DSMedic/DSMedic_Report.txt", r"^Build +: Flashcart build")
 
 
@@ -271,7 +270,7 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.head("basic", 0)
-    c.status("nand", "PASS", min_score=95)
-    c.status("setup", "PASS", min_score=95)
+    c.status("nand", "PASS")
+    c.status("setup", "PASS")
     c.sec_text("Setup Check", r"TWiLight main menu")
     c.sec_text("Setup Check", r"Pico Loader", present=False)

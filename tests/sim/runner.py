@@ -173,16 +173,16 @@ def main(doc, title="DS Medic simulator scenarios"):
         bad = [w for ok, w in c.results if not ok]
         lines.append(f"[{'PASS' if not bad else 'FAIL'}] {r.sc['name']} - {r.sc['desc']}")
         lines.append(f"       {r.sc['edition']} edition, profile {r.sc['profile']}, model {r.head.get('model')}, "
-                     f"{r.head.get('frames')} frames, overall {r.overall}")
+                     f"{r.head.get('frames')} frames")
         for sid, s in r.sec.items():
             if s["ran"]:
-                lines.append(f"       {sid:9} {s['status']:4} {s['score']:4}  {s['summary']}")
+                lines.append(f"       {sid:9} {s['status']:4} {s['summary']}")
         for ok, w in c.results:
             lines.append(f"       {'ok ' if ok else 'BAD'} {w}")
         lines.append("")
         summary.append(dict(name=r.sc["name"], edition=r.sc["edition"], profile=r.sc["profile"],
                             desc=r.sc["desc"], passed=not bad, checks=len(c.results), failed=bad,
-                            frames=r.head.get("frames"), overall=r.overall,
+                            frames=r.head.get("frames"),
                             sections={k: v for k, v in r.sec.items() if v["ran"]}))
     with open(os.path.join(a.outdir, "summary.txt"), "w") as f:
         f.write("\n".join(lines))

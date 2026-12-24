@@ -17,7 +17,7 @@ static const char k_risk[] =
 
 void fix_run_firmware(const fix_item *it)
 {
-    if (!fix_power_ok())
+    if (!experimental_on() || !fix_power_ok())
         return;
     uint32_t size = A.fw_size;
     uint8_t *img = malloc(size);

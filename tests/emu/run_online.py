@@ -221,7 +221,7 @@ if not LIVE:
         check_online(c, [])
         c.reached("ask Network Test", "network", "msg Report saved", "ask Exit")
         c.report_saved()
-        c.section("Network", "PASS", min_score=100)
+        c.section("Network", "PASS")
         c.number(r"Connected to access point in (\d+) ms", 1, 30000)
         for line in (r"DNS lookup \.+ example\.com in \d+ ms", r"HTTP test \.+ example\.com: 200 in \d+ ms",
                      r"Internet: FULL", r"Login page \.+ none"):

@@ -1,4 +1,4 @@
-// DS Medic - the DSi's NAND: what the check found, in words and points.
+// DS Medic - the DSi's NAND: what the check found, in words.
 //
 // How bad something is goes by what the DSi's own menu does with it (dm_need
 // in dsinand.h).
@@ -15,7 +15,6 @@
 static void report_files(const dm_nand *n, dm_section *h)
 {
     static const char *const k_bad[] = { NULL, "Missing: %s", "Blank/erased: %s", "Damaged: %s" };
-    static const int k_points[] = { 0, 4, 20, 40 }; // by dm_need
     int needed = 0, bad[4] = { 0 };
     sec_head(h, "Essential system files");
     for (int i = 0; i < n->nsys; i++)
@@ -28,9 +27,9 @@ static void report_files(const dm_nand *n, dm_section *h)
             continue;
         bad[f->need]++;
         if (f->need == DM_NEED_SETTINGS)
-            sec_warn(h, k_points[f->need], k_bad[f->state], f->path);
+            sec_warn(h, k_bad[f->state], f->path);
         else
-            sec_fail(h, k_points[f->need], k_bad[f->state], f->path);
+            sec_fail(h, k_bad[f->state], f->path);
     }
     if (bad[DM_NEED_START])
         sec_note(h, bad[DM_NEED_START] == 1 ? "The DSi's own menu does not start without this file."
@@ -65,23 +64,26 @@ static void report_titles(const dm_nand *n, dm_section *h)
         {
             stops++;
             if (i == 0)
-                sec_fail(h, 40, "System Menu (launcher) title not found");
+                sec_fail(h, "System Menu (launcher) title not found");
             else
-                sec_fail(h, 40, "%s title not found", name);
+                sec_fail(h, "%s title not found", name);
         }
         else if (need == DM_NEED_PROGRAMS)
-            sec_warn(h, 10, "%s is not installed", name);
+            sec_warn(h, "%s is not installed", name);
         else
             sec_info(h, "%s is not installed", name);
     }
 
-    int sys_ok = 0, sys_bad = 0, user_ok = 0, user_bad = 0, unchecked = 0, no_ticket = 0;
+    int sys_ok = 0, sys_bad = 0, user_ok = 0, user_bad = 0, unchecked = 0, no_ticket = 0, homebrew = 0;
     for (int i = 0; i < n->ntitles; i++)
     {
         const dm_title *t = &n->titles[i];
         bool half;
         const char *why = dm_title_problem(t, &half);
-        if (!why && !t->hash_checked)
+        if (t->backup && !why)
+            continue; // see report_unlaunch()
+        homebrew += t->homebrew;
+        if (!why && !t->hash_checked && !t->in_tmd)
             unchecked++;
         if (why && t->is_system)
         {
@@ -91,15 +93,15 @@ static void report_titles(const dm_nand *n, dm_section *h)
             stops += half && !whitelist;
             sys_bad++;
             if (sys_bad <= SHOWN && whitelist)
-                sec_warn(h, 4, "%s: %s", t->name, why);
+                sec_warn(h, "%s: %s", t->name, why);
             else if (sys_bad <= SHOWN)
-                sec_fail(h, half ? 40 : 15, "%s: %s", t->name, why);
+                sec_fail(h, "%s: %s", t->name, why);
         }
         else if (why)
         {
             user_bad++;
             if (user_bad <= SHOWN)
-                sec_warn(h, 4, "%s: %s", t->name, why);
+                sec_warn(h, "%s: %s", t->name, why);
         }
         else if (t->is_system)
             sys_ok++;
@@ -108,22 +110,67 @@ static void report_titles(const dm_nand *n, dm_section *h)
         if (!why && t->ticket_missing)
         {
             no_ticket++;
-            if (no_ticket <= SHOWN)
-                sec_warn(h, 4, "%s: ticket missing", t->name);
+            if (no_ticket <= SHOWN && !n->unl.installed)
+                sec_warn(h, "%s: ticket missing", t->name);
         }
     }
     if (stops)
         sec_note(h, stops == 1 ? "Without this title the DSi's own menu stops with an error."
                                : "Without these titles the DSi's own menu stops with an error.");
-    if (no_ticket)
+    if (no_ticket && n->unl.installed)
+    {
+        sec_info(h, "%d {1?title has|titles have} no ticket", no_ticket);
+        sec_note(h, "With Unlaunch the DSi's menu starts titles without a ticket too.");
+    }
+    else if (no_ticket)
         sec_note(h, "The DSi's own menu does not start a title without its ticket.");
     if (sys_bad == 0 && n->n_system)
         sec_pass(h, "%d system titles OK%s", sys_ok, unchecked ? "" : " (SHA-1 verified)");
     if (n->n_dsiware)
-        sec_kv(h, user_bad ? ST_WARN : ST_PASS, "DSiWare", "%d installed, %d OK, %d damaged", n->n_dsiware, user_ok,
+        sec_kv(h, user_bad ? ST_NONE : ST_PASS, "DSiWare", "%d installed, %d OK, %d damaged", n->n_dsiware, user_ok,
                user_bad);
+    // README of NAND Title Manager: homebrew "without a legit TMD" needs Unlaunch with its launcher patches
+    if (homebrew && n->unl.installed)
+        sec_info(h, "%d {1?homebrew title|homebrew titles}, not signed by Nintendo", homebrew);
+    else if (homebrew)
+    {
+        sec_warn(h, "%d {1?homebrew title|homebrew titles}, but no Unlaunch", homebrew);
+        sec_note(h, "Titles that Nintendo did not sign only start with Unlaunch.");
+    }
     if (unchecked)
         sec_note(h, "%d {1?title|titles} checked by size only.", unchecked);
+}
+
+// Which kind of install it is does not matter to the user; whether the DSi starts does.
+static void report_unlaunch(const dm_nand *n, dm_section *h)
+{
+    sec_head(h, "Brick protection");
+    if (n->unl.installed && n->unl.version[0])
+        sec_pass(h, "Unlaunch %s is installed", n->unl.version);
+    else if (n->unl.installed)
+        sec_pass(h, "Unlaunch is installed");
+    else if (n->unl.kept)
+    {
+        sec_pass(h, "Unlaunch is kept as a backup launcher");
+        sec_note(h, "The DSi only starts it when its own menu is missing or damaged.");
+    }
+    else if (n->launcher >= 0 && n->titles[n->launcher].tmd_ok)
+    {
+        sec_info(h, "Unlaunch is not installed");
+        sec_note(h, "Without Unlaunch a NAND problem can brick the console. Keep a NAND backup on your PC.");
+    }
+    if (n->backup >= 0 && n->titles[n->backup].in_tmd && !n->unl.installed && !n->unl.kept)
+        sec_info(h, "Another program is in the backup launcher's folder");
+    if (n->backup_stops_menu)
+    {
+        sec_fail(h, "This System Menu does not start next to a backup launcher");
+        sec_note(h, "Only version 1.4.2 has this fault (China and Korea: 1.4.3). The folder is /title/00030017/484e4141.");
+    }
+    if (n->unl.installed && n->unl.unprotected)
+    {
+        sec_warn(h, "Unlaunch's file is not write-protected");
+        sec_note(h, "The DSi's own tools could delete it, says Unlaunch's page. The DSi would then no longer start.");
+    }
 }
 
 static void mask_serial(const char *in, char *out, size_t len, bool privacy)
@@ -148,7 +195,6 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
         {
             sec_info(h, "3DS TWL NAND (NCSD) detected");
             sec_note(h, "DSi NAND checks do not apply to the 3DS.");
-            sec_unscored(h);
         }
         if (info)
             sec_kv(info, ST_NONE, "NAND", "3DS NCSD layout");
@@ -169,21 +215,21 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
 
         // Partition table
         if (!n->mbr_ok)
-            sec_fail(h, 40, "Partition table unreadable (no 55AA signature)");
+            sec_fail(h, "Partition table unreadable (no 55AA signature)");
         else if (!n->mbr_layout_ok)
         {
-            sec_fail(h, 35, "Partition table differs from the DSi layout");
+            sec_fail(h, "Partition table differs from the DSi layout");
             sec_note(h, "The DSi's own menu does not start with a damaged partition table.");
         }
         else
             sec_pass(h, "Partition table matches the DSi layout");
         if (n->mbr_ok && !n->boot_code_zero)
-            sec_warn(h, 5, "MBR boot area is not empty (unusual)");
+            sec_info(h, "The boot area of the partition table is not empty"); // the DSi starts all the same
 
         // Main partition
         if (n->main_rc != DM_FAT_OK)
         {
-            sec_fail(h, 50, "System partition (twln) cannot be read");
+            sec_fail(h, "System partition (twln) cannot be read");
             sec_note(h, "Error %d. The console may be bricked or the NAND keys are wrong (non-DSi console?).",
                      n->main_rc);
         }
@@ -191,24 +237,26 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
         {
             sec_pass(h, "System partition mounts (%s)", dm_fs_name(n->main.type));
             if (n->main_fatdiff > 0)
-                sec_warn(h, 10, "FAT copies differ in %ld {1?sector|sectors}", (long)n->main_fatdiff);
+            {
+                sec_warn(h, "FAT copies differ in %ld {1?sector|sectors}", (long)n->main_fatdiff);
+                // nandio.c in the newer Unlaunch installer, and the troubleshooting page of dsi.cfw.guide
+                sec_note(h, "Some homebrew tools only write the first copy, which is the one that the DSi uses.");
+            }
             else if (n->main_fatdiff == 0)
                 sec_pass(h, "Both FAT copies are identical");
             if (n->main_usage_ok)
             {
                 uint64_t fb = (uint64_t)n->main_usage.free_clusters * n->main.cluster_bytes;
                 dm_fmt_size(a, sizeof(a), fb);
-                if (fb < 1024 * 1024)
-                    sec_warn(h, 10, "Only %s free on the system partition", a);
-                else
-                    sec_pass(h, "%s free (%lu blocks)", a, (unsigned long)(fb / (128 * 1024)));
+                // the DSi's menu counts in blocks of 128 KB
+                sec_info(h, "%s free (%lu blocks)", a, (unsigned long)(fb / (128 * 1024)));
                 if (n->main_usage.bad_clusters)
-                    sec_warn(h, 10, "%lu {1?cluster|clusters} marked bad", (unsigned long)n->main_usage.bad_clusters);
+                    sec_warn(h, "%lu {1?cluster|clusters} marked bad", (unsigned long)n->main_usage.bad_clusters);
             }
             if (n->main_chk_ran)
             {
                 sec_head(h, "System partition structure");
-                dm_chk_report(&n->main_chk, h, true);
+                dm_chk_report(&n->main_chk, h);
             }
 
             report_files(n, h);
@@ -220,27 +268,20 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
 
             report_titles(n, h);
 
-            sec_head(h, "Brick protection");
-            if (n->unl.installed)
-                sec_pass(h, "Unlaunch installed (%s)", n->unl.version);
-            else if (n->launcher_found)
-            {
-                sec_info(h, "Unlaunch is not installed");
-                sec_note(h, "Without Unlaunch a NAND problem can brick the console. Keep a NAND backup on your PC.");
-            }
+            report_unlaunch(n, h);
         }
 
         if (n->photo_rc != DM_FAT_OK)
-            sec_warn(h, 10, "Photo partition (twlp) cannot be read");
+            sec_warn(h, "Photo partition (twlp) cannot be read");
         else
         {
             sec_pass(h, "Photo partition mounts (%lu photos)", (unsigned long)n->photo_count);
             if (n->photo_fatdiff > 0)
-                sec_warn(h, 5, "Photo FAT copies differ (%ld sectors)", (long)n->photo_fatdiff);
+                sec_warn(h, "Photo FAT copies differ (%ld sectors)", (long)n->photo_fatdiff);
             if (n->photo_chk_ran)
             {
                 sec_head(h, "Photo partition structure");
-                dm_chk_report(&n->photo_chk, h, false);
+                dm_chk_report(&n->photo_chk, h);
             }
         }
     }
@@ -281,7 +322,9 @@ void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool priv
             sec_kv(info, ST_NONE, "twlp free", "%s of %s", a, b);
         }
         sec_kv(info, ST_NONE, "Photos", "%lu", (unsigned long)n->photo_count);
-        sec_kv(info, ST_NONE, "Unlaunch", "%s", n->unl.installed ? n->unl.version : "not installed");
+        sec_kv(info, ST_NONE, "Unlaunch", "%s", n->unl.kept ? "kept as a backup launcher"
+                                                : !n->unl.installed ? "not installed"
+                                                : n->unl.version[0] ? n->unl.version : "installed");
         sec_kv(info, ST_NONE, "dev.kp", "%s", n->devkp_present ? (n->devkp_size ? "present (real)" : "present (empty)")
                                                                : "absent");
         if (n->sysmenu_log_size)

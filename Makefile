@@ -22,7 +22,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-VERSION      := 1.3.3
+VERSION      := 1.4.0
 # The day of this version. DS Medic shows it as the day it was built, instead of the real one: so whoever builds
 # the same source with the same BlocksDS gets the same files, byte for byte (BUILDING.md).
 VERSION_DATE := 2026-12-23
@@ -58,6 +58,11 @@ SERVER_DEF := '-DDM_SERVER_URL="$(strip $(SERVER))"' '-DDM_SERVER_KEY="$(strip $
 # every folder of src/core that has a header
 CORE_INC := $(addprefix -I,$(sort $(patsubst %/,%,$(dir $(wildcard src/core/*/*.h)))))
 
+# libraries by others, unchanged: each folder's README.md says what it is and where it is from
+THIRD     := src/third_party
+THIRD_INC := $(patsubst %/,-I%,$(sort $(dir $(wildcard $(THIRD)/*/*.h))))
+THIRD_SRC := $(sort $(wildcard $(THIRD)/*/*.c))
+
 # ---- flags -----------------------------------------------------------------
 WARN     := -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -Werror
 COMMON   := -std=gnu11 -O2 -g -ffunction-sections -fdata-sections $(WARN) \
@@ -65,22 +70,19 @@ COMMON   := -std=gnu11 -O2 -g -ffunction-sections -fdata-sections $(WARN) \
 ARM9ARCH := -mthumb -mcpu=arm946e-s+nofp -specs=$(BLOCKSDS)/sys/crts/ds_arm9.specs
 ARM7ARCH := -mthumb -mcpu=arm7tdmi -specs=$(BLOCKSDS)/sys/crts/ds_arm7.specs
 INC      := -isystem $(BLOCKSDS)/libs/libnds/include -isystem $(BLOCKSDS)/libs/dswifi/include \
-            $(CORE_INC) -Isrc/app -Isrc/plat -Isrc/third_party/monocypher
+            $(CORE_INC) -Isrc/app -Isrc/plat $(THIRD_INC)
 LIBDIRS  := -L$(BLOCKSDS)/libs/libnds/lib -L$(BLOCKSDS)/libs/dswifi/lib
 LIBS9    := -Wl,--start-group -ldswifi9 -lnds9 -lc -Wl,--end-group
 LIBS7    := -Wl,--start-group -ldswifi7 -lnds7 -lc -Wl,--end-group
 
 # ---- sources ---------------------------------------------------------------
 CORE_SRC := $(sort $(wildcard src/core/*/*.c))
-# the cryptography library, unchanged (src/third_party/monocypher/README.md)
-MONO     := src/third_party/monocypher
-MONO_SRC := $(MONO)/monocypher.c $(MONO)/monocypher-ed25519.c
 APP_SRC  := $(sort $(wildcard src/app/*.c src/app/*/*.c))
 PLAT_SRC := $(sort $(wildcard src/plat/ds/*.c))
 # the app's texts in other languages: made from lang/*.po
 LANG_SRC := build/gen/lang_data.c
 ARM7_SRC := arm7/source/main.c arm7/source/wifi.c src/core/console/hwinfo.c
-ARM9_SRC := $(CORE_SRC) $(LANG_SRC) $(APP_SRC) $(PLAT_SRC) $(MONO_SRC)
+ARM9_SRC := $(CORE_SRC) $(LANG_SRC) $(APP_SRC) $(PLAT_SRC) $(THIRD_SRC)
 
 # the three builds: src/app/app.h says what each is for
 ICON_TWL   := assets/icon.png
@@ -94,7 +96,7 @@ ROM_TWL   := build/DSMedic_TWL.nds
 ROM_PICO  := build/DSMedic_DSpico.nds
 ROM_FLASH := build/DSMedic_Flashcart.nds
 
-.PHONY: all twl pico flash test sim server-test emu emu-dsi emu-online armtest random fuzz check check-all dist clean assets testimg fixes lang
+.PHONY: all twl pico flash test sim server-test emu emu-dsi emu-online armtest random emu-random fuzz check check-all dist clean assets testimg fixes lang
 
 all: twl pico flash
 
@@ -135,8 +137,11 @@ build/$(1)/obj/%.o: %.c
 
 build/$(1)/obj/src/app/online/server.o: build/server.txt
 
+# their warnings are not ours to mend
+build/$(1)/obj/$(THIRD)/%.o: COMMON += -w
+
 # ARM instructions multiply 32 x 32 to 64 bits at once and rotate for nothing, Thumb ones do not
-build/$(1)/obj/$(MONO)/%.o build/$(1)/obj/src/core/common/hash.o: ARM9ARCH += -marm
+build/$(1)/obj/$(THIRD)/monocypher/%.o build/$(1)/obj/src/core/common/hash.o: ARM9ARCH += -marm
 
 build/$(1)/arm9.elf: $$($(1)_OBJ)
 	$$(CC) $$(ARM9ARCH) -Wl,--gc-sections $(addprefix -Wl$(,)--wrap=,$(ARM9_WRAP)) -Wl,-Map,build/$(1)/arm9.map $$^ $$(LIBDIRS) $$(LIBS9) -o $$@
@@ -191,11 +196,11 @@ fixes:
 # ---- host tests -----------------------------------------------------------------------
 HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-format-truncation -Wno-unused-parameter \
                -fsanitize=address,undefined -fno-omit-frame-pointer
-HOST_INC    := $(CORE_INC) -I$(MONO) -Itests/unit
+HOST_INC    := $(CORE_INC) $(THIRD_INC) -Itests/unit
 
 # One compiler run per file, so that make -j uses every core and only what
 # changed is built again.
-UNIT_OBJ := $(patsubst %.c,build/host/unit/%.o,$(CORE_SRC) $(LANG_SRC) $(MONO_SRC) $(sort $(wildcard tests/unit/*.c)))
+UNIT_OBJ := $(patsubst %.c,build/host/unit/%.o,$(CORE_SRC) $(LANG_SRC) $(THIRD_SRC) $(sort $(wildcard tests/unit/*.c)))
 
 build/host/unit/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -222,7 +227,7 @@ FUZZ_CC      ?= clang
 FUZZ_SECONDS ?= 30
 FUZZ_CFLAGS  := -std=gnu11 -g -O2 -Wall -Wextra -Wno-unused-parameter -fno-omit-frame-pointer \
                 -fsanitize=address,undefined -fno-sanitize-recover=undefined
-FUZZ_OBJ := $(patsubst %.c,build/host/fuzz/%.o,$(CORE_SRC) $(LANG_SRC) $(MONO_SRC) tests/unit/helpers.c tests/unit/rig.c \
+FUZZ_OBJ := $(patsubst %.c,build/host/fuzz/%.o,$(CORE_SRC) $(LANG_SRC) $(THIRD_SRC) tests/unit/helpers.c tests/unit/rig.c \
               $(sort $(wildcard tests/fuzz/*.c)))
 
 build/host/fuzz/%.o: %.c
@@ -238,14 +243,14 @@ fuzz: build/host/fuzzer testimg
 	$(PYTHON) tests/fuzz/run.py build/host/fuzzer build/fuzz --seconds $(FUZZ_SECONDS)
 
 # UI simulator: the real application code on the PC with a scripted console
-SIM_SRC := $(CORE_SRC) $(LANG_SRC) $(MONO_SRC) $(APP_SRC) $(sort $(wildcard src/plat/sim/*.c))
+SIM_SRC := $(CORE_SRC) $(LANG_SRC) $(THIRD_SRC) $(APP_SRC) $(sort $(wildcard src/plat/sim/*.c))
 
 define SIMULATOR
 SIM_$(1)_OBJ := $$(patsubst %.c,build/host/sim_$(1)/%.o,$$(SIM_SRC))
 
 build/host/sim_$(1)/%.o: %.c
 	@mkdir -p $$(dir $$@)
-	$$(HOSTCC) $$(HOST_CFLAGS) -DDM_SIM $(2) $$(CORE_INC) -Isrc/app -Isrc/plat -I$$(MONO) -MMD -MP -c $$< -o $$@
+	$$(HOSTCC) $$(HOST_CFLAGS) -DDM_SIM $(2) $$(CORE_INC) -Isrc/app -Isrc/plat $$(THIRD_INC) -MMD -MP -c $$< -o $$@
 
 # a NAND backup hashes 240 MB, three times (the unit tests check this file with the sanitizers)
 build/host/sim_$(1)/src/core/common/hash.o: HOST_CFLAGS += -O2 -fno-sanitize=all
@@ -267,6 +272,10 @@ sim: $(SIMS) testimg
 RANDOM_RUNS ?= 200
 random: $(SIMS) testimg
 	$(PYTHON) tests/sim/run_random.py build/host build/random --runs $(RANDOM_RUNS)
+
+# ... and with the real .nds files in the emulator
+emu-random: build/emu/emu_harness all testimg
+	$(PYTHON) tests/emu/run_random.py build/emu/emu_harness build build/emu/random --runs $(RANDOM_RUNS)
 
 # The public server (server/): its own tests, then the app's real code against
 # the real server code. Needs Node.js 22 or later.
@@ -331,7 +340,7 @@ emu-online: build/emu/emu_harness all testimg | server/node_modules
 # The unit tests that need no disk images on the DS's own processor, in
 # melonDS too. build/armtest.nds also runs on a real console, but shows
 # nothing there: it reports to the emulator.
-ARMTEST_SRC := $(CORE_SRC) $(LANG_SRC) $(MONO_SRC) tests/arm/main.c tests/unit/helpers.c \
+ARMTEST_SRC := $(CORE_SRC) $(LANG_SRC) $(THIRD_SRC) tests/arm/main.c tests/unit/helpers.c \
                $(shell sed -n 's|^SUITE(\(.*\)_tests)|tests/unit/test_\1.c|p' tests/arm/suites.inc)
 ARMTEST_OBJ := $(patsubst %.c,build/armtest/obj/%.o,$(ARMTEST_SRC))
 
@@ -339,7 +348,8 @@ build/armtest/obj/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(COMMON) $(ARM9ARCH) -Wno-error -DARM9 -Itests/arm -Itests/unit $(INC) -MMD -MP -c $< -o $@
 
-build/armtest/obj/$(MONO)/%.o build/armtest/obj/src/core/common/hash.o: ARM9ARCH += -marm
+build/armtest/obj/$(THIRD)/%.o: COMMON += -w
+build/armtest/obj/$(THIRD)/monocypher/%.o build/armtest/obj/src/core/common/hash.o: ARM9ARCH += -marm
 
 build/armtest.nds: $(ARMTEST_OBJ) build/arm7/arm7.elf $(ICON_TWL)
 	$(CC) $(ARM9ARCH) -Wl,--gc-sections $(ARMTEST_OBJ) $(LIBDIRS) $(LIBS9) -o build/armtest/arm9.elf

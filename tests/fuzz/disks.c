@@ -138,8 +138,6 @@ typedef enum
 {
     SYNC,
     DIRTY,
-    FSINFO,
-    BACKUP_BOOT,
     LOST,
     TWIN,
     REPAIRS
@@ -162,10 +160,6 @@ static bool plan(repair what, dm_fat *v, dm_changeset *cs, numbers *n, char why[
         return dm_fix_plan_fat_sync(v, cs, &n->src, &n->nsec, &n->src_err, NULL, NULL, why, 320);
     case DIRTY:
         return dm_fix_plan_dirty(v, cs, NULL, NULL, why, 320);
-    case FSINFO:
-        return dm_fix_plan_fsinfo(v, cs, why, 320);
-    case BACKUP_BOOT:
-        return dm_fix_plan_backup_boot(v, cs, why, 320);
     case LOST:
         return dm_fix_plan_lost(v, cs, &n->freed, NULL, NULL, why, 320);
     default:
@@ -181,10 +175,6 @@ static bool passes(repair what, dm_fat *v, const numbers *n, char why[320])
         return dm_fix_check_fat_sync(v, n->src_err, why, 320);
     case DIRTY:
         return dm_fix_check_dirty(v, why, 320);
-    case FSINFO:
-        return dm_fix_check_fsinfo(v, why, 320);
-    case BACKUP_BOOT:
-        return dm_fix_check_backup_boot(v, why, 320);
     case LOST:
         return dm_fix_check_lost(v, why, 320);
     default:
@@ -291,7 +281,7 @@ static void look_at_card(const dm_blockdev *bd)
     if (dm_fat_mount_auto(v, bd, &mbr) == DM_FAT_OK)
     {
         dm_section s;
-        sec_init(&s, "storage", "Card", 20);
+        sec_init(&s, "storage", "Card");
         dm_fat_describe(v, &s);
         dm_fsinfo fi;
         dm_fat_fsinfo(v, &fi);
@@ -305,7 +295,7 @@ static void look_at_card(const dm_blockdev *bd)
         dm_chk_opts o = { .cb = to_the_end };
         dm_chk_result r;
         MUST(dm_fat_check(v, &o, &r));
-        dm_chk_report(&r, &s, true);
+        dm_chk_report(&r, &s);
         look_at_section(&s);
 
         dm_fat_dir *dir = calloc(1, sizeof(*dir));
@@ -379,8 +369,8 @@ static dm_nand *look_at_nand(const dm_blockdev *bd, uint8_t how)
     MUST(nd != NULL);
     MUST(dm_nand_analyze(nd, bd, NULL, &o));
     dm_section h, info;
-    sec_init(&h, "nand", "NAND Health", 30);
-    sec_init(&info, "nandinfo", "NAND info", 0);
+    sec_init(&h, "nand", "NAND Health");
+    sec_init(&info, "nandinfo", "NAND info");
     dm_nand_report(nd, &h, &info, (how & 16) != 0);
     if (how & 16)
         for (int i = 0; i < info.nlines && nd->serial[0]; i++)

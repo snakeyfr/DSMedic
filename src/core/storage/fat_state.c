@@ -27,23 +27,20 @@ bool dm_fat_fsinfo(dm_fat *v, dm_fsinfo *fi)
     return true;
 }
 
+// There are two places for these marks: the second entry of the FAT (FAT
+// specification, 4.2), and a byte of the boot sector. Linux uses the latter
+// (fs/fat/inode.c, fat_set_state()), and fsck.fat looks at both.
 bool dm_fat_dirty_flags(dm_fat *v, bool *clean, bool *no_errors)
 {
+    *clean = !(v->boot_flags & 1);
+    *no_errors = !(v->boot_flags & 2);
     if (v->type == DM_FS_FAT12)
-        return false;
+        return true;
     uint32_t r = dm_fat_raw(v, 1, 0);
     if (r == DM_FAT_ERR)
         return false;
-    if (v->type == DM_FS_FAT32)
-    {
-        *clean = (r & 0x08000000u) != 0;
-        *no_errors = (r & 0x04000000u) != 0;
-    }
-    else
-    {
-        *clean = (r & 0x8000u) != 0;
-        *no_errors = (r & 0x4000u) != 0;
-    }
+    *clean = *clean && (r & (v->type == DM_FS_FAT32 ? 0x08000000u : 0x8000u));
+    *no_errors = *no_errors && (r & (v->type == DM_FS_FAT32 ? 0x04000000u : 0x4000u));
     return true;
 }
 
@@ -93,5 +90,6 @@ int dm_fat_backup_boot_ok(dm_fat *v)
         v->io_errors++;
         return -1;
     }
+    a[65] = b[65]; // the marks above: Linux changes them only in the first one
     return memcmp(a, b, 90) == 0 && b[510] == 0x55 && b[511] == 0xAA ? 1 : 0;
 }

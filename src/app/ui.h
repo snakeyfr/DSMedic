@@ -176,6 +176,5 @@ uint16_t ui_status_color(dm_status st);
 const char *ui_status_glyph(dm_status st);
 // Small coloured status tag ("PASS"/"WARN"...) 26x10 pixels; returns width.
 int ui_status_tag(int scr, int x, int y, dm_status st);
-uint16_t ui_score_color(int score);
 
 #endif // DM_UI_H

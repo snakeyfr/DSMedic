@@ -104,8 +104,8 @@ const char *bootguard_words(void)
         return "If the power fails, TWiLight Menu++ starts DS Medic at the next power-on to undo the repair (hold B to "
                "skip it).";
     if (A.nand_done && A.nand && A.nand->unl.installed)
-        return "If the power fails, start DS Medic again to undo it. If the DSi does not start, hold A and B while "
-               "switching on (Unlaunch).";
+        return "If the power fails, start DS Medic again to undo it. If the DSi does not start, hold A+B while switching "
+               "on (Unlaunch).";
     return "If the power fails, start DS Medic again to undo it. That needs a DSi that still starts (Unlaunch helps with "
            "that).";
 }

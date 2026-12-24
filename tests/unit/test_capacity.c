@@ -100,7 +100,7 @@ static bool run(pretend *p, dm_capacity *c, dm_section *s)
     const dm_blockdev bd = { card_read, p, p->says ? p->says : SECTORS, card_write };
     bool ok = dm_capacity_test(&bd, 0x1234567u, NULL, NULL, c);
     CHECK(memcmp(g_mem, g_good, SECTORS * 512u) == 0);
-    sec_init(s, "storage", "SD Card", 1);
+    sec_init(s, "storage", "SD Card");
     dm_capacity_report(c, s);
     return ok;
 }

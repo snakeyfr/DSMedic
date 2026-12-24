@@ -361,13 +361,13 @@ def _(c):
 
 @scenario("twl_history", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, args=["--battery", "0x05"],
           prep=lambda ctx: put(ctx["card"], "DSMedic/history.csv",
-                               b"date,check,score,parts\r\n"
-                               b"2026-11-02 09:30,Quick,99,nand=100 power=100\r\n"
+                               b"date,check,parts\r\n"
+                               b"2026-11-02 09:30,Quick,nand=PASS power=PASS\r\n"
                                b"edited by hand, broken\r\n"
-                               b"2026-12-01 18:15,Full,71,nand=40 power=100 battery=3\r\n"),
+                               b"2026-12-01 18:15,Full,nand=FAIL power=PASS battery=\r\n"),
           unlocked="files",
-          desc="Health History: a stopped check adds nothing, a complete one adds its scores; the graph, one entry "
-               "with the check before it, and deleting it all")
+          desc="Health History: a stopped check adds nothing, a complete one is added; what changed since the "
+               "check before, and deleting it all")
 def _(s):
     s.boot().menu("history").until("Health History").shot("before").press("B")
     s.menu("quick").until("work").press("B").until("results", 200000).shot("stopped").press("B")
@@ -383,11 +383,12 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("before", r"2 checks .*2026-12-01 18:15 +Full +71.*2026-11-02 09:30 +Quick +99")
-    c.shot_text("not_stopped", r"2 checks")
-    c.shot_text("after", r"3 checks .*2026-12-20 10:0\d +Quick")
-    c.shot_text("entry", r"Each part \S+ NAND Health: 100 \(it was 40 before\)")
+    c.shot_text("before", r"Health History 1/2 . 2026-12-01 18:15 +Full . 2026-11-02 09:30 +Quick ")
+    c.shot_text("not_stopped", r"Health History 1/2 ")
+    c.shot_text("after", r"Quick Health Check 2026-12-20 10:0\d .*Internal memory: Good \(it was: Problem\).*Health History 1/3")
+    c.shot_text("entry", r"Internal memory: Good \(it was: Problem\) . System settings: Good")
     c.shot_text("empty", r"There is nothing here yet")
+    c.shot_text("empty", r"2026-12-01", present=False)
     c.file("DSMedic/history.csv", present=False)
 
 
@@ -441,7 +442,8 @@ def _(c):
           desc="The two tester colours are at the end of the list of colours; the next start has the one chosen from "
                "the first frame")
 def _(s):
-    s.boot().setting("theme").until("Colours").press("UP").until("Colours").shot("last").press("UP").until("Colours").shot("aurora")
+    s.boot().setting("theme").until("Colours").press("UP").until("Colours").shot("last").press("UP")
+    s.until("Colours").shot("aurora")
     s.press("A").until("Settings").shot("chosen").press("B")
     return s.exit()
 

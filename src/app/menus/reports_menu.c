@@ -21,8 +21,8 @@ void reports_menu(void)
               "Wi-Fi needed.",
               -1, false, NULL },
             { "Health History (beta)",
-              "The health score of every check, as a graph: see whether your console, its battery or its card gets "
-              "worse over time. It stays on your card.",
+              "What every check found, with its date, and what is different from the one before. It stays on your "
+              "card.",
               -1, false, NULL },
         };
         int n = DM_ARRAY_LEN(items) - !unlocked(DM_FEAT_HISTORY); // the last one is not for everybody yet

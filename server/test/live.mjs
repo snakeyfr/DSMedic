@@ -92,9 +92,9 @@ const report = (tests, lines) =>
     app: { name: 'DS Medic', version: '1.3.0', edition: 'TWiLight' },
     upload: { trigger: 'menu', session: randomBytes(4).toString('hex').toUpperCase(), seq: 1, uptime_s: 9, console_time: '2026-12-20T10:00:03' },
     device: { id, serial: null, model: 'Server check', mode: 'DSi' },
-    overall: { score: 100, verdict: 'EXCELLENT', fails: 0 },
+    overall: { fails: 0, warns: 0, good: 1 },
     results: Array.from({ length: tests }, (_, i) => ({
-      id: `t${i}`, title: `Test ${i}`, status: 'PASS', score: 100, ms: 5, pass: lines, warn: 0, fail: 0, summary: 'made up',
+      id: `t${i}`, title: `Test ${i}`, status: 'PASS', ms: 5, pass: lines, warn: 0, fail: 0, summary: 'made up',
       lines: Array.from({ length: lines }, (_, j) => ['PASS', `Line ${j}: ${'x'.repeat(90)}`]), cut: 0,
     })),
     repairs: [],
@@ -102,7 +102,7 @@ const report = (tests, lines) =>
   });
 
 // this console is not on the list of testers, and the server forgets that it asked
-const hello = await ask('hello', `version = 1.3.3\nedition = twl\ntoken = ${token.toString('hex')}\n`);
+const hello = await ask('hello', `version = 1.4.0\nedition = twl\ntoken = ${token.toString('hex')}\n`);
 say(hello.status === 200 && /^\[unlocked\]\ntester = no\n/.test(hello.text), `unlocked features: ${hello.status} ${hello.text.trim().replaceAll('\n', ', ').slice(0, 200)}, ${hello.what}`);
 
 let sent = 0;

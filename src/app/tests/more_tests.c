@@ -1,11 +1,9 @@
-// DS Medic - More Tests: clock accuracy, speakers to microphone, stability
-// (burn-in) and the hinge cable. What their results mean is in
-// src/core/tests/extratests.c.
+// DS Medic - More Tests: clock accuracy, speakers to microphone and the hinge
+// cable. What their results mean is in src/core/tests/extratests.c.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 // The More Tests section holds the latest result of each test.
@@ -14,7 +12,6 @@ static void extra_rebuild(void)
     dm_section *s = sec_begin(SEC_EXTRA);
     dm_clockacc_report(&A.clockacc, s);
     dm_audioloop_report(&A.aloop, s);
-    dm_stability_report(&A.stab, s);
     dm_hinge_report(&A.hinge, s);
     sec_end(s);
 }
@@ -65,8 +62,8 @@ static int rtc_edge(uint64_t *t_edge, int64_t *unix_after, uint32_t *unc)
 static void clock_run(void)
 {
     int c = ask_choice3("Clock Accuracy",
-                        "Times the real-time clock against the console's main clock, to find out how many seconds "
-                        "a day it gains or loses.\n\nKeep DS Medic open while it runs. B stops.",
+                        "Times the clock chip against the processor's clock, to find out how many seconds a day it "
+                        "gains or loses.\n\nB stops.",
                         "1 minute", "5 minutes (more exact)", "Cancel");
     if (c < 0)
         return;
@@ -158,9 +155,8 @@ static bool loop_phase(int freq, int pan, const char *title, const char *l1, int
 static void loop_run(void)
 {
     if (!ask_yes_no("Speaker & Mic Auto Test",
-                    "Plays short beeps on the left, the right and both speakers, and listens with the microphone. "
-                    "No questions to answer.\n\nTurn the volume all the way up, unplug headphones and keep the "
-                    "room quiet.",
+                    "Plays short tones on the left, the right and both speakers, and listens with the "
+                    "microphone.\n\nTurn the volume all the way up, unplug headphones and keep the room quiet.",
                     "Start", "Cancel"))
         return;
     dm_audioloop r;
@@ -170,132 +166,15 @@ static void loop_run(void)
     if (r.mic_ok)
     {
         done = loop_phase(0, 64, "Listening to the room", "Measuring the quiet level...", &r.quiet) &&
-               loop_phase(1000, 0, "Left speaker", "Beeping on the LEFT speaker...", &r.left) &&
-               loop_phase(1000, 127, "Right speaker", "Beeping on the RIGHT speaker...", &r.right) &&
-               loop_phase(1000, 64, "Both speakers", "Beeping on BOTH speakers...", &r.both);
+               loop_phase(1000, 0, "Left speaker", "A tone on the LEFT speaker...", &r.left) &&
+               loop_phase(1000, 127, "Right speaker", "A tone on the RIGHT speaker...", &r.right) &&
+               loop_phase(1000, 64, "Both speakers", "A tone on BOTH speakers...", &r.both);
         plat_mic_stop();
     }
     if (!done)
         return;
     r.ran = true;
     A.aloop = r;
-    extra_rebuild();
-}
-
-// ---------------------------------------------------------------------------
-// stability (burn-in)
-
-#define STAB_CHUNK_WORDS 16384u // 64 KB
-#define STAB_MAX_CHUNKS 32
-
-static int batt_percent(bool *charging)
-{
-    dm_battery b;
-    dm_battery_decode(plat_battery_raw(), A.hw.dsi_mode, &b);
-    *charging = b.valid && b.charging;
-    return b.valid ? b.percent_approx : -1;
-}
-
-// Temperature in tenths of a degree (DS mode only), or INT32_MIN.
-static int32_t temp10(void)
-{
-    dm_arm7_info a7;
-    if (A.hw.dsi_mode || !plat_arm7(DM_CMD_TEMP, 0, &a7) || !a7.tsc_ok)
-        return INT32_MIN;
-    return (int32_t)((int64_t)a7.tsc_temp * 10 / 4096);
-}
-
-static void stab_draw(const dm_stability *r, uint32_t left_s, int pct)
-{
-    ui_rect(SCR_BOT, 0, 40, SCR_W, 120, C_BG);
-    char b[64];
-    phrase(b, sizeof(b), "%lu:%02lu left", (unsigned long)(left_s / 60), (unsigned long)(left_s % 60));
-    ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 48, C_TEXT, b);
-    ui_bar(SCR_BOT, 20, 70, 216, 14, pct, C_ACC, C_PANEL2);
-    phrase(b, sizeof(b), "%lu rounds over %lu KB", (unsigned long)r->rounds, (unsigned long)r->kb);
-    ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 96, C_DIM, b);
-    phrase(b, sizeof(b), "Errors: %lu", (unsigned long)r->errors);
-    ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 116, r->errors ? C_FAIL : C_PASS, b);
-}
-
-static void stab_run(void)
-{
-    int c = ask_choice3("Stability Test",
-                        "Keeps the processor and memory busy and checks every result, to find consoles that make "
-                        "errors when warm or under load.\n\nIf the console freezes, restarts or switches off during "
-                        "the test, it has a hardware fault.",
-                        "1 minute", "5 minutes", "Cancel");
-    if (c < 0)
-        return;
-    dm_stability r;
-    memset(&r, 0, sizeof(r));
-    r.planned = c == 0 ? 60 : 300;
-    static const uint32_t k_kb[] = { 2048, 1024, 512, 256, 128 };
-    uint32_t *buf = NULL;
-    for (size_t i = 0; i < DM_ARRAY_LEN(k_kb) && !buf; i++)
-    {
-        buf = malloc((size_t)k_kb[i] * 1024);
-        if (buf)
-            r.kb = k_kb[i];
-    }
-    if (!buf)
-    {
-        msg_box("Stability Test", "There is not enough free memory for the test.");
-        return;
-    }
-    uint32_t nch = DM_MIN(r.kb / 64, (uint32_t)STAB_MAX_CHUNKS);
-    uint32_t last[STAB_MAX_CHUNKS];
-    for (uint32_t i = 0; i < nch; i++)
-        last[i] = DM_STAB_NONE;
-    bool chg;
-    r.batt0 = batt_percent(&chg);
-    int32_t temp0 = temp10();
-    test_screen("Stability Test", "Running: keep the console open.", "B stops the test.", "B: stop");
-    uint64_t want = (uint64_t)r.planned * 1000000, t0 = dm_time_us();
-    uint32_t frame = 0;
-    for (;;)
-    {
-        uint64_t el = dm_time_us() - t0;
-        if (el >= want)
-            break;
-        // about 30 ms of work, then one frame for the screen and the keys
-        uint64_t f0 = dm_time_us();
-        for (int k = 0; k < 6 && dm_time_us() - f0 < 30000; k++)
-        {
-            uint32_t ch = r.rounds % nch;
-            uint32_t bad = dm_stability_chunk(buf + (size_t)ch * STAB_CHUNK_WORDS, STAB_CHUNK_WORDS, last[ch], r.rounds);
-            last[ch] = r.rounds;
-            if (bad && !r.errors)
-                r.first_bad = r.rounds;
-            r.errors += bad;
-            r.rounds++;
-        }
-        if (frame++ % 20 == 0)
-            stab_draw(&r, (uint32_t)((want - el + 999999) / 1000000), (int)(el * 100 / want));
-        top_refresh();
-        plat_frame();
-        if (plat_in()->down & K_B)
-        {
-            r.cancelled = true;
-            break;
-        }
-    }
-    r.seconds = (uint32_t)((dm_time_us() - t0 + 500000) / 1000000);
-    free(buf);
-    r.batt1 = batt_percent(&r.charging);
-    if (r.batt0 < 0 || r.batt1 < 0)
-        r.batt0 = r.batt1 = -1;
-    int32_t temp1 = temp10();
-    if (temp0 != INT32_MIN && temp1 != INT32_MIN)
-    {
-        r.temp_ok = true;
-        r.temp0 = temp0;
-        r.temp1 = temp1;
-    }
-    r.ran = true;
-    if (r.errors)
-        app_error("stability: %lu errors", (unsigned long)r.errors);
-    A.stab = r;
     extra_rebuild();
 }
 
@@ -363,21 +242,12 @@ void more_tests_menu(void)
     {
         menu_item items[] = {
             { "Clock Accuracy",
-              "Times the real-time clock for 1 or 5 minutes and tells you how many seconds a day it gains or "
-              "loses.",
+              "Times the clock for 1 or 5 minutes and tells you how many seconds a day it gains or loses.",
               -1, false, NULL },
             { "Speaker & Mic Auto Test",
-              "Beeps on each speaker and listens with the microphone: checks both speakers and the mic with no "
-              "questions to answer.",
-              -1, false, NULL },
-            { "Stability Test (burn-in)",
-              "Keeps the processor and memory busy for 1 or 5 minutes and checks every result, to catch errors "
-              "and crashes under load.",
-              -1, false, NULL },
+              "Plays a tone on each speaker and listens with the microphone.", -1, false, NULL },
             { "Hinge Cable Test",
-              "Colour bars on both screens while you move the lid: finds worn ribbon cables that make the screens "
-              "flicker.",
-              -1, false, NULL },
+              "Colour bars on both screens. Move the lid and watch whether a screen flickers.", -1, false, NULL },
             { "Results", "The latest result of each test above, also in the Full Report.", SEC_EXTRA,
               !A.sec[SEC_EXTRA].ran, "Run one of the tests first." },
         };
@@ -390,10 +260,8 @@ void more_tests_menu(void)
         else if (c == 1)
             loop_run();
         else if (c == 2)
-            stab_run();
-        else if (c == 3)
             hinge_run();
-        if ((c == 4 || A.result_gen != gen) && A.sec[SEC_EXTRA].ran)
+        if ((c == 3 || A.result_gen != gen) && A.sec[SEC_EXTRA].ran)
             view_section(&A.sec[SEC_EXTRA], NULL);
     }
 }

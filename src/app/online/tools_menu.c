@@ -26,6 +26,23 @@ static void tool_env(dm_tool_env *e)
     e->storage_name = (A.fc.present && !app_on_dsi_sd()) ? A.fc.name : plat_root_name();
 }
 
+// What a tool is. The server puts its licence and its source behind the text:
+// taken apart here, so that both parts can be shown in the console's language.
+static const char *about(const dm_tool *t)
+{
+    static char text[sizeof(t->about) + 40];
+    static const char k_free[] = " Free software (", k_from[] = "), source: ";
+    const char *licence = strstr(t->about, k_free), *from = licence ? strstr(licence, k_from) : NULL;
+    if (!from)
+        return t->about;
+    char what[sizeof(t->about)], name[40];
+    snprintf(what, sizeof(what), "%.*s", (int)(licence - t->about), t->about);
+    licence += strlen(k_free);
+    snprintf(name, sizeof(name), "%.*s", (int)(from - licence), licence);
+    phrase(text, sizeof(text), "%s Free software (%-s), source: %-s", what, name, from + strlen(k_from));
+    return text;
+}
+
 static void top_tools(void)
 {
     top_header();
@@ -73,7 +90,7 @@ static void link_open(const dm_tool *t)
     phrase(explain, sizeof(explain),
            "Point your phone's camera at the top screen to open the page.\n\n%s%s%s\n\nDS Medic cannot put it on the "
            "card itself.",
-           t->about, v != DM_TOOL_OK ? "\n" : "", v != DM_TOOL_OK ? why : "");
+           about(t), v != DM_TOOL_OK ? "\n" : "", v != DM_TOOL_OK ? why : "");
     if (!qr_screen(t->name, t->url, explain, t->url + strlen("https://")))
     {
         char m[200];
@@ -134,10 +151,10 @@ static void tool_open(const dm_tool *t)
         }
     }
     bool there = oc != ON_CARD_NO;
-    char about[220] = "";
+    char what[260] = "";
     if (!t->writes_nand) // the page with the warning has no room for it: the list shows it
-        phrase(about, sizeof(about), "%s\n\n", t->about[0] ? t->about : "(no description)");
-    phrase(q, sizeof(q), "%s%s%s\n\n%sSize %s. It goes to %s%s.%s", t->name, t->version[0] ? " " : "", t->version, about,
+        phrase(what, sizeof(what), "%s\n\n", t->about[0] ? about(t) : "(no description)");
+    phrase(q, sizeof(q), "%s%s%s\n\n%sSize %s. It goes to %s%s.%s", t->name, t->version[0] ? " " : "", t->version, what,
            sz, path, there ? "; the copy there now is kept as .bak" : "",
            t->installer ? "\nIt is an installer: you run it yourself afterwards." : "");
     if (t->writes_nand ? !nand_agreed(t, "Install?", q, "Install") : !ask_yes_no("Install?", q, "Install", "Back"))
@@ -250,7 +267,7 @@ void tools_menu(void)
             {
                 bool wrong = v == DM_TOOL_WRONG_CONSOLE || v == DM_TOOL_NOT_ON_3DS;
                 dm_strlcpy(labels[i], t->name, sizeof(labels[i]));
-                phrase(descs[i], sizeof(descs[i]), "%s%s\n%s", t->about, t->writes_nand ? "\nEXPERIMENTAL: it changes the NAND." : "",
+                phrase(descs[i], sizeof(descs[i]), "%s%s\n%s", about(t), t->writes_nand ? "\nEXPERIMENTAL: it changes the NAND." : "",
                        wrong ? "Not for this console." : "Opens on your phone with a QR code.");
                 items[i] = (menu_item){ labels[i], descs[i], -1, false, NULL };
                 continue;
@@ -264,7 +281,7 @@ void tools_menu(void)
             phrase(labels[i], sizeof(labels[i]), "%s%s", t->name,
                    oc == ON_CARD_SAME_SIZE && v == DM_TOOL_OK ? " *" : "");
             // the box has 6 lines of 39 characters; "Install?" says where the file goes
-            phrase(descs[i], sizeof(descs[i]), "%s\n%s%s. %s.", t->about,
+            phrase(descs[i], sizeof(descs[i]), "%s\n%s%s. %s.", about(t),
                    t->writes_nand ? "EXPERIMENTAL: it changes the NAND.\n"
                    : t->installer ? "An installer: you run it afterwards.\n"
                                   : "",
@@ -275,7 +292,7 @@ void tools_menu(void)
         if (hidden && nand_here())
             dm_strlcpy(again,
                        "Downloads the tools list from the server again.\n\nTools that change the NAND are hidden: Settings > "
-                       "Experimental NAND tools.",
+                       "Experimental tools.",
                        sizeof(again));
         else if (hidden && A.con.dsi_family && !A.con.is_3ds && !DM_DS_ONLY)
             dm_strlcpy(again,

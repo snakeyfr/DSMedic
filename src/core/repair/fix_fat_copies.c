@@ -1,5 +1,7 @@
-// DS Medic - repairs copies of the FAT that differ: the better one is copied
-// over the others.
+// DS Medic - repairs copies of the FAT that differ: one is copied over the others.
+//
+// It is the first copy, the one every system reads (fsck.fat's first choice
+// too), unless the file system has fewer errors when it is read through another one.
 // SPDX-License-Identifier: MIT
 #include "fatfix_parts.h"
 
@@ -11,16 +13,15 @@ uint32_t dm_chk_errors(const dm_chk_result *r)
     return r->dir_errors + r->cross_links + r->loops + r->bad_chains + r->size_mismatch + r->bad_entries;
 }
 
-// Weighted score used to pick the better FAT copy (lower is better).
-static uint64_t chk_weight(const dm_chk_result *r)
-{
-    return (uint64_t)r->dir_errors * 1000 + (uint64_t)(r->cross_links + r->loops) * 100 + (uint64_t)r->bad_chains * 50 +
-           (uint64_t)r->size_mismatch * 20 + (uint64_t)r->bad_entries * 5 + r->lost_chains;
-}
-
 bool fix_is_alloc(uint32_t n)
 {
     return n != 0 && n != 1 && n != DM_FAT_BAD && n != DM_FAT_ERR && !(n >= 0x0FFFFFF0u && n <= 0x0FFFFFF6u);
+}
+
+bool fix_fsinfo_ok(const dm_fat *v)
+{
+    return v->type == DM_FS_FAT32 && v->fsinfo_sector != 0 && v->fsinfo_sector != 0xFFFF &&
+           v->fsinfo_sector < v->reserved && v->fsinfo_sector != v->backup_boot;
 }
 
 bool fix_copies_identical(dm_fat *v, char *why, size_t wl)
@@ -85,7 +86,6 @@ bool dm_fix_plan_fat_sync(dm_fat *v, dm_changeset *cs, int *src, uint32_t *nsec,
         return false;
     }
     // Check the file system as seen through each copy.
-    uint64_t best = 0;
     for (int k = 0; k < v->num_fats; k++)
     {
         dm_chk_result r;
@@ -99,12 +99,11 @@ bool dm_fix_plan_fat_sync(dm_fat *v, dm_changeset *cs, int *src, uint32_t *nsec,
             WHY("The volume is too large to check completely.");
             return false;
         }
-        uint64_t w = chk_weight(&r);
-        if (k == 0 || w < best)
+        uint32_t errors = dm_chk_errors(&r);
+        if (k == 0 || errors < *src_errors)
         {
-            best = w;
             *src = k;
-            *src_errors = dm_chk_errors(&r);
+            *src_errors = errors;
         }
     }
     // Plan: every sector of the other copies that differs from the source.

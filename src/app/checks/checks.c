@@ -10,7 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-static int build_year(void)
+int app_build_year(void)
 {
     const char *d = __DATE__; // "Dec 20 2026"
     return atoi(d + 7);
@@ -54,8 +54,8 @@ void run_firmware(void)
     dm_section *s = sec_begin(SEC_FIRMWARE);
     if (!A.fw_read_ok)
     {
-        sec_fail(s, 60, "Could not read the firmware flash");
-        sec_note(s, "The SPI flash did not answer. Settings may be lost on reboot.");
+        sec_fail(s, "Could not read the firmware flash");
+        sec_note(s, "Its chip did not answer.");
     }
     else
     {
@@ -71,7 +71,7 @@ void run_firmware(void)
             else if (kb)
                 sec_kv(s, ST_NONE, "Capacity", "%u KB", kb);
             if (A.hw.a7.fw_status & 0x01)
-                sec_warn(s, 5, "Flash reports busy while idle (status %02X)", A.hw.a7.fw_status);
+                sec_warn(s, "Flash reports busy while idle (status %02X)", A.hw.a7.fw_status);
             else if (A.hw.a7.fw_status & 0x02)
                 sec_info(s, "Flash write latch is set (status %02X)", A.hw.a7.fw_status);
             else
@@ -99,24 +99,13 @@ void run_power(void)
         A.hw.a7.bptwl_ok = 1;
     }
     dm_battery_decode(plat_battery_raw(), A.hw.dsi_mode, &A.batt);
-    if (!A.blog_loaded)
-        battery_load_log();
-    dm_power_check(&A.batt, &A.bh, &A.hw, &A.con, s);
-    dm_battest_report(&A.btest, &A.bh, s);
-    if (!A.hw.dsi_mode && plat_arm7(DM_CMD_TEMP, 0, &a7) && a7.tsc_ok)
-    {
-        int32_t t10 = (int32_t)((int64_t)a7.tsc_temp * 10 / 4096); // from 20.12 fixed point
-        char t[16];
-        dm_fmt_tenths(t, sizeof(t), t10, false);
-        if (t10 > -200 && t10 < 900)
-            sec_kv(s, t10 >= 550 ? ST_WARN : ST_NONE, "Temperature", "%s " G_DEGREE "C (touch controller sensor)", t);
-    }
+    dm_power_check(&A.batt, &A.hw, &A.con, s);
     if (A.led_result == 1)
         sec_pass(s, A.con.dsi_family ? "The power LED shows its colours" : "The power LED blinks on request");
     else if (A.led_result == 2)
         sec_info(s, A.con.dsi_family ? "The power LED did not show both of its colours"
                                      : "The power LED did not blink on request");
-
+    dm_run_report(&A.run, s);
     sec_end(s);
 }
 
@@ -168,14 +157,13 @@ bool run_clock(void)
     if (!ok)
     {
         sec_skip(s, "Cancelled");
-        sec_unscored(s);
         sec_end(s);
         return false;
     }
     int64_t net = 0;
     if (A.net_unix)
         net = A.net_unix + (int64_t)((A.rtc_b.t_us - A.net_unix_at_us) / 1000000);
-    dm_rtc_check(&A.rtc_a, &A.rtc_b, net, build_year(), s);
+    dm_rtc_check(&A.rtc_a, &A.rtc_b, net, app_build_year(), s);
     A.rtc_done = true;
     sec_end(s);
     return true;
@@ -242,7 +230,6 @@ bool run_memory(bool thorough)
     {
         sec_clear(s);
         sec_skip(s, "Cancelled");
-        sec_unscored(s);
         sec_end(s);
         return false;
     }
@@ -265,7 +252,7 @@ void run_setup(void)
         if (A.fc.present && !A.fc.patched)
             dm_flashcart_check(&A.fc, NULL, dsi, app_dsi(), s); // says why there is none
         else
-            sec_fail(s, 40, "No file system available");
+            sec_fail(s, "No file system available");
         sec_end(s);
         return;
     }
@@ -305,7 +292,6 @@ void run_setup(void)
 void run_slots(void)
 {
     dm_section *s = sec_begin(SEC_SLOTS);
-    sec_unscored(s);
     sec_head(s, "Slot-1 (DS game card slot)");
     uint16_t mc;
     bool inserted;
@@ -354,8 +340,8 @@ void run_slots(void)
                 sec_pass(s, "Header checksum OK (%02X): slot-2 contacts read cleanly", gh.checksum_stored);
             else
             {
-                sec_warn(s, 0, "Header checksum mismatch (%02X vs %02X)", gh.checksum_stored, gh.checksum_calc);
-                sec_note(s, "Dirty or worn cartridge/slot contacts give read errors. Clean and re-insert.");
+                sec_warn(s, "Header checksum mismatch (%02X vs %02X)", gh.checksum_stored, gh.checksum_calc);
+                sec_note(s, "Dirty contacts can cause this. Clean them and insert the cartridge again.");
             }
         }
         else

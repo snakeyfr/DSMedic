@@ -110,8 +110,7 @@ static void put_wrapped(FILE *f, const char *s)
 bool dm_report_write(FILE *f, const dm_report_meta *m, dm_section *const *secs, int n)
 {
     char buf[320];
-    int fails = 0;
-    int overall = dm_overall_score(secs, n, &fails);
+    dm_counts c = dm_count_results(secs, n);
     fprintf(f, "%s\n", RULE);
     fprintf(f, "                  DS Medic Diagnostic Report v%s\n", DM_VERSION_STR);
     fprintf(f, "%s\n", RULE);
@@ -127,12 +126,10 @@ bool dm_report_write(FILE *f, const dm_report_meta *m, dm_section *const *secs, 
     if (m->cached)
         fprintf(f, "Some sections were reused from earlier in this session (cached).\n");
     fprintf(f, "\n%s\n", THIN);
-    if (overall >= 0)
-        fprintf(f, "OVERALL HEALTH: %d/100 - %s\n", overall, dm_verdict(overall));
+    if (c.good + c.look + c.bad)
+        fprintf(f, "RESULT: %d with a problem, %d to check, %d fine\n", c.bad, c.look, c.good);
     else
-        fprintf(f, "OVERALL HEALTH: not rated (no scored checks ran)\n");
-    if (overall >= 0)
-        fprintf(f, "%s\n", dm_verdict_hint(overall));
+        fprintf(f, "RESULT: no check was run\n");
     fprintf(f, "%s\n\nSummary:\n", THIN);
     for (int i = 0; i < n; i++)
     {
@@ -146,11 +143,8 @@ bool dm_report_write(FILE *f, const dm_report_meta *m, dm_section *const *secs, 
         dots[pad < 39 ? pad : 39] = '\0';
         if (!s->ran)
             fprintf(f, "  %s %s not run\n", s->title, dots);
-        else if (s->score >= 0)
-            fprintf(f, "  %s %s %3d/100 %-9s [%s]\n", s->title, dots, s->score, dm_verdict(s->score),
-                    dm_status_tag(s->status));
         else
-            fprintf(f, "  %s %s info     %-9s [%s]\n", s->title, dots, "", dm_status_tag(s->status));
+            fprintf(f, "  %s %s [%s] %s\n", s->title, dots, dm_status_tag(s->status), s->summary);
     }
     for (int i = 0; i < n; i++)
     {
@@ -158,11 +152,7 @@ bool dm_report_write(FILE *f, const dm_report_meta *m, dm_section *const *secs, 
         if (!s->ran)
             continue;
         fprintf(f, "\n%s\n", RULE);
-        if (s->score >= 0)
-            fprintf(f, "[%s]  Score: %d/100 (%s)  Status: %s", s->title, s->score, dm_verdict(s->score),
-                    dm_status_tag(s->status));
-        else
-            fprintf(f, "[%s]  Status: %s", s->title, dm_status_tag(s->status));
+        fprintf(f, "[%s]  Status: %s", s->title, dm_status_tag(s->status));
         if (s->run_ms)
             fprintf(f, "  (%lu ms)", (unsigned long)s->run_ms);
         fprintf(f, "\n%s\n", RULE);

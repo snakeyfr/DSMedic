@@ -6,29 +6,33 @@
 #include "history.h"
 #include "tt.h"
 
-static dm_hist_entry entry(const char *when, const char *check, int score)
+static dm_hist_entry entry(const char *when, const char *check)
 {
     dm_hist_entry e;
     memset(&e, 0, sizeof(e));
     dm_strlcpy(e.when, when, sizeof(e.when));
     dm_strlcpy(e.check, check, sizeof(e.check));
-    e.score = (uint8_t)score;
     return e;
+}
+
+static void add(dm_hist_entry *e, const char *id, dm_status st)
+{
+    dm_strlcpy(e->part[e->n].id, id, sizeof(e->part[0].id));
+    e->part[e->n++].status = (uint8_t)st;
 }
 
 static void test_history_file(void)
 {
     static char text[8000];
     char line[400];
-    dm_hist_entry a = entry("2026-12-23 14:05", "Quick", 87), got[5];
-    a.n = 2;
-    dm_strlcpy(a.part[0].id, "firmware", sizeof(a.part[0].id));
-    a.part[0].score = 100;
-    dm_strlcpy(a.part[1].id, "power", sizeof(a.part[1].id));
-    a.part[1].score = 0;
+    dm_hist_entry a = entry("2026-12-23 14:05", "Quick"), got[5];
+    add(&a, "firmware", ST_PASS);
+    add(&a, "power", ST_WARN);
+    add(&a, "nand", ST_FAIL);
+    add(&a, "sysinfo", ST_INFO);
     size_t n = dm_hist_line(&a, line, sizeof(line));
     CHECK_EQ(n, strlen(line));
-    CHECK_STR(line, "2026-12-23 14:05,Quick,87,firmware=100 power=0\r\n");
+    CHECK_STR(line, "2026-12-23 14:05,Quick,firmware=PASS power=WARN nand=FAIL sysinfo=INFO\r\n");
     CHECK_EQ(dm_hist_line(&a, line, n), 0); // one byte too small
     dm_hist_line(&a, line, sizeof(line));
 
@@ -36,44 +40,45 @@ static void test_history_file(void)
     CHECK_EQ(dm_hist_parse(text, strlen(text), got, 5), 1); // the first line is no entry
     CHECK_STR(got[0].when, "2026-12-23 14:05");
     CHECK_STR(got[0].check, "Quick");
-    CHECK_EQ(got[0].score, 87);
-    CHECK_EQ(got[0].n, 2);
-    CHECK_EQ(dm_hist_part(&got[0], "firmware"), 100);
-    CHECK_EQ(dm_hist_part(&got[0], "power"), 0);
-    CHECK_EQ(dm_hist_part(&got[0], "nand"), -1);
+    CHECK_EQ(got[0].n, 4);
+    CHECK_EQ(dm_hist_part(&got[0], "firmware"), ST_PASS);
+    CHECK_EQ(dm_hist_part(&got[0], "nand"), ST_FAIL);
+    CHECK_EQ(dm_hist_part(&got[0], "wifi"), ST_NONE);
+    dm_counts c = dm_hist_counts(&got[0]);
+    CHECK(c.good == 2 && c.look == 1 && c.bad == 1);
 
-    // a clock that is not set, no parts, and a check with none
-    dm_hist_entry b = entry("(clock not set)", "Full", 100);
+    // a clock that is not set
+    dm_hist_entry b = entry("(clock not set)", "Full");
+    add(&b, "clock", ST_WARN);
     CHECK(dm_hist_line(&b, line, sizeof(line)) > 0);
-    CHECK_STR(line, "(clock not set),Full,100,\r\n");
+    CHECK_STR(line, "(clock not set),Full,clock=WARN\r\n");
     CHECK_EQ(dm_hist_parse(line, strlen(line), got, 5), 1);
-    CHECK_EQ(got[0].n, 0);
+    CHECK_STR(got[0].when, "(clock not set)");
 
     // the newest ones are kept, oldest first
     size_t w = 0;
     for (int i = 0; i < 9; i++)
-        w += (size_t)snprintf(text + w, sizeof(text) - w, "2026-12-%02d 10:00,Quick,%d,power=%d\n", i + 1, 50 + i, i);
+        w += (size_t)snprintf(text + w, sizeof(text) - w, "2026-12-%02d 10:00,Quick,power=PASS\n", i + 1);
     CHECK_EQ(dm_hist_parse(text, w, got, 5), 5);
-    CHECK_EQ(got[0].score, 54);
-    CHECK_EQ(got[4].score, 58);
+    CHECK_STR(got[0].when, "2026-12-05 10:00");
     CHECK_STR(got[4].when, "2026-12-09 10:00");
 
-    // lines that DS Medic did not write
-    static const char *const k_bad[] = { "", ",", ",,,", "x", "a,b", "a,b,", "a,b,c,d", "a,b,101,", "a,b,-1,", "a,b,5x,",
-                                         "a,,5,", ",b,5,", "2026-12-23 14:05 and more,Quick,87,",
-                                         "a,a check with a long name,5,", "a\tb,c,5," };
+    // lines that DS Medic did not write, and those of test versions that still had scores
+    static const char *const k_bad[] = { "", ",", ",,,", "x", "a,b", "a,b,", "a,b,c", "a,b,c=", "a,b,c=d", "a,b,=PASS",
+                                         "a,,c=PASS", ",b,c=PASS", "2026-12-23 14:05 and more,Quick,c=PASS",
+                                         "a,a check with a long name,c=PASS", "a\tb,c,d=PASS", "a,Quick,87,power=100" };
     for (unsigned i = 0; i < DM_ARRAY_LEN(k_bad); i++)
         CHECK_EQ(dm_hist_parse(k_bad[i], strlen(k_bad[i]), got, 5), 0);
-    // parts that cannot be read end the line, the score stays
-    static const char odd[] = "a,Quick,5,power=9 wifi=200 clock=3\na,Quick,6,power\na,Quick,7\na,Quick,8,=4";
-    CHECK_EQ(dm_hist_parse(odd, sizeof(odd) - 1, got, 5), 4);
+    // a part that cannot be read ends the line, those before it stay
+    static const char odd[] = "a,Quick,power=PASS wifi=GOOD clock=FAIL\na,Quick,power=WARN nand";
+    CHECK_EQ(dm_hist_parse(odd, sizeof(odd) - 1, got, 5), 2);
     CHECK_EQ(got[0].n, 1);
-    CHECK_EQ(got[1].n + got[2].n + got[3].n, 0);
-    CHECK_EQ(got[3].score, 8);
+    CHECK_EQ(got[1].n, 1);
+    CHECK_EQ(dm_hist_part(&got[1], "power"), ST_WARN);
     // more parts than fit
-    w = (size_t)snprintf(text, sizeof(text), "a,Quick,5,");
+    w = (size_t)snprintf(text, sizeof(text), "a,Quick,");
     for (int i = 0; i < DM_HIST_PARTS + 5; i++)
-        w += (size_t)snprintf(text + w, sizeof(text) - w, "p%d=%d ", i, i);
+        w += (size_t)snprintf(text + w, sizeof(text) - w, "p%d=PASS ", i);
     CHECK_EQ(dm_hist_parse(text, w, got, 5), 1);
     CHECK_EQ(got[0].n, DM_HIST_PARTS);
 }
@@ -144,8 +149,7 @@ static void sum(dm_filesum *f, dm_section *s, const void *data, size_t n, const 
     for (size_t at = 0; at < n; at += 100) // in pieces, as a file is read
         dm_filesum_add(f, (const uint8_t *)data + at, DM_MIN(n - at, 100));
     dm_filesum_end(f);
-    sec_init(s, "file", "File Check", 0);
-    sec_unscored(s);
+    sec_init(s, "file", "File Check");
     dm_filesum_report(f, name, NULL, s);
     sec_finish(s);
 }
@@ -223,7 +227,7 @@ static void test_filecheck(void)
     dm_filesum_init(&f);
     dm_filesum_add(&f, "hello", 5);
     dm_filesum_end(&f);
-    sec_init(&s, "file", "File Check", 0);
+    sec_init(&s, "file", "File Check");
     dm_filesum_report(&f, "b.txt", "/old/a.txt", &s);
     CHECK(has_line(&s, "The same, byte for byte, as /old/a.txt"));
     CHECK_EQ(s.n_pass, 1);

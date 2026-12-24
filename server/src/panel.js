@@ -37,9 +37,15 @@ function ago(ms, now) {
 }
 
 const badge = (status) => html`<span class="badge ${String(status || 'none').toLowerCase()}">${status || '-'}</span>`;
-const mark = (score) =>
-  score === null ? html`<span class="badge none">-</span>`
-    : html`<span class="badge ${score >= 80 ? 'pass' : score >= 60 ? 'warn' : 'fail'}">${score}</span>`;
+// How many lines of a report failed or are a warning.
+const found = (r) => (!r.fails && !r.warns ? html`<span class="badge pass">fine</span>`
+  : [r.fails > 0 && html`<span class="badge fail">${r.fails} failed</span> `, r.warns > 0 && html`<span class="badge warn">${many(r.warns, 'warning')}</span>`]);
+
+// The gauge does not know the level of a DSi's battery while it charges.
+const batteryOf = (d) => {
+  const level = d.battery ?? (d.battery_pct == null ? null : `${d.battery_pct}%`); // battery_pct: stored before 1.4.0
+  return !d.charging || level?.includes('charging') ? level : level ? `${level}, charging` : 'charging';
+};
 
 const NAV = [['', 'Overview'], ['/reports', 'Reports'], ['/feedback', 'Feedback'], ['/testers', 'Testers'], ['/updates', 'Updates'],
   ['/website', 'Website'], ['/data', 'Data'], ['/settings', 'Settings']];
@@ -121,16 +127,14 @@ const testerCell = (c, r, testers) => {
   return t ? testerLink(t) : button(c, 'tester-add', 'Make tester', { who: whoOf(r) }, 'small plain');
 };
 
-const REPORT_HEAD = ['Console', 'Serial number', 'Health', 'DS Medic', 'Sent', 'Tester'];
-const REPORT_COLUMNS = 'n, id, at, device, serial, model, board, sysver, mode, version, edition, score, fails, warns';
+const REPORT_HEAD = ['Console', 'Serial number', 'Found', 'DS Medic', 'Sent', 'Tester'];
+const REPORT_COLUMNS = 'n, id, at, device, serial, model, board, sysver, mode, version, edition, fails, warns';
 function reportRows(c, rows) {
   const testers = testersByWho(c.store);
   return rows.map((r) => [
     html`<a href="/admin/reports/${r.id}"><b>${r.model}</b></a> <span class="quiet more">${[r.board, r.sysver].filter(Boolean).join(', ') || r.mode || r.id}</span>`,
     html`<a href="/admin/reports?q=${whoOf(r)}"><code>${whoOf(r)}</code></a>${!r.serial && html` <span class="quiet more">DS Medic ID</span>`}`,
-    html`${mark(r.score)}${r.fails ? html` <span class="badge fail" title="failed">${r.fails}</span>` : ''}${
-      r.warns ? html` <span class="badge warn" title="warnings">${r.warns}</span>` : ''}`,
-    r.version, ago(r.at, c.now), testerCell(c, r, testers)]);
+    found(r), r.version, ago(r.at, c.now), testerCell(c, r, testers)]);
 }
 
 export function reportList(c) {
@@ -201,11 +205,11 @@ export function reportPage(c, id) {
     ['System version', d.system_version], ['Region', d.region], ['Language', d.language],
     ['Mode', d.mode], ['Firmware', [d.firmware, d.console_type && `(${d.console_type})`].filter(Boolean).join(' ')],
     ['Unit', d.unit], ['Emulator', d.emulator], ['Card', d.storage], ['Flashcart', d.flashcart],
-    ['Battery', d.battery_pct === null ? (d.charging ? 'charging' : null) : `${d.battery_pct}%${d.charging ? ', charging' : ''}`],
+    ['Battery', batteryOf(d)],
     ['Memory', d.ram_mb === null ? null : `${d.ram_mb} MB, ${num(d.heap_free_kb)} KB free`],
     ['DS Medic', `${b.app.version} ${b.app.edition || ''}`], ['Sent', `${when(r.at)} UTC, ${b.upload.trigger || ''}`],
   ].filter(([, v]) => v);
-  return show(id, html`<h1>${d.model} ${mark(r.score)}</h1>
+  return show(id, html`<h1>${d.model} ${found(r)}</h1>
 <p class="quiet">Report ${id}</p>
 <div class="card acts">${tester
     ? html`This console is a tester: ${testerLink(tester)}`

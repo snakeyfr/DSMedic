@@ -26,9 +26,8 @@ void dm_fat_describe(dm_fat *v, dm_section *s)
     sec_kv(s, ST_NONE, "Media byte", "%02X, %u heads, %u sec/track", v->media, v->heads, v->sec_per_track);
 }
 
-void dm_chk_report(const dm_chk_result *r, dm_section *s, bool critical)
+void dm_chk_report(const dm_chk_result *r, dm_section *s)
 {
-    int k = critical ? 2 : 1;
     sec_kv(s, ST_NONE, "Scanned", "%lu files, %lu folders (depth %lu)", (unsigned long)r->files, (unsigned long)r->dirs,
            (unsigned long)r->max_depth);
     if (r->cancelled)
@@ -40,44 +39,44 @@ void dm_chk_report(const dm_chk_result *r, dm_section *s, bool critical)
     if (r->dir_errors)
     {
         any = true;
-        sec_fail(s, 15 * k, "%lu {1?folder|folders} unreadable", (unsigned long)r->dir_errors);
+        sec_fail(s, "%lu {1?folder|folders} unreadable", (unsigned long)r->dir_errors);
     }
     if (r->cross_links)
     {
         any = true;
-        sec_fail(s, 15 * k, "%lu cross-linked {1?chain|chains}", (unsigned long)r->cross_links);
+        sec_fail(s, "%lu cross-linked {1?chain|chains}", (unsigned long)r->cross_links);
     }
     if (r->loops)
     {
         any = true;
-        sec_fail(s, 15 * k, "%lu looping {1?chain|chains}", (unsigned long)r->loops);
+        sec_fail(s, "%lu looping {1?chain|chains}", (unsigned long)r->loops);
     }
     if (r->bad_chains)
     {
         any = true;
-        sec_fail(s, 12 * k, "%lu broken cluster {1?chain|chains}", (unsigned long)r->bad_chains);
+        sec_fail(s, "%lu broken cluster {1?chain|chains}", (unsigned long)r->bad_chains);
     }
     if (r->size_mismatch)
     {
         any = true;
-        sec_fail(s, 10 * k, "%lu {1?file is shorter than its|files are shorter than their} size", (unsigned long)r->size_mismatch);
+        sec_fail(s, "%lu {1?file is shorter than its|files are shorter than their} size", (unsigned long)r->size_mismatch);
     }
     if (r->bad_entries)
     {
         any = true;
-        sec_warn(s, 5 * k, "%lu invalid directory {1?entry|entries}", (unsigned long)r->bad_entries);
+        sec_warn(s, "%lu invalid directory {1?entry|entries}", (unsigned long)r->bad_entries);
     }
     if (r->lost_clusters)
     {
         any = true;
-        sec_warn(s, 3 * k, "%lu lost {1?cluster|clusters} in %lu {2?chain|chains}", (unsigned long)r->lost_clusters,
+        sec_warn(s, "%lu lost {1?cluster|clusters} in %lu {2?chain|chains}", (unsigned long)r->lost_clusters,
                  (unsigned long)r->lost_chains);
         sec_note(s, "Usually left behind by a crash or power loss.");
     }
     if (r->bad_clusters)
     {
         any = true;
-        sec_warn(s, 5 * k, "%lu {1?cluster|clusters} marked bad", (unsigned long)r->bad_clusters);
+        sec_warn(s, "%lu {1?cluster|clusters} marked bad", (unsigned long)r->bad_clusters);
     }
     if (r->size_overalloc)
         sec_info(s, "%lu {1?file has|files have} extra clusters allocated", (unsigned long)r->size_overalloc);

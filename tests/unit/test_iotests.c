@@ -1,6 +1,6 @@
 // DS Medic - tests for the interactive hardware test evaluators: buttons and
-// lid switch (presses, bounce/chatter, contact noise, stuck keys, impossible
-// D-pad combinations), microphone and cameras.
+// lid sensor (presses, double contacts, stuck keys, opposite sides of the
+// D-pad), microphone and cameras.
 // SPDX-License-Identifier: MIT
 #include <stdlib.h>
 
@@ -12,7 +12,7 @@
 
 static void report_of(const dm_btn_test *t, bool pressed_missing, bool lid_tested, dm_section *s)
 {
-    sec_init(s, "input", "Buttons & Hinge", 8);
+    sec_init(s, "input", "Buttons & Hinge");
     dm_btn_report(t, pressed_missing, lid_tested, s);
     sec_finish(s);
 }
@@ -38,16 +38,15 @@ static void test_buttons_clean(void)
     CHECK_EQ(t.b[DM_BTN_A].chatter, 0);
     CHECK_EQ(t.b[DM_BTN_B].presses, 1);
     CHECK_EQ(t.b[DM_BTN_B].longest_hold_ms, 120);
-    CHECK(t.b[DM_BTN_A].shortest_gap_us > 5000000u);
     CHECK_EQ(t.opposite_lr, 0);
     CHECK_EQ(t.opposite_ud, 0);
     dm_section s;
     report_of(&t, false, false, &s);
-    CHECK_EQ(tt_find(&s, "1 press, clean"), ST_PASS);
-    CHECK_EQ(tt_find(&s, "2 presses, clean, fastest re-press"), ST_PASS);
-    CHECK_EQ(tt_find(&s, "No impossible direction combinations"), ST_PASS);
-    CHECK_EQ(tt_find(&s, "Lid switch not tested"), ST_SKIP);
-    CHECK_EQ(s.score, 100);
+    CHECK_EQ(tt_find(&s, "B: 1 press"), ST_PASS);
+    CHECK_EQ(tt_find(&s, "A: 2 presses"), ST_PASS);
+    CHECK_EQ(tt_find(&s, "Opposite sides were never on together"), ST_PASS);
+    CHECK_EQ(tt_find(&s, "Lid sensor not tested"), ST_SKIP);
+    CHECK_EQ(s.n_warn + s.n_fail, 0);
     CHECK_EQ(s.status, ST_PASS);
     sec_free(&s);
 }
@@ -56,18 +55,17 @@ static void test_buttons_bounce(void)
 {
     dm_btn_test t;
     dm_btn_init(&t, 0, 1);
-    // A: press, release, re-contact 10 ms later (bounce), release
+    // A: press, release, on again 10 ms later: longer than a switch may bounce, faster than a finger
     dm_btn_feed(&t, BIT(DM_BTN_A), 0x3FF, 100 * MS);
     dm_btn_feed(&t, 0, 0x3FF, 150 * MS);
     dm_btn_feed(&t, BIT(DM_BTN_A), 0x3FF, 160 * MS);
     dm_btn_feed(&t, 0, 0x3FF, 250 * MS);
     CHECK_EQ(t.b[DM_BTN_A].presses, 1);
     CHECK_EQ(t.b[DM_BTN_A].chatter, 1);
-    CHECK_EQ(t.b[DM_BTN_A].shortest_gap_us, 10 * MS);
-    // B: contact noise (1 ms) is ignored entirely
+    // B: 9.9 ms is within what the data sheets of new switches allow
     dm_btn_feed(&t, BIT(DM_BTN_B), 0x3FF, 400 * MS);
     dm_btn_feed(&t, 0, 0x3FF, 480 * MS);
-    dm_btn_feed(&t, BIT(DM_BTN_B), 0x3FF, 481 * MS);
+    dm_btn_feed(&t, BIT(DM_BTN_B), 0x3FF, 489 * MS + 900);
     dm_btn_feed(&t, 0, 0x3FF, 560 * MS);
     CHECK_EQ(t.b[DM_BTN_B].presses, 1);
     CHECK_EQ(t.b[DM_BTN_B].chatter, 0);
@@ -78,13 +76,13 @@ static void test_buttons_bounce(void)
     dm_btn_feed(&t, 0, 0x3FF, 900 * MS);
     CHECK_EQ(t.b[DM_BTN_R].presses, 2);
     CHECK_EQ(t.b[DM_BTN_R].chatter, 0);
-    // L: badly worn, bounces on every press
+    // L: a second contact on every press
     uint32_t now = 1000 * MS;
     for (int i = 0; i < 4; i++)
     {
         dm_btn_feed(&t, BIT(DM_BTN_L), 0x3FF, now);
         dm_btn_feed(&t, 0, 0x3FF, now + 40 * MS);
-        dm_btn_feed(&t, BIT(DM_BTN_L), 0x3FF, now + 45 * MS);
+        dm_btn_feed(&t, BIT(DM_BTN_L), 0x3FF, now + 55 * MS);
         dm_btn_feed(&t, 0, 0x3FF, now + 90 * MS);
         now += 400 * MS;
     }
@@ -93,12 +91,13 @@ static void test_buttons_bounce(void)
 
     dm_section s;
     report_of(&t, false, false, &s);
-    CHECK_EQ(tt_find(&s, "1 press, 1 bounce"), ST_WARN);
-    CHECK_EQ(tt_find(&s, "4 presses, 4 bounces (double inputs)"), ST_FAIL);
+    CHECK_EQ(tt_find(&s, "A: 1 press, 1 double contact"), ST_WARN);
+    CHECK_EQ(tt_find(&s, "B: 1 press"), ST_PASS);
+    CHECK_EQ(tt_find(&s, "L: 4 presses, 4 double contacts"), ST_WARN);
     CHECK_EQ(tt_find(&s, "Not pressed during the test"), ST_NONE);
-    CHECK(tt_find(&s, "Bounce = the switch flickered") >= 0);
-    CHECK_EQ(s.status, ST_FAIL);
-    CHECK_EQ(s.score, 69); // 100 - 6 - 15 = 79, capped: a failed check is never "good"
+    CHECK(tt_find(&s, "Double contact: the button went off and on again within 25 ms") >= 0);
+    CHECK_EQ(s.status, ST_WARN);
+    CHECK_EQ(s.n_warn, 2);
     sec_free(&s);
 }
 
@@ -137,7 +136,7 @@ static void test_buttons_dpad_and_lid(void)
     CHECK_EQ(t.lid_closes, 2);
     dm_section s;
     report_of(&t, false, true, &s);
-    CHECK_EQ(tt_find(&s, "Opposite directions registered together (1 left+right"), ST_WARN);
+    CHECK_EQ(tt_find(&s, "Opposite sides were on together (1 left+right, 0 up+down)"), ST_WARN);
     CHECK_EQ(tt_find(&s, "Lid close detected and released (2 times)"), ST_PASS);
     sec_free(&s);
 
@@ -145,7 +144,7 @@ static void test_buttons_dpad_and_lid(void)
     dm_btn_init(&t, 0, 1);
     dm_btn_feed(&t, BIT(DM_BTN_LID_BIT), 0x3FFF, 100 * MS);
     report_of(&t, false, true, &s);
-    CHECK_EQ(tt_find(&s, "Lid switch still reads closed"), ST_WARN);
+    CHECK_EQ(tt_find(&s, "The lid sensor still reads closed"), ST_WARN);
     sec_free(&s);
 
     // the user closed the lid but nothing registered
@@ -175,7 +174,7 @@ static void test_buttons_stuck_and_missing(void)
     dm_btn_feed(&t, BIT(DM_BTN_START), 0x3FFF, 16000 * MS);
     dm_section s;
     report_of(&t, false, false, &s);
-    CHECK_EQ(tt_find(&s, "held down for 15 s without release: stuck?"), ST_FAIL);
+    CHECK_EQ(tt_find(&s, "START: on for 15 s and never let go"), ST_FAIL);
     CHECK_EQ(tt_find(&s, "not tested"), ST_SKIP);
     CHECK(tt_find(&s, "Not pressed during the test: B") >= 0);
     CHECK_EQ(s.status, ST_FAIL);
@@ -188,8 +187,8 @@ static void test_buttons_stuck_and_missing(void)
             tap_btn(&t, i, 100 * MS + (uint32_t)i * 300 * MS, 100 * MS);
     report_of(&t, true, false, &s);
     CHECK_EQ(tt_find(&s, "no response when pressed"), ST_FAIL);
-    CHECK_EQ(s.score, 69); // 100 - 20, capped by the failure
-    CHECK(tt_find(&s, "worn conductive pad") >= 0);
+    CHECK_EQ(s.n_fail, 1);
+    CHECK(tt_find(&s, "its rubber pad or the board may need a repair") >= 0);
     CHECK_STR(dm_btn_name(DM_BTN_Y), "Y");
     CHECK_STR(dm_btn_name(DM_BTN_COUNT), "?");
     sec_free(&s);
@@ -207,38 +206,38 @@ static void test_mic(void)
 
     dm_section s;
     dm_mic_result m = { .started = true, .quiet_rms = 60, .quiet_peak = 280, .loud_rms = 6000, .loud_peak = 24000 };
-    sec_init(&s, "audio", "Audio", 4);
+    sec_init(&s, "audio", "Audio");
     dm_mic_report(&m, &s);
     sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "Microphone responds to sound"), ST_PASS);
+    CHECK_EQ(tt_find(&s, "The microphone responds to sound"), ST_PASS);
     CHECK(tt_find(&s, "+40.0 dB above the quiet level") >= 0);
-    CHECK_EQ(s.score, 100);
+    CHECK_EQ(s.n_warn + s.n_fail, 0);
     sec_free(&s);
 
     // dead microphone: only electrical noise
     dm_mic_result dead = { .started = true, .quiet_rms = 6, .quiet_peak = 52, .loud_rms = 9, .loud_peak = 52 };
-    sec_init(&s, "audio", "Audio", 4);
+    sec_init(&s, "audio", "Audio");
     dm_mic_report(&dead, &s);
     sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "No sound picked up"), ST_FAIL);
+    CHECK_EQ(tt_find(&s, "The microphone hardly responded to sound (+3.5 dB)"), ST_WARN);
     sec_free(&s);
 
-    // weak: loud only 3 dB above the background
-    dm_mic_result weak = { .started = true, .quiet_rms = 900, .quiet_peak = 4000, .loud_rms = 1270, .loud_peak = 6000 };
-    sec_init(&s, "audio", "Audio", 4);
-    dm_mic_report(&weak, &s);
+    // twice as loud as the quiet before it: enough
+    dm_mic_result twice = { .started = true, .quiet_rms = 900, .quiet_peak = 4000, .loud_rms = 1800, .loud_peak = 6000 };
+    sec_init(&s, "audio", "Audio");
+    dm_mic_report(&twice, &s);
     sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "Very weak response to sound"), ST_WARN);
+    CHECK_EQ(tt_find(&s, "The microphone responds to sound"), ST_PASS);
     sec_free(&s);
 
     // a little quieter than the background: the sign must stay ("-0.4", not "0.4")
     dm_mic_result less = { .started = true, .quiet_rms = 1000, .quiet_peak = 4000, .loud_rms = 955, .loud_peak = 4000 };
     CHECK_EQ(dm_db20_10(955, 1000), -4);
-    sec_init(&s, "audio", "Audio", 4);
+    sec_init(&s, "audio", "Audio");
     dm_mic_report(&less, &s);
     sec_finish(&s);
     CHECK(tt_find(&s, "-0.4 dB above the quiet level") >= 0);
-    CHECK_EQ(tt_find(&s, "Very weak response to sound (-0.4 dB)"), ST_WARN);
+    CHECK_EQ(tt_find(&s, "The microphone hardly responded to sound (-0.4 dB)"), ST_WARN);
     sec_free(&s);
 
     // numbers with one decimal
@@ -259,17 +258,8 @@ static void test_mic(void)
         CHECK_STR(t, tenths[i].want);
     }
 
-    // noisy background (loose connector)
-    dm_mic_result noisy = { .started = true, .quiet_rms = 3000, .quiet_peak = 32000, .loud_rms = 9000, .loud_peak = 32767 };
-    sec_init(&s, "audio", "Audio", 4);
-    dm_mic_report(&noisy, &s);
-    sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "Lots of noise while silent"), ST_WARN);
-    CHECK_EQ(tt_find(&s, "Microphone responds to sound"), ST_PASS);
-    sec_free(&s);
-
     dm_mic_result off = { 0 };
-    sec_init(&s, "audio", "Audio", 4);
+    sec_init(&s, "audio", "Audio");
     dm_mic_report(&off, &s);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "Microphone capture could not start"), ST_FAIL);
@@ -288,7 +278,7 @@ static void test_camera(void)
     dm_cam_frame_stats(px, W, H, &r);
     CHECK_EQ(r.mean_luma, 0);
     CHECK_EQ(r.sd_luma, 0);
-    CHECK_EQ(r.dead_lines, 0); // a black frame is "dark", not "dead lines"
+    CHECK_EQ(r.max_luma, 0);
 
     // all white
     for (int i = 0; i < W * H; i++)
@@ -298,57 +288,49 @@ static void test_camera(void)
     CHECK_EQ(r.sd_luma, 0);
     CHECK_EQ(r.min_luma, r.max_luma);
 
-    // grey ramp with 5 black rows
+    // a grey ramp, black at its left side
     for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++)
         {
-            int v = 4 + x * 26 / W;
+            int v = x * 31 / W;
             px[y * W + x] = (uint16_t)(v | v << 5 | v << 10);
         }
-    for (int y = 20; y < 25; y++)
-        for (int x = 0; x < W; x++)
-            px[y * W + x] = 0;
     dm_cam_frame_stats(px, W, H, &r);
     CHECK(r.sd_luma > 20);
-    CHECK_EQ(r.dead_lines, 5);
     CHECK_EQ(r.min_luma, 0);
 
     dm_section s;
     dm_cam_result good = { .tested = true, .present = true, .frames = 90, .ms = 6000, .mean_luma = 110,
                            .sd_luma = 40, .min_luma = 5, .max_luma = 250, .user_ok = 1 };
-    dm_cam_result black = { .tested = true, .present = true, .frames = 90, .ms = 6000, .mean_luma = 2,
-                            .sd_luma = 1, .user_ok = -1 };
-    sec_init(&s, "camera", "Cameras", 4);
+    dm_cam_result black = { .tested = true, .present = true, .frames = 90, .ms = 6000, .user_ok = -1 };
+    sec_init(&s, "camera", "Cameras");
     dm_cam_report(&good, &black, &s);
     sec_finish(&s);
     CHECK(tt_find(&s, "15.0 fps (90 pictures)") >= 0);
-    CHECK_EQ(tt_find(&s, "Picture confirmed by you"), ST_PASS);
+    CHECK_EQ(tt_find(&s, "You said the picture looks right"), ST_PASS);
     CHECK_EQ(tt_find(&s, "The picture is completely black"), ST_WARN);
     CHECK_EQ(s.status, ST_WARN);
     sec_free(&s);
 
     dm_cam_result none = { .tested = true, .present = true, .frames = 0 };
     dm_cam_result absent = { .tested = true, .present = false };
-    sec_init(&s, "camera", "Cameras", 4);
+    sec_init(&s, "camera", "Cameras");
     dm_cam_report(&none, &absent, &s);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "No picture received from the Inner camera"), ST_FAIL);
     CHECK_EQ(tt_find(&s, "Outer camera did not respond"), ST_FAIL);
-    CHECK_EQ(s.score, 30);
+    CHECK_EQ(s.n_fail, 2);
     sec_free(&s);
 
-    dm_cam_result slow = good;
-    slow.frames = 4;
-    slow.ms = 2000;
-    slow.user_ok = 0;
-    slow.dead_lines = 7;
+    dm_cam_result grey = good;
+    grey.min_luma = grey.max_luma = 90;
+    grey.user_ok = 0;
     dm_cam_result untested = { 0 };
-    sec_init(&s, "camera", "Cameras", 4);
-    dm_cam_report(&slow, &untested, &s);
+    sec_init(&s, "camera", "Cameras");
+    dm_cam_report(&grey, &untested, &s);
     sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "Very slow frame rate"), ST_WARN);
-    CHECK_EQ(tt_find(&s, "7 black lines across the picture"), ST_WARN);
-    CHECK_EQ(tt_find(&s, "You reported a bad picture"), ST_FAIL);
+    CHECK_EQ(tt_find(&s, "The picture is all one colour"), ST_WARN);
+    CHECK_EQ(tt_find(&s, "You said the picture looks wrong"), ST_FAIL);
     CHECK_EQ(tt_find(&s, "Not tested"), ST_SKIP);
     sec_free(&s);
 }

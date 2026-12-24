@@ -182,8 +182,8 @@ static void net_lines(dm_section *s)
     dm_net_report(r, s, A.privacy);
     if (g_portal == 1)
     {
-        sec_warn(s, 10, "A login page intercepts web traffic (captive portal)");
-        sec_note(s, "Hotel or cafe Wi-Fi often needs a browser login first. The DS cannot complete most of them.");
+        sec_warn(s, "A login page intercepts web traffic (captive portal)");
+        sec_note(s, "Hotel or cafe Wi-Fi often asks for a login in a browser first. DS Medic has no browser.");
     }
     else if (g_portal == 0)
         sec_kv(s, ST_PASS, "Login page", "none (direct internet)");
@@ -191,14 +191,13 @@ static void net_lines(dm_section *s)
         sec_kv(s, ST_INFO, "Download", "speed test servers did not answer");
     if (r->http_date_unix)
     {
-        sec_note(s, "The web server's clock was saved: the Clock test will now compare the RTC with internet "
-                    "time.");
+        sec_note(s, "The Clock test now also compares the console's clock with internet time.");
     }
     if (g_net_no_ap)
     {
         sec_note(s, A.hw.dsi_mode ? "Add a connection in System Settings > Internet, then run the test again."
-                                  : "DS mode uses the Nintendo WFC settings (set up from a DS Wi-Fi game or "
-                                    "the DS Lite/DSi settings) and only open or WEP networks.");
+                                  : "DS mode uses the connections that DS games set up (Nintendo WFC), and only "
+                                    "works with open and WEP networks.");
     }
 }
 
@@ -213,7 +212,6 @@ static void net_run(void)
     g_net_lines = false;
     dm_net_result *r = &A.net;
     memset(r, 0, sizeof(*r));
-    r->ap_signal_pct = -1; // unknown until measured
     for (int i = 0; i < NS_COUNT; i++)
         step(i, STEP_WAIT, NULL);
     dm_section *s = sec_begin(SEC_NETWORK);
@@ -449,7 +447,6 @@ report:
     if (cancelled)
     {
         sec_skip(s, "Network test cancelled");
-        sec_unscored(s);
         sec_end(s);
         return;
     }

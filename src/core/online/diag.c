@@ -89,10 +89,7 @@ static size_t build(const dm_diag_input *in, char *out, size_t cap, int level)
     dm_json_int(&j, "ram_mb", in->ram_mb);
     dm_json_str(&j, "storage", nz(in->storage));
     dm_json_str(&j, "flashcart", nz(in->flashcart));
-    if (in->battery_pct >= 0)
-        dm_json_int(&j, "battery_pct", in->battery_pct);
-    else
-        dm_json_str(&j, "battery_pct", NULL);
+    dm_json_str(&j, "battery", nz(in->battery));
     if (in->charging >= 0)
         dm_json_bool(&j, "charging", in->charging != 0);
     else
@@ -101,18 +98,11 @@ static size_t build(const dm_diag_input *in, char *out, size_t cap, int level)
     dm_json_int(&j, "fifo_errors", in->fifo_errors);
     dm_json_end_obj(&j);
 
+    dm_counts c = dm_count_results(in->secs, in->nsecs);
     dm_json_obj(&j, "overall");
-    if (in->overall >= 0)
-    {
-        dm_json_int(&j, "score", in->overall);
-        dm_json_str(&j, "verdict", dm_verdict(in->overall));
-    }
-    else
-    {
-        dm_json_str(&j, "score", NULL);
-        dm_json_str(&j, "verdict", NULL);
-    }
-    dm_json_int(&j, "fails", in->fails);
+    dm_json_int(&j, "fails", c.bad);
+    dm_json_int(&j, "warns", c.look);
+    dm_json_int(&j, "good", c.good);
     dm_json_end_obj(&j);
 
     int per_sec = level == 0 ? 40 : level == 1 ? 12 : 6;
@@ -126,10 +116,6 @@ static size_t build(const dm_diag_input *in, char *out, size_t cap, int level)
         dm_json_str(&j, "id", s->id);
         dm_json_str(&j, "title", s->title);
         dm_json_str(&j, "status", dm_status_tag(s->status));
-        if (s->scored && s->score >= 0)
-            dm_json_int(&j, "score", s->score);
-        else
-            dm_json_str(&j, "score", NULL);
         dm_json_int(&j, "ms", s->run_ms);
         dm_json_int(&j, "pass", s->n_pass);
         dm_json_int(&j, "warn", s->n_warn);
@@ -304,9 +290,10 @@ size_t dm_diag_summary(const dm_diag_input *in, char *out, size_t cap)
         if (!sum_line(out, cap, &o, line))
             return o;
     }
-    if (in->overall >= 0)
+    dm_counts c = dm_count_results(in->secs, in->nsecs);
+    if (c.good + c.look + c.bad)
     {
-        snprintf(line, sizeof(line), "Health %d %s, %d failed\n", in->overall, dm_verdict(in->overall), in->fails);
+        snprintf(line, sizeof(line), "%d with a problem, %d to check, %d fine\n", c.bad, c.look, c.good);
         if (!sum_line(out, cap, &o, line))
             return o;
     }
@@ -318,10 +305,7 @@ size_t dm_diag_summary(const dm_diag_input *in, char *out, size_t cap)
         if (!s || !s->ran)
             continue;
         char item[40];
-        if (s->scored && s->score >= 0)
-            snprintf(item, sizeof(item), "%s%s %c%d", l ? " " : "", s->id, status_letter(s->status), s->score);
-        else
-            snprintf(item, sizeof(item), "%s%s %c", l ? " " : "", s->id, status_letter(s->status));
+        snprintf(item, sizeof(item), "%s%s %c", l ? " " : "", s->id, status_letter(s->status));
         if (l + strlen(item) + 2 > sizeof(line))
             break;
         strcat(line, item);

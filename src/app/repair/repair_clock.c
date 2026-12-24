@@ -112,10 +112,10 @@ static bool clock_editor(int v[5], const char *note)
 
             ui_clear(SCR_BOT, C_BG);
             bot_title("Set the clock", names[f]);
-            ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 26, C_DIM, "Year      Month  Day     Hour   Min");
             for (int i = 0; i < 5; i++)
             {
                 bool on = i == f;
+                ui_text_center(SCR_BOT, &font_small, fx[i] + fw[i] / 2, 26, C_DIM, i == 4 ? "Min" : names[i]);
                 ui_round_rect(SCR_BOT, fx[i], 58, fw[i], 26, on ? C_ACC : C_PANEL2);
                 char n[8];
                 snprintf(n, sizeof(n), i == 0 ? "%04d" : "%02d", v[i]);
@@ -304,7 +304,7 @@ void fix_run_clock(const fix_item *it)
         phrase(t, sizeof(t),
                "The clock now shows %04d-%02d-%02d %02d:%02d and keeps counting (checked).%s", v[0], v[1], v[2],
                v[3], v[4],
-               (a.stat1 & 0x40) ? "\n\nThe low-voltage flag came back: the battery may be weak." : "");
+               (a.stat1 & 0x40) ? "\n\nThe chip reports low power again (BLD flag)." : "");
         result_box(ST_PASS, "Clock set", t);
         fix_look_again(it);
     }
@@ -312,7 +312,7 @@ void fix_run_clock(const fix_item *it)
     {
         phrase(t, sizeof(t),
                "%s\n\nDS Medic put the old clock settings back (checked). A clock that does not keep a new time "
-               "usually has a hardware fault.",
+               "has a hardware fault.",
                err);
         result_box(ST_WARN, "Failed - put back", t);
     }

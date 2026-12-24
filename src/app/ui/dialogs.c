@@ -3,26 +3,27 @@
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
-#include "qr.h"
+#include "qrcodegen.h"
 
 #include <stdio.h>
 #include <string.h>
 
 bool qr_screen(const char *title, const char *payload, const char *explain, const char *below)
 {
-    static dm_qr q;
+    static uint8_t data[qrcodegen_BUFFER_LEN_FOR_VERSION(QR_MAX_VERSION)], code[sizeof(data)];
     size_t n = strlen(payload);
-    if (!n || !dm_qr_encode((const uint8_t *)payload, n, DM_QR_ECC_L, DM_QR_MAX_VERSION, &q))
+    if (!n || n > QR_MAX_BYTES)
+        return false;
+    memcpy(data, payload, n);
+    if (!qrcodegen_encodeBinary(data, n, code, qrcodegen_Ecc_LOW, 1, QR_MAX_VERSION, qrcodegen_Mask_AUTO, true))
         return false;
     ui_clear(SCR_TOP, C_WHITE);
-    int scale = SCR_H / (q.size + 6);
-    if (scale < 1)
-        scale = 1;
-    int px = q.size * scale;
+    int size = qrcodegen_getSize(code), scale = SCR_H / (size + 6);
+    int px = size * scale;
     int x0 = (SCR_W - px) / 2, y0 = (SCR_H - px) / 2;
-    for (int y = 0; y < q.size; y++)
-        for (int x = 0; x < q.size; x++)
-            if (dm_qr_dark(&q, x, y))
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+            if (qrcodegen_getModule(code, x, y))
                 ui_rect(SCR_TOP, x0 + x * scale, y0 + y * scale, scale, scale, C_BLACK);
 
     ui_clear(SCR_BOT, C_BG);

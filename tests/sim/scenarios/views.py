@@ -1,4 +1,4 @@
-"""How things are shown: colours, results in plain words or with scores, hidden IDs, long lists, every menu line.
+"""How things are shown: colours, results, hidden IDs, long lists, every menu line.
 
 SPDX-License-Identifier: MIT
 """
@@ -53,48 +53,30 @@ def _(c):
     c.accent("main_menu", 135)
 
 
-@scenario("twl_simple_view", "twl", "dsi", card_twl, args2=[],
-          desc="The results in plain words, with buttons to tap: a line opens its details. Y shows the scores, which "
-               "is kept on the card, so the next start shows them first")
+@scenario("twl_results_view", "twl", "dsi", card_twl,
+          desc="The results, with buttons to tap: a line opens its details, and the three buttons save, repair and go back")
 def _(s):
-    s.boot().quick_check(shot="simple")
+    s.boot().quick_check(shot="results")
     s.press("DOWN").press("DOWN").press("DOWN").press("DOWN").press("A")   # 4: Memory card
-    s.until("storage").shot("simple_details").press("B")
+    s.until("storage").shot("details").press("B")
     s.until("results").tap(137, 165).until("msg Report saved").press("A")      # START: Save
     s.until("results").tap(45, 165).until("msg Repair Mode").press("A").until("repair list").press("B")  # X: Repair
-    s.until("results").press("Y").until("results scores").shot("scores").tap(220, 165)   # B: Back
-    return s.exit()
-
-
-@second_start
-def _(s):
-    s.boot().menu("quick").until("results scores", 200000).shot("scores_again")
-    s.press("Y").until("results").shot("simple_again").press("B")
+    s.until("results").tap(220, 165).until("DS Medic").shot("home")   # B: Back
     return s.exit()
 
 
 @check
 def _(c):
     c.exit_ok()
-    first = c.r.first
-    c.ok(first is not None, "first start ran")
-    if not first:
-        return
-    for shot, run in (("simple", first), ("simple_again", None)):
-        c.shot_text(shot, r"Your DSi works\. 1 thing could be better\.", run=run)
-        c.shot_text(shot, r"Y: show the scores", run=run)
-        c.shot_text(shot, r"System settings", run=run)
-        c.shot_text(shot, r"Memory card", run=run)
-        c.shot_text(shot, r"Check this", run=run)
-        c.shot_text(shot, r"Good", run=run)
-        c.shot_text(shot, r"Health score \d+ of 100", run=run)
-    c.shot_text("simple", r"X: Repair START: Save B: Back", run=first)
-    c.shot_text("simple_details", r"Storage / SD Card", run=first)
-    for shot, run in (("scores", first), ("scores_again", None)):
-        c.shot_text(shot, r"\d+ Storage / SD Card WARN", run=run)
-        c.shot_text(shot, r"Y: in plain words", run=run)
+    c.shot_text("results", r"1 thing to check 8 parts checked, more in All Tests")
+    c.shot_text("results", r"System settings . Good")
+    c.shot_text("results", r"Memory card . Check this . Format the card again")
+    c.shot_text("results", r"X: Repair START: Save B: Back")
+    c.shot_text("results", r"\b\d+ ?/ ?100\b|score", present=False)     # nothing is worked out from the results
+    c.shot_text("details", r"Storage / SD Card .* Check this .* 1 warning")
+    c.shot_text("home", r"1 thing to check 8 parts checked, more in All Tests")
     c.report_saved()
-    c.ok("results=plain" in settings_of(c), "settings.ini: results=plain after switching back")
+    c.text(r"^RESULT: 0 with a problem, 1 to check, 7 fine", "report")
 
 
 @scenario("twl_sysinfo_show_ids", "twl", "dsi", card_twl,
@@ -129,21 +111,17 @@ HEADER = (0, 0, 256, 54)
 
 
 @scenario("twl_results_scroll", "twl", "dsi", card_twl_damaged,
-          desc="A Full Report with more than ten checks: both views of the results scroll, with the keys, a tap on a "
-               "row and the scroll bar")
+          desc="A Full Report with more than ten checks: the list of results scrolls, with the keys and the "
+               "scroll bar")
 def _(s):
     s.boot().touch_all().display().wifi_scan()
     s.network()
     s.menu("report").until("ask Generate Full Report").press("B").until("msg Report saved", 400000).press("A")
-    s.until("results").shot("plain_top")
-    s.press("UP").until("results").shot("plain_end")                  # above the first is the last
-    s.press("A").until("slots").press("B").until("results")
-    s.press("LEFT").until("results").shot("plain_left").press("RIGHT").until("results")
-    s.press("Y").until("results scores").shot("list_end")
-    s.press("A").until("slots").press("B").until("results scores").shot("list_back")
-    s.tap(100, 20 + 0 * 15 + 7).until("results scores").shot("list_tapped")  # a tap selects the row on screen...
-    s.tap(100, 20 + 0 * 15 + 7).until("power").press("B")                    # ...and a second one opens it
-    s.until("results scores").tap(253, 23).until("results scores").shot("list_bar")  # the scroll bar's top
+    s.until("results").shot("top")
+    s.press("UP").until("results").shot("end")                        # above the first is the last
+    s.press("A").until("slots").press("B").until("results").shot("back")
+    s.press("LEFT").until("results").shot("left").press("RIGHT").until("results")
+    s.tap(253, 23).until("results").shot("bar")                       # the scroll bar's top
     s.press("B")
     return s.exit()
 
@@ -151,15 +129,13 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    for shot in ("list_end", "list_back"):                          # also after opening a check and coming back
-        c.shot_text(shot, r"Full Report 12/12 100 Battery & Power .* 60 Setup Check FAIL Slot-1 / Slot-2 ")
-        c.shot_text(shot, r"NAND Health", present=False)
-    c.shot_text("list_tapped", r"Full Report 4/12 100 Battery & Power ")   # the row on the screen, not row 1 of the list
-    c.shot_text("list_bar", r"Full Report 1/12 100 NAND Health ")
-    c.shot_text("plain_top", r"Full Report 1/12 Internal memory ")
-    c.shot_text("plain_top", r"Game card slots", present=False)
-    c.shot_text("plain_end", r"Full Report 12/12 Battery .* Homebrew setup .* Fix the setup Game card slots ")
-    c.shot_text("plain_left", r"Full Report 2/12 System settings ")
+    c.shot_text("top", r"Full Report 1/12 Internal memory ")
+    c.shot_text("top", r"Game card slots", present=False)
+    for shot in ("end", "back"):                          # also after opening a check and coming back
+        c.shot_text(shot, r"Full Report 12/12 Battery .* Homebrew setup .* Install the loader again Game card slots ")
+        c.shot_text(shot, r"Internal memory", present=False)
+    c.shot_text("left", r"Full Report 2/12 System settings ")
+    c.shot_text("bar", r"Full Report 1/12 Internal memory ")
 
 
 @scenario("twl_status_bar", "twl", "dsi", card_twl,
@@ -219,7 +195,7 @@ def _(c):
     c.text(r"HomeNet|CoffeeShop|192\.168\.|TW1234567890|SD serial \.+ [0-9A-F]{8}", "report", present=False)
     c.text(r"SD serial \.+ \(hidden\)", "report")
     c.text(r"IP address \.+ \(hidden\)", "report")
-    c.text(r"Wi-Fi radio works: 7 network", "report")      # the results themselves stay
+    c.text(r"Wi-Fi receives: 7 network", "report")      # the results themselves stay
     c.text(r"Internet: FULL", "report")
     c.sec_text("Storage / SD Card", r"SD serial \.+ 12345678")
     c.sec_text("Wi-Fi Scan", r"Strongest \.+ HomeNet")
@@ -257,13 +233,13 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("home_0", r"Battery Health Test A guided")
-    c.shot_text("home_6", r"Quick Health Check Checks the whole console")      # once around
-    c.shot_text("home_down", r"Battery Health Test A guided")
-    c.shot_text("home_up", r"Quick Health Check Checks the whole console")
+    c.shot_text("home_0", r"Battery Test Measures how long a full battery lasts")
+    c.shot_text("home_6", r"Quick Health Check Checks everything that needs no help")      # once around
+    c.shot_text("home_down", r"Battery Test Measures how long a full battery lasts")
+    c.shot_text("home_up", r"Quick Health Check Checks everything that needs no help")
     c.shot_text("home_wrap", r"More Tools to install, updates, settings")
     c.shot_text("home_exit", r"Leave DS Medic and return to the loader\?")
-    c.shot_text("tests_wrap", r"Display Test pictures for dead pixels")
+    c.shot_text("tests_wrap", r"Display Test pictures for stuck or dark dots")
     c.shot_text("tests_7", r"NAND Health The DSi's internal memory")
     c.shot_text("more_wrap", r"Install Tools Tools and replacement files")
     c.shot_text("card_3", r"File Check \(beta\) Size and checksums")

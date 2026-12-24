@@ -1,5 +1,6 @@
 // DS Medic - tests with broken data: texts from the memory card and from the server.
 // SPDX-License-Identifier: MIT
+#include "battery_run.h"
 #include "console.h"
 #include "diag.h"
 #include "fixes.h"
@@ -60,19 +61,13 @@ void fuzz_logs(const uint8_t *data, size_t n)
     uint8_t raw = take8(&d), which = take8(&d);
     char *text = take_text(&d);
 
-    dm_battlog *log = malloc(sizeof(*log));
-    MUST(log != NULL);
-    dm_batt_health h;
-    memset(&h, 0, sizeof(h));
-    if (dm_battlog_parse(text, log))
-    {
-        ENDS(log->model);
-        MUST(log->n >= 0 && log->n <= DM_BATTLOG_MAX);
-        dm_battlog_analyze(log, &h);
-        ENDS(h.basis);
-        MUST(h.health_pct >= 0 && h.health_pct <= 120);
-    }
-    free(log);
+    dm_section s;
+    dm_battery_run run;
+    dm_run_read(text, &run);
+    MUST(run.low_min <= run.end_min && run.new_from <= run.new_to);
+    sec_init(&s, "power", "Power");
+    dm_run_report(&run, &s);
+    look_at_section(&s);
     dm_battery bat;
     dm_battery_decode(raw, which & 1, &bat);
     dm_hwinfo hw;
@@ -80,9 +75,8 @@ void fuzz_logs(const uint8_t *data, size_t n)
     memset(&hw, 0, sizeof(hw));
     hw.dsi_mode = which & 1;
     dm_console_identify(&hw, NULL, &c);
-    dm_section s;
-    sec_init(&s, "power", "Power", 10);
-    dm_power_check(&bat, &h, &hw, &c, &s);
+    sec_init(&s, "power", "Power");
+    dm_power_check(&bat, &hw, &c, &s);
     look_at_section(&s);
 
     dm_hist_entry e[6], again[6];
@@ -94,7 +88,7 @@ void fuzz_logs(const uint8_t *data, size_t n)
     {
         ENDS(e[i].when);
         ENDS(e[i].check);
-        MUST(e[i].score <= 100 && e[i].n <= DM_HIST_PARTS);
+        MUST(e[i].n <= DM_HIST_PARTS);
         size_t len = dm_hist_line(&e[i], lines + used, sizeof(lines) - used);
         MUST(len > 0);
         used += len;
@@ -102,7 +96,7 @@ void fuzz_logs(const uint8_t *data, size_t n)
     // what was written is read back as the same
     MUST(dm_hist_parse(lines, used, again, 6) == k);
     for (int i = 0; i < k; i++)
-        MUST(!strcmp(e[i].when, again[i].when) && e[i].score == again[i].score && e[i].n == again[i].n);
+        MUST(!strcmp(e[i].when, again[i].when) && e[i].n == again[i].n);
     free(text);
 }
 

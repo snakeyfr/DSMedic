@@ -3,6 +3,7 @@
 #include "harness.h"
 
 #include <algorithm>
+#include <csignal>
 #include <cstring>
 #include <deque>
 
@@ -74,6 +75,7 @@ static void net_in(const u8 *data, int len)
 
 void net_start(int port, bool net6)
 {
+    signal(SIGPIPE, SIG_IGN); // a server that hangs up must not end this program
     net_port = port;
     net6_on = net6;
     net = std::make_unique<Net_Slirp>(net_in);

@@ -1,5 +1,13 @@
 // DS Medic - what is on a memory card: its partitions and its file system, and
 // what is wrong with them.
+//
+// What counts as wrong comes from:
+//   "Microsoft FAT Specification" (2005), as given to the SD Association:
+//     https://academy.cba.mit.edu/classes/networking_communications/SD/FAT.pdf
+//   what fsck.fat checks: https://github.com/dosfstools/dosfstools
+//   what homebrew can read: FatFs with the settings of libnds and of Pico
+//     Loader (ffconf.h: no exFAT, no GPT), and libfat
+//   how to format a card: https://dsi.cfw.guide/sd-card-setup.html
 // SPDX-License-Identifier: MIT
 #include "storage.h"
 #include "lang.h"
@@ -28,19 +36,9 @@ bool dm_storage_analyze(dm_storage *st, const dm_blockdev *bd, const dm_storage_
     else
     {
         dm_mbr_parse(s, &st->mbr);
-        st->rc = DM_FAT_E_NOFS;
         for (int i = 0; i < 4; i++)
-        {
-            if (st->mbr.p[i].type == 0xEE)
-                st->gpt = true;
-            if (st->part_index < 0 && st->mbr.p[i].type && st->mbr.p[i].sectors && st->mbr.p[i].type != 0xEE &&
-                st->mbr.p[i].type != 0x05 && st->mbr.p[i].type != 0x0F)
-            {
-                st->part_index = i;
-                st->part_type = st->mbr.p[i].type;
-                st->rc = dm_fat_mount(&st->v, bd, st->mbr.p[i].lba, st->mbr.p[i].sectors);
-            }
-        }
+            st->gpt |= st->mbr.p[i].type == 0xEE;
+        st->rc = dm_fat_mount_first(&st->v, bd, &st->mbr, &st->part_index);
     }
     if (st->rc != DM_FAT_OK)
         return true;
@@ -112,142 +110,128 @@ void dm_storage_describe(const dm_storage *st, dm_section *s)
         sec_kv(s, ST_NONE, "Volume flags", "%s, %s", st->clean ? "clean" : "DIRTY", st->no_errors ? "no errors" : "ERRORS");
 }
 
+static void partition_report(const dm_storage *st, dm_section *s)
+{
+    const dm_fat *v = &st->v;
+    const dm_mbr_part *p = &st->mbr.p[st->part_index];
+    uint8_t t = p->type;
+    bool fat32t = t == 0x0B || t == 0x0C, fat16t = t == 0x04 || t == 0x06 || t == 0x0E;
+    // only a label: FatFs does not look at it, and libfat only wants it not to be 0
+    if (v->type == DM_FS_FAT32 ? !fat32t : !fat16t && t != 0x01)
+        sec_info(s, "The partition table calls it type %02X, not %s (harmless)", t, dm_fs_name(v->type));
+    if (v->total_sectors > p->sectors)
+        sec_warn(s, "The file system is larger than its partition");
+    if (st->dev_sectors && (uint64_t)p->sectors * 10 < (uint64_t)st->dev_sectors * 7)
+    {
+        char a[24], b[24];
+        dm_fmt_size(a, sizeof(a), (uint64_t)p->sectors * 512);
+        dm_fmt_size(b, sizeof(b), (uint64_t)st->dev_sectors * 512);
+        sec_info(s, "The partition uses only %s of %s", a, b);
+    }
+}
+
+// What the file system has noted down about itself.
+static void marks_report(const dm_storage *st, dm_section *s)
+{
+    const dm_fat *v = &st->v;
+    if (st->dirty_known)
+    {
+        if (!st->clean)
+        {
+            sec_warn(s, "The card was not safely removed (dirty flag)");
+            sec_note(s, "Check it on a PC: chkdsk (Windows), First Aid (Mac) or fsck (Linux).");
+        }
+        if (!st->no_errors)
+        {
+            sec_warn(s, "A computer noted read or write errors on this card");
+            sec_note(s, "Copy your files off, then test the card on a PC (H2testw or F3).");
+        }
+        if (st->clean && st->no_errors)
+            sec_pass(s, "Marked as safely removed, no errors noted");
+    }
+    if (v->type == DM_FS_FAT32)
+    {
+        // the FAT specification calls what is in it "advisory only"
+        if (!st->fsi_ok)
+            sec_info(s, "No FSInfo sector (harmless)");
+        else if (!st->fsi.sig_ok)
+            sec_warn(s, "The FSInfo sector is damaged (it only holds the free space)");
+        else if (st->usage_ok && st->fsi.free_count != 0xFFFFFFFFu && st->fsi.free_count != st->usage.free_clusters)
+            sec_info(s, "The free space noted in FSInfo is out of date (harmless)");
+        // fsck.fat: "This is mostly harmless."
+        if (st->backup_ok == 0)
+            sec_info(s, "The backup boot sector differs from the first one");
+        else if (st->backup_ok == 1)
+            sec_pass(s, "The backup boot sector matches");
+    }
+    if (st->fatdiff > 0)
+        sec_warn(s, "The FAT copies differ in %ld {1?sector|sectors}", (long)st->fatdiff);
+    else if (st->fatdiff == 0)
+        sec_pass(s, "The FAT copies are identical");
+}
+
 void dm_storage_report(const dm_storage *st, dm_section *s, dm_target target)
 {
     char a[24], b[24];
     if (st->rc == DM_FAT_E_IO)
     {
-        sec_fail(s, 60, "Card does not respond (read error at sector 0)");
+        sec_fail(s, "The card does not respond (read error at sector 0)");
         return;
     }
     if (st->gpt)
     {
-        sec_fail(s, 40, "GPT partition table (not supported by DS homebrew)");
-        sec_note(s, "Re-partition the card with an MBR table.");
+        sec_fail(s, "GPT partition table: DS homebrew cannot read it");
+        sec_note(s, "Copy your files off, then partition the card again with an MBR table.");
     }
     if (st->superfloppy)
-        sec_info(s, "No partition table (\"superfloppy\") - works, but unusual");
+        sec_info(s, "No partition table: the file system starts at sector 0");
     else if (st->mbr.nparts > 1)
-        sec_info(s, "%d partitions; only the first FAT partition is used", st->mbr.nparts);
+        sec_info(s, "%d partitions; DS homebrew uses the first one with FAT", st->mbr.nparts);
 
-    if (st->rc == DM_FAT_E_EXFAT)
+    if (st->rc == DM_FAT_E_EXFAT || st->rc == DM_FAT_E_NTFS)
     {
-        sec_fail(s, 45, "Card is formatted as exFAT");
-        sec_note(s, "nds-bootstrap and Pico Loader need FAT32.");
-        sec_note(s, "Back up and reformat as FAT32 (32 KB clusters).");
-        return;
-    }
-    if (st->rc == DM_FAT_E_NTFS)
-    {
-        sec_fail(s, 50, "Card is formatted as NTFS (unsupported)");
+        sec_fail(s, "The card is formatted as %s", dm_fs_name(st->v.type));
+        sec_note(s, "DS homebrew needs FAT32. Copy your files off and format the card as FAT32 with 32 KB clusters.");
         return;
     }
     if (st->rc != DM_FAT_OK)
     {
-        sec_fail(s, 50, "No readable FAT file system found (error %d)", st->rc);
+        sec_fail(s, "No readable FAT file system found (error %d)", st->rc);
         return;
     }
     const dm_fat *v = &st->v;
-    if (v->type == DM_FS_FAT32)
-        sec_pass(s, "File system is FAT32");
-    else if (v->type == DM_FS_FAT16)
-    {
-        if (target == DM_TARGET_TWL)
-            sec_warn(s, 8, "FAT16 - nds-bootstrap needs FAT32 for best results");
-        else
-            sec_warn(s, 5, "File system is FAT16 (FAT32 recommended)");
-    }
-    else
-        sec_warn(s, 10, "File system is FAT12 (very small card?)");
     if (v->type_mismatch)
     {
-        sec_warn(s, 10, "FAT32 volume with only %lu clusters", (unsigned long)v->num_clusters);
-        sec_note(s, "Some drivers (FatFs) will misread it as FAT16.");
+        // The number of clusters decides between FAT16 and FAT32 (specification, 3.5).
+        sec_warn(s, "FAT32 with only %lu clusters", (unsigned long)v->num_clusters);
+        sec_note(s, "DS homebrew takes a card with so few clusters for FAT16 and cannot read it. Copy your files off and "
+                    "format the card again.");
     }
+    else
+        sec_pass(s, "The file system is %s", dm_fs_name(v->type));
 
-    // Partition type byte vs file system
+    uint64_t end = (uint64_t)v->part_lba + v->total_sectors;
     if (!st->superfloppy)
+        end = DM_MAX(end, (uint64_t)st->mbr.p[st->part_index].lba + st->mbr.p[st->part_index].sectors);
+    if (st->dev_sectors && end > st->dev_sectors)
     {
-        uint8_t t = st->part_type;
-        bool fat32t = t == 0x0B || t == 0x0C;
-        bool fat16t = t == 0x04 || t == 0x06 || t == 0x0E;
-        bool ok = (v->type == DM_FS_FAT32 && fat32t) || (v->type == DM_FS_FAT16 && fat16t) ||
-                  (v->type == DM_FS_FAT12 && (t == 0x01 || fat16t));
-        if (!ok)
-            sec_warn(s, 3, "Partition type %02X does not match %s", t, dm_fs_name(v->type));
-        const dm_mbr_part *p = &st->mbr.p[st->part_index];
-        if (st->dev_sectors && (uint64_t)p->lba + p->sectors > st->dev_sectors)
-            sec_fail(s, 30, "Partition extends past the end of the card");
-        uint32_t lba = p->lba;
-        if (lba % 8192 == 0)
-            sec_pass(s, "Partition aligned to 4 MB (sector %lu)", (unsigned long)lba);
-        else if (lba % 2048 == 0)
-            sec_pass(s, "Partition aligned to 1 MB (sector %lu)", (unsigned long)lba);
-        else
-            sec_warn(s, 3, "Partition not aligned (sector %lu) - slower writes", (unsigned long)lba);
-        if (v->total_sectors > p->sectors)
-            sec_fail(s, 30, "File system is larger than its partition");
-        if (st->dev_sectors && (uint64_t)p->sectors * 10 < (uint64_t)st->dev_sectors * 7)
-        {
-            dm_fmt_size(a, sizeof(a), (uint64_t)p->sectors * 512);
-            dm_fmt_size(b, sizeof(b), (uint64_t)st->dev_sectors * 512);
-            sec_info(s, "Partition uses only %s of %s", a, b);
-        }
+        sec_fail(s, "The file system goes past the end of the card");
+        sec_note(s, "Nothing can be stored there. Copy your files off and format the card again.");
     }
-    if ((v->data_lba % v->sec_per_clus) != 0)
-        sec_info(s, "Clusters are not aligned to their size");
+    if (!st->superfloppy)
+        partition_report(st, s);
 
-    // Cluster size
-    dm_fmt_size(a, sizeof(a), v->cluster_bytes);
     if (target == DM_TARGET_TWL)
     {
+        dm_fmt_size(a, sizeof(a), v->cluster_bytes);
         if (v->cluster_bytes == 32768)
-            sec_pass(s, "Cluster size 32 KB (recommended)");
-        else if (v->cluster_bytes > 32768)
-            sec_info(s, "Cluster size %s (32 KB recommended)", a);
+            sec_pass(s, "Cluster size 32 KB, as dsi.cfw.guide recommends");
         else
-        {
-            sec_warn(s, 5, "Cluster size %s - 32 KB recommended", a);
-            sec_note(s, "Smaller clusters slow nds-bootstrap down.");
-        }
+            sec_info(s, "Cluster size %s (dsi.cfw.guide recommends 32 KB)", a);
     }
-    else if (v->cluster_bytes < 4096)
-        sec_warn(s, 3, "Small cluster size %s (slow)", a);
-    else
-        sec_pass(s, "Cluster size %s", a);
-
-    // Health flags
-    if (st->dirty_known)
-    {
-        if (!st->clean)
-        {
-            sec_warn(s, 8, "Card was not safely removed (dirty flag)");
-            sec_note(s, "Run a disk check on a PC (chkdsk / fsck).");
-        }
-        if (!st->no_errors)
-            sec_warn(s, 12, "The OS recorded disk I/O errors on this card");
-        if (st->clean && st->no_errors)
-            sec_pass(s, "Volume flags: clean, no recorded errors");
-    }
-    if (v->type == DM_FS_FAT32)
-    {
-        if (!st->fsi_ok)
-            sec_warn(s, 3, "FSInfo sector missing");
-        else if (!st->fsi.sig_ok)
-            sec_warn(s, 5, "FSInfo sector damaged (bad signature)");
-        else if (st->usage_ok && st->fsi.free_count != 0xFFFFFFFFu && st->fsi.free_count != st->usage.free_clusters)
-            sec_info(s, "FSInfo free count is stale (harmless)");
-        if (st->backup_ok == 0)
-            sec_warn(s, 5, "Backup boot sector differs from the primary");
-        else if (st->backup_ok == 1)
-            sec_pass(s, "Backup boot sector matches");
-    }
-    if (st->fatdiff > 0)
-        sec_warn(s, 10, "FAT copies differ in %ld {1?sector|sectors}", (long)st->fatdiff);
-    else if (st->fatdiff == 0)
-        sec_pass(s, "FAT copies are identical");
+    marks_report(st, s);
     if (v->io_errors)
-        sec_fail(s, 20, "%lu read {1?error|errors} while scanning", (unsigned long)v->io_errors);
+        sec_fail(s, "%lu read {1?error|errors} while scanning", (unsigned long)v->io_errors);
 
     if (st->usage_ok)
     {
@@ -256,22 +240,17 @@ void dm_storage_report(const dm_storage *st, dm_section *s, dm_target target)
         dm_fmt_size(a, sizeof(a), freeb);
         dm_fmt_size(b, sizeof(b), total);
         int pct = total ? (int)(freeb * 100 / total) : 0;
-        // "Almost full" needs both: little space left in absolute terms (a
-        // game or save no longer fits) and most of the card used, so small
-        // cards that are mostly empty are not flagged.
-        if (freeb < 64ull * 1024 * 1024 && pct < 25)
-            sec_warn(s, 8, "Almost full: %s free of %s", a, b);
-        else if (pct < 5)
-            sec_warn(s, 4, "Low space: %s free of %s (%d%%)", a, b, pct);
+        if (freeb)
+            sec_info(s, "%s free of %s (%d%%)", a, b, pct);
         else
-            sec_pass(s, "%s free of %s (%d%%)", a, b, pct);
+            sec_warn(s, "The card is full (%s)", b);
         sec_bar(s, ST_NONE, 100 - pct, "Space used");
         if (st->usage.bad_clusters)
-            sec_warn(s, 10, "%lu {1?cluster|clusters} marked bad", (unsigned long)st->usage.bad_clusters);
+            sec_warn(s, "%lu {1?cluster|clusters} marked bad", (unsigned long)st->usage.bad_clusters);
     }
     if (st->chk_ran)
     {
         sec_head(s, "File system consistency");
-        dm_chk_report(&st->chk, s, false);
+        dm_chk_report(&st->chk, s);
     }
 }

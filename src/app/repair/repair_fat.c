@@ -90,10 +90,6 @@ static bool fix_plan(const fix_item *it, dm_fat *v, dm_changeset *cs, fix_plan_i
         return dm_fix_plan_fat_sync(v, cs, &pi->src, &pi->nsec, &pi->src_err, plan_cb, NULL, why, wl);
     case FIX_CARD_DIRTY:
         return dm_fix_plan_dirty(v, cs, plan_cb, NULL, why, wl);
-    case FIX_CARD_FSINFO:
-        return dm_fix_plan_fsinfo(v, cs, why, wl);
-    case FIX_CARD_BACKUPBOOT:
-        return dm_fix_plan_backup_boot(v, cs, why, wl);
     case FIX_CARD_LOST:
         return dm_fix_plan_lost(v, cs, &pi->freed, plan_cb, NULL, why, wl);
     case FIX_NAND_TWIN:
@@ -115,10 +111,6 @@ static bool fix_check(const fix_item *it, dm_fat *v, const fix_plan_info *pi, ch
         return dm_fix_check_fat_sync(v, pi->src_err, why, wl);
     case FIX_CARD_DIRTY:
         return dm_fix_check_dirty(v, why, wl);
-    case FIX_CARD_FSINFO:
-        return dm_fix_check_fsinfo(v, why, wl);
-    case FIX_CARD_BACKUPBOOT:
-        return dm_fix_check_backup_boot(v, why, wl);
     case FIX_CARD_LOST:
         return dm_fix_check_lost(v, why, wl);
     case FIX_NAND_TWIN:
@@ -523,6 +515,6 @@ void fix_run_nand(const fix_item *it)
 
 void fix_run_card(const fix_item *it)
 {
-    if (fix_power_ok())
+    if (experimental_on() && fix_power_ok())
         repair(it);
 }

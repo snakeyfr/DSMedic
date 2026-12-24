@@ -26,10 +26,10 @@ from config import VERSION
 from images import card_faults
 from pictures import decode_qr
 from screens import INFO_PAGES
-from steps import KB_DONE, kb_tap, kb_type
+from steps import KB_DONE, SETTINGS_NAND, kb_tap, kb_type
 
 
-def common_basic(c, build, storage=("PASS", "WARN"), storage_min=85):
+def common_basic(c, build, storage="PASS"):
     c.exit_ok("powered off")
     c.no_emulator_errors()
     c.reached("splash", "DS Medic", "work", "results", "msg Report saved")
@@ -38,14 +38,14 @@ def common_basic(c, build, storage=("PASS", "WARN"), storage_min=85):
     c.text(r"^Build     : " + re.escape(build) + "$")
     c.text(r"^Console   : Nintendo DS Lite / emulator: melonDS \(DS mode \(Basic Health Check\)\)")
     c.text(r"^Generated : 2026-12-20 12:0\d \(console clock\)")
-    c.overall(90)
-    c.section("Firmware & Settings", "PASS", min_score=100)
-    c.section("Storage / SD Card", *storage, min_score=storage_min)
-    c.section("Battery & Power", "PASS", min_score=100)
-    c.section("Clock (RTC)", "PASS", min_score=100)
-    c.section("Memory Test", "PASS", min_score=100)
+    c.no_problems()
+    c.section("Firmware & Settings", "PASS")
+    c.section("Storage / SD Card", storage)
+    c.section("Battery & Power", "PASS")
+    c.section("Clock (RTC)", "PASS")
+    c.section("Memory Test", "PASS")
     c.durations_sane()
-    c.text(r"\[PASS\] RTC is ticking")
+    c.text(r"\[PASS\] The clock runs \(\d s in \d+ ms\)")
     c.section_absent("NAND Health")
     c.text(r"Device \.+ Flashcart \(melonDS DLDI driver\)")
     # it finds its own file: the card's root and the path it was started with fit together
@@ -84,7 +84,7 @@ def _(s):
 def _(c):
     common_basic(c, "DSpico build")
     c.reached(*INFO_PAGES, "ask Exit")
-    c.section("Setup Check", "PASS", min_score=100)
+    c.section("Setup Check", "PASS")
     c.text(r"\[PASS\] Pico Launcher \(_picoboot\.nds\) OK")
     c.text(r"Card \.+ in use by your .+ \(running from\s+it\)")  # long card names wrap
     for page in INFO_PAGES:
@@ -116,11 +116,9 @@ def _(s):
 
 @check
 def _(c):
-    # melonDS's own 64 MB card is FAT16 with 4 KB clusters: the TWiLight
-    # build must give the nds-bootstrap advice
-    common_basic(c, "TWiLight Menu++ build", storage=("WARN",), storage_min=75)
-    c.text(r"\[WARN\] FAT16 - nds-bootstrap needs FAT32 for best results")
-    c.text(r"\[WARN\] Cluster size 4\.0 KB - 32 KB recommended")
+    # melonDS's own 64 MB card is FAT16 with 4 KB clusters
+    common_basic(c, "TWiLight Menu++ build")
+    c.text(r"Cluster size 4\.0 KB \(dsi\.cfw\.guide recommends 32 KB\)")
     c.reached("setup", "slots", "ask Exit")
     c.section("Setup Check", "PASS", "WARN")
     c.text(r"TWiLight Menu\+\+")
@@ -139,17 +137,16 @@ def _(s):
 
 @check
 def _(c):
-    common_basic(c, "TWiLight Menu++ build", storage=("PASS",), storage_min=100)
+    common_basic(c, "TWiLight Menu++ build")
     c.text(r"File system \.+ FAT32")
-    c.text(r"\[PASS\] Cluster size 32 KB \(recommended\)")
-    c.text(r"\[PASS\] Partition aligned to 4 MB \(sector 8192\)")
-    c.text(r"\[PASS\] Backup boot sector matches")
-    c.text(r"\[PASS\] FAT copies are identical")
+    c.text(r"\[PASS\] Cluster size 32 KB, as dsi\.cfw\.guide recommends")
+    c.text(r"\[PASS\] The backup boot sector matches")
+    c.text(r"\[PASS\] The FAT copies are identical")
     c.text(r"Partition 1 \.+ 0C FAT32 \(LBA\) @8192")
     c.text(r"\[INFO\] No NAND on this console: nothing to back up")
     c.text(r"\[PASS\] BOOT\.NDS \(TWiLight launcher\) OK")
     c.reached("speed", "setup", "ask Exit")
-    c.section("Setup Check", "PASS", min_score=100)
+    c.section("Setup Check", "PASS")
     c.fsck_clean()
 
 
@@ -157,7 +154,10 @@ def _(c):
           desc="digitizer suite, buttons and hinge, display, speakers and mic, Wi-Fi scan, full report")
 def _(s):
     s.boot()
-    s.touch_all(dsi_mode=False)
+    s.touch_all()
+    # "hold START+SELECT for 2 s": 120 frames, however long the DS takes to draw this screen
+    s.menu("buttons").until("msg Buttons & Hinge").press("A").until("buttons").press("START+SELECT", 130)
+    s.until("ask Buttons not detected").press("B").until("ask Lid switch").press("B").until("input").press("B")
     s.buttons()
     s.until("input").press("B")
     s.display()
@@ -171,21 +171,21 @@ def _(s):
 def _(c):
     c.exit_ok("powered off")
     c.no_emulator_errors()
-    c.reached("touch_accuracy_result", "touch_jitter_result", "touch_paint", "touch", "buttons",
-              "display", "audio", "wifi_scan", "wifi", "msg Report saved", "ask Exit")
+    c.reached("touch_accuracy_result", "touch_jitter_result", "touch_paint", "touch", "buttons", "buttons_done",
+              "input", "buttons", "input", "display", "audio", "wifi_scan", "wifi", "msg Report saved", "ask Exit")
     c.report_saved()
-    c.section("Touch Screen", "PASS", min_score=90)
-    c.section("Buttons & Hinge", "PASS", min_score=90)
-    c.section("Display", "PASS", min_score=90)
+    c.section("Touch Screen", "PASS")
+    c.section("Buttons & Hinge", "PASS")
+    c.section("Display", "PASS")
     c.section("Audio", "PASS", "WARN")
     c.section("Wi-Fi Scan", "PASS", "WARN", "INFO")
-    c.text(r"Wi-Fi radio works: 1 network found")  # melonDS's built-in access point
+    c.text(r"Wi-Fi receives: 1 network found")  # melonDS's built-in access point
     # DSWiFi takes ARM9 timer 3: the clock must survive the Wi-Fi scan
     c.number(r"Scan time \.+ (\d+) ms", 500, 30000)
-    c.section("Clock (RTC)", "PASS", min_score=100)
-    c.text(r"\[PASS\] RTC is ticking")
+    c.section("Clock (RTC)", "PASS")
+    c.text(r"\[PASS\] The clock runs")
     c.durations_sane()
-    c.overall(90)
+    c.no_problems()
     c.privacy()
 
 
@@ -208,19 +208,19 @@ def _(c):
     c.number(r"Connected to access point in (\d+) ms", 1, 30000)
     c.text(r"\[FAIL\] No IP address \(DHCP failed\)")
     c.text(r"DHCP timed out")
-    c.text(r"Signal 0%", present=False)  # not measured is not 0%
+    c.text(r"Signal \.+ 0 ", present=False)  # not measured is not 0
     c.durations_sane()
     c.privacy()
 
 
 @scenario("flash_dslite_first_start", "DSMedic_Flashcart.nds", card_r4, settings=None,
-          desc="a first start on a DS Lite: the diagnostics question (opt out), results in plain words and with scores, "
+          desc="a first start on a DS Lite: the diagnostics question (opt out), the results, "
                "the clock accuracy test against the clock chip, Install Tools (cancelled), the changelog, "
                "Show IDs and hiding them again; settings.ini written through the card's FAT driver")
 def _(s):
     s.until("splash").shot("splash").until("msg Basic Health Check").shot("basic_notice").press("A")
     s.consent("B").until("DS Medic").shot("main_menu")
-    s.quick_check().press("Y").until("results scores").shot("scores").press("B")
+    s.quick_check().press("B")
     s.menu("moretests").until("More Tests").press("A").until("ask3 Clock Accuracy").press("A")
     s.until("extra", 20000).shot("clock_result").press("B")
     s.until("More Tests").press("B")
@@ -233,7 +233,7 @@ def _(s):
     s.until("i_console").shot("ids_shown").press("Y").until("i_console").shot("ids_hidden").press("B")
     s.menu("report").until("ask Generate Full Report").press("B")
     s.until("msg Report saved", 400000).press("A")
-    s.until("results scores").shot("report_results").press("B")
+    s.until("results").shot("report_results").press("B")
     s.exit()
 
 
@@ -241,15 +241,13 @@ def _(s):
 def _(c):
     c.exit_ok("powered off")
     c.no_emulator_errors()
-    c.reached("splash", "msg Basic Health Check", "ask Diagnostics", "DS Medic", "results", "results scores",
+    c.reached("splash", "msg Basic Health Check", "ask Diagnostics", "DS Medic", "results",
               "ask3 Clock Accuracy", "extra", ("ask" if SERVER else "msg") + " Install Tools", "changelog",
-              "ask Show IDs?", "msg Report saved",
-              "results scores", "ask Exit")
+              "ask Show IDs?", "msg Report saved", "results", "ask Exit")
     c.ok(not any(n.startswith("msg What's new") for n in c.r.snaps), "no \"What's new\" at a first start")
     st = c.r.settings or ""
     c.ok("diagnostics=off" in st, "settings.ini: diagnostics=off (opted out)")
     c.ok("last_version=" + VERSION in st, f"settings.ini: last_version={VERSION}")
-    c.ok("results=scores" in st, "settings.ini: results=scores (Y on the results)")
     c.file("DSMedic/settings.tmp", present=False)
     c.file("DSMedic/outbox", present=False)  # opted out: nothing waits to be sent
     c.report_saved()
@@ -315,24 +313,21 @@ def _(c):
         c.ok(EMU_FEEDBACK not in body, "the console's nickname is not in the QR code's message")
 
 
-# kinds of damage made, problems that must be gone afterwards, repairs Repair Mode makes. On FAT32 the
-# console's own FAT driver (FatFs) rewrites a damaged FSInfo sector as soon as DS Medic saves the report,
-# so that problem is gone before Repair Mode gets to it: four repairs for five problems.
-CARD_FAULTS = {
-    "fat32": (["lost", "fatdiff", "dirty", "fsinfo", "backup"],
-              [r"FAT copies differ", r"not safely removed", r"FSInfo sector damaged", r"Backup boot sector differs",
-               r"lost cluster"], 4),
-    "fat16": (["lost", "fatdiff", "dirty"], [r"FAT copies differ", r"not safely removed", r"lost cluster"], 3),
-}
+# The damage that is made on the card's copy, and what the check says about it
+CARD_FAULTS = {"lost": r"lost cluster", "fatdiff": r"FAT copies differ", "dirty": r"not safely removed"}
 
 
-def card_repairs(s, n):
-    """Full Report (thorough), then n card repairs from Repair Mode, then the report again."""
+def damaged_card(img):
+    card_faults(dict(sd=img), list(CARD_FAULTS))
+
+
+def card_repairs(s):
+    """Full Report (thorough), then all repairs of the card from Repair Mode, then the report again."""
     s.boot().menu("report").until("ask Generate Full Report").press("A")
     s.until("msg Report saved", 400000).press("A")
     s.until("ask Problems found").shot("offer").press("A")
     s.until("msg Repair Mode").press("A")
-    for i in range(n):
+    for i in range(len(CARD_FAULTS)):
         s.until("repair list").press("A").until("repair detail").press("A")
         s.until("warning").press("A")
         s.until("msg Repaired", 200000).shot(f"repaired_{i + 1}").press("A")
@@ -341,8 +336,8 @@ def card_repairs(s, n):
     return s.press("B").exit()
 
 
-def check_card_repairs(c, fs):
-    kinds, problems, n = CARD_FAULTS[fs]
+def check_card_repairs(c):
+    n = len(CARD_FAULTS)
     c.exit_ok("powered off")
     c.no_emulator_errors()
     c.reached("ask Problems found", "msg Repair Mode", "repair list", *(["msg Repaired"] * n), "results",
@@ -351,7 +346,7 @@ def check_card_repairs(c, fs):
     c.text(r"^\[Repair Mode\]")
     c.log_text(r"Card: .*: repaired and verified", count=n)
     c.log_text(r"put back|failed", count=0)
-    for t in problems:
+    for t in CARD_FAULTS.values():
         c.sec_text("Storage / SD Card", t, present=False)
     c.fsck_clean()
     c.files_intact()
@@ -360,30 +355,27 @@ def check_card_repairs(c, fs):
 
 # fat32.img: melonDS's own FAT driver cannot mount fat32_small.img (too few clusters for FAT32, the
 # quirk DS Medic warns about) and would format a new card instead
-@scenario("twl_dslite_repair_card", "DSMedic_TWL.nds", sd_image="fat32.img",
-          sd_prep=lambda img: card_faults(dict(sd=img), CARD_FAULTS["fat32"][0]),
-          desc="Repair Mode on a FAT32 card with five faults, through the DLDI driver: each repair is written, "
-               "read back and checked, and fsck.fat agrees afterwards")
+@scenario("twl_dslite_repair_card", "DSMedic_TWL.nds", sd_image="fat32.img", sd_prep=damaged_card, settings=SETTINGS_NAND,
+          desc="Repair Mode on a FAT32 card with three faults, through the DLDI driver: each repair is written, read back "
+               "and checked, and fsck.fat agrees afterwards")
 def _(s):
-    card_repairs(s, CARD_FAULTS["fat32"][2])
+    card_repairs(s)
 
 
 @check
 def _(c):
-    check_card_repairs(c, "fat32")
+    check_card_repairs(c)
 
 
-@scenario("flash_dslite_repair_fat16", "DSMedic_Flashcart.nds", sd_image="fat16.img",
-          sd_prep=lambda img: card_faults(dict(sd=img), CARD_FAULTS["fat16"][0]),
-          desc="Flashcart build: the same on a FAT16 card with files (FAT copies differ, dirty flag, lost "
-               "clusters); no file may change")
+@scenario("flash_dslite_repair_fat16", "DSMedic_Flashcart.nds", sd_image="fat16.img", sd_prep=damaged_card,
+          settings=SETTINGS_NAND, desc="Flashcart build: the same on a FAT16 card with files; no file may change")
 def _(s):
-    card_repairs(s, CARD_FAULTS["fat16"][2])
+    card_repairs(s)
 
 
 @check
 def _(c):
-    check_card_repairs(c, "fat16")
+    check_card_repairs(c)
 
 
 @scenario("flash_dslite_clock_power", "DSMedic_Flashcart.nds", card_r4, args=["--rtc-reset"], again=["--rtc-low"],
@@ -400,11 +392,11 @@ def _(c):
     c.no_emulator_errors()
     c.report_saved()
     first, now = c.r.first.report or "", c.r.report or ""
-    c.ok("Power-loss flag set" in first and "Clock is at its reset value (2000-01-01)" in first,
+    c.ok("(POC flag)" in first and "The clock was reset (it shows 2000-01-01)" in first,
          "first start: the clock had no power and shows its first day")
-    c.ok("Low-voltage flag" not in first, "first start: no other sign")
-    c.ok("Low-voltage flag set" in now and "Date/time valid: 2026-12-20" in now, "second start: low power, the date is still there")
-    c.ok("Power-loss flag" not in now, "second start: no other sign")
+    c.ok("(BLD flag)" not in first, "first start: no other sign")
+    c.ok("(BLD flag)" in now and "Date/time valid: 2026-12-20" in now, "second start: low power, the date is still there")
+    c.ok("(POC flag)" not in now, "second start: no other sign")
 
 
 def keep_firmware(ctx):
@@ -412,11 +404,11 @@ def keep_firmware(ctx):
 
 
 @scenario("pico_dslite_repair_fw_clock", "DSMedic_DSpico.nds", card_pico, args=["--fw-bad-copy", "--rtc-reset"],
-          prep=keep_firmware,
+          prep=keep_firmware, settings=SETTINGS_NAND,
           desc="Repair Mode on the real firmware flash and clock chip (emulated): damaged settings copy rebuilt "
                "(after the L+R+A warning and a firmware backup), reset clock set, Stuck Pixel Fixer run")
 def _(s):
-    s.boot().display(answers=("A", "B", "B", "B"))
+    s.boot().display(answers=("A", "B", "B"))
     s.quick_check(offer="A")
     s.until("msg Repair Mode").press("A")
     # all three are warnings: listed in the order firmware, clock, pixels
@@ -432,7 +424,7 @@ def _(s):
     s.until("pixel settings").press("A")
     s.until("pixel run").wait(180).shot("pixel_run").press("B")
     s.until("ask Stuck Pixel Fixer").press("B")
-    s.until("msg Still stuck").press("A")
+    s.until("msg Still there").press("A")
     s.until("repair list").shot("repair_list_after").press("B")
     s.until("results").save_report()
     s.press("B").exit()
@@ -443,14 +435,14 @@ def _(c):
     c.exit_ok("powered off")
     c.no_emulator_errors()
     c.reached("ask Problems found", "warning strong", "msg Repaired", "clock editor", "msg Clock set",
-              "pixel run", "msg Still stuck", "results", "msg Report saved", "ask Exit")
+              "pixel run", "msg Still there", "results", "msg Report saved", "ask Exit")
     c.report_saved()
-    c.section("Clock (RTC)", "PASS", min_score=100)
-    c.section("Firmware & Settings", "PASS", min_score=100)
+    c.section("Clock (RTC)", "PASS")
+    c.section("Firmware & Settings", "PASS")
     c.text(r"One settings copy is damaged", present=False)
     c.log_text(r"Clock: wrong or reset: clock set to \d{4}-\d\d-\d\d \d\d:\d\d and checked", count=1)
     c.log_text(r"settings copy B rebuilt from copy A and verified", count=1)
-    c.log_text(r"Stuck Pixel Fixer: Both screens, whole screen for \d+ min: the pixel is still stuck", count=1)
+    c.log_text(r"Stuck Pixel Fixer: Both screens, whole screen for \d+ min: the dot is still there", count=1)
     p = os.path.join(c.r.sd, "DSMedic", "firmware_backup.bin")
     size = os.path.getsize(p) if os.path.exists(p) else 0
     c.ok(size in (0x20000, 0x40000, 0x80000), f"SD card has DSMedic/firmware_backup.bin (got {size} bytes)")

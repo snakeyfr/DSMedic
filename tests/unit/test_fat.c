@@ -114,11 +114,11 @@ static void check_clean_image(const char *name, dm_fs_type type, const char *lab
         CHECK_EQ(dm_fat_backup_boot_ok(v), 1);
     }
     dm_section s;
-    sec_init(&s, "t", "t", 1);
+    sec_init(&s, "t", "t");
     dm_fat_describe(v, &s);
-    dm_chk_report(&r, &s, false);
+    dm_chk_report(&r, &s);
     sec_finish(&s);
-    CHECK_EQ(s.score, 100);
+    CHECK_EQ(s.n_warn + s.n_fail, 0);
     CHECK(tt_find(&s, "consistent") == ST_PASS);
     sec_free(&s);
     free(v);
@@ -248,11 +248,12 @@ static void test_fat_corruption(void)
     CHECK_EQ(r.lost_clusters, 1);
     CHECK_EQ(r.lost_chains, 1);
     dm_section s;
-    sec_init(&s, "t", "t", 1);
-    dm_chk_report(&r, &s, false);
+    sec_init(&s, "t", "t");
+    dm_chk_report(&r, &s);
     sec_finish(&s);
     CHECK(tt_find(&s, "lost cluster") == ST_WARN);
-    CHECK(s.score < 100 && s.score > 69);
+    CHECK_EQ(s.n_warn, 1);
+    CHECK_EQ(s.n_fail, 0);
     sec_free(&s);
 
     // 4. bad cluster mark

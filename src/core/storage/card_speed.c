@@ -1,4 +1,6 @@
-// DS Medic - the speed test of the memory card.
+// DS Medic - the speed test of the memory card: writes a file, reads it back
+// and compares it. The speeds are only numbers: what is fast enough depends on
+// the game, and there is no list to compare with.
 // SPDX-License-Identifier: MIT
 #include "storage.h"
 
@@ -25,13 +27,6 @@ void dm_pattern_fill(uint8_t *buf, uint32_t len, uint32_t *state)
         buf[i] = (uint8_t)x;
     }
     *state = x;
-}
-
-const char *dm_speed_rating(uint32_t kbs, bool write)
-{
-    if (write)
-        return kbs >= 800 ? "Excellent" : kbs >= 400 ? "Good" : kbs >= 150 ? "Fair" : "Slow";
-    return kbs >= 1500 ? "Excellent" : kbs >= 700 ? "Good" : kbs >= 300 ? "Fair" : "Slow";
 }
 
 uint32_t dm_kbs(uint64_t bytes, uint64_t us)
@@ -142,7 +137,7 @@ bool dm_bench_run(const char *path, uint32_t size_kb, dm_progress_fn cb, void *c
     b->read_ms = (uint32_t)((t1 - t0) / 1000);
     b->read_kbs = dm_kbs(total, t1 - t0);
 
-    // Random 4 KB reads
+    // 64 reads of 4 KB, all over the file
     uint32_t blocks = total / 4096, x = 12345, nops = 64;
     t0 = dm_time_us();
     for (uint32_t i = 0; i < nops && blocks; i++)
@@ -169,28 +164,19 @@ void dm_bench_report(const dm_bench *b, dm_section *s)
 {
     if (!b->ok)
     {
-        sec_fail(s, 30, "Speed test failed: %s", b->error);
+        sec_fail(s, "Speed test failed: %s", b->error);
         return;
     }
     sec_kv(s, ST_NONE, "Test size", "%lu KB", (unsigned long)b->size_kb);
-    const char *wr = dm_speed_rating(b->write_kbs, true);
-    const char *rr = dm_speed_rating(b->read_kbs, false);
-    dm_status ws = b->write_kbs >= 400 ? ST_PASS : (b->write_kbs >= 150 ? ST_INFO : ST_WARN);
-    dm_status rs = b->read_kbs >= 700 ? ST_PASS : (b->read_kbs >= 300 ? ST_INFO : ST_WARN);
-    sec_kv(s, ws, "Write speed", "%lu KB/s (%s)", (unsigned long)b->write_kbs, wr);
-    sec_kv(s, rs, "Read speed", "%lu KB/s (%s)", (unsigned long)b->read_kbs, rr);
-    sec_bar(s, ST_NONE, (int)DM_MIN(100u, b->write_kbs * 100 / 2000), "Write");
-    sec_bar(s, ST_NONE, (int)DM_MIN(100u, b->read_kbs * 100 / 4000), "Read");
-    sec_kv(s, ST_NONE, "Random 4 KB", "%lu reads/s", (unsigned long)b->rand_iops);
-    if (ws == ST_WARN)
-        sec_penalty(s, 10);
-    if (rs == ST_WARN)
-        sec_penalty(s, 10);
+    sec_kv(s, ST_NONE, "Write speed", "%lu KB/s", (unsigned long)b->write_kbs);
+    sec_kv(s, ST_NONE, "Read speed", "%lu KB/s", (unsigned long)b->read_kbs);
+    sec_kv(s, ST_NONE, "Small reads", "%lu a second (4 KB each)", (unsigned long)b->rand_iops);
     if (b->verify_ok)
-        sec_pass(s, "Data read back matches what was written");
+        sec_pass(s, "The file read back is the same as the one written");
     else
     {
-        sec_fail(s, 50, "DATA CORRUPTION at byte %lu", (unsigned long)b->mismatch_at);
-        sec_note(s, "The card returned different data. It may be fake or failing - back up your files now.");
+        sec_fail(s, "The file read back is not the same (from byte %lu)", (unsigned long)b->mismatch_at);
+        sec_note(s, "The card does not keep what is written to it. Copy your files off now, then test it on a PC with "
+                    "H2testw or F3.");
     }
 }

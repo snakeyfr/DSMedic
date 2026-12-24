@@ -63,7 +63,7 @@ class Server:
 
     def copy(self, rid, device=None):
         """Stores the first report again under another ID, and as another device's if given."""
-        rest = "at, serial, model, board, sysver, mode, flashcart, version, edition, score, fails, warns, problems, size, body"
+        rest = "at, serial, model, board, sysver, mode, flashcart, version, edition, fails, warns, problems, size, body"
         self.sql(f"INSERT INTO reports (id, digest, device, {rest}) SELECT ?, ?, coalesce(?, device), {rest} "
                  "FROM reports ORDER BY n LIMIT 1", rid, "copy " + rid, device)
 

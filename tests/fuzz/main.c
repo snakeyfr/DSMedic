@@ -44,7 +44,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t n)
 void look_at_section(dm_section *s)
 {
     sec_finish(s);
-    MUST(s->score >= -1 && s->score <= 100);
+    MUST(s->status >= ST_NONE && s->status <= ST_SKIP);
+    MUST(memchr(s->summary, 0, sizeof(s->summary)));
     for (int i = 0; i < s->nlines; i++)
         MUST(s->lines[i].text && strlen(s->lines[i].text) < 400);
     sec_free(s);

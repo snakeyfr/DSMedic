@@ -16,39 +16,48 @@ static void test_clock(void)
     b.dt[6] = 0x07;
     b.t_us = 3050000;
     dm_section s;
-    sec_init(&s, "rtc", "Clock", 10);
+    sec_init(&s, "rtc", "Clock");
     dm_rtc_check(&a, &b, 0, 2026, &s);
     sec_finish(&s);
-    CHECK_EQ(s.score, 100);
-    CHECK_EQ(tt_find(&s, "RTC is ticking (2s in 2050 ms)"), ST_PASS);
+    CHECK_EQ(s.n_warn + s.n_fail, 0);
+    CHECK_EQ(tt_find(&s, "The clock runs (2 s in 2050 ms)"), ST_PASS);
     sec_free(&s);
 
-    // stopped clock + POC flag
+    // a clock that stands still, after it had no power
     b = a;
     b.t_us = 3000000;
     a.stat1 |= 0x80;
-    sec_init(&s, "rtc", "Clock", 10);
+    sec_init(&s, "rtc", "Clock");
     dm_rtc_check(&a, &b, 0, 2026, &s);
     sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "RTC is not counting"), ST_FAIL);
-    CHECK_EQ(tt_find(&s, "Power-loss flag set"), ST_WARN);
+    CHECK_EQ(tt_find(&s, "The clock stands still"), ST_FAIL);
+    CHECK_EQ(tt_find(&s, "The clock chip had no power and was reset (POC flag)"), ST_WARN);
+    sec_free(&s);
+    a.stat1 = 0x42;
+    b.dt[6] = 0x09; // 4 seconds in 2
+    sec_init(&s, "rtc", "Clock");
+    dm_rtc_check(&a, &b, 0, 2027, &s);
+    sec_finish(&s);
+    CHECK_EQ(tt_find(&s, "The clock chip's power was too low for a while (BLD flag)"), ST_WARN);
+    CHECK_EQ(tt_find(&s, "The clock runs at the wrong speed (4 s in 2000 ms)"), ST_WARN);
+    CHECK_EQ(tt_find(&s, "The clock is set to 2026, before this DS Medic was made"), ST_WARN);
     sec_free(&s);
 
     // invalid BCD, reset date, internet comparison
     dm_rtc_sample bad = { .ok = true, .stat1 = 2, .dt = { 0x26, 0x13, 0x45, 0, 0x25, 0x61, 0 } };
-    sec_init(&s, "rtc", "Clock", 10);
+    sec_init(&s, "rtc", "Clock");
     dm_rtc_check(&bad, NULL, 0, 2026, &s);
     sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "invalid date/time"), ST_FAIL);
+    CHECK_EQ(tt_find(&s, "The clock holds an impossible date or time"), ST_FAIL);
     sec_free(&s);
     dm_rtc_sample reset = { .ok = true, .stat1 = 2, .dt = { 0x00, 0x01, 0x01, 6, 0x00, 0x01, 0 } };
-    sec_init(&s, "rtc", "Clock", 10);
+    sec_init(&s, "rtc", "Clock");
     dm_rtc_check(&reset, NULL, 0, 2026, &s);
     sec_finish(&s);
-    CHECK_EQ(tt_find(&s, "reset value"), ST_WARN);
+    CHECK_EQ(tt_find(&s, "The clock was reset (it shows 2000-01-01)"), ST_WARN);
     sec_free(&s);
     a.stat1 = 2;
-    sec_init(&s, "rtc", "Clock", 10);
+    sec_init(&s, "rtc", "Clock");
     dm_rtc_check(&a, NULL, 1797777005LL + 3600 * 5, 2026, &s); // console 5h behind UTC
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "Differs from UTC by 5h00 (time zone)"), ST_INFO);
@@ -84,14 +93,14 @@ static void test_clock(void)
     };
     for (size_t i = 0; i < DM_ARRAY_LEN(offs); i++)
     {
-        sec_init(&s, "rtc", "Clock", 10);
+        sec_init(&s, "rtc", "Clock");
         dm_rtc_check(&a, NULL, 1797777005LL - offs[i].ahead, 2026, &s);
         sec_finish(&s);
         if (tt_find(&s, offs[i].line) < 0)
             tt_dump(&s);
         CHECK(tt_find(&s, offs[i].line) >= 0);
         CHECK_EQ(tt_find(&s, "Set the date and time in System Settings.") >= 0, !offs[i].zone);
-        CHECK_EQ(s.score, 100);
+        CHECK_EQ(s.n_warn + s.n_fail, 0);
         sec_free(&s);
     }
     // 12-hour mode with PM flag
@@ -102,7 +111,7 @@ static void test_clock(void)
     dm_rtc_sample feb = { .ok = true, .stat1 = 2, .dt = { 0x25, 0x02, 0x29, 0, 0, 0, 0 } };
     CHECK(!dm_rtc_to_datetime(&feb, &d));
     dm_rtc_sample off = { .ok = false };
-    sec_init(&s, "rtc", "Clock", 10);
+    sec_init(&s, "rtc", "Clock");
     dm_rtc_check(&off, NULL, 0, 2026, &s);
     sec_finish(&s);
     CHECK_EQ(s.status, ST_FAIL);

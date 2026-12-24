@@ -7,9 +7,8 @@
 #include "flashcart.h"
 #include "fuzz.h"
 #include "gamecard.h"
-#include "inflate.h"
 #include "nandbackup.h"
-#include "qr.h"
+#include "puff.h"
 #include "touch.h"
 
 // The data in memory of its own: reading past its end is noticed.
@@ -41,10 +40,10 @@ void fuzz_firmware(const uint8_t *data, size_t n)
     {
         MUST(fi.n_ap >= 0 && fi.n_ap <= 6 && fi.active >= -1 && fi.active < 2);
         dm_section s;
-        sec_init(&s, "firmware", "Firmware", 10);
+        sec_init(&s, "firmware", "Firmware");
         dm_fw_check(&fi, &s);
         look_at_section(&s);
-        sec_init(&s, "firmware", "Firmware", 0);
+        sec_init(&s, "firmware", "Firmware");
         dm_fw_describe(&fi, &s, false);
         dm_fw_describe_wifi(&fi, &s, false);
         look_at_section(&s);
@@ -85,7 +84,7 @@ void fuzz_programs(const uint8_t *data, size_t n)
         dm_gamecard_add(&card, head);
     }
     dm_section s;
-    sec_init(&s, "gamecard", "Game Card", 0);
+    sec_init(&s, "gamecard", "Game Card");
     dm_gamecard_report(&card, &s);
     look_at_section(&s);
 
@@ -96,7 +95,7 @@ void fuzz_programs(const uint8_t *data, size_t n)
     dm_filesum_add(&f, p, len / 2);
     dm_filesum_add(&f, p + len / 2, len - len / 2);
     dm_filesum_end(&f);
-    sec_init(&s, "files", "File Check", 0);
+    sec_init(&s, "files", "File Check");
     dm_filesum_report(&f, "game.nds", NULL, &s);
     look_at_section(&s);
 
@@ -108,7 +107,7 @@ void fuzz_programs(const uint8_t *data, size_t n)
     memcpy(di.io_type, head + 60, 4);
     dm_flashcart fc;
     dm_flashcart_identify(&di, false, &fc);
-    sec_init(&s, "flashcart", "Flashcart", 0);
+    sec_init(&s, "flashcart", "Flashcart");
     dm_dldi_describe(&di, &s);
     dm_flashcart_check(&fc, NULL, false, false, &s);
     look_at_section(&s);
@@ -124,21 +123,23 @@ void fuzz_packed(const uint8_t *data, size_t n)
     uint8_t *p = own_copy(&d, &len);
     uint8_t *out = malloc(size + 1u);
     MUST(out != NULL);
-    switch (what % 4)
+    switch (what % 3)
     {
     case 0:
-        dm_inflate(p, len, out, size);
+    {
+        unsigned long room = size, packed = (unsigned long)len;
+        puff(out, &room, p, &packed);
         break;
+    }
     case 1:
     {
-        uint64_t tid, csize;
-        uint16_t version, count;
-        uint32_t cid, at, flen;
-        uint8_t sha[20];
-        dm_unlaunch u;
-        dm_tmd_parse(p, (uint32_t)len, &tid, &version, &count, &cid, &csize, sha);
-        dm_unlaunch_detect(p, (uint32_t)len, &u);
-        MUST(memchr(u.version, 0, sizeof(u.version)));
+        uint32_t at, flen;
+        dm_tmd tmd;
+        dm_tmd_parse(p, (uint32_t)len, &tmd);
+        bool unlaunch;
+        char which[8];
+        dm_tmd_program(p, (uint32_t)len, &unlaunch, which);
+        MUST(memchr(which, 0, sizeof(which)));
         if (dm_narc_find(p, (uint32_t)len, "version.bin", &at, &flen))
             MUST(at <= len && flen <= len - at);
         char ver[16];
@@ -146,16 +147,6 @@ void fuzz_packed(const uint8_t *data, size_t n)
         if (dm_verdata_parse(p, (uint32_t)len, ver, sizeof(ver), &major, &minor))
             MUST(memchr(ver, 0, sizeof(ver)));
         dm_dsi_settings_ok(p, (uint32_t)len);
-        break;
-    }
-    case 2:
-    {
-        static dm_qr q;
-        int ecc = size & 1, max = 1 + size / 2 % DM_QR_MAX_VERSION;
-        if (dm_qr_encode(p, len, ecc, max, &q))
-            MUST(q.version <= max && q.size == 17 + 4 * q.version && (int)len <= dm_qr_capacity(q.version, ecc));
-        else
-            MUST((int)len > dm_qr_capacity(max, ecc));
         break;
     }
     default:

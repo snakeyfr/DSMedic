@@ -59,6 +59,12 @@ static void do_setup(void)
     view_check(SEC_SETUP);
 }
 
+static void do_power(void)
+{
+    run_power();
+    view_check(SEC_POWER);
+}
+
 // ---------------------------------------------------------------------------
 // parts with several checks
 
@@ -113,8 +119,8 @@ static void card_menu(void)
 static void wifi_menu(void)
 {
     static const part_check k_checks[] = {
-        { { "Wi-Fi Scan", "Lists the networks around you with signal, channel and security, and finds the best channel.",
-            SEC_WIFI, false, NULL },
+        { { "Wi-Fi Scan", "Lists the networks around you with their signal, channel and security.", SEC_WIFI,
+            false, NULL },
           test_wifi_scan, "wifi" },
         { { "Network Test",
             "Connects with your saved settings and tests the router, DNS, internet servers, web access and download "
@@ -124,6 +130,23 @@ static void wifi_menu(void)
     };
     static int sel;
     part_menu("Wi-Fi", k_checks, DM_ARRAY_LEN(k_checks), &sel);
+}
+
+static void power_menu(void)
+{
+    static const part_check k_checks[] = {
+        { { "Check battery & power", "The battery's gauge, the charger and the power chip.", SEC_POWER, false, NULL },
+          do_power, "power" },
+        { { "Battery Test",
+            "Measures how long a full battery lasts, which takes hours, and puts the time next to Nintendo's for a new "
+            "one.",
+            -1, false, NULL },
+          battery_test, "battery" },
+        { { "Power LED test", "Changes the power light for a few seconds, to see whether it works.", -1, false, NULL },
+          power_led_test, "power" },
+    };
+    static int sel;
+    part_menu("Battery & Power", k_checks, DM_ARRAY_LEN(k_checks) - !power_led_can(), &sel);
 }
 
 static void system_menu(void)
@@ -175,13 +198,13 @@ static void list_tests(void)
     g_ntests = 0;
     add_test((app_tile){ .label = "Display", .icon = ICO_DISPLAY, .secs = SEC_BIT(SEC_DISPLAY), .open = test_display,
                          .key = "display",
-                         .desc = "Test pictures for dead pixels, colour faults and flicker, plus a backlight test." });
+                         .desc = "Test pictures for stuck or dark dots, colour faults and flicker, plus a backlight test." });
     add_test((app_tile){ .label = "Touch", .name = "Touch Screen", .icon = ICO_TOUCH, .secs = SEC_BIT(SEC_TOUCH),
                          .open = test_touch_menu, .key = "touch",
-                         .desc = "Accuracy, steadiness, straight lines, dead spots, pressure and a live raw view." });
+                         .desc = "Accuracy, a steady hold, places that do not answer, and a live view." });
     add_test((app_tile){ .label = "Buttons", .name = "Buttons & Hinge", .icon = ICO_BUTTONS,
                          .secs = SEC_BIT(SEC_INPUT), .open = test_buttons, .key = "buttons",
-                         .desc = "Every button and the lid switch, read at high speed to catch worn ones." });
+                         .desc = "Every button and the lid sensor, read at high speed to find contacts that bounce." });
     add_test((app_tile){ .label = "Audio", .icon = ICO_AUDIO, .secs = SEC_BIT(SEC_AUDIO), .open = test_audio,
                          .key = "audio", .desc = "Both speakers, a rising tone and the microphone." });
     if (app_dsi() || dsi_off)
@@ -192,17 +215,17 @@ static void list_tests(void)
                          .open = wifi_menu, .desc = "The networks around you, and a test of your internet connection." });
     add_test((app_tile){ .label = app_on_dsi_sd() ? "SD Card" : "Card", .icon = ICO_SD,
                          .secs = SEC_BIT(SEC_STORAGE) | SEC_BIT(SEC_SPEED), .open = card_menu,
-                         .desc = "The health of the memory card, and how fast it is." });
+                         .desc = "What is on the memory card, what is wrong with it, and how fast it is." });
     if (app_dsi() || dsi_off)
         add_test((app_tile){ .label = "NAND", .name = "NAND Health", .icon = ICO_NAND, .secs = SEC_BIT(SEC_NAND),
                              .open = do_nand, .key = "nand", .why = dsi_off ? why_dsi : NULL,
                              .desc = dsi_off ? k_not_now
-                                             : "The DSi's internal memory: file systems, system files, hashes, Unlaunch "
-                                               "and bricking risks. It only reads." });
+                                             : "The DSi's internal memory: its file systems, system files, titles and "
+                                               "Unlaunch. It only reads." });
     add_test((app_tile){ .label = "Power", .name = "Battery & Power", .icon = ICO_POWER, .secs = SEC_BIT(SEC_POWER),
                          .open = power_menu, .key = "power",
-                         .desc = "Battery level and charger, power chip, temperature, the power light and a long "
-                                 "runtime test." });
+                         .desc = "The battery's gauge, the charger, the power light, and how long a full battery "
+                                 "lasts." });
     add_test((app_tile){ .label = "System", .icon = ICO_CHIP,
                          .secs = SEC_BIT(SEC_FIRMWARE) | SEC_BIT(SEC_MEMORY) | SEC_BIT(SEC_CLOCK) | SEC_BIT(SEC_SLOTS),
                          .open = system_menu, .desc = "What is inside: firmware, memory, clock and card slots." });
@@ -220,8 +243,8 @@ static void list_tests(void)
         .icon = ICO_SETUP, .secs = SEC_BIT(SEC_SETUP), .open = do_setup, .key = "setup" });
     add_test((app_tile){ .label = "More", .name = "More Tests", .icon = ICO_MORE, .secs = SEC_BIT(SEC_EXTRA),
                          .open = more_tests_menu, .key = "more",
-                         .desc = "Clock accuracy, an automatic speaker and microphone test, a long stability test and "
-                                 "a hinge cable test." });
+                         .desc = "Clock accuracy, an automatic speaker and microphone test, and a hinge cable "
+                                 "test." });
 }
 
 static void tests_top(int i)

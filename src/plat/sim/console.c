@@ -158,11 +158,12 @@ void build_profile(void)
         sim_a7.cid_ok = 1;
         sim_a7.cid_parsed_ok = 1;
         static const uint8_t cid_be[16] = { 0x15, 0x01, 0x00, 0x4D, 0x41, 0x47, 0x32, 0x47, 0x43,
-                                            0x11, 0x0B, 0xAD, 0xC0, 0xDE, 0x7A, 0x00 };
+                                            0x11, 0x0B, 0xAD, 0xC0, 0xDE, 0x2C, 0x00 }; // February 2009
         memcpy(sim_a7.cid_parsed, cid_be, 16);
         for (int i = 0; i < 16; i++)
             sim_a7.cid[i] = cid_be[15 - i];
-        sim_a7.consoleid_ok = 1;
+        sim_a7.consoleid_ok = O.main_chip != 0;
+        sim_a7.chip_version = (uint8_t)O.main_chip;
         sim_a7.emmc_sectors = 0x77000;
         sim_a7.sd_cid_ok = 1;
         static const uint8_t sd_cid[16] = { 0x03, 'S', 'D', 'S', 'C', '3', '2', 'G', 0x80,
@@ -257,16 +258,6 @@ uint8_t plat_battery_raw(void)
     uint8_t raw = O.battery_raw >= 0 ? (uint8_t)O.battery_raw : 0x0F;
     if (sim_charger)
         raw |= 0x80;
-    if (O.batt_sag > 0 && g_backlight >= 5 && !(raw & 0x80))
-    {
-        // a worn battery: its voltage drops under load (full backlight)
-        if (!prof_dsi_mode())
-            return (uint8_t)((raw & 0xF0) | 0x03); // DS mode: LOW
-        static const uint8_t k_codes[5] = { 0x01, 0x03, 0x07, 0x0B, 0x0F };
-        int lv = raw & 0x0F, bars = lv >= 0xF ? 4 : lv >= 0xB ? 3 : lv >= 7 ? 2 : lv >= 3 ? 1 : 0;
-        bars = DM_MAX(0, bars - O.batt_sag);
-        return (uint8_t)((raw & 0xF0) | k_codes[bars]);
-    }
     return raw;
 }
 

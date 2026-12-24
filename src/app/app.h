@@ -12,7 +12,7 @@
 #ifndef DM_APP_H
 #define DM_APP_H
 
-#include "battest.h"
+#include "battery_run.h"
 #include "board.h"
 #include "capacity.h"
 #include "gamecard.h"
@@ -80,7 +80,7 @@
 #define DM_SDK_VERSION "BlocksDS"
 #endif
 
-// Scored health modules
+// The checks, each with its own result
 typedef enum
 {
     SEC_NAND = 0,
@@ -104,7 +104,7 @@ typedef enum
 } sec_id;
 #define SEC_BIT(id) (1u << (id))
 
-// System Info pages (unscored)
+// System Info pages
 typedef enum
 {
     INFO_CONSOLE = 0,
@@ -152,11 +152,8 @@ typedef struct
     dm_gamecard gamecard; // Game Card Test
     dm_bench bench;
     bool bench_done;
-    dm_battlog *blog;
-    bool blog_loaded;
-    dm_batt_health bh;
     dm_battery batt;
-    dm_battest btest; // the guided Battery Health Test
+    dm_battery_run run; // the last Battery Test, from its log on the card
     dm_touch_results touch;
     dm_rtc_sample rtc_a, rtc_b;
     bool rtc_done;
@@ -172,12 +169,11 @@ typedef struct
     bool report_written;
     dm_clockacc clockacc; // More Tests results
     dm_audioloop aloop;
-    dm_stability stab;
     dm_hinge hinge;
-    dm_junkscan junk; // macOS junk files (storage check)
+    dm_junkscan junk; // files from a Mac (card check)
     int led_result; // power LED test: 0 not run, 1 it did what it should, 2 it did not
     bool quick_stopped; // the user stopped the last Quick Check: some checks were not done
-    bool pixels_reported; // display test: dead or stuck pixels seen
+    enum { DOTS_NONE, DOTS_SEEN, DOTS_GONE } dots; // display test: stuck or dark dots on a screen, until the pixel fixer helped
     dm_section repairs;   // what Repair Mode did this session (also in the report)
 
     // settings and diagnostics
@@ -193,6 +189,7 @@ typedef struct
     char ident_serial[13];
     dm_board_info board; // motherboard revision and exact model
     char ident_sysver[16];
+    char ident_made[11]; // when this DSi was made: see dm_nand.made
     int ident_region; // -1 unknown
     bool ident_settings; // a DSi's own settings were read from the NAND:
     uint8_t ident_language, ident_color;
@@ -222,6 +219,8 @@ void bot_footer(const char *hint);
 void bot_button(int x, int y, int w, int h, const char *label, bool hot);
 bool hit(int x, int y, int w, int h); // touch began inside the rectangle
 void wait_release(void);
+// "Hold B to stop": call it once per frame. Returns how much of the two seconds is over, in percent.
+int held_percent(uint64_t *since, bool held);
 
 // ---- ui/progress.c: the progress screen ---------------------------------------------------------
 void work_begin(const char *title, const char *what);
@@ -249,6 +248,8 @@ bool app_strong_yes(const char *yes, const char *no);
 int draw_wrapped(int scr, int x, int y, int cols, int max_lines, uint16_t col, const char *text);
 // A QR code of payload on the top screen, explain (and a dimmer line below)
 // on the bottom one. false: it does not fit in a QR code.
+#define QR_MAX_VERSION 15 // 77 x 77 dots, which are 2 pixels wide on the screen
+#define QR_MAX_BYTES 520  // what fits in it at the lowest error correction (ISO/IEC 18004, table 7)
 bool qr_screen(const char *title, const char *payload, const char *explain, const char *below);
 
 // ---- ui/menu.c: list menus ----------------------------------------------------------------------
@@ -386,18 +387,12 @@ dm_target card_target(void); // what the card is set up for
 bool run_speed(void);
 void run_power(void);
 bool run_clock(void);
+int app_build_year(void); // the year this DS Medic was made
 bool run_memory(bool thorough);
 void run_setup(void);
 void run_slots(void);
 bool app_rtc_sample(dm_rtc_sample *o); // reads the RTC (t_us: when)
 bool app_rtc_time(dm_rtc_sample *o);   // the date and time only: quicker (no status registers)
-
-// ---- checks/scores.c ----------------------------------------------------------------------------
-void draw_score_panel(int scr, int x, int y, int w, int score, const char *caption);
-int app_overall(int *fails);
-// The check with the worst result among secs (SEC_BIT), -1 when none of them ran.
-int app_worst(uint32_t secs);
-const char *sec_short_status(const dm_section *s, char *buf, size_t len);
 
 // ---- checks/health_check.c: many checks in one go, and the report file --------------------------
 void quick_check(void);
@@ -406,6 +401,10 @@ void full_report(void);
 bool write_report(bool interactive);
 
 // ---- checks/results.c: the list of results ------------------------------------------------------
+dm_counts app_counts(void); // how the checks done so far ended
+uint16_t counts_color(const dm_counts *c);
+// The check with the worst result among secs (SEC_BIT), -1 when none of them ran.
+int app_worst(uint32_t secs);
 // deep: how thorough their checks were, for "Run again".
 void results_screen(const int *ids, int n, const char *title, bool deep);
 // Shows the result of a check, with "Run again" for those that need nobody.
@@ -434,7 +433,7 @@ int junk_count(void); // found by the last scan
 int junk_move(int *failed, char *where, size_t wlen);
 
 // ---- checks/health_history.c: history.csv on the card (an unlocked feature) ---------------------
-void history_add(const char *check); // after a complete check: keeps its scores
+void history_add(const char *check); // after a complete check: keeps how each part did
 void history_screen(void);
 
 // ==== tests/ =====================================================================================
@@ -448,10 +447,10 @@ void test_wifi_scan(void);       // wifi_scan.c
 void wifi_scan_again(void);      //   its result again, for the privacy mode
 void test_network(void);         // network_test.c
 void net_results_again(void);    //   its result again, for the privacy mode
-void power_menu(void);           // power_menu.c
-void battery_runtime_test(void); // battery_runtime.c
+void battery_test(void);         // battery.c: how long a full battery lasts
 void battery_load_log(void);     //   the last test's log, when DS Medic starts
-void battery_health_test(void);  // battery_health.c: guided, with a verdict
+bool power_led_can(void);        // power_led.c: whether this console's power light can be changed
+void power_led_test(void);
 void more_tests_menu(void);      // more_tests.c
 void fake_card_test(void);       // fake_card.c
 void game_card_test(void);       // game_card.c (an unlocked feature)
@@ -466,10 +465,11 @@ void repair_counts(int *fixes, int *tips);
 // After a check run: offers Repair Mode when something can be repaired.
 void repair_offer(void);
 
-// ---- repair/nand_tools.c: the switch for all that writes to the NAND ----------------------------
-bool nand_here(void);          // this start can reach a DSi's NAND
-bool nand_tools_on(void);      // and the tools that write to it are turned on
-void nand_tools_switch(void);  // Settings > Experimental NAND tools: warns first
+// ---- repair/experimental.c: the switch for the experimental tools --------------------------------
+bool experimental_on(void);     // repairs of the NAND, the card's file system and the firmware chip can be used
+void experimental_switch(void); // Settings > Experimental tools: warns first
+bool nand_here(void);           // this start can reach a DSi's NAND
+bool nand_tools_on(void);       // and the tools that write to it are turned on
 // Before anything writes to the NAND: enough battery or the charger, and a
 // NAND backup that was checked. Says something only when one is missing.
 bool nand_guard(void);

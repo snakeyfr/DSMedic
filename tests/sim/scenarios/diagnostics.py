@@ -86,7 +86,7 @@ def _(c):
             ids = {r.get("id") for r in j.get("results", [])}
             c.ok({"nand", "firmware", "storage", "power", "clock", "memory"} <= ids,
                  f"report {i + 1} holds the Quick Check results ({sorted(ids)})")
-            c.ok(isinstance((j.get("overall") or {}).get("score"), int), f"report {i + 1} has the health score")
+            c.ok(set(j.get("overall") or {}) == {"fails", "warns", "good"}, f"report {i + 1} counts the results")
     c.ok(len(devids) == 1, "the same device ID in both reports")
     st = settings_of(c)
     c.ok("uploads=2" in st, "settings.ini counts 2 uploads")

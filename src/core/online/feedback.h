@@ -28,7 +28,6 @@ typedef struct
 {
     const char *id; // section id: "nand", "battery", ...
     int status;     // dm_status
-    int score;      // 0..100, -1 when not scored
 } dm_fb_result;
 
 typedef struct

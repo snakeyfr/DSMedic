@@ -21,7 +21,6 @@ bool run_nand(bool thorough)
     dm_section *h = sec_begin(SEC_NAND);
     if (!app_dsi())
     {
-        sec_unscored(h);
         if (A.con.dsi_family && DM_DS_ONLY)
             sec_skip(h, "The Flashcart build does not check the NAND");
         else if (A.con.dsi_family)
@@ -38,7 +37,7 @@ bool run_nand(bool thorough)
     const dm_blockdev *bd = plat_bd_nand();
     if (!bd)
     {
-        sec_fail(h, 60, "The NAND (eMMC) could not be opened");
+        sec_fail(h, "The NAND (eMMC) could not be opened");
         sec_note(h, "The internal storage did not answer. This can mean a failing eMMC.");
         sec_end(h);
         return true;
@@ -48,7 +47,6 @@ bool run_nand(bool thorough)
     if (!A.nand)
     {
         sec_skip(h, "Not enough memory for the NAND check");
-        sec_unscored(h);
         sec_end(h);
         return true;
     }
@@ -69,7 +67,6 @@ bool run_nand(bool thorough)
     if (!ok)
     {
         sec_skip(h, "Cancelled");
-        sec_unscored(h);
         sec_end(h);
         return false;
     }

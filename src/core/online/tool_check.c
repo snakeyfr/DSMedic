@@ -28,7 +28,7 @@ static bool ci_has(const char *h, const char *n, size_t nl)
 dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *why, size_t len)
 {
     why[0] = 0;
-    const char *model = env->model && env->model[0] ? env->model : "this console";
+    const char *model = env->model && env->model[0] ? env->model : env->dsi_family ? "DSi" : "DS";
     switch (t->console)
     {
         case DM_TC_DSI:
@@ -70,11 +70,11 @@ dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *wh
     if (t->where == DM_TW_SD && !env->on_dsi_sd)
     {
         if (link)
-            phrase(why, len, "%s goes on the DSi's own SD card, and DS Medic is running from %s.", t->name, here);
-        else if (env->dsi_family && !env->is_3ds)
+            phrase(why, len, "%s goes on the SD card of a DSi or 3DS, and DS Medic is running from %s.", t->name, here);
+        else if (env->dsi_family)
             phrase(why, len,
-                   "%s goes on the DSi's own SD card, which DS Medic can't reach while running from %s.\n\nUse a "
-                   "supported card: the DSi's SD card, with DS Medic's TWiLight Menu++ build. Or save it on this "
+                   "%s goes on the console's own SD card, which DS Medic can't reach while running from %s.\n\nUse a "
+                   "supported card: the console's SD card, with DS Medic's TWiLight Menu++ build. Or save it on this "
                    "card and copy it over with a PC.",
                    t->name, here);
         else
@@ -105,13 +105,13 @@ dm_tool_verdict dm_tool_check(const dm_tool *t, const dm_tool_env *env, char *wh
     if (t->where == DM_TW_CARD && env->on_dsi_sd)
     {
         if (link)
-            phrase(why, len, "%s goes on a flashcart's microSD card%s%s%s, not on the DSi's SD card.", t->name,
+            phrase(why, len, "%s goes on a flashcart's microSD card%s%s%s, not on the console's SD card.", t->name,
                    cards[0] ? " (" : "", cards, cards[0] ? ")" : "");
         else
             phrase(why, len,
-                   "%s goes on a flashcart's microSD card, not the DSi's SD card.\n\nUse a supported card: %s%s, "
+                   "%s goes on a flashcart's microSD card, not the console's SD card.\n\nUse a supported card: a %s, "
                    "with DS Medic's %s build. Or save it on this card and copy it over with a PC.",
-                   t->name, cards[0] ? "a " : "a flashcart", cards, strstr(cards, "DSpico") ? "DSpico" : "Flashcart");
+                   t->name, cards[0] ? cards : N_("flashcart"), strstr(cards, "DSpico") ? "DSpico" : "Flashcart");
         return DM_TOOL_NEEDS_CARD;
     }
     if (t->card[0] && !env->on_dsi_sd)

@@ -182,7 +182,7 @@ static void test_console_identify(void)
     hw.a7.fw_ok = 1;
     hw.a7.jedec = 0x204012;
     dm_section s;
-    sec_init(&s, "sys", "System", 0);
+    sec_init(&s, "sys", "System");
     dm_console_identify(&hw, &fw, &c);
     dm_console_describe(&hw, &c, &s, true);
     dm_scfg_describe(&hw, &s);
@@ -200,7 +200,7 @@ static void test_console_identify(void)
     dm_console pc = { .dsi_family = true, .backlight_levels = 5 };
     hw.a7.pm_ok = 1;
     memcpy(hw.a7.pm, k_pm_dsi, 6);
-    sec_init(&s, "pm", "Power", 0);
+    sec_init(&s, "pm", "Power");
     dm_pm_describe(&hw, &pc, &s);
     CHECK(tt_find(&s, "0D: top BL on, bottom BL on") >= 0);
     CHECK(tt_find(&s, "00 FF FF 41 00 (not used on a DSi)") >= 0);
@@ -208,7 +208,7 @@ static void test_console_identify(void)
     sec_free(&s);
     pc = (dm_console){ .backlight_levels = 4 };
     memcpy(hw.a7.pm, k_pm_lite, 6);
-    sec_init(&s, "pm", "Power", 0);
+    sec_init(&s, "pm", "Power");
     dm_pm_describe(&hw, &pc, &s);
     CHECK(tt_find(&s, "0D: amp on, top BL on, bottom BL on") >= 0);
     CHECK(tt_find(&s, "01: battery LOW") >= 0);
@@ -218,19 +218,19 @@ static void test_console_identify(void)
     // the clock page in 12-hour mode: 2 hours + the PM flag is 14:00
     hw.a7.rtc_stat1 = 0;
     hw.a7.rtc_dt[4] = 0x40 | 0x02;
-    sec_init(&s, "clk", "Clock", 0);
+    sec_init(&s, "clk", "Clock");
     dm_rtc_describe(&hw, &s);
     CHECK(tt_find(&s, "2026-12-20 Sun 14:30:00") >= 0);
     CHECK(tt_find(&s, "12h, POC") >= 0);
     sec_free(&s);
     hw.a7.rtc_dt[4] = 0x02; // the same without it: 02:00
-    sec_init(&s, "clk", "Clock", 0);
+    sec_init(&s, "clk", "Clock");
     dm_rtc_describe(&hw, &s);
     CHECK(tt_find(&s, "2026-12-20 Sun 02:30:00") >= 0);
     sec_free(&s);
     hw.a7.rtc_stat1 = 2; // 24-hour mode: the chip sets the flag from noon on, and the hour stands as it is
     hw.a7.rtc_dt[4] = 0x40 | 0x14;
-    sec_init(&s, "sys", "System", 0);
+    sec_init(&s, "sys", "System");
     dm_rtc_describe(&hw, &s);
     CHECK(tt_find(&s, "2026-12-20 Sun 14:30:00") >= 0);
     dm_console_describe(&hw, &c, &s, true);

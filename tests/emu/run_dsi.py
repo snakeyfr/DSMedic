@@ -61,13 +61,13 @@ def _(c):
     common(c, r"TWiLight Menu\+\+ build")
     c.nand_unchanged()
     c.reached("results", "msg Report saved", *INFO_PAGES, "ask Exit")
-    c.overall(90)
-    c.section("NAND Health", "PASS", min_score=100)
-    c.section("Firmware & Settings", "PASS", min_score=100)
-    c.section("Battery & Power", "PASS", min_score=100)
-    c.section("Clock (RTC)", "PASS", min_score=100)
-    c.section("Memory Test", "PASS", min_score=100)
-    c.section("Setup Check", "WARN", min_score=95)  # there is no NAND backup on the card
+    c.no_problems()
+    c.section("NAND Health", "PASS")
+    c.section("Firmware & Settings", "PASS")
+    c.section("Battery & Power", "PASS")
+    c.section("Clock (RTC)", "PASS")
+    c.section("Memory Test", "PASS")
+    c.section("Setup Check", "WARN")  # there is no NAND backup on the card
     c.sec_text("NAND Health", r"\[PASS\] Partition table matches the DSi layout")
     c.sec_text("NAND Health", r"\[PASS\] All 6 essential files are fine")
     c.sec_text("NAND Health", r"\[PASS\] HWINFO_S: region USA")
@@ -78,9 +78,24 @@ def _(c):
     c.text(r"Running in \.+ DSi \(TWL\) mode")
     c.text(r"Main RAM \.+ 16 MB")
     c.text(r"Device \.+ DSi SD card")
-    c.text(r"\[PASS\] Battery: 3/4 bars \(code B\)")
+    c.text(r"\[PASS\] Battery: 3 of 4 bars")
     c.text(r"Charger \.+ not connected")
     c.text(r"BPTWL version \.+ 33")
+
+
+@scenario("dsi_jailbreak", *TWL, dsi="dsinand_new.img",
+          desc="A DSi with the newer Unlaunch installer's second System Menu folder and a homebrew title: no fault")
+def _(s):
+    s.boot().quick_check().save_report().press("B").exit()
+
+
+@check
+def _(c):
+    common(c, r"TWiLight Menu\+\+ build")
+    c.nand_unchanged()
+    c.section("NAND Health", "PASS")
+    c.sec_text("NAND Health", r"\[PASS\] Unlaunch 2\.0 is installed")
+    c.sec_text("NAND Health", r"\[INFO\] 1 homebrew title, not signed by Nintendo")
 
 
 @scenario("dsi_tests", *TWL, dsi="dsinand.img",
@@ -103,24 +118,25 @@ def _(c):
     common(c, r"TWiLight Menu\+\+ build")
     c.nand_unchanged()
     c.reached("camera", "touch_paint", "touch", "buttons", "display", "audio", "wifi", "msg Report saved", "ask Exit")
-    c.section("Cameras", "PASS", min_score=100)
+    c.section("Cameras", "PASS")
     for camera in ("Inner", "Outer"):  # the emulated cameras deliver 15 pictures a second
         c.number(camera + r" camera --\n\s+Frame rate \.+ ([\d.]+) fps", 14.5, 15.5)
-    c.section("Touch Screen", "PASS", min_score=90)
-    c.section("Buttons & Hinge", "PASS", min_score=90)
-    c.section("Display", "PASS", min_score=90)
+    c.section("Touch Screen", "PASS")
+    c.section("Buttons & Hinge", "PASS")
+    c.section("Display", "PASS")
     c.section("Audio", "PASS", "WARN")
     c.section("Wi-Fi Scan", "PASS", "WARN", "INFO")
-    c.text(r"Wi-Fi radio works: 1 network found")
+    c.text(r"Wi-Fi receives: 1 network found")
 
 
 @scenario("dsi_battery", *TWL, dsi="dsinand.img",
-          desc="Battery Health Test with a tired battery: full at rest, two bars down under load, then the charger")
+          desc="Battery Test: with the charger in it does not start; then the battery is low after some minutes, and "
+               "holding B stops it")
 def _(s):
-    s.boot().add("charger off", "battery 15").menu("battery").until("ask Battery Health Test").press("A")
-    s.until("2/4", 5000).wait(300).add("battery 7").until("3/4", 10000).add("battery 15")
-    s.until("ask Charger test", 5000).press("A").until("Waiting for the charger").wait(90).add("charger on")
-    s.until("msg Battery health", 3000).shot("verdict").press("A").until("power").press("B")
+    s.boot().add("battery 15", "charger on").menu("battery").until("battery").press("A")
+    s.until("msg Battery Test").shot("not_yet").press("A").add("charger off").wait(90).press("A")
+    s.until("runtime").wait(7400).add("battery 3").wait(7400).shot("running").press("B", 150)
+    s.until("battery").shot("page_after").press("B")
     s.full_report()
     s.exit()
 
@@ -129,12 +145,11 @@ def _(s):
 def _(c):
     common(c, r"TWiLight Menu\+\+ build")
     c.nand_unchanged()
+    c.reached("battery", "msg Battery Test", "runtime", "battery", "msg Report saved")
     c.section("Battery & Power", "WARN")
-    for line in (r"At rest \.+ 4/4 bars", r"Under load \.+ 2/4 bars \(60 s", r"After a rest \.+ 4/4 bars",
-                 r"\[WARN\] Drops 2 bars under load, back at rest", r"\[PASS\] The console sees the charger",
-                 r"\[WARN\] Battery health: Worn \(load test only\)",
-                 r"Battery level: only known once the charger is unplugged"):
-        c.text(line)
+    c.sec_text("Battery & Power", r"\[WARN\] Battery: 1 of 4 bars")
+    c.sec_text("Battery & Power", r"Until the battery was low \.+ 0 h 04 min")
+    c.sec_text("Battery & Power", r"\[INFO\] To compare it, let the test run until the console is off")
 
 
 @scenario("dsi_tools", *TWL, dsi="dsinand.img", settings=SETTINGS_GAMECARD,
@@ -282,7 +297,7 @@ def _(c):
     common(c, "DSpico build", "fat:/")
     c.nand_unchanged()
     c.reached("results", "camera", "ask Exit")
-    c.section("NAND Health", "PASS", min_score=100)
+    c.section("NAND Health", "PASS")
     c.section("Setup Check", "PASS", "WARN")
     c.text(r"\[PASS\] Pico Launcher \(_picoboot\.nds\) OK")
 
@@ -299,7 +314,7 @@ def _(c):
     c.nand_unchanged()
     c.reached("ask3 DSi mode detected", "DS Medic", "results", "ask Exit")
     c.section_absent("NAND Health")
-    c.section("Firmware & Settings", "PASS", min_score=100)
+    c.section("Firmware & Settings", "PASS")
 
 
 if __name__ == "__main__":

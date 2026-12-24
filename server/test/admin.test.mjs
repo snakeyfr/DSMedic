@@ -53,13 +53,16 @@ test('guessing the password stops after a few tries', async () => {
 test('a report shows the battery, also when a charging DSi cannot say how full it is', async () => {
   const b = browser(s, '203.0.113.9');
   await b.login();
-  for (const [battery_pct, charging, shown] of [[75, false, '75%'], [50, true, '50%, charging'], [null, true, 'charging'], [null, false, null]]) {
+  for (const [said, charging, shown] of [['3 of 4 bars', false, '3 of 4 bars'], ['OK', true, 'OK, charging'],
+    ['not known while charging', true, 'not known while charging'], [undefined, false, null],
+    [75, false, '75%'], [50, true, '50%, charging'], [null, true, 'charging'], [null, false, null]]) { // these four: 1.3.2 and older
     const doc = report(await deviceId(token()), { lines: [['PASS', 'Fine']] });
-    Object.assign(doc.device, { battery_pct, charging });
+    delete doc.device.battery;
+    Object.assign(doc.device, { [typeof said === 'string' ? 'battery' : 'battery_pct']: said, charging });
     const { id } = (await s.ask('upload', doc, { ip: '203.0.113.9' })).json;
     const { text } = await b.get('/admin/reports/' + id);
     const line = text.match(/<dt>Battery<\/dt><dd>([^<]*)<|Battery<[^>]*>(?:<[^>]*>)*([^<]*)</);
-    assert.equal(line && (line[1] ?? line[2]), shown, `${battery_pct} ${charging}`);
+    assert.equal(line && (line[1] ?? line[2]), shown, `${said} ${charging}`);
   }
 });
 
@@ -96,7 +99,7 @@ test('another site cannot act for you', async () => {
 test('a hostile report is shown as text, wherever it shows up', async () => {
   const doc = report(await deviceId(token()), {
     model: EVIL.slice(0, 40), errors: [EVIL], repairs: [['FAIL', EVIL]],
-    results: [{ id: 'nand', title: EVIL, status: 'FAIL', score: 1, warn: 0, fail: 1, summary: EVIL, lines: [['FAIL', EVIL]] }],
+    results: [{ id: 'nand', title: EVIL, status: 'FAIL', warn: 0, fail: 1, summary: EVIL, lines: [['FAIL', EVIL]] }],
   });
   Object.assign(doc.device, { board: EVIL, flashcart: EVIL, firmware: EVIL, region: EVIL, storage: EVIL, unit: EVIL });
   const r = await s.ask('upload', doc);

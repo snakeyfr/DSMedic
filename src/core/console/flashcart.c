@@ -236,12 +236,12 @@ void dm_flashcart_check(const dm_flashcart *fc, const dm_vfs *fs, bool dsi, bool
     {
         char why[320];
         dm_flashcart_cannot(fc, DM_NEED_WRITE, dsi, dsi_mode_now, why, sizeof(why));
-        sec_fail(s, 40, "No card driver in DS Medic");
+        sec_fail(s, "No card driver in DS Medic");
         sec_note(s, "%s", why);
         return;
     }
     if (!fc->can_read)
-        sec_fail(s, 30, "The card driver can't read the card");
+        sec_fail(s, "The card driver can't read the card");
     if (fc->model && fc->model->files && fs)
     {
         char found[160] = "";
@@ -278,7 +278,7 @@ void dm_flashcart_check(const dm_flashcart *fc, const dm_vfs *fs, bool dsi, bool
     sec_kv(s, fc->can_read ? ST_PASS : ST_FAIL, "Health checks", fc->can_read ? "yes" : "no (can't read the card)");
     if (dm_flashcart_cannot(fc, DM_NEED_WRITE, dsi, dsi_mode_now, why, sizeof(why)))
     {
-        sec_warn(s, 10, "Reports and repairs: not possible on this card");
+        sec_warn(s, "Reports and repairs: not possible on this card");
         sec_note(s, "%s", why);
     }
     else

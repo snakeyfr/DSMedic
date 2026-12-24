@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define DM_VERSION_STR "1.3.3"
+#define DM_VERSION_STR "1.4.0"
 #define DM_APP_NAME "DS Medic"
 // The project's page, for QR codes a phone opens (releases, feedback). A fork
 // puts its own here.
@@ -36,11 +36,6 @@ static inline uint32_t dm_rd32le(const void *p)
 {
     const uint8_t *b = (const uint8_t *)p;
     return (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
-}
-static inline uint64_t dm_rd64le(const void *p)
-{
-    const uint8_t *b = (const uint8_t *)p;
-    return (uint64_t)dm_rd32le(b) | ((uint64_t)dm_rd32le(b + 4) << 32);
 }
 static inline uint16_t dm_rd16be(const void *p)
 {
@@ -120,7 +115,6 @@ uint64_t dm_time_us(void);
 
 // Format helpers (all write NUL-terminated strings).
 void dm_fmt_size(char *out, size_t outlen, uint64_t bytes);       // "31.9 GB"
-void dm_fmt_hex(char *out, size_t outlen, const uint8_t *d, size_t n, char sep);
 void dm_fmt_mac(char *out, size_t outlen, const uint8_t mac[6], bool mask);
 void dm_fmt_tenths(char *out, size_t outlen, int32_t v10, bool plus); // -5 -> "-0.5"; plus: "+0.3"
 size_t dm_strlcpy(char *dst, const char *src, size_t size);

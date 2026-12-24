@@ -127,15 +127,27 @@ test('a report is rebuilt from the fields DS Medic has', () => {
   assert.deepEqual(problemsOf(r), [['storage', 'WARN', 'FAT# volume with only # clusters']]);
 });
 
+test('a report of version 1.3.2 is still taken, without its scores', () => {
+  const doc = report('115C-F575-2726-4084');
+  delete doc.device.battery;
+  doc.device.battery_pct = 75;
+  doc.overall = { score: 92, verdict: 'EXCELLENT', fails: 0 };
+  doc.results[0].score = 90;
+  const r = checkReport(JSON.stringify(doc));
+  assert.equal(r.device.battery, '75%');
+  assert.deepEqual(r.overall, { fails: 0, warns: null, good: null });
+  assert.equal('score' in r.results[0], false);
+});
+
 test('wrong types and sizes never get through', () => {
   const doc = report('115C-F575-2726-4084');
-  Object.assign(doc.device, { serial: '<b>', region: 5, language: 'x'.repeat(500), battery_pct: 900, ram_mb: '16', basic: 'yes', board: ['a'] });
+  Object.assign(doc.device, { serial: '<b>', region: 5, language: 'x'.repeat(500), battery: 7, battery_pct: 900, ram_mb: '16', basic: 'yes', board: ['a'] });
   doc.results = Array.from({ length: 200 }, (_, i) => ({ id: 's' + i, lines: Array.from({ length: 500 }, () => ['BOO', 'é\u0000\n' + 'y'.repeat(900)]) }));
   const r = checkReport(JSON.stringify(doc));
   assert.equal(r.device.serial, null);
   assert.equal(r.device.region, null);
   assert.equal(r.device.language.length, 24);
-  assert.equal(r.device.battery_pct, null);
+  assert.equal(r.device.battery, null);
   assert.equal(r.device.board, null);
   assert.equal(r.results.length, 40);
   assert.equal(r.results[0].lines.length, 60);

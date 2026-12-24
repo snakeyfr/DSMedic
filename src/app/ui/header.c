@@ -36,8 +36,7 @@ static bool status_read(void)
     if (app_rtc_time(&r) && r.ok && dm_rtc_to_datetime(&r, &d))
         snprintf(clock, sizeof(clock), "%02d:%02d", d.hour, d.min);
     dm_battery_decode(plat_battery_raw(), A.hw.dsi_mode, &b);
-    bool changed = !T.have || strcmp(clock, T.clock) != 0 || b.valid != T.b.valid || b.bars != T.b.bars ||
-                   b.charging != T.b.charging;
+    bool changed = !T.have || strcmp(clock, T.clock) != 0 || b.bars != T.b.bars || b.charging != T.b.charging;
     T.have = true;
     T.us = now;
     dm_strlcpy(T.clock, clock, sizeof(T.clock));
@@ -57,7 +56,7 @@ static uint32_t status_sum(void)
 
 static void status_draw(void)
 {
-    if (T.b.valid)
+    if (T.have)
     {
         int x = SCR_W - 27, y = 9;
         ui_frame(SCR_TOP, x, y, 20, 10, C_TEXT);
@@ -169,4 +168,13 @@ void wait_release(void)
         if ((plat_in()->held & (K_ALL_BUTTONS | K_TOUCH)) == 0)
             return;
     }
+}
+
+int held_percent(uint64_t *since, bool held)
+{
+    if (!held)
+        *since = 0;
+    else if (!*since)
+        *since = dm_time_us();
+    return held ? (int)((dm_time_us() - *since) / 20000) : 0;
 }

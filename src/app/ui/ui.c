@@ -629,16 +629,3 @@ int ui_status_tag(int scr, int x, int y, dm_status st)
     ui_text_center(scr, &font_small, x + w / 2, y, c, t);
     return w;
 }
-
-uint16_t ui_score_color(int score)
-{
-    if (score < 0)
-        return C_DIM;
-    if (score >= 90)
-        return C_PASS;
-    if (score >= 75)
-        return RGB15C(0xA8, 0xE0, 0x4C);
-    if (score >= 50)
-        return C_WARN;
-    return C_FAIL;
-}

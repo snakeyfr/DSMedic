@@ -1,14 +1,15 @@
 // DS Medic - Repair Mode: files on the card.
 //
-// Two repairs that change no file system: macOS junk files are moved out of
-// the way, and missing or damaged files of a menu or loader are replaced.
+// Two repairs that change no file system: the hidden files that a Mac leaves are
+// moved out of the way, and missing or damaged files of a menu or loader are
+// replaced.
 // SPDX-License-Identifier: MIT
 #include "repairmode.h"
 #include "lang.h"
 
 #include <string.h>
 
-// Moves the hidden files that a Mac leaves on a card into DSMedic/Junk.
+// Nothing is deleted: DSMedic/Junk/list.txt says where each file was.
 void fix_run_junk(const fix_item *it)
 {
     char why[320];
@@ -24,10 +25,10 @@ void fix_run_junk(const fix_item *it)
         return;
     }
     char t[200];
-    phrase(t, sizeof(t), "Move %d macOS junk {1?file or folder|files and folders} to DSMedic/Junk on the card?", n);
-    if (!ask_yes_no("Move junk files", t, "Move them", "Cancel"))
+    phrase(t, sizeof(t), "Move %d {1?file or folder|files and folders} from a Mac to DSMedic/Junk on the card?", n);
+    if (!ask_yes_no("Files from a Mac", t, "Move them", "Cancel"))
         return;
-    work_begin("Moving junk files", "Moving the files to DSMedic/Junk...");
+    work_begin("Files from a Mac", "Moving the files to DSMedic/Junk...");
     int failed = 0;
     char where[DM_PATH_MAX];
     int moved = junk_move(&failed, where, sizeof(where));
@@ -51,7 +52,7 @@ void fix_run_junk(const fix_item *it)
     if (moved > 0)
         fix_list_done(it, res);
     run_storage(A.stor && A.stor->chk_ran); // look again
-    result_box(failed ? ST_WARN : ST_PASS, failed ? "Partly repaired" : "Repaired", res);
+    result_box(failed ? ST_WARN : ST_PASS, failed ? "Not all moved" : "Moved", res);
 }
 
 // Gets new copies of missing or damaged files from the DS Medic server.

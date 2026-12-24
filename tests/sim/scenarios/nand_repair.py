@@ -87,8 +87,8 @@ def _(s):
 def _(ctx):  # the switch for the NAND tools is turned off
     p = os.path.join(ctx["card"], "DSMedic", "settings.ini")
     ini = open(p, newline="").read()
-    assert "nand_tools=on" in ini
-    open(p, "w", newline="").write(ini.replace("nand_tools=on\r\n", ""))
+    assert "experimental=on" in ini
+    open(p, "w", newline="").write(ini.replace("experimental=on\r\n", ""))
 
 
 @check
@@ -100,7 +100,7 @@ def _(c):
     c.card_text("DSMedic/repair_log.txt", r"Interrupted repair undone", count=1)
     c.card_text("DSMedic/repair_log.txt", r"settings put back at start-up", count=1)
     c.shot_text("settings_back", r"back as they were")
-    c.shot_text("too_low", r"at 70% or more, or the charger connected\. It is at about 50% now")
+    c.shot_text("too_low", r"at 70% or more \(3 of its 4 bars\), or the charger connected\. The battery now: 2 of 4 bars")
     check_twlm_settings_kept(c)
 
 
@@ -121,7 +121,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("boot_advice", r"If the DSi does not start, hold A and B while switching on \(Unlaunch\)")
+    c.shot_text("boot_advice", r"If the DSi does not start, hold A\+B while switching on \(Unlaunch\)")
     c.card_text("DSMedic/repair_log.txt", r"repaired and verified", count=1)
     c.card_text("DSMedic/repair_log.txt", r"Boot protection", count=0)
     check_twlcfg_fixed(c)
@@ -190,8 +190,8 @@ def _(s):
     s.until("repair list").press("B")
     s.menu("tools").until("ask Install Tools").press("A")
     s.until("Install Tools", 20000).press("RIGHT").shot("off_tools").press("B")
-    s.setting("nand").until("nand switch").shot("switch").press("A").wait(5).shot("switch_hint").press("B")
-    s.until("Settings").shot("still_off").press("A").until("nand switch").press("L+R+A")
+    s.setting("experimental").until("experimental").shot("switch").press("A").wait(5).shot("switch_hint").press("B")
+    s.until("Settings").shot("still_off").press("A").until("experimental").press("L+R+A")
     s.until("Settings").shot("on").press("B")
     s.menu("tools").until("Install Tools").press("LEFT").press("DOWN").press("DOWN").press("DOWN").shot("on_tools")
     s.press("B")
@@ -199,7 +199,7 @@ def _(s):
     s.until("ask Battery too low").shot("too_low").press("A").until("ask Battery too low").add("charger on").press("A")
     s.until("ask NAND backup needed", 20000).shot("backup_needed").press("B")
     s.until("repair list").press("B")
-    s.setting("nand").until("Settings").shot("off_again").press("B")  # turning it off needs no question
+    s.setting("experimental").until("Settings").shot("off_again").press("B")  # turning it off needs no question
     return s.exit()
 
 
@@ -209,27 +209,51 @@ def _(c):
     c.image_unchanged("nand")
     c.shot_text("off_list", r"TWLCFG1\.dat blank")
     c.shot_text("off_detail", r"Open System Settings in the DSi's own menu once")
-    c.shot_text("off_detail", r"turned off: Settings > Experimental NAND tools")
+    c.shot_text("off_detail", r"turned off: Settings > Experimental tools")
     c.shot_text("off_detail", r"A: Repair", present=False)
     c.shot_text("off_tools", r"Unlaunch", present=False)
-    c.shot_text("off_tools", r"Tools that change the NAND are hidden: Settings > Experimental NAND tools")
+    c.shot_text("off_tools", r"Tools that change the NAND are hidden: Settings > Experimental tools")
     c.shot_text("switch", r"Not tested\s+on real hardware\s+as of December 23, 2026")
     c.shot_text("switch", r"We recommend leaving these tools off")
     c.shot_text("switch_hint", r"Hold L and R, then press A")
-    c.shot_text("still_off", r"Experimental NAND tools: OFF")
-    c.shot_text("on", r"Experimental NAND tools: ON")
+    c.shot_text("still_off", r"Experimental tools: OFF")
+    c.shot_text("on", r"Experimental tools: ON")
     c.shot_text("on_tools", r"Unlaunch installer")
     c.shot_text("on_detail", r"EXPERIMENTAL")
     c.shot_text("on_detail", r"A: Repair")
-    c.shot_text("too_low", r"at 70% or more, or the charger connected\. It is at about 50% now")
+    c.shot_text("too_low", r"at 70% or more \(3 of its 4 bars\), or the charger connected\. The battery now: 2 of 4 bars")
     c.shot_text("backup_needed", r"nand\.bin cannot be used: It is not complete: it has 200\.0 MB of 240\.0 MB")
     c.shot_text("backup_needed", r"DT0123", present=False)  # the folder's name is the console's
-    c.shot_text("off_again", r"Experimental NAND tools: OFF")
-    c.card_text("DSMedic/settings.ini", r"nand_tools", present=False)
+    c.shot_text("off_again", r"Experimental tools: OFF")
+    c.card_text("DSMedic/settings.ini", r"experimental=on", present=False)
     c.file("DSMedic/undo.jnl", present=False)
     for n in ["off_list", "off_detail", "off_tools", "switch", "still_off", "on", "on_tools", "on_list", "too_low",
               "backup_needed"]:
         c.screen(n)
+
+
+@scenario("twl_nand_jailbreak", "twl", "dsi", card_twl, nand="dsinand_new.img",
+          desc="Reported from a real DSi: the System Menu's TMD called damaged because of a jailbreak. The newer Unlaunch "
+               "installer keeps Unlaunch in a second System Menu folder, whose TMD has no signature, and a homebrew title "
+               "has none either: neither is a fault")
+def _(s):
+    s.boot().quick_check().press("B")
+    s.menu("nand").until("nand").shot("nand")
+    for _ in range(12):
+        s.press("DOWN")
+    s.shot("nand_titles").press("B").sysinfo()
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.status("nand", "PASS")
+    c.no_problems()
+    c.sec_text("NAND Health", r"\[PASS\] Unlaunch 2\.0 is installed")
+    c.sec_text("NAND Health", r"\[INFO\] 1 homebrew title, not signed by Nintendo")
+    c.sec_text("NAND Health", r"TMD damaged|not write-protected|\[WARN\]|\[FAIL\]", present=False)
+    c.sec_text("NAND", r"Unlaunch \.+ 2\.0")
 
 
 @scenario("twl_repair_power_button", "twl", "dsi", card_twl, **NAND_REPAIR, prep=nand_backup_prep,

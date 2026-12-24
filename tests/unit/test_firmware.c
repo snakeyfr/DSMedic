@@ -112,16 +112,16 @@ static void test_fw_dslite(void)
     CHECK_STR(dm_color_name(fi.us.color), "Pink");
 
     dm_section s;
-    sec_init(&s, "fw", "Firmware", 10);
+    sec_init(&s, "fw", "Firmware");
     dm_fw_check(&fi, &s);
     sec_finish(&s);
-    CHECK_EQ(s.score, 100);
+    CHECK_EQ(s.n_warn + s.n_fail, 0);
     CHECK_EQ(tt_find(&s, "Both settings copies are intact"), ST_PASS);
-    CHECK_EQ(tt_find(&s, "Calibration values look sane"), ST_PASS);
+    CHECK_EQ(tt_find(&s, "The stored touch calibration can work"), ST_PASS);
     sec_free(&s);
 
     // privacy masking in the descriptive listing
-    sec_init(&s, "fwi", "Firmware info", 0);
+    sec_init(&s, "fwi", "Firmware info");
     dm_fw_describe(&fi, &s, true);
     dm_fw_describe_wifi(&fi, &s, true);
     sec_finish(&s);
@@ -132,7 +132,7 @@ static void test_fw_dslite(void)
     CHECK(tt_find(&s, "192.168.1.50") < 0); // the fixed address of a saved connection
     CHECK(tt_find(&s, "IP (hidden) DNS auto MTU 1400") >= 0);
     sec_free(&s);
-    sec_init(&s, "fwi", "Firmware info", 0);
+    sec_init(&s, "fwi", "Firmware info");
     dm_fw_describe(&fi, &s, false);
     dm_fw_describe_wifi(&fi, &s, false);
     CHECK(tt_find(&s, "Medic") >= 0);
@@ -144,7 +144,7 @@ static void test_fw_dslite(void)
     fw[0x3FE00 + 0x100 + 0x10] ^= 0x55;
     CHECK(dm_fw_parse(fw, sp.size, &fi));
     CHECK_EQ(fi.active, 0);
-    sec_init(&s, "fw", "Firmware", 10);
+    sec_init(&s, "fw", "Firmware");
     dm_fw_check(&fi, &s);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "One settings copy is damaged"), ST_WARN);
@@ -153,11 +153,10 @@ static void test_fw_dslite(void)
     fw[0x3FE00 + 0x10] ^= 0x55;
     CHECK(dm_fw_parse(fw, sp.size, &fi));
     CHECK_EQ(fi.active, -1);
-    sec_init(&s, "fw", "Firmware", 10);
+    sec_init(&s, "fw", "Firmware");
     dm_fw_check(&fi, &s);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "Both user settings copies are corrupt"), ST_FAIL);
-    CHECK(s.score < 70);
     sec_free(&s);
     // Wi-Fi CRC broken
     free(fw);
@@ -165,7 +164,7 @@ static void test_fw_dslite(void)
     fw[0x50] ^= 1;
     CHECK(dm_fw_parse(fw, sp.size, &fi));
     CHECK(!fi.wifi_crc_ok);
-    sec_init(&s, "fw", "Firmware", 10);
+    sec_init(&s, "fw", "Firmware");
     dm_fw_check(&fi, &s);
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "Wi-Fi config checksum mismatch"), ST_FAIL);
@@ -278,7 +277,7 @@ static void test_fw_settings_bits(void)
             CHECK_EQ(fi.us.userinfo_ok, k[i].user);
             CHECK_EQ(fi.us.language_ok, k[i].language);
             CHECK_EQ(fi.us.settings_lost, k[i].lost);
-            sec_init(&s, "fw", "Firmware", 10);
+            sec_init(&s, "fw", "Firmware");
             dm_fw_check(&fi, &s);
             sec_finish(&s);
             // a DSi asks for nothing: it has its settings on the NAND
@@ -306,7 +305,7 @@ static void test_fw_settings_bits(void)
             CHECK(dm_fw_parse(fw, sp->size, &fi));
             bool on = d ? k_alarm[i].dsi : k_alarm[i].ds;
             CHECK_EQ(fi.us.alarm_on, on);
-            sec_init(&s, "fwi", "Firmware info", 0);
+            sec_init(&s, "fwi", "Firmware info");
             dm_fw_describe(&fi, &s, true);
             CHECK(tt_find(&s, on ? "07:30 (on)" : "07:30 (off)") >= 0);
             sec_free(&s);
@@ -353,7 +352,7 @@ static void test_fw_connections(void)
         dm_wr16le(ap4 + 0x1FE, dm_crc16(0, ap4 + 0x100, 0xFE));
         CHECK(dm_fw_parse(fw, sp.size, &fi));
         CHECK(fi.ap[3].configured && fi.ap[3].crc_ok && fi.ap[3].ext_crc_ok);
-        sec_init(&s, "wifi", "Wi-Fi", 0);
+        sec_init(&s, "wifi", "Wi-Fi");
         dm_fw_describe_wifi(&fi, &s, false);
         snprintf(want, sizeof(want), "\"Advanced\" %s", name);
         CHECK(tt_find(&s, want) >= 0);
@@ -376,11 +375,10 @@ static void test_fw_damaged_copies(void)
         fwspec sp;
         const char *one, *both; // the advice
         dm_status st_both;
-        int score_one; // before a warning's limit of 95
     } k[] = {
-        { { 0x20, 0x40000, stamp_v6, "MAC\0", 5, 0xFF }, "Saving any setting in the DS menu's System Settings", "at its next start", ST_FAIL, 90 },
-        { { 0x57, 0x20000, stamp_dsi, "\0\0\0\0", 24, 2 }, "A DSi writes this copy anew", "one copy at each start", ST_WARN, 95 },
-        { { 0x57, 0x20000, stamp_dsi, "\0\0\0\0", 34, 3 }, "they use the good copy", "Only DS games use these settings.", ST_WARN, 95 },
+        { { 0x20, 0x40000, stamp_v6, "MAC\0", 5, 0xFF }, "Saving any setting in the DS menu's System Settings", "at its next start", ST_FAIL },
+        { { 0x57, 0x20000, stamp_dsi, "\0\0\0\0", 24, 2 }, "A DSi writes this copy anew", "one copy at each start", ST_WARN },
+        { { 0x57, 0x20000, stamp_dsi, "\0\0\0\0", 34, 3 }, "they use the good copy", "Only DS games use these settings.", ST_WARN },
     };
     dm_fw_info fi;
     dm_section s;
@@ -390,17 +388,17 @@ static void test_fw_damaged_copies(void)
         u[0x110] ^= 0x55; // copy B
         CHECK(dm_fw_parse(fw, k[i].sp.size, &fi));
         CHECK_EQ(fi.dsi_family_fw && dm_fw_is_3ds(&fi), i == 2);
-        sec_init(&s, "fw", "Firmware", 10);
+        sec_init(&s, "fw", "Firmware");
         dm_fw_check(&fi, &s);
         sec_finish(&s);
         CHECK_EQ(tt_find(&s, "One settings copy is damaged"), ST_WARN);
         CHECK(tt_find(&s, k[i].one) >= 0);
-        CHECK_EQ(s.score, k[i].score_one);
+        CHECK_EQ(s.n_warn, 1);
         CHECK_EQ(s.status, ST_WARN); // the console still has a good copy
         sec_free(&s);
         u[0x10] ^= 0x55; // and copy A
         CHECK(dm_fw_parse(fw, k[i].sp.size, &fi));
-        sec_init(&s, "fw", "Firmware", 10);
+        sec_init(&s, "fw", "Firmware");
         dm_fw_check(&fi, &s);
         sec_finish(&s);
         CHECK_EQ(tt_find(&s, "Both user settings copies are corrupt"), k[i].st_both);
@@ -505,7 +503,7 @@ static void test_fw_dsi_and_emulator(void)
     uint8_t tiny[16] = { 0 };
     CHECK(!dm_fw_parse(tiny, sizeof(tiny), &fi));
     dm_section s;
-    sec_init(&s, "fw", "Firmware", 10);
+    sec_init(&s, "fw", "Firmware");
     dm_fw_check(&fi, &s);
     sec_finish(&s);
     CHECK_EQ(s.status, ST_FAIL);
@@ -523,9 +521,11 @@ static void test_calibration_quality(void)
     CHECK_EQ(dm_fw_calibration_quality(&u, why, sizeof(why)), 0);
     u.cal_adc_x2 = 0x0200; // reversed
     CHECK_EQ(dm_fw_calibration_quality(&u, why, sizeof(why)), 2);
-    u.cal_adc_x2 = 0x0D3B;
-    u.cal_adc_y2 = 0x0500; // compressed scale
+    u.cal_adc_x2 = 0x1000; // the controller's readings end at 0xFFF
+    CHECK_EQ(dm_fw_calibration_quality(&u, why, sizeof(why)), 2);
+    u.cal_adc_x2 = 0x0FF0, u.cal_px2 = 0x90; // nothing beyond pixel 0x90 could be touched
     CHECK_EQ(dm_fw_calibration_quality(&u, why, sizeof(why)), 1);
+    CHECK_STR(why, "it leaves part of the screen out of reach");
 }
 
 const tt_case firmware_tests[] = {

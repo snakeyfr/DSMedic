@@ -14,7 +14,6 @@
 #include <sys/stat.h>
 
 #include "feedback.h"
-#include "qr.h"
 #include "lang.h"
 
 static char g_text[DM_FB_TEXT_MAX + 1]; // the draft, kept until it is sent or saved
@@ -187,8 +186,7 @@ static bool fb_qr(const dm_feedback *f)
 {
     static char url[640];
     bool cut = false;
-    size_t n = dm_fb_issue_url(f, DM_PROJECT_URL, (size_t)dm_qr_capacity(DM_QR_MAX_VERSION, DM_QR_ECC_L), url,
-                               sizeof(url), &cut);
+    size_t n = dm_fb_issue_url(f, DM_PROJECT_URL, QR_MAX_BYTES, url, sizeof(url), &cut);
     char explain[480];
     phrase(explain, sizeof(explain),
            "Point your phone's camera at the top screen. It opens a new issue on DS Medic's GitHub page with your "
@@ -213,7 +211,7 @@ static int fb_review(int kind, int rating, const char *clean, bool with_results)
     int nres = 0;
     for (int i = 0; with_results && i < SEC_COUNT; i++)
         if (A.sec[i].ran)
-            res[nres++] = (dm_fb_result){ A.sec[i].id, (int)A.sec[i].status, A.sec[i].scored ? A.sec[i].score : -1 };
+            res[nres++] = (dm_fb_result){ A.sec[i].id, (int)A.sec[i].status };
 
     dm_feedback f;
     memset(&f, 0, sizeof(f));
@@ -312,7 +310,7 @@ static int fb_write(int kind, int rating)
         {
             char t[300];
             phrase(t, sizeof(t),
-                   "Add how the %d {1?test|tests} you ran ended (PASS, WARN or FAIL, and the score)?\n\nIt helps to "
+                   "Add how the %d {1?test|tests} you ran ended (PASS, WARN or FAIL)?\n\nIt helps to "
                    "understand a problem. Nothing else from the results is added.",
                    nran);
             with = ask_yes_no("Add test results?", t, "Add them", "Leave out");

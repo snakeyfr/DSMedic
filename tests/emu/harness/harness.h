@@ -57,6 +57,10 @@
 //   battery N              DSi: the battery's code (15, 11, 7, 3, 1 or 0); DS: 0 = low, 1 = fine
 //   charger on|off         DSi: plug it in or pull it out
 //   power [N]              DSi: hold the POWER button for N frames (default 10)
+//   random N SEED          N times something that somebody might do: a button, a
+//                          tap, a stroke, the lid, the charger. It never leaves DS Medic
+//   home                   back to the start screen, wherever that led; fails
+//                          with exit code 4 when no way leads there any more
 //   shot NAME              save both screens to OUTDIR/NNN_NAME.png
 //   quit                   stop; the SD folder is synced and the run ends
 //

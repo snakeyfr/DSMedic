@@ -135,16 +135,11 @@ class EmuChecker:
             return self.ok(n == count, f"repair_log.txt has /{pattern}/ {count} time(s) (got {n})")
         return self.ok(n > 0, f"repair_log.txt contains /{pattern}/")
 
-    def section(self, title, *allowed, min_score=None):
-        m = re.search(r"^\[" + re.escape(title) + r"\]\s+(?:Score: (\d+)/100 \(\w+\)\s+)?Status: (\w+)",
-                      self.r.report or "", re.M)
+    def section(self, title, *allowed):
+        m = re.search(r"^\[" + re.escape(title) + r"\]\s+Status: (\w+)", self.r.report or "", re.M)
         if not m:
             return self.ok(False, f"[{title}] in the report")
-        score = int(m.group(1)) if m.group(1) else None
-        good = m.group(2) in allowed and (min_score is None or (score is not None and score >= min_score))
-        return self.ok(good, f"[{title}] status in {'/'.join(allowed)}"
-                             f"{', score >= %d' % min_score if min_score is not None else ''} "
-                             f"(got {m.group(2)} {score})")
+        return self.ok(m.group(1) in allowed, f"[{title}] status in {'/'.join(allowed)} (got {m.group(1)})")
 
     def durations_sane(self, max_ms=600000):
         """Every section's run time is plausible (catches a clock that jumps)."""
@@ -162,10 +157,9 @@ class EmuChecker:
         return self.ok(not re.search(r"^\[" + re.escape(title) + r"\]", self.r.report or "", re.M),
                        f"[{title}] not in the report")
 
-    def overall(self, lo):
-        m = re.search(r"^OVERALL HEALTH: (\d+)/100", self.r.report or "", re.M)
-        got = int(m.group(1)) if m else None
-        return self.ok(got is not None and got >= lo, f"overall health >= {lo} (got {got})")
+    def no_problems(self):
+        m = re.search(r"^RESULT: (\d+) with a problem", self.r.report or "", re.M)
+        return self.ok(m is not None and m.group(1) == "0", f"no check found a problem (got {m.group(1) if m else None})")
 
     def file(self, rel, present=True):
         return self.ok(os.path.exists(os.path.join(self.r.sd, rel)) == present,

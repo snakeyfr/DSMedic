@@ -191,8 +191,8 @@ void fuzz_private(const uint8_t *data, size_t n)
 
     // the same through a report
     dm_section s, *secs[] = { &s };
-    sec_init(&s, "wifi", "Wi-Fi", 5);
-    sec_warn(&s, 5, "%s", in);
+    sec_init(&s, "wifi", "Wi-Fi");
+    sec_warn(&s, "%s", in);
     sec_finish(&s);
     dm_diag_input r = { .app_version = "1.0", .edition = "TWiLight", .trigger = "menu", .model = "Nintendo DSi",
                         .mode = "DSi", .device_id = "AAAA-BBBB-CCCC-DDDD", .secs = secs, .nsecs = 1, .secrets = &k };
