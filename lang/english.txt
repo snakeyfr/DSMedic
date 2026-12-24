@@ -203,3 +203,104 @@ ADC %4u,%4u -> px %3u,%3u
 %u = %s (flash %02X)
 IP %s DNS %s MTU %u%s
  CRC BAD
+DS Medic
+%sDSMedic
+unknown (clock not readable)
+ / emulator: 
+DS mode (Basic Health Check)
+MB
+KB
+asdfghjkl'
+zxcvbnm,.
+ABC
+AUTORUNGAME
+GB
+TB
+%02X:%02X:%02X:xx:xx:xx
+https://duckduckgo.com/?q=
+PASS
+INFO
+WARN
+FAIL
+SKIP
+a test fault made the check fail
+Missing: 
+Blank/erased: 
+Damaged: 
+FAT copies differ in
+Photo FAT copies differ
+not safely removed
+FSInfo sector damaged
+Backup boot sector differs
+lost cluster
+macOS junk files
+RTC holds an invalid
+reset value (2000-01-01)
+looks too early
+Power-loss flag
+Low-voltage flag
+RTC test mode bit
+dead/stuck pixels
+JanFebMarAprMayJunJulAugSepOctNovDec
+Year      Month  Day     Hour   Min
+https://github.com/snakeyfr/DSMedic
+DSMedic/1.4.0 (Nintendo DS)
+DS Medic\nSerial number: %s\nDS Medic ID: %s
+DS Medic\nDS Medic ID: %s
+DSMedic device id v1
+DS Medic %s %s\n
+%s, %s mode%s%s\n
+Serial %s\n
+Board %s (%s)\n
+ID %s\n
+Health %d %s, %d failed\n
+, System Menu 
+ mode
+/issues/new?title=
+Feedback: %s (DS Medic %s)
+&body=
+POST
+GET
+Transfer-Encoding
+DSMedic box v1
+DSMedic owner v1
+DSMedic device v2
+DSMedic serial v1
+version = 1.4.0\nedition = %s\ntoken = %s\n%s%s%s
+serial = 
+get fixes.txt
+get tools.txt
+ Free software (
+), source: 
+already there
+FAILED
+https://github.com/snakeyfr/DSMedic/releases
+get update.txt
+a link
+a tool
+bad id
+bad url
+bad file name
+install path not allowed
+bad size
+bad sha1
+where must be any, sd or card
+console must be any, dsi, dsi-family or ds
+kind must be file or installer
+nand must be yes or no
+no id
+no name
+no url
+no file
+no install path
+no size
+no sha1
+too many tools
+a [file] block names an edition other than twl, dspico or flashcart
+a [file] block has a file name that is not allowed
+a [file] block has a size that is not allowed
+a [file] block has a SHA-1 that is not 40 hex digits
+a [file] block has no edition
+a [file] block has no file
+a [file] block has no size
+a [file] block has no sha1
