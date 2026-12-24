@@ -83,6 +83,11 @@ static uint8_t *hello_answer(size_t *n)
     static char t[1000];
     char list[sizeof(O.unlock)];
     bool none = !strcmp(O.unlock, "none");
+    if (!strcmp(O.unlock, "blocked"))
+    {
+        *n = (size_t)sprintf(t, "[unlocked]\ntester = no\nblocked = yes\n");
+        return (uint8_t *)strdup(t);
+    }
     size_t w = (size_t)sprintf(t, "[unlocked]\ntester = %s\n", none ? "no" : "yes");
     strcpy(list, none ? "" : O.unlock);
     for (char *f = strtok(list, " "); f; f = strtok(NULL, " "))

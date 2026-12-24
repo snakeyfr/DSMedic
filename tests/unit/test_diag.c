@@ -19,7 +19,7 @@ static void test_settings_file(void)
     CHECK_STR(s.theme, "mint");
     CHECK_STR(s.language, "console");
     CHECK_EQ(s.unlock, DM_CONSENT_UNSET);
-    CHECK(!s.tester && !s.features && !s.last_message);
+    CHECK(!s.tester && !s.features && !s.last_message && !s.blocked);
 
     CHECK(!s.no_build_notice && !s.experimental);
     CHECK_EQ(s.branch, DM_BRANCH_MAIN);
@@ -29,7 +29,7 @@ static void test_settings_file(void)
     dm_settings_parse(&s, "; comment\r\ndiagnostics = on\r\nask_after_tests=off\ntheme=teal\r\nresults=scores\r\n"
                           "device_secret=00112233445566778899aabbccddeeff\r\nuploads=7\r\nreports=12\r\n"
                           "server=http://example.com/dsm/\r\nlast_version=1.2.0\r\nbogus line\r\nunknown=1\r\n"
-                          "language=de\r\ntold_server=yes\r\nunlocked_features=on\r\ntester=yes\r\nlast_message=12\r\n"
+                          "language=de\r\ntold_server=yes\r\nunlocked_features=on\r\ntester=yes\r\nlast_message=12\r\nblocked=yes\r\n"
                           "updates=beta\r\n"
                           "unlocked=history later files\r\ndsi_mode_notice=off\r\nexperimental=on\r\n"
                           "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d\r\n");
@@ -50,6 +50,7 @@ static void test_settings_file(void)
     CHECK(s.tester);
     CHECK_EQ(s.features, 1u << DM_FEAT_HISTORY | 1u << DM_FEAT_FILES);
     CHECK_EQ(s.last_message, 12);
+    CHECK(s.blocked);
     CHECK(s.no_build_notice);
     CHECK(s.experimental);
     CHECK_EQ(s.branch, DM_BRANCH_BETA);

@@ -14,6 +14,12 @@ typedef struct
     const char *const *items;
 } cl_version;
 
+static const char *const k_v141[] = {
+    "New icons: green for the TWiLight Menu++ build, like DS Medic itself, and pink for the DSpico build.",
+    "If the DS Medic server has blocked this console, DS Medic says so. The checks and repairs work as before.",
+    NULL,
+};
+
 static const char *const k_v140[] = {
     "A new start screen with seven big buttons. Every test on its own is behind All Tests, and everything to save, "
     "send or share is behind Reports.",
@@ -173,6 +179,7 @@ static const char *const k_v100[] = {
 };
 
 static const cl_version k_versions[] = {
+    { "1.4.1", "December 2026", k_v141 },
     { "1.4.0", "December 2026", k_v140 },
     { "1.3.2", "December 2026", k_v132 },
     { "1.3.1", "December 2026", k_v131 },
@@ -222,17 +229,17 @@ static bool used_before(void)
 
 // The full list is in the changelog above.
 #define FULL_LIST "\n\nThe full list: More > About > What's New / Changelog."
-static const char k_version_news[] =
+// For whoever had a version before 1.4.0
+static const char k_news_140[] =
     G_BULLET " A lighter look, a simpler start screen, and results in plain words.\n"
     G_BULLET " Guesses are gone, such as the quick battery test and the scores.\n"
     G_BULLET " Fixed: Unlaunch was taken for damage, and Setup Check stayed at 55.\n"
     G_BULLET " Updates: finished versions from Main, or the next one early from Beta."
     FULL_LIST;
-// for whoever has an earlier build of this version
-static const char k_build_news[] =
-    G_BULLET " A lighter look. The colours from before are in Settings > Colours.\n"
-    G_BULLET " Updates: finished versions from Main, or the next one early from Beta.\n"
-    G_BULLET " Setup Check finds a DSpico's hidden menu files and names the menu they belong to."
+// and for whoever had 1.4.0
+static const char k_news_141[] =
+    G_BULLET " New icons: green for the TWiLight Menu++ build, pink for the DSpico build.\n"
+    G_BULLET " If the DS Medic server has blocked this console, DS Medic says so."
     FULL_LIST;
 
 // What goes online that did not in the version from.
@@ -267,6 +274,6 @@ void whats_new_startup(void)
         return;
     char title[40];
     phrase(title, sizeof(title), "What's new in %s", DM_VERSION_STR);
-    msg_box(title, dm_version_cmp(from, DM_VERSION_STR) < 0 ? k_version_news : k_build_news);
+    msg_box(title, dm_version_cmp(from, "1.4.0") < 0 ? k_news_140 : k_news_141);
     tell_online(from);
 }

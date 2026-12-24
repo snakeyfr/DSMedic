@@ -7,6 +7,9 @@
 // where no program can read it, so it goes by its DS Medic ID. The answer says
 // what this console may use now, and replaces what was known before.
 //
+// The answer can also say that the server has blocked this console. Then DS
+// Medic asks it for nothing more (src/app/online/server.c).
+//
 // This decides what the app shows. It protects nothing: the features are in
 // the source, and anyone can build a DS Medic that shows them.
 // SPDX-License-Identifier: MIT
@@ -32,6 +35,7 @@ typedef enum
 typedef struct
 {
     bool tester;       // this console is on the server's list
+    bool blocked;      // the server takes nothing more from it
     uint32_t features; // one bit for each dm_feature
     uint32_t msg_id;   // a message for the user; 0: there is none
     char msg_title[32];

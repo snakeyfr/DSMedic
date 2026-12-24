@@ -49,11 +49,11 @@ start it.
 
 ## What works, and what is experimental
 
-This page describes version 1.4.0. This is how far it has been tested, as of December 24, 2026:
+This page describes version 1.4.1. This is how far it has been tested, as of December 24, 2026:
 
 | | |
 |---|---|
-| **Seen on a real console**, with versions up to 1.3.2 | DS Medic starts on a DSi, runs its checks and sends a report over Wi-Fi. One console has installed an update. 1.4.0 itself is new: how it does on your console is what we would like to hear |
+| **Seen on a real console**, with versions up to 1.3.2 | DS Medic starts on a DSi, runs its checks and sends a report over Wi-Fi. The server has counted two installed updates. How 1.4 does on your console is what we would like to hear |
 | **Tested in an emulator, with the released files** | The checks and the menus on a DS Lite and a DSi, Wi-Fi, updates, and the repairs of the NAND, of a card, of the firmware settings and of the clock |
 | **Tested on simulated consoles only** | Most kinds of broken parts and fake cards, game cards, the 3DS, and most of the flashcarts |
 | **EXPERIMENTAL, off until you turn it on** | Everything that writes to the DSi's NAND, to the file system of a memory card or to the firmware chip. **None of it has been tried on a real console** |

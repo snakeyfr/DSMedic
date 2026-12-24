@@ -37,13 +37,13 @@ PINK_LIGHT = (0xFF, 0xB3, 0xD9)
 PINK_DARK = (0xB8, 0x1E, 0x6E)
 WHITE = (0xFF, 0xF4, 0xFA)
 BASE_HUE = 331  # UI_BASE_HUE in src/app/ui.h
-ICON_HUE = 212  # the blue of the "Blue" theme in src/app/ui/theme.c
+GREEN_HUE = 152  # the green of the app's light look
 # What the logo is drawn in: its accent, "DS", the line below it, the shadow's strength, and the two backgrounds.
 DARK = dict(accent=PINK, first=PINK_LIGHT, line=PINK_LIGHT + (200,), shadow=120, header=HEADER, bg=BG)
 LIGHT = dict(accent=(0x08, 0x86, 0x56), first=(0x05, 0x5E, 0x3D), line=(0x44, 0x5C, 0x52, 255), shadow=0,
              header=(0xCF, 0xEB, 0xDE), bg=(0xE8, 0xF4, 0xEE))  # k_light_pal in src/app/ui/ui.c
 # file: its hue, and how bright it is next to the pink
-ICONS = {"icon.png": (ICON_HUE, 1.0), "icon_dspico.png": (152, 0.72), "icon_flashcart.png": (22, 0.94)}
+ICONS = {"icon.png": (GREEN_HUE, 0.72), "icon_dspico.png": (BASE_HUE, 1.0), "icon_flashcart.png": (22, 0.94)}
 
 
 def hue_shift(rgb, dh, bright=1.0):

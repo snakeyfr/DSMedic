@@ -588,6 +588,46 @@ def _(c):
     check_wire(c, ["box"] * 6)
 
 
+@scenario("server_blocked", "twl", "dsi", card_twl, settings=SETTINGS_ON, prep=real(), args=REAL, args2=REAL,
+          desc="A console sends a report, and whoever runs the server blocks it from that report: the next one is "
+               "refused, DS Medic says why and asks for nothing more, and Delete my data still works")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).press("A")
+    return s.exit()
+
+
+@between
+def _(ctx):
+    sv = ctx["server"]
+    ctx["said"] = sv.admin("block", who=sv.reports()[0][0], why="a test")
+    ctx["list"] = sv.sql("SELECT who, why FROM blocked")
+
+
+@second_start
+def _(s):
+    s.boot().simple("clock", "clock").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("refused").press("A").until("msg Blocked").shot("told").press("A")
+    s.until("DS Medic")
+    check_update(s).until("ask No update information", 20000).shot("no_update").press("B").until("DS Medic")
+    diag_settings(s, 4).until("ask Delete my data").press("A").until("msg Deleted", 20000).press("A")
+    s.until("Diagnostics").press("B").until("Settings").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    ctx = c.r.ctx
+    c.ok(ctx["list"] == [dict(who=SERIAL, why="a test")], f"the list has the report's serial number ({ctx['list']})")
+    c.ok("blocked" in (ctx["said"] or ""), f"the admin page says so ({ctx['said']})")
+    for name in ("refused", "told", "no_update"):
+        c.shot_text(name, r"This console is blocked from the DS Medic server")
+    c.shot_text("told", r"The checks and repairs still do")
+    c.ok(ctx["server"].reports() == [], "its report is deleted, and none came after the block")
+    check_wire(c, ["box"] * 6)  # a report and a question, twice, then only the question and Delete my data
+
+
 # ---------------------------------------------------------------------------
 
 

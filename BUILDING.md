@@ -55,7 +55,7 @@ Releases are built with BlocksDS 2.0.2. The source builds with 2.1.0 too, and th
 From version 1.4.0 on you can check that. The same source gives the same files, byte for byte, when BlocksDS is
 the same version. The Dockerfile takes care of that.
 
-1. Get the source of that version: `git checkout v1.4.0`, or **Source code (zip)** on the releases page.
+1. Get the source of that version: `git checkout v1.4.1`, or **Source code (zip)** on the releases page.
 2. Build it with Docker, as above.
 3. Compare the checksums. The releases page shows the SHA-256 of every file next to its name. Yours are shown by:
 

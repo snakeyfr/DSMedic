@@ -113,6 +113,8 @@ void dm_settings_parse(dm_settings *s, const char *text)
                     s->tester = b;
                 else if (!strcmp(k, "unlocked"))
                     s->features = dm_features_read(v);
+                else if (!strcmp(k, "blocked") && parse_bool(v, &b))
+                    s->blocked = b;
                 else if (!strcmp(k, "last_message"))
                     s->last_message = (uint32_t)strtoul(v, NULL, 10);
                 else if (!strcmp(k, "device_secret") && strlen(v) == 32)
@@ -165,7 +167,7 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      "tester=%s\r\n"
                      "unlocked=%s\r\n"
                      "last_message=%lu\r\n"
-                     "%s%s"
+                     "%s%s%s"
                      "%s%s%s"
                      "%s%s%s"
                      "%s%s%s",
@@ -174,7 +176,7 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      s->told_server ? "yes" : "no", dm_branch_id((dm_branch)s->branch), consent_word(s->unlock),
                      s->tester ? "yes" : "no", features,
                      (unsigned long)s->last_message, s->no_build_notice ? "dsi_mode_notice=off\r\n" : "",
-                     s->experimental ? "experimental=on\r\n" : "",
+                     s->experimental ? "experimental=on\r\n" : "", s->blocked ? "blocked=yes\r\n" : "",
                      s->have_secret ? "device_secret=" : "", sec, s->have_secret ? "\r\n" : "",
                      s->server[0] ? "server=" : "", s->server, s->server[0] ? "\r\n" : "",
                      s->server_key[0] ? "server_key=" : "", s->server_key, s->server_key[0] ? "\r\n" : "");

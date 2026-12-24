@@ -14,7 +14,7 @@ from harness import check, scenario, second_start
 from pictures import decode_qr
 from pretend_server import (ALL_UNLOCKED, BUILTIN, SELF_DSI, SERIAL, SETTINGS_ASKS, SETTINGS_TESTER, check_update,
                             hellos, sealed, serial_code, update_server)
-from steps import check_now, settings_of, to_unlock
+from steps import KB_DONE, check_now, diag_settings, kb_tap, kb_type, online_check, settings_of, to_unlock
 
 
 @scenario("twl_unlock_check_now", "twl", "dsi", card_twl, settings=SETTINGS_ASKS,
@@ -134,6 +134,73 @@ def _(c):
     c.accent("main_menu", 157)
     st = settings_of(c)
     c.ok("tester=no" in st and re.search(r"^unlocked=\s*$", st, re.M), "settings.ini: no tester, nothing unlocked")
+
+
+@scenario("twl_blocked", "twl", "dsi", card_twl, settings=SETTINGS_TESTER,
+          args=BUILTIN + ["--unlock", "blocked", "--tools", "{out}/server"],
+          prep=update_server(SELF_DSI, version=VERSION), unlocked="files",
+          desc="The server has blocked this console: DS Medic says so once, takes away what was unlocked, and asks for "
+               "nothing more, until the server lets it in again")
+def _(s):
+    check_update(s.boot()).until("msg Up to date", 20000).press("A")
+    s.until("msg Blocked").shot("blocked").press("A").until("DS Medic")
+    s.menu("card").until("Memory Card").shot("card").press("B")
+    check_update(s).until("ask No update information", 20000).shot("refused").press("B").until("DS Medic")
+    check_now(s).until("msg Blocked", 20000).press("A").until("Unlocked features").shot("list")
+    s.add("unlock none")
+    s.press("A").until("msg Checked", 20000).shot("free").press("A").until("Unlocked features").press("B")
+    s.until("Settings").press("B")
+    check_update(s).until("msg Up to date", 20000).press("A").until("DS Medic")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    for what in (r"This console is blocked from the DS Medic server", r"The checks and repairs still do", r"open an issue"):
+        c.shot_text("blocked", what)
+    c.shot_text("card", r"File Check", present=False)
+    c.shot_text("refused", r"This console is blocked from the DS Medic server")
+    c.shot_text("list", r"Blocked from the DS Medic server")
+    c.shot_text("free", r"Nothing is unlocked for this console at the moment")
+    sealed(c, want=["get update.txt", "get update.txt"])
+    c.wifi(["on", "get update.txt", "hello", "off", "on", "hello", "off", "on", "hello", "off", "on", "hello", "off",
+            "on", "get update.txt", "hello", "off"])
+    st = settings_of(c)
+    c.ok("tester=no" in st and "blocked" not in st, "settings.ini: not blocked any more")
+
+
+@scenario("twl_blocked_before", "twl", "dsi", card_twl, settings=SETTINGS_ASKS.replace("ask_after_tests=off", "ask_after_tests=on") + "blocked=yes\r\n",
+          args=BUILTIN + ["--unlock", "blocked"],
+          desc="Blocked since before this start: no report, tips, tools or feedback, and Delete my data still works")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Not sent", 20000).shot("not_sent").press("A")
+    s.menu("repair").until("msg Repair Mode").press("A").until("repair list")
+    online_check(s, "online_detail", "Not updated", "no_tips")
+    s.until("repair list").press("B").until("DS Medic")
+    s.menu("tools").until("ask Install Tools").press("A").until("msg No tools list", 20000).shot("no_tools").press("A")
+    s.until("DS Medic").menu("feedback").until("Send Feedback").press("A").until("How is DS Medic?").press("A")
+    s.until("keyboard")
+    kb_type(s, "ok")
+    kb_tap(s, KB_DONE)
+    s.until("ask Add test results?").press("B").until("ask3 Send Feedback").press("A")
+    s.until("msg Not sent", 20000).shot("no_feedback").press("A").until("ask3 Send Feedback").press("B").until("keyboard")
+    s.press("SELECT").until("How is DS Medic?").press("B").until("Send Feedback").press("B").until("DS Medic")
+    diag_settings(s, 4).until("ask Delete my data").press("A").until("msg Deleted", 20000).shot("deleted").press("A")
+    s.until("Diagnostics").press("B").until("Settings").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    for shot in ("not_sent", "no_tips", "no_tools", "no_feedback"):
+        c.shot_text(shot, r"This console is blocked from the DS Medic server")
+    sealed(c, want=["forget"])
+    hellos(c, 3)  # not before the feedback, which has no name on it
+    c.wifi(["on", "hello", "off", "on", "hello", "off", "on", "hello", "off", "on", "off", "on", "forget", "off"])
+    c.ok("blocked=yes" in settings_of(c), "settings.ini: still blocked")
 
 
 @scenario("twl_unlock_off", "twl", "dsi", card_twl, settings=SETTINGS_TESTER.replace("ask_after_tests=off",

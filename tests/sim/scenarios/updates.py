@@ -66,6 +66,24 @@ def _(c):
     c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
 
 
+@scenario("twl_whats_new_from_140", "twl", "dsi", card_twl,
+          settings="diagnostics=on\r\nask_after_tests=off\r\nunlocked_features=on\r\nlast_version=1.4.0.2\r\ntold_server=on\r\n",
+          desc="Updated from 1.4.0: \"What's new\" has only what came after it, and nothing new goes online")
+def _(s):
+    s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
+    s.until("DS Medic")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("whats_new", r"New icons: green for the TWiLight Menu\+\+ build")
+    c.shot_text("whats_new", r"has blocked this console, DS Medic says so")
+    c.shot_text("whats_new", r"Guesses are gone", present=False)
+    c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
+
+
 @scenario("pico_whats_new_from_131", "pico", "dslite", card_pico, basic=True,
           settings="diagnostics=on\r\nask_after_tests=off\r\nlast_version=1.3.1\r\ntold_server=on\r\n",
           desc="Updated from 1.3.1, on a DS Lite: \"What's new\" does not repeat what 1.3.1 said, nor what the Basic "

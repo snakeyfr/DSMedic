@@ -1611,6 +1611,14 @@ msgid "It is for flashcarts: it checks what a DS and a DS Lite have, on a DSi to
 msgstr "È per le flashcart: controlla ciò che hanno un DS e un DS Lite, anche su un DSi, e la scheda che usi. Non ha le parti per la NAND e le fotocamere di un DSi, così resta più memoria libera."
 
 #: src/app/menus/changelog.c
+msgid "New icons: green for the TWiLight Menu++ build, like DS Medic itself, and pink for the DSpico build."
+msgstr "Nuove icone: verde per la versione TWiLight Menu++, come DS Medic stesso, e rosa per la versione DSpico."
+
+#: src/app/menus/changelog.c
+msgid "If the DS Medic server has blocked this console, DS Medic says so. The checks and repairs work as before."
+msgstr "Se il server di DS Medic ha bloccato questa console, DS Medic lo dice. Controlli e riparazioni funzionano come prima."
+
+#: src/app/menus/changelog.c
 msgid "A new start screen with seven big buttons. Every test on its own is behind All Tests, and everything to save, send or share is behind Reports."
 msgstr "Una nuova schermata iniziale con sette pulsanti grandi. Ogni test da solo è in Tutti i test, e tutto ciò che si salva, invia o condivide è in Rapporti."
 
@@ -1730,14 +1738,12 @@ msgstr ""
 
 #: src/app/menus/changelog.c
 msgid ""
-"• A lighter look. The colours from before are in Settings > Colours.\n"
-"• Updates: finished versions from Main, or the next one early from Beta.\n"
-"• Setup Check finds a DSpico's hidden menu files and names the menu they belong to.\n\n"
+"• New icons: green for the TWiLight Menu++ build, pink for the DSpico build.\n"
+"• If the DS Medic server has blocked this console, DS Medic says so.\n\n"
 "The full list: More > About > What's New / Changelog."
 msgstr ""
-"• Un aspetto più chiaro. I colori di prima: Impostazioni > Colori.\n"
-"• Aggiornamenti: versioni finite da Main, o la prossima prima da Beta.\n"
-"• Il controllo della configurazione trova il menu nascosto di un DSpico e dice quale è.\n\n"
+"• Nuove icone: verde per la versione TWiLight Menu++, rosa per la versione DSpico.\n"
+"• Se il server di DS Medic ha bloccato questa console, DS Medic lo dice.\n\n"
 "La lista completa: Altro > Informazioni > Novità di ogni versione."
 
 #: src/app/menus/changelog.c
@@ -2440,18 +2446,6 @@ msgid "Encrypted. Deleted after 180 days."
 msgstr "Cifrato. Cancellato dopo 180 giorni."
 
 #: src/app/online/diag_send.c
-msgid "Send Diagnostics"
-msgstr "Invia i dati di diagnosi"
-
-#: src/app/online/diag_send.c
-msgid "Not enough memory to build the report."
-msgstr "Memoria insufficiente per creare il rapporto."
-
-#: src/app/online/diag_send.c
-msgid "The report could not be built."
-msgstr "Non è stato possibile creare il rapporto."
-
-#: src/app/online/diag_send.c
 msgid ""
 "%s\n\n"
 "The report is saved on the card:\n"
@@ -2485,6 +2479,18 @@ msgid "Not sent"
 msgstr "Non inviato"
 
 #: src/app/online/diag_send.c
+msgid "Sending report %d of %d..."
+msgstr "Invio del rapporto %d di %d..."
+
+#: src/app/online/diag_send.c
+msgid "Sending the report..."
+msgstr "Invio del rapporto..."
+
+#: src/app/online/diag_send.c
+msgid "Send Diagnostics"
+msgstr "Invia i dati di diagnosi"
+
+#: src/app/online/diag_send.c
 #: src/app/online/diag_settings.c
 #: src/app/online/help_list.c
 #: src/app/online/install.c
@@ -2494,14 +2500,6 @@ msgstr "Non inviato"
 #: src/app/tests/network_test.c
 msgid "Starting Wi-Fi..."
 msgstr "Avvio del Wi-Fi..."
-
-#: src/app/online/diag_send.c
-msgid "Sending report %d of %d..."
-msgstr "Invio del rapporto %d di %d..."
-
-#: src/app/online/diag_send.c
-msgid "Sending the report..."
-msgstr "Invio del rapporto..."
 
 #: src/app/online/diag_send.c
 #: src/app/online/diag_settings.c
@@ -2563,6 +2561,22 @@ msgstr ""
 "È stato cancellato dalla scheda."
 
 #: src/app/online/diag_send.c
+msgid ""
+"\n\n"
+"Set up a connection in System Settings > Internet."
+msgstr ""
+"\n\n"
+"Crea una connessione in Impostazioni della console > Internet."
+
+#: src/app/online/diag_send.c
+msgid ""
+"\n\n"
+"DS mode needs a connection saved from a DS Wi-Fi game (open or WEP networks only)."
+msgstr ""
+"\n\n"
+"La modalità DS richiede una connessione salvata da un gioco DS con Wi-Fi (solo reti aperte o WEP)."
+
+#: src/app/online/diag_send.c
 msgid "The report could not be read back from the card"
 msgstr "Non è stato possibile rileggere il rapporto dalla scheda"
 
@@ -2595,20 +2609,12 @@ msgid "This report was not sent, and it could not be saved on the card."
 msgstr "Questo rapporto non è stato inviato, e non è stato possibile salvarlo sulla scheda."
 
 #: src/app/online/diag_send.c
-msgid ""
-"\n\n"
-"Set up a connection in System Settings > Internet."
-msgstr ""
-"\n\n"
-"Crea una connessione in Impostazioni della console > Internet."
+msgid "Not enough memory to build the report."
+msgstr "Memoria insufficiente per creare il rapporto."
 
 #: src/app/online/diag_send.c
-msgid ""
-"\n\n"
-"DS mode needs a connection saved from a DS Wi-Fi game (open or WEP networks only)."
-msgstr ""
-"\n\n"
-"La modalità DS richiede una connessione salvata da un gioco DS con Wi-Fi (solo reti aperte o WEP)."
+msgid "The report could not be built."
+msgstr "Non è stato possibile creare il rapporto."
 
 #: src/app/online/diag_send.c
 msgid ""
@@ -3787,6 +3793,14 @@ msgid "Looking for unlocked features..."
 msgstr "Ricerca di funzioni sbloccate..."
 
 #: src/app/online/unlocked_features.c
+msgid "This console is blocked from the DS Medic server"
+msgstr "Questa console è bloccata sul server di DS Medic"
+
+#: src/app/online/unlocked_features.c
+msgid "Blocked from the DS Medic server."
+msgstr "Bloccata sul server di DS Medic."
+
+#: src/app/online/unlocked_features.c
 msgid "Off: nothing is asked or shown."
 msgstr "Spento: non si chiede né mostra nulla."
 
@@ -3799,6 +3813,22 @@ msgid "Nothing at the moment."
 msgstr "Niente per ora."
 
 #: src/app/online/unlocked_features.c
+msgid "Unlocked on this console"
+msgstr "Sbloccato su questa console"
+
+#: src/app/online/unlocked_features.c
+msgid "Blocked"
+msgstr "Console bloccata"
+
+#: src/app/online/unlocked_features.c
+msgid ""
+"This console is blocked from the DS Medic server. Updates, tips, tools, reports and feedback do not work here.\n\n"
+"The checks and repairs still do. If you think this is a mistake, open an issue on the GitHub page."
+msgstr ""
+"Questa console è bloccata sul server di DS Medic: qui niente aggiornamenti, consigli, strumenti, rapporti e commenti.\n\n"
+"Controlli e riparazioni funzionano ancora. È un errore? Apri una segnalazione (issue) sulla pagina GitHub."
+
+#: src/app/online/unlocked_features.c
 msgid "Not unlocked for this console any more:\n\n"
 msgstr "Non più sbloccato per questa console:\n\n"
 
@@ -3809,10 +3839,6 @@ msgid ""
 msgstr ""
 "\n"
 "I file che hanno creato restano sulla scheda."
-
-#: src/app/online/unlocked_features.c
-msgid "Unlocked on this console"
-msgstr "Sbloccato su questa console"
 
 #: src/app/online/unlocked_features.c
 msgid "Unlocked features"
@@ -9904,18 +9930,6 @@ msgid "The DSi's own tools could delete it, says Unlaunch's page. The DSi would 
 msgstr "Gli strumenti del DSi potrebbero cancellarlo, dice la pagina di Unlaunch. Il DSi allora non si avvierebbe più."
 
 #: src/core/nand/dsinand_report.c
-msgid "3DS TWL NAND (NCSD) detected"
-msgstr "NAND TWL di un 3DS (NCSD) rilevata"
-
-#: src/core/nand/dsinand_report.c
-msgid "DSi NAND checks do not apply to the 3DS."
-msgstr "I controlli per la NAND del DSi non valgono per il 3DS."
-
-#: src/core/nand/dsinand_report.c
-msgid "3DS NCSD layout"
-msgstr "3DS (NCSD)"
-
-#: src/core/nand/dsinand_report.c
 msgid "eMMC size unknown"
 msgstr "Dimensione della eMMC sconosciuta"
 
@@ -9948,18 +9962,6 @@ msgid "The boot area of the partition table is not empty"
 msgstr "L'area di avvio della tabella non è vuota"
 
 #: src/core/nand/dsinand_report.c
-msgid "System partition (twln) cannot be read"
-msgstr "La partizione di sistema (twln) non si legge"
-
-#: src/core/nand/dsinand_report.c
-msgid "Error %d. The console may be bricked or the NAND keys are wrong (non-DSi console?)."
-msgstr "Errore %d. La console può essere brickata, o le chiavi della NAND sono sbagliate (non è un DSi?)."
-
-#: src/core/nand/dsinand_report.c
-msgid "System partition mounts (%s)"
-msgstr "La partizione di sistema si apre (%s)"
-
-#: src/core/nand/dsinand_report.c
 msgid "FAT copies differ in %ld {1?sector|sectors}"
 msgstr "Le copie della FAT differiscono in %ld {1?settore|settori}"
 
@@ -9980,6 +9982,18 @@ msgstr "%s liberi (%lu blocchi)"
 #: src/core/storage/storage.c
 msgid "%lu {1?cluster|clusters} marked bad"
 msgstr "%lu cluster {1?segnato|segnati} come {1?difettoso|difettosi}"
+
+#: src/core/nand/dsinand_report.c
+msgid "System partition (twln) cannot be read"
+msgstr "La partizione di sistema (twln) non si legge"
+
+#: src/core/nand/dsinand_report.c
+msgid "Error %d. The console may be bricked or the NAND keys are wrong (non-DSi console?)."
+msgstr "Errore %d. La console può essere brickata, o le chiavi della NAND sono sbagliate (non è un DSi?)."
+
+#: src/core/nand/dsinand_report.c
+msgid "System partition mounts (%s)"
+msgstr "La partizione di sistema si apre (%s)"
 
 #: src/core/nand/dsinand_report.c
 msgid "System partition structure"
@@ -10043,6 +10057,14 @@ msgid "Photos"
 msgstr "Foto"
 
 #: src/core/nand/dsinand_report.c
+msgid "present (blank)"
+msgstr "presente (cancellato)"
+
+#: src/core/nand/dsinand_report.c
+msgid "present (damaged)"
+msgstr "presente (rovinato)"
+
+#: src/core/nand/dsinand_report.c
 msgid "Unlaunch"
 msgstr "Unlaunch"
 
@@ -10075,20 +10097,24 @@ msgid "last: %s"
 msgstr "ultima: %s"
 
 #: src/core/nand/dsinand_report.c
-msgid "present (blank)"
-msgstr "presente (cancellato)"
-
-#: src/core/nand/dsinand_report.c
-msgid "present (damaged)"
-msgstr "presente (rovinato)"
-
-#: src/core/nand/dsinand_report.c
 msgid "Titles"
 msgstr "Titoli"
 
 #: src/core/nand/dsinand_report.c
 msgid "%d system, %d DSiWare"
 msgstr "%d di sistema, %d DSiWare"
+
+#: src/core/nand/dsinand_report.c
+msgid "3DS TWL NAND (NCSD) detected"
+msgstr "NAND TWL di un 3DS (NCSD) rilevata"
+
+#: src/core/nand/dsinand_report.c
+msgid "DSi NAND checks do not apply to the 3DS."
+msgstr "I controlli per la NAND del DSi non valgono per il 3DS."
+
+#: src/core/nand/dsinand_report.c
+msgid "3DS NCSD layout"
+msgstr "3DS (NCSD)"
 
 #: src/core/nand/dsinand_titles.c
 msgid "System Menu"
@@ -10742,16 +10768,16 @@ msgid "The checksum of the twin file %s is wrong."
 msgstr "La checksum del file gemello %s è sbagliata."
 
 #: src/core/repair/fix_twin_file.c
+msgid "%s is not blank, so DS Medic leaves it alone."
+msgstr "%s non è vuoto, quindi DS Medic non lo tocca."
+
+#: src/core/repair/fix_twin_file.c
 msgid "%s is a folder."
 msgstr "%s è una cartella."
 
 #: src/core/repair/fix_twin_file.c
 msgid "The damaged file has a different size or layout, so DS Medic leaves it alone."
 msgstr "Il file rovinato ha una dimensione o un formato diverso, quindi DS Medic non lo tocca."
-
-#: src/core/repair/fix_twin_file.c
-msgid "%s is not blank, so DS Medic leaves it alone."
-msgstr "%s non è vuoto, quindi DS Medic non lo tocca."
 
 #: src/core/repair/fix_twin_file.c
 msgid "The file and its twin are not in the same folder."
@@ -10766,16 +10792,16 @@ msgid "The folder %s cannot be found."
 msgstr "La cartella %s non si trova."
 
 #: src/core/repair/fix_twin_file.c
+msgid "Read error while planning."
+msgstr "Errore di lettura durante la preparazione."
+
+#: src/core/repair/fix_twin_file.c
 msgid "The folder %s has no free entry."
 msgstr "La cartella %s non ha più voci libere."
 
 #: src/core/repair/fix_twin_file.c
 msgid "Not enough free space on the volume."
 msgstr "Spazio libero insufficiente sul volume."
-
-#: src/core/repair/fix_twin_file.c
-msgid "Read error while planning."
-msgstr "Errore di lettura durante la preparazione."
 
 #: src/core/repair/fix_twin_file.c
 msgid "%s is still missing."

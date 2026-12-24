@@ -338,13 +338,29 @@ char *app_server_ask(const char *op, const void *body, size_t n, size_t max, app
     return NULL;
 }
 
+// Whether the DS Medic server has blocked this console. "Delete my data" always goes through, and the block does not
+// count for a server of the user's own.
+static bool shut_out(const char *op, char *why, size_t wl)
+{
+    app_server_info s;
+    char bad[160];
+    return A.set.blocked && strcmp(op, "forget") && app_server(&s, bad, sizeof(bad)) && !s.own &&
+           unlock_blocked(op, why, wl);
+}
+
 char *app_server_call(const char *op, const void *body, size_t n, size_t max, size_t *len, int *status, char *why,
                       size_t wl)
 {
+    if (shut_out(op, why, wl))
+    {
+        *len = 0;
+        *status = 403; // as the server would answer
+        return calloc(1, 1);
+    }
     // the download counter is not worth waiting for
     app_again tries = !strncmp(op, "get ", 4) ? AGAIN_ALWAYS : !strcmp(op, "updated") ? AGAIN_NEVER : AGAIN_UNSENT;
     char *text = app_server_ask(op, body, n, max, tries, len, status, why, wl);
-    if (*status == 200 || *status == 403) // 403: this console is not on the testers' list any more
+    if (*status == 200 || *status == 403) // 403: not on the testers' list any more, or blocked
         unlock_along(op); // the server is there: what may this console use now?
     return text;
 }

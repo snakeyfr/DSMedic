@@ -117,6 +117,8 @@ bool dm_unlock_parse(dm_unlock *u, const char *text, size_t len)
         }
         else if (in == UNLOCKED && !strcmp(key, "tester"))
             u->tester = !strcmp(v, "yes");
+        else if (in == UNLOCKED && !strcmp(key, "blocked"))
+            u->blocked = !strcmp(v, "yes");
         else if (in == UNLOCKED && !strcmp(key, "feature"))
             u->features |= feature_bit(v, strlen(v));
         else if (in == MESSAGE && !strcmp(key, "id"))

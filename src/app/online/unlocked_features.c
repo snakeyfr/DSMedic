@@ -22,6 +22,7 @@
 static uint32_t g_asked;    // the connection that needs no question (any more)
 static uint32_t g_shown;    // the features that the user knows of
 static dm_unlock g_message; // from the server, not shown yet (msg_id 0: none)
+static bool g_tell_block;   // this console was blocked, and the user does not know yet
 
 static uint32_t usable(void)
 {
@@ -81,8 +82,11 @@ static bool ask(app_again tries, char *why, size_t wl)
         phrase(why, wl, "The server's answer could not be read");
     if (!ok)
         return false;
-    if (A.set.features != u.features || A.set.tester != u.tester)
+    if (A.set.features != u.features || A.set.tester != u.tester || A.set.blocked != u.blocked)
     {
+        if (A.set.blocked != u.blocked)
+            g_tell_block = u.blocked;
+        A.set.blocked = u.blocked;
         A.set.features = u.features;
         A.set.tester = u.tester;
         app_settings_save();
@@ -106,6 +110,20 @@ void unlock_along(const char *op)
     if (A.set.unlock == DM_CONSENT_IN && work_tick(-1, ASKING))
         ask(AGAIN_NEVER, why, sizeof(why));
     work_tick(-1, what);
+}
+
+bool unlock_blocked(const char *op, char *why, size_t wl)
+{
+    char no[200];
+    // It may have changed. Without an answer it stays. Feedback has no name on it, so nothing says who this is before it.
+    if (A.set.blocked && strcmp(op, "feedback") && g_asked != app_wifi_nth())
+    {
+        g_asked = app_wifi_nth();
+        ask(AGAIN_NEVER, no, sizeof(no));
+    }
+    if (A.set.blocked)
+        phrase(why, wl, "This console is blocked from the DS Medic server");
+    return A.set.blocked;
 }
 
 // ---------------------------------------------------------------------------
@@ -134,9 +152,10 @@ static int top_unlocked(const char *title)
         }
     if (n == 0)
         ui_text(SCR_TOP, &font_small, 14, y, C_DIM,
-                A.set.unlock != DM_CONSENT_IN ? "Off: nothing is asked or shown."
-                : A.set.tester                ? "Nothing new at the moment."
-                                              : "Nothing at the moment.");
+                A.set.blocked                   ? "Blocked from the DS Medic server."
+                : A.set.unlock != DM_CONSENT_IN ? "Off: nothing is asked or shown."
+                : A.set.tester                  ? "Nothing new at the moment."
+                                                : "Nothing at the moment.");
     return top + h;
 }
 
@@ -164,12 +183,20 @@ static void list_features(char *t, size_t len, uint32_t which, bool where)
 bool unlock_tell(void)
 {
     uint32_t now = usable(), come = now & ~g_shown, gone = g_shown & ~now;
-    bool said = come || gone || g_message.msg_id;
+    bool said = come || gone || g_message.msg_id || g_tell_block;
     char t[480];
     g_shown = now;
     if ((come | gone) >> DM_FEAT_THEME & 1)
         theme_apply();
-    if (gone)
+    if (g_tell_block)
+    {
+        g_tell_block = false;
+        top_unlocked("Unlocked on this console");
+        msg_box("Blocked", "This console is blocked from the DS Medic server. Updates, tips, tools, reports and feedback "
+                           "do not work here.\n\nThe checks and repairs still do. If you think this is a mistake, open an "
+                           "issue on the GitHub page.");
+    }
+    else if (gone)
     {
         phrase(t, sizeof(t), "Not unlocked for this console any more:\n\n");
         list_features(t, sizeof(t), gone, false);
@@ -231,6 +258,7 @@ static void check_now(void)
     work_end();
     if (ok)
     {
+        g_tell_block = A.set.blocked; // said each time that somebody asks
         if (unlock_tell())
             return;
         top_unlocked("Unlocked on this console");

@@ -7,6 +7,34 @@
 # v1.4.0 for 1.4.0.2, and v1.5.0-beta.2 for the beta 1.5.0.2.
 
 [update]
+version = 1.4.1.1
+date    = 2026-12-24
+notes   = New icons: green for the TWiLight Menu++ build, like DS Medic itself, and pink for the DSpico build
+notes   = If the DS Medic server has blocked your console, DS Medic says so. Checks and repairs still work
+notes   = Since 1.4.0: guesses are gone, and Battery Test measures from full to empty
+notes   = Since 1.4.0: Unlaunch is not taken for damage any more, and DSi motherboards get the right name
+notes   = Since 1.4.0: updates from Main or Beta, and French, German, Italian and Spanish
+notes   = Since 1.4.0: EXPERIMENTAL repairs (NAND, card file system, firmware) are off until you turn them on
+[file]
+edition = twl
+file    = 1.4.1.1/DSMedic_TWL.nds
+size    = 1034240
+sha1    = 27dc87cb8d42a5f33099e8c050928ad8f65d85ab
+sha256  = a2da539a8d5ba4e7ab00da135bbe2185362f82975fb35f59b2e3dd59f6211e10
+[file]
+edition = dspico
+file    = 1.4.1.1/DSMedic_DSpico.nds
+size    = 1034240
+sha1    = c489bb45037a5eb4ca58a4d4e803b26cfc0554aa
+sha256  = 8df2f2908d6cacb5f58d37bdf14a068b7c99e4eb1fa5c2a9cd276eea9d321561
+[file]
+edition = flashcart
+file    = 1.4.1.1/DSMedic_Flashcart.nds
+size    = 1017344
+sha1    = edb0e320568ecb20a079bb1d2eafbff578f6941d
+sha256  = d3e34b3563d93986828fdfd7d9b7c1534e5cb8a71f5ab6d5097f2478adb4c17c
+
+[update]
 version = 1.4.0.2
 date    = 2026-12-24
 notes   = Taken out: scores and the quick battery test. They were guesses, as a developer pointed out

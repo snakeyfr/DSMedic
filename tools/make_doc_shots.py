@@ -73,7 +73,7 @@ def main():
     if missing:
         return 1
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-    social(os.path.join(out, "02_quick_health_check.png"), os.path.join(root, "assets", "icon_dspico.png"),
+    social(os.path.join(out, "02_quick_health_check.png"), os.path.join(root, "assets", "icon.png"),
            os.path.join(out, "..", "social.png"))
     print("../social.png")
     return 0

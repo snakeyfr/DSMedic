@@ -34,6 +34,7 @@ typedef struct
     bool tester;           // what the DS Medic server said last: this console is on its list,
     uint32_t features;     // and may use these (unlock.h)
     uint32_t last_message; // the server's last message that was shown
+    bool blocked;          // the DS Medic server takes nothing from this console
 } dm_settings;
 
 void dm_settings_defaults(dm_settings *s);

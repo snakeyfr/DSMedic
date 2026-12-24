@@ -78,6 +78,13 @@ static void test_unlock_answer(void)
     CHECK_EQ(u.features, 0);
     CHECK_EQ(u.msg_id, 0);
 
+    // blocked: nothing else counts then
+    CHECK(!u.blocked);
+    CHECK(parse(&u, "[unlocked]\ntester = no\nblocked = yes\n"));
+    CHECK(u.blocked && !u.tester && !u.features);
+    CHECK(parse(&u, "[unlocked]\ntester = no\nblocked = no\n[later]\nblocked = yes\n"));
+    CHECK(!u.blocked);
+
     // not on the list, but something is unlocked for everyone; a feature of a
     // later version is left out
     CHECK(parse(&u, "[unlocked]\ntester=no\nfeature=files\nfeature=teleport\nlevel=9\n[later]\ntester=yes\n"));

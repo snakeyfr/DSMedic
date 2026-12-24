@@ -606,6 +606,8 @@ void unlock_startup(void); // after the questions of the first start
 size_t unlock_hello(char *out, size_t len);
 // The server has answered op: asks it what is unlocked, once in each connection.
 void unlock_along(const char *op);
+// Whether the server has blocked this console, before op is sent. If it had, it is asked again. True: why says so.
+bool unlock_blocked(const char *op, char *why, size_t wl);
 // Says what was unlocked or taken away, and shows the server's message. False:
 // there was nothing to say.
 bool unlock_tell(void);

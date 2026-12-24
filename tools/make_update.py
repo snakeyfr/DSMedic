@@ -55,9 +55,14 @@ def edition_of(name):
     return next((ed for ed in FILES if low.endswith(".nds") and ed in low), None)
 
 
+def version_in(name):
+    """The version in a zip's name: 1.4.0, or 1.5.0.2 for the beta DSMedic_v1.5.0-beta.2.zip."""
+    m = re.search(r"DSMedic_v(\d{1,4}(?:\.\d{1,4}){0,3}|\d{1,4}(?:\.\d{1,4}){2}-beta\.\d{1,4})\.zip$", name)
+    return m.group(1).replace("-beta", "") if m else None
+
+
 def from_zip(path):
     """{edition: (file name, bytes)} and the version from the zip's name."""
-    m = re.search(r"DSMedic_v(\d{1,4}(?:\.\d{1,4}){0,3})\.zip$", os.path.basename(path))
     found = {}
     with zipfile.ZipFile(path) as z:
         for info in z.infolist():
@@ -70,7 +75,7 @@ def from_zip(path):
             if ed in found:
                 die(f"the zip has two {ed} files")
             found[ed] = (FILES[ed], z.read(info))
-    return found, (m.group(1) if m else None)
+    return found, version_in(os.path.basename(path))
 
 
 def from_files(paths):

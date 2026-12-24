@@ -40,7 +40,7 @@ body:
     id: version
     attributes:
       label: Version of DS Medic
-      placeholder: "for example 1.4.0"
+      placeholder: "for example 1.4.1"
     validations:
       required: true
   - type: textarea
