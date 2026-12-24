@@ -6,40 +6,40 @@ import { counterRow } from './counter.js';
 import { html, page } from './html.js';
 import { LIMITS } from './limits.js';
 import { BUTTONS } from './lists.js';
-import { FOOT, NAV, preview, PROJECT } from './pages.js';
+import { FOOT, NAV, PICTURE, preview, PROJECT } from './pages.js';
 
 const ABOUT =
-  'Free homebrew app that tests a Nintendo DSi, DSi XL, DS or DS Lite, gives it a health score and repairs many problems. For TWiLight Menu++ and flashcarts.';
+  'Free homebrew app that checks a Nintendo DSi, DSi XL, DS or DS Lite and says in plain words what it found. For TWiLight Menu++, the DSpico and flashcarts.';
 
 const shot = (name) => `/screenshots/${name}.png`;
 
 const FEATURES = [
-  ['01_main_menu', 'The main menu, with Quick Health Check chosen', 'Quick Health Check',
-    'Checks the firmware, battery, clock, memory, card and, on a DSi, the NAND in about a minute. Every part gets a score, and you can read the results in plain words.'],
-  ['03_repair_mode', 'Repair Mode with five repairs and one tip. The first one: the two FAT copies of the SD card differ', 'Repair Mode',
-    'Lists what it can fix, and gives tips for the rest. You see every change before it is made. If a repair fails, everything is put back.'],
-  ['04_battery_health_test', 'The verdict of the battery test: Good, capacity about 90% of new', 'Battery Health Test',
-    'About 2 minutes at rest, under load and at rest again. Then it tells you clearly how worn the battery is.'],
-  ['05_system_info', 'System Info for a DSi: model TWL-001, motherboard C/TWL-CPU-01, the first of two', 'System Info',
-    'Eleven pages about your console: the exact model, the motherboard revision, the system version, the chips and more.'],
-  ['06_touch_screen_test', 'The touch screen test with nine targets. Average error: 0.0 pixels', 'Tests you do yourself',
-    'Tap targets to see how exact the touch screen is, look for dead pixels, and try every button, the hinge, the sound and the cameras.'],
-  ['08_ds_lite_basic_check_melonDS', 'The Basic Health Check on a DS Lite: 98 out of 100, EXCELLENT', 'DS and DS Lite too',
-    "They get the Basic Health Check, with every test that works on them. DS Medic takes on the colour you chose in the console's settings."],
+  ['01_main_menu', 'The start screen with seven buttons. The biggest one is Quick Health Check', 'Quick Health Check',
+    'Checks the firmware, battery, clock, memory, card and, on a DSi, the NAND in about a minute. It says what is fine, what is not, and what you can do about it.'],
+  ['06_buttons_test', 'The buttons test. Button A made a double contact, all others are fine', 'Tests you do yourself',
+    'The touch screen, both screens, every button, the lid, the sound, the cameras and Wi-Fi.'],
+  ['04_battery_test', 'The Battery Test. Last test: 5 h 45 min until the battery was low, 7 h until the console was off. A new battery: 6 to 9 hours, says Nintendo', 'Battery Test',
+    'Measures how long a full battery lasts and puts the hours next to those of a new one. It takes hours: a console cannot tell quickly how worn its battery is.'],
+  ['05_system_info', 'System Info for a DSi: model TWL-001, motherboard C/TWL-CPU-01, likely, made on 13 February 2009', 'System Info',
+    'Eleven pages about your console: the model, the motherboard, the system version, the date of the factory test, the chips and more.'],
+  ['03_repair_mode', 'Repair Mode with three experimental repairs and one tip', 'Repair Mode',
+    'A repair or a tip for each problem. You see every change before it is made. Repairs of the NAND, the card and the firmware are experimental, and off until you turn them on.'],
+  ['08_ds_lite_basic_check_melonDS', 'The Basic Health Check on a DS Lite: nothing wrong was found', 'DS and DS Lite too',
+    "They get the Basic Health Check, with every test that works on them. DS Medic takes on the colour and the language of the console."],
 ];
 
 const CHECKS = [
-  ['NAND', "the DSi's internal memory: its chip, file system, system files and titles"],
-  ['SD card or flashcart', 'file system, free space and real speed'],
-  ['Battery and power', 'level, charger and wear'],
+  ['NAND', "the DSi's internal memory: file systems, system files, titles, and Unlaunch"],
+  ['SD card or flashcart', 'file system, free space, real speed, and whether the card is a fake'],
+  ['Battery and power', 'the level as the console reports it, and the charger'],
   ['Memory', 'main and video memory'],
   ['Firmware and settings', 'the header, and both copies of your settings'],
   ['Clock', 'date, time and whether it keeps time'],
-  ['Touch screen', 'accuracy, dead spots and pressure'],
-  ['Buttons and hinge', 'worn, stuck or bouncing switches'],
-  ['Both screens', 'dead or stuck pixels, and the backlight'],
+  ['Touch screen', 'accuracy, a steady hold and places that do not answer'],
+  ['Buttons and lid', 'stuck or bouncing switches, and the lid sensor'],
+  ['Both screens', 'test pictures for stuck or dark dots, and the backlight'],
   ['Speakers and microphone', 'each speaker, a sweep of tones and the microphone'],
-  ['Cameras', "both of the DSi's, live"],
+  ['Cameras', "the live picture of the DSi's two"],
   ['Wi-Fi', 'signal, busy channels and your connection'],
   ['Homebrew setup', 'TWiLight Menu++, Unlaunch or your flashcart'],
   ['Game slots', 'the DS slot, and the GBA slot of a DS or DS Lite'],
@@ -104,16 +104,28 @@ ${button(other, 'button plain')}</div>`}
 `)}</div>`;
 
 const questions = (three) => [
-  ['Can it brick my console?', html`The checks only read. A repair writes, but only after you confirm it, with a backup and a charged battery, and it is undone if
-something fails. Writing to the NAND is never free of risk all the same, so DS Medic warns you each time and leaves the choice to you.`],
+  ['Can it brick my console?', html`The checks cannot: they only read. The repairs that write to the NAND could. They are <b>experimental</b>: as of December 23, 2026 they
+have only been tried on simulated consoles and in an emulator, not on a real one. That is why they are off until you turn them on in the settings, and why we recommend
+leaving them off.`],
+  ['It says that the System Menu is damaged ("TMD damaged"), but my DSi works', html`That was a mistake of versions up to 1.3.2: they took the files of a newer
+Unlaunch installer for damage. DS Medic knows them since 1.4.0.`],
+  ['How worn is my battery?', html`No chip in these consoles says that. The slow way works: the <b>Battery Test</b> lets a full battery run until the console switches off,
+and puts the hours next to those that Nintendo gives for a new one. The quick test of older versions was a guess, so it is gone.`],
   ['Why does my DSi get the Basic Health Check?', html`It runs in DS mode, where no app can reach the NAND, the SD card slot or the cameras${three ? ', or it runs the file for flashcarts, which leaves them out' : ''}.
 Start <b>DSMedic_TWL.nds</b> from TWiLight Menu++ or Unlaunch for the full check.`],
   ['Which flashcarts work?', html`On a DS or DS Lite, more than 40: R4, Acekard, DSTT, DSpico, SuperCard, EZ-Flash and others. On a DSi, DSi XL, 3DS or 2DS, DS Medic is
 only compatible with the <b>DSpico</b> as a flashcart. With any other card, use TWiLight Menu++ on the SD card of the console.`],
   ['Do I need the internet?', html`No. Only updates, tools, new tips, unlocked features, reports and feedback use it, over the Wi-Fi settings that are saved on
 your console.`],
-  ['How do I update?', html`Choose <b>Check for Updates</b> in the app. If version 1.3.0 or 1.3.1 says that the server did not answer, copy the new file to your card
+  ['How do I update?', html`In the app, choose <b>More</b>, then <b>Updates</b>. If version 1.3.0 or 1.3.1 says that the server did not answer, copy the new file to your card
 once: later versions update from the app again. <a href="${PROJECT}/releases">All versions</a> are on GitHub.`],
+  ['Where are its files?', html`Reports, settings and backups are in the folder <b>DSMedic</b> on your card. A check runs anew each time you start it, so there is
+nothing old that could get stuck.`],
+  ['Does it speak my language?', html`English, French, German, Italian and Spanish: it follows the language of the console. The translations were made with the help of AI.
+If something sounds wrong, <a href="${PROJECT}/blob/main/lang/README.md">you can correct it</a>.`],
+  ['My DSi does not start. What does the error mean?', html`<b>1-2435-8325</b>: the partition table or a file that the DSi needs to start is damaged. <b>2-2435-8325</b>: the
+NAND could not be read, or the System Menu is damaged. "An error has occurred. Press and hold the Power Button": the System Menu started, but a system file is missing or damaged. The
+<a href="${PROJECT}#when-a-dsi-does-not-start">project page</a> has more.`],
   ['What are unlocked features?', html`New things that a few testers try before everybody gets them. The people who run DS Medic unlock them for a console, and from
 version 1.4.0 on the app looks for them when it goes online. If you want to help testing, send a report from the app and write its ID (it looks like
 DM-7K3F-9QXC) in the <a href="/feedback">feedback form</a>.`],
@@ -130,11 +142,11 @@ export function home(origin, { release, downloads, news = [], files: more = [] }
   const three = dspico !== flashcart;
   const changes = release?.notes.length > 0; // the same words that DS Medic shows before it updates itself
   const version = release && `Version ${release.version}`;
-  return page('DS Medic: health check and repair for Nintendo DSi and DS', html`<div class="hero">
+  return page('DS Medic: a health check for Nintendo DSi and DS', html`<div class="hero">
 <div>
-<h1>Health check and repair for your DSi and DS</h1>
+<h1>A health check for your DSi and DS</h1>
 <p class="lead">DS Medic is a free homebrew app for the Nintendo DSi, DSi XL, DS and DS Lite. It tests your console from the
-battery to the cameras, gives it a score out of 100, and repairs many of the problems it finds.</p>
+memory to the cameras, says in plain words what it found, and helps you to fix it.</p>
 <p class="get"><a class="button" href="${twl.url}" rel="nofollow">Download for TWiLight Menu++ <span>DSi, DSi XL, 3DS and 2DS</span></a>
 ${three && html`<a class="button" href="${dspico.url}" rel="nofollow">Download for DSpico <span>DSi, DSi XL, DS, DS Lite, 3DS and 2DS</span></a>
 `}<a class="button" href="${flashcart.url}" rel="nofollow">Download for flashcarts <span>DS and DS Lite${three ? '' : '. DSi, 3DS, 2DS: DSpico only'}</span></a></p>
@@ -145,7 +157,7 @@ ${counterRow(downloads)}
 </div>
 <div class="ds">
 <div class="half"><img src="${shot('02_quick_health_check')}" width="256" height="192"
-alt="DS Medic on a DSi. Overall health: 99 out of 100, EXCELLENT. Below it, a score for each part of the console."></div>
+alt="DS Medic on a DSi. One thing to check: the memory card. Settings, battery, clock, memory and NAND are good."></div>
 <div class="hinge"></div>
 <div class="half"><img src="${shot('02_quick_health_check')}" width="256" height="192" alt=""></div>
 </div>
@@ -181,14 +193,14 @@ ${release.github && html`<p class="quiet">The <a href="${PROJECT}/releases/tag/v
 ${CHECKS.map(([what, about]) => html`<li><b>${what}</b> <span class="quiet">${about}</span></li>
 `)}</ul>
 
-<h2 id="safe">Safe for your console and your data</h2>
+<h2 id="safe">Your console and your data</h2>
 <div class="two">
 <section class="card">
 <h3>Your console</h3>
 <ul>
-<li>The checks never write to the NAND or the firmware. Only a repair does, after you confirm it.</li>
-<li>Those repairs need a backup first, and are undone if a write fails.</li>
-<li>Writing to the NAND is never free of risk, and you do it at your own risk. DS Medic warns you each time.</li>
+<li>The checks only read. They never write to the NAND or the firmware.</li>
+<li>Everything that does is <b>experimental</b> and off until you turn it on. It has not been tried on a real console yet, and you do it at your own risk.</li>
+<li>If you turn it on: a repair of the NAND needs a charged battery and a checked backup, and is undone if a write fails.</li>
 <li>DS Medic checks every update and tool, byte for byte, before it uses it.</li>
 </ul>
 </section>
@@ -213,12 +225,14 @@ ${questions(three).map(([q, a]) => html`<details class="card"><summary>${q}</sum
 <a href="/ai">More about that</a></li>
 <li>More than 11,000 automatic checks run before a version comes out: on a computer, on simulated consoles, and with the real files in an emulator.</li>
 <li>The tests of the repairs cut the power at every single write. Afterwards everything has to be repaired, or exactly as it was.</li>
+<li>Every check names the public documentation that it rests on, and <a href="${PROJECT}/blob/main/SOURCES.md">the list of sources</a> also says what was not tested.</li>
 <li>All of it is open: the app, this website and its server. <a href="${PROJECT}/blob/main/src/README.md">A map of the code</a> says where everything is, and
 <a href="${PROJECT}/blob/main/BUILDING.md">you can build the files yourself</a>.</li>
 </ul>
 
 <h2 id="help">It keeps getting better</h2>
-<p>What people find on their own consoles gets fixed first. Thank you to everybody who tried DS Medic and said what was wrong.</p>
+<p>What people find on their own consoles gets fixed first. A developer who read the code said that the scores and the quick battery test were guesses: they are
+gone. Testers found wrong motherboard names and a false alarm in the NAND check. Thank you.</p>
 <p><a class="button" href="/feedback">Send feedback</a> <a class="button plain" href="${PROJECT}/issues">Open an issue on GitHub</a></p>`, { headers: { 'Cache-Control': 'no-cache' }, nav: NAV, foot: FOOT,
-    head: preview(origin, '/', 'Health check and repair for your DSi and DS', ABOUT, 'DS Medic on a DSi: overall health 99 out of 100, EXCELLENT') }); // no-cache: the counter goes on
+    head: preview(origin, '/', 'A health check for your DSi and DS', ABOUT, PICTURE) }); // no-cache: the counter goes on
 }

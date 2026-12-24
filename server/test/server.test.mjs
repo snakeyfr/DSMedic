@@ -168,7 +168,7 @@ test('pages are for people: over https, without scripts, and honest about the da
   assert.equal(ai.status, 200);
   assert.ok(ai.headers.get('Content-Security-Policy').startsWith("default-src 'none'"));
   const answer = await ai.text();
-  for (const words of ['Yes. Claude, an AI assistant,', 'The checks only read', 'only been tested on simulated consoles', '<a href="/feedback">on this website</a>', 'href="https://ds.example/ai"'])
+  for (const words of ['Yes. Claude, an AI assistant,', 'The checks only read', 'only been tried on simulated', '<a href="/feedback">on this website</a>', 'href="https://ds.example/ai"'])
     assert.ok(answer.includes(words), words);
   const plain = await s.mf.dispatchFetch('http://ds.example/privacy', { redirect: 'manual' });
   assert.deepEqual([plain.status, plain.headers.get('Location')], [301, 'https://ds.example/privacy']);

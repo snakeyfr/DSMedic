@@ -147,7 +147,8 @@ def quote(s):
 
 def read_po(path):
     """{ English text: translation }, both in the fonts' letters. Marked as "fuzzy": not used."""
-    out, entry, field, fuzzy = {}, {}, None, False
+    out, entry, field = {}, {}, None
+    fuzzy = fuzzy_next = False  # of this entry, and of the one that comes after the "#, fuzzy" line
     if not os.path.exists(path):
         return out
 
@@ -171,10 +172,7 @@ def read_po(path):
                 entry[field] += unquote(m.group(2))
             elif line.startswith("#,") and "fuzzy" in line:
                 fuzzy_next = True
-            elif not line or line.startswith("#"):
-                if n == 1 or not entry:
-                    fuzzy_next = False
-            else:
+            elif line and not line.startswith("#"):
                 sys.exit(f"{path}:{n}: this is not a line of a .po file")
         done()
     return out

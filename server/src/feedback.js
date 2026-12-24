@@ -11,7 +11,7 @@ import { KINDS, SITE_TEXT } from './check.js';
 import { fields, fromHere } from './forms.js';
 import { html, page } from './html.js';
 import { updates } from './lists.js';
-import { FOOT, NAV, preview, PROJECT } from './pages.js';
+import { FOOT, NAV, PICTURE, preview, PROJECT } from './pages.js';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const FORM = 40 * 1024; // bytes: the longest message, in letters that take the most
@@ -62,7 +62,7 @@ ${KINDS.map((k) => html`<label class="check"><input type="radio" name="kind" val
 <li>Please leave out names and other private things. E-mail addresses are taken out before the message is stored.</li>
 <li>With DS Medic at hand, choose <b>Send Feedback</b> there: it can add the results of your tests.</li>
 </ul>`, status, { head: preview(url.origin, '/feedback', 'Send feedback about DS Medic', 'Report a bug or suggest an idea for DS Medic. You need no account.',
-    'DS Medic on a DSi: overall health 99 out of 100, EXCELLENT') });
+    PICTURE) });
 }
 
 // open: whether the server takes feedback from here right now.

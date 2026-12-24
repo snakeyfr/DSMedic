@@ -23,20 +23,20 @@ SHOTS = [
     ("sim/twl_dsi_quick/*_main_menu.png", "01_main_menu.png"),
     ("sim/twl_dsi_quick/*_quick_results.png", "02_quick_health_check.png"),
     ("sim/twl_repair_card/*_card_list.png", "03_repair_mode.png"),
-    ("sim/twl_battery_health/*_bh_verdict.png", "04_battery_health_test.png"),
+    ("sim/twl_dsi_battery/*_page.png", "04_battery_test.png"),
     ("sim/twl_dsi_quick/*_sysinfo_console.png", "05_system_info.png"),
-    ("sim/twl_dsi_interactive/*_touch_accuracy.png", "06_touch_screen_test.png"),
+    ("sim/twl_dsi_interactive/*_buttons_report.png", "06_buttons_test.png"),
     ("sim/twl_feedback_send/*_keyboard_typed.png", "07_send_feedback.png"),
-    ("emu/out/pico_dslite_basic/*_quick_results.png", "08_ds_lite_basic_check_melonDS.png"),
+    ("emu/out/flash_dslite_basic/*_quick_results.png", "08_ds_lite_basic_check_melonDS.png"),
     ("sim/twl_server_first_start/*_consent.png", "09_diagnostics_choice.png"),
-    ("sim/twl_tools_install/*_nand_warning.png", "10_nand_warning.png"),
+    ("sim/twl_nand_tools_switch/*_switch.png", "10_experimental_tools.png"),
     ("sim/twl_server_first_start/*_where.png", "11_where_your_data_goes.png"),
     ("sim/twl_server_first_start/*_delete_ask.png", "12_delete_my_data.png"),
 ]
 
 
 def social(screenshot, icon, out):
-    """1200 x 630: the name and what it is on the left, the health score on the right."""
+    """1200 x 630: the name and what it is on the left, the results of a check on the right."""
     img = Image.new("RGB", (1200, 630), "#0b1220")
     draw = ImageDraw.Draw(img)
     draw.rectangle((622, 0, 1200, 630), fill="#182541")
@@ -47,7 +47,7 @@ def social(screenshot, icon, out):
     sign = sign.resize((sign.width * 4, sign.height * 4), Image.NEAREST)
     img.paste(sign, (56, 84), sign)
     draw.text((54, 226), "DS Medic", "#e8eefb", ImageFont.load_default(112), stroke_width=2, stroke_fill="#e8eefb")
-    for i, line in enumerate(("Health check and repair for", "the DSi, DSi XL, DS and DS Lite")):
+    for i, line in enumerate(("A health check for", "the DSi, DSi XL, DS and DS Lite")):
         draw.text((58, 384 + 48 * i), line, "#c4d2ec", ImageFont.load_default(35))
     draw.text((58, 520), "Free and open source", "#6db3ff", ImageFont.load_default(31))
     img.save(out, optimize=True)

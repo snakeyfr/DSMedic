@@ -25,7 +25,7 @@
 VERSION      := 1.4.0
 # The day of this version. DS Medic shows it as the day it was built, instead of the real one: so whoever builds
 # the same source with the same BlocksDS gets the same files, byte for byte (BUILDING.md).
-VERSION_DATE := 2026-12-23
+VERSION_DATE := 2026-12-24
 
 # ---- toolchain -------------------------------------------------------------
 WONDERFUL_TOOLCHAIN ?= /opt/wonderful
@@ -109,7 +109,7 @@ flash: $(ROM_FLASH)
 # ---- ARM7 (the same in every build) ----------------------------------------------
 ARM7_OBJ := $(patsubst %.c,build/arm7/obj/%.o,$(ARM7_SRC))
 
-build/arm7/obj/%.o: %.c
+build/arm7/obj/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(COMMON) $(ARM7ARCH) -DARM7 $(INC) -MMD -MP -c $< -o $@
 
@@ -131,7 +131,7 @@ endif
 define EDITION
 $(1)_OBJ := $$(patsubst %.c,build/$(1)/obj/%.o,$$(ARM9_SRC))
 
-build/$(1)/obj/%.o: %.c
+build/$(1)/obj/%.o: %.c Makefile
 	@mkdir -p $$(dir $$@)
 	$$(CC) $$(COMMON) $$(ARM9ARCH) -DARM9 $(2) $$(SERVER_DEF) $$(INC) -MMD -MP -c $$< -o $$@
 
@@ -349,7 +349,7 @@ ARMTEST_SRC := $(CORE_SRC) $(LANG_SRC) $(THIRD_SRC) tests/arm/main.c tests/unit/
                $(shell sed -n 's|^SUITE(\(.*\)_tests)|tests/unit/test_\1.c|p' tests/arm/suites.inc)
 ARMTEST_OBJ := $(patsubst %.c,build/armtest/obj/%.o,$(ARMTEST_SRC))
 
-build/armtest/obj/%.o: %.c
+build/armtest/obj/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(COMMON) $(ARM9ARCH) -Wno-error -DARM9 -Itests/arm -Itests/unit $(INC) -MMD -MP -c $< -o $@
 

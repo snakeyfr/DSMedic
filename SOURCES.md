@@ -10,7 +10,7 @@ Three things to know first:
 * "Tested in the simulator" means the app's own code on a PC with made-up chips and disk images
   ([tests/sim](tests/sim)). "Tested in the emulator" means the released `.nds` files in melonDS ([tests/emu](tests/emu)).
   Neither is a real console.
-* Confirmed on real consoles so far: the app starts and sends a report over Wi-Fi on a DSi, and an update was
+* Confirmed on real consoles so far, with versions up to 1.3.2: the app starts and sends a report over Wi-Fi on a DSi, and an update was
   installed on one console.
   **The repairs that write to the NAND, to the card's file system and to the firmware chip have not been tried on a
   real console.** That is why they are off until you turn on Settings > Experimental tools.

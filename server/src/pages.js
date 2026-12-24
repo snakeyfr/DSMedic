@@ -7,6 +7,8 @@ import { LIMITS } from './limits.js';
 import { STYLE } from './style.js';
 
 export const PROJECT = 'https://github.com/snakeyfr/DSMedic';
+// what social.png shows, for people who cannot see it
+export const PICTURE = 'DS Medic on a DSi: the results of a Quick Health Check';
 export const PUBLIC = { 'Cache-Control': 'public, max-age=300' };
 
 // At the top and the bottom of every page for visitors.
@@ -97,15 +99,18 @@ puts out every version.</p>
 <ul>
 <li>More than 11,000 automatic checks run before a version comes out: on a computer, on simulated consoles, and with the real files in an emulator.</li>
 <li>The tests of the repairs cut the power at every single write. Afterwards everything has to be repaired, or exactly as it was.</li>
-<li>It runs on real consoles, and what people report from theirs is what the next version fixes first.</li>
+<li>Every check names the public documentation that it rests on. <a href="${PROJECT}/blob/main/SOURCES.md">The list of sources</a> also says what was not tested.</li>
+<li>It runs on real consoles, and what people report from theirs is what the next version fixes first. Up to version 1.3.2 some results were guesses, which a
+developer who read the code pointed out. Those are gone.</li>
 <li>All of it is open: anybody can read <a href="${PROJECT}">the source code</a> of the app, this website and its server, see
 <a href="${PROJECT}#testing">how it is tested</a>, and look through <a href="${PROJECT}/commits/main">every change</a>. Each one that Claude helped with says so.</li>
 </ul>
 <h2>What that means for your console</h2>
 <ul>
 <li>The checks only read. They never write to the NAND or the firmware.</li>
-<li>A repair writes, but only after you confirm it. For the NAND it needs a backup first, and it is undone if a write fails.</li>
-<li>The repairs of the NAND have only been tested on simulated consoles so far. Keep that backup, and only use one if you need it.</li>
+<li>The repairs that write to the NAND, to the card's file system or to the firmware are <b>experimental</b>. As of December 23, 2026 they have only been tried on simulated
+consoles and in an emulator, not on a real one. They are off until you turn them on.</li>
+<li>A repair of the NAND needs a checked backup first, and it is undone if a write fails.</li>
 <li>There is no AI inside DS Medic. Its results come from fixed rules, and the checks need no internet.</li>
 </ul>
 <h2>If you would rather not use it</h2>
@@ -115,7 +120,7 @@ puts out every version.</p>
 <a href="${PROJECT}/issues">on GitHub</a>. What it said and what you expected is all it takes.</p>`,
 { headers: PUBLIC, nav: NAV, foot: FOOT, head: preview(origin, '/ai', 'Was DS Medic made with AI?',
   'Yes, and here is how it is checked, what that means for your console, and where to say so if it gets something wrong.',
-  'DS Medic on a DSi: overall health 99 out of 100, EXCELLENT') });
+  PICTURE) });
 
 export const notFound = () => page('Not found - DS Medic', html`<h1>Nothing here</h1><p><a href="/">Go to the home page</a></p>`,
   { status: 404, nav: NAV, foot: FOOT });
