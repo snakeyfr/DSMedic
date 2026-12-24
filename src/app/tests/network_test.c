@@ -207,254 +207,260 @@ void net_results_again(void)
         sec_again(SEC_NETWORK, net_lines);
 }
 
-static void net_run(void)
-{
-    g_net_lines = false;
-    dm_net_result *r = &A.net;
-    memset(r, 0, sizeof(*r));
-    for (int i = 0; i < NS_COUNT; i++)
-        step(i, STEP_WAIT, NULL);
-    dm_section *s = sec_begin(SEC_NETWORK);
-    bool cancelled = false;
-    g_portal = -1;
-    char portal_host[40] = "";
+// ---- the steps, one after the other --------------------------------------------
 
-    step(NS_HW, STEP_RUN, NULL);
-    net_show("Starting Wi-Fi...");
+typedef enum
+{
+    GO_ON,
+    GIVE_UP, // the steps after this one need it
+    STOPPED, // by the user
+} step_end;
+
+// Shows that step i is running now. False: B is held, the user wants to stop.
+static bool begin(int i, const char *status)
+{
+    step(i, STEP_RUN, NULL);
+    return net_show(status);
+}
+
+static step_end start_wifi(dm_net_result *r)
+{
+    begin(NS_HW, "Starting Wi-Fi...");
     plat_snapshot("network_start");
     r->wifi_hw_ok = plat_wifi_init();
     if (!r->wifi_hw_ok)
     {
         step(NS_HW, STEP_BAD, "failed");
-        goto report;
+        return GIVE_UP;
     }
     step(NS_HW, STEP_OK, "%s", plat_wifi_dsi_mode() ? "DSi mode" : "DS mode");
-    int nwfc = plat_wifi_wfc_count();
-    if (nwfc <= 0)
-    {
-        step(NS_CONNECT, STEP_BAD, "no saved AP");
-        dm_strlcpy(r->error, "No saved Wi-Fi connection was found", sizeof(r->error));
-        r->attempted = true;
-        goto report;
-    }
     r->attempted = true;
-    step(NS_CONNECT, STEP_RUN, "%d saved", nwfc);
-    if (!net_show("Connecting with your saved Wi-Fi settings. This can take up to 30 seconds."))
-    {
-        cancelled = true;
-        goto report;
-    }
-    if (plat_net_connect_start() < 0)
-    {
-        step(NS_CONNECT, STEP_BAD, "failed");
-        dm_strlcpy(r->error, "Could not start the connection", sizeof(r->error));
-        goto report;
-    }
+    return GO_ON;
+}
+
+// Waits until the console has joined an access point and got an address:
+// 1 yes, 0 the user pressed B, -1 it failed.
+static int wait_for_address(dm_net_result *r, const char *status)
+{
     int rc;
-    uint32_t f = 0;
+    uint32_t frame = 0;
     while ((rc = plat_net_connect_poll(r)) == 0)
     {
         plat_frame();
-        if (++f % 15 == 0)
+        if (++frame % 15 == 0)
         {
             if (r->associated && g_ns[NS_CONNECT].state == STEP_RUN)
             {
                 step(NS_CONNECT, STEP_OK, "joined");
                 step(NS_DHCP, STEP_RUN, NULL);
             }
-            net_draw("Connecting with your saved Wi-Fi settings. This can take up to 30 seconds.");
+            net_draw(status);
         }
         if (plat_in()->down & K_B)
-        {
-            cancelled = true;
-            break;
-        }
+            return 0;
     }
+    return rc;
+}
+
+static step_end connect_wifi(dm_net_result *r)
+{
+    static const char k_status[] = "Connecting with your saved Wi-Fi settings. This can take up to 30 seconds.";
+    int saved = plat_wifi_wfc_count();
+    if (saved <= 0)
+    {
+        step(NS_CONNECT, STEP_BAD, "no saved AP");
+        dm_strlcpy(r->error, "No saved Wi-Fi connection was found", sizeof(r->error));
+        return GIVE_UP;
+    }
+    step(NS_CONNECT, STEP_RUN, "%d saved", saved);
+    if (!net_show(k_status))
+        return STOPPED;
+    if (plat_net_connect_start() < 0)
+    {
+        step(NS_CONNECT, STEP_BAD, "failed");
+        dm_strlcpy(r->error, "Could not start the connection", sizeof(r->error));
+        return GIVE_UP;
+    }
+    int rc = wait_for_address(r, k_status);
     if (r->associated)
         joined_ssid(r);
-    if (cancelled)
-        goto report;
-    if (rc < 0)
+    if (rc == 0)
+        return STOPPED;
+    if (rc < 0 && !r->associated)
     {
-        if (r->associated)
-        {
-            step(NS_CONNECT, STEP_OK, "joined");
-            step(NS_DHCP, STEP_BAD, "no address");
-        }
-        else
-            step(NS_CONNECT, STEP_BAD, "failed");
-        goto report;
+        step(NS_CONNECT, STEP_BAD, "failed");
+        return GIVE_UP;
     }
-    step(NS_CONNECT, STEP_OK, "%lu ms", (unsigned long)r->assoc_ms);
-    if (!r->dhcp_ok)
+    if (rc < 0)
+        step(NS_CONNECT, STEP_OK, "joined");
+    else
+        step(NS_CONNECT, STEP_OK, "%lu ms", (unsigned long)r->assoc_ms);
+    if (rc < 0 || !r->dhcp_ok)
     {
         step(NS_DHCP, STEP_BAD, "no address");
-        goto report;
+        return GIVE_UP;
     }
     if (A.privacy)
         step(NS_DHCP, STEP_OK, "OK");
     else
         step(NS_DHCP, STEP_OK, "%u.%u.%u.%u", r->ip[0], r->ip[1], r->ip[2], r->ip[3]);
+    return GO_ON;
+}
 
-    // router: any TCP answer (even "refused") proves it is reachable
-    step(NS_ROUTER, STEP_RUN, NULL);
-    if (!net_show("Checking the router..."))
-    {
-        cancelled = true;
-        goto report;
-    }
-    {
-        static const uint16_t ports[] = { 80, 53, 443 };
-        for (unsigned i = 0; i < DM_ARRAY_LEN(ports) && !r->gw_ok; i++)
-        {
-            uint32_t ms = 0;
-            int t = plat_net_tcp(r->gw, ports[i], 1500, &ms);
-            if (t >= 0)
-            {
-                r->gw_ok = true;
-                r->gw_ms = ms;
-            }
-        }
-        if (r->gw_ok)
-            step(NS_ROUTER, STEP_OK, "%lu ms", (unsigned long)r->gw_ms);
-        else
-            step(NS_ROUTER, STEP_NA, "no reply");
-    }
-
-    step(NS_DNS, STEP_RUN, NULL);
-    if (!net_show("Looking up a web address (DNS)..."))
-    {
-        cancelled = true;
-        goto report;
-    }
-    {
-        uint8_t ip[4];
-        dm_strlcpy(r->dns_host, WEB_PAGE, sizeof(r->dns_host));
-        r->dns_ok = plat_net_dns(r->dns_host, ip, &r->dns_ms);
-        if (r->dns_ok)
-            step(NS_DNS, STEP_OK, "%lu ms", (unsigned long)r->dns_ms);
-        else
-            step(NS_DNS, STEP_BAD, "failed");
-    }
-
-    step(NS_TCP, STEP_RUN, NULL);
-    if (!net_show("Contacting internet servers..."))
-    {
-        cancelled = true;
-        goto report;
-    }
-    {
-        int ok = 0;
-        for (unsigned i = 0; i < DM_ARRAY_LEN(k_probes) && r->ntcp < 4; i++)
-        {
-            dm_net_probe *p = &r->tcp[r->ntcp++];
-            p->name = k_probes[i].name;
-            p->ok = plat_net_tcp(k_probes[i].ip, k_probes[i].port, 3000, &p->ms) == 1;
-            if (p->ok)
-                ok++;
-            step(NS_TCP, STEP_RUN, "%d/%u", ok, i + 1);
-            net_draw("Contacting internet servers...");
-            plat_frame();
-        }
-        step(NS_TCP, ok ? STEP_OK : STEP_BAD, "%d of %d", ok, r->ntcp);
-    }
-
-    step(NS_HTTP, STEP_RUN, NULL);
-    if (!net_show("Loading a web page..."))
-    {
-        cancelled = true;
-        goto report;
-    }
-    {
-        uint32_t first = 0, total = 0;
-        dm_strlcpy(r->http_host, WEB_PAGE, sizeof(r->http_host));
-        int32_t got = plat_net_http(r->http_host, "/", g_http, sizeof(g_http), 8000, &first, &total);
-        uint64_t got_at = dm_time_us();
-        if (got > 0)
-        {
-            r->http_status = dm_http_status(g_http);
-            r->http_ok = r->http_status >= 200 && r->http_status < 400;
-            r->http_ms = first;
-            r->http_bytes = (uint32_t)got;
-            char date[48];
-            if (dm_http_header(g_http, "Date", date, sizeof(date)) > 0)
-            {
-                r->http_date_unix = dm_http_parse_date(date);
-                if (r->http_date_unix)
-                {
-                    A.net_unix = r->http_date_unix;
-                    A.net_unix_at_us = got_at;
-                }
-            }
-        }
-        if (r->http_ok)
-            step(NS_HTTP, STEP_OK, "HTTP %d, %lu ms", r->http_status, (unsigned long)r->http_ms);
-        else
-            step(NS_HTTP, STEP_BAD, got > 0 ? "HTTP %d" : "failed", r->http_status);
-    }
-
-    step(NS_PORTAL, STEP_RUN, NULL);
-    if (!net_show("Checking for a login page (captive portal)..."))
-    {
-        cancelled = true;
-        goto report;
-    }
-    {
-        uint32_t first = 0, total = 0;
-        dm_strlcpy(portal_host, LOGIN_CHECK, sizeof(portal_host));
-        int32_t got = plat_net_http(portal_host, "/success.txt", g_http, sizeof(g_http), 6000, &first, &total);
-        if (got > 0)
-        {
-            int st = dm_http_status(g_http);
-            const char *body = strstr(g_http, "\r\n\r\n");
-            g_portal = !(st == 200 && body && strstr(body, "success"));
-            step(NS_PORTAL, g_portal ? STEP_BAD : STEP_OK, g_portal ? "intercepted" : "none");
-        }
-        else
-            step(NS_PORTAL, STEP_NA, "no answer");
-    }
-
-    if (r->http_ok)
-    {
-        step(NS_SPEED, STEP_RUN, NULL);
-        if (!net_show("Measuring the download speed (about 8 seconds)..."))
-        {
-            cancelled = true;
-            goto report;
-        }
-        for (unsigned i = 0; i < DM_ARRAY_LEN(k_speed) && !r->throughput_kbs; i++)
-        {
-            uint32_t first = 0, total = 0;
-            int32_t got = plat_net_http(k_speed[i].host, k_speed[i].path, g_http, sizeof(g_http), 8000, &first, &total);
-            if (got > 32 * 1024 && dm_http_status(g_http) == 200 && total > first)
-                r->throughput_kbs = (uint32_t)((uint64_t)got * 1000 / 1024 / DM_MAX(total, 1u));
-        }
-        if (r->throughput_kbs)
-            step(NS_SPEED, STEP_OK, "%lu KB/s", (unsigned long)r->throughput_kbs);
-        else
-            step(NS_SPEED, STEP_NA, "not measured");
-    }
+// Any TCP answer, even "refused", proves that the router can be reached.
+static step_end try_router(dm_net_result *r)
+{
+    static const uint16_t k_ports[] = { 80, 53, 443 };
+    if (!begin(NS_ROUTER, "Checking the router..."))
+        return STOPPED;
+    for (unsigned i = 0; i < DM_ARRAY_LEN(k_ports) && !r->gw_ok; i++)
+        r->gw_ok = plat_net_tcp(r->gw, k_ports[i], 1500, &r->gw_ms) >= 0;
+    if (r->gw_ok)
+        step(NS_ROUTER, STEP_OK, "%lu ms", (unsigned long)r->gw_ms);
     else
-        step(NS_SPEED, STEP_NA, "skipped");
+        step(NS_ROUTER, STEP_NA, "no reply");
+    return GO_ON;
+}
 
-report:
-    net_draw(cancelled ? "Cancelled." : "Finished.");
+static step_end look_up_name(dm_net_result *r)
+{
+    if (!begin(NS_DNS, "Looking up a web address (DNS)..."))
+        return STOPPED;
+    uint8_t ip[4];
+    dm_strlcpy(r->dns_host, WEB_PAGE, sizeof(r->dns_host));
+    r->dns_ok = plat_net_dns(r->dns_host, ip, &r->dns_ms);
+    if (r->dns_ok)
+        step(NS_DNS, STEP_OK, "%lu ms", (unsigned long)r->dns_ms);
+    else
+        step(NS_DNS, STEP_BAD, "failed");
+    return GO_ON;
+}
+
+static step_end try_servers(dm_net_result *r)
+{
+    static const char k_status[] = "Contacting internet servers...";
+    if (!begin(NS_TCP, k_status))
+        return STOPPED;
+    int ok = 0;
+    for (unsigned i = 0; i < DM_ARRAY_LEN(k_probes); i++)
+    {
+        dm_net_probe *p = &r->tcp[r->ntcp++];
+        p->name = k_probes[i].name;
+        p->ok = plat_net_tcp(k_probes[i].ip, k_probes[i].port, 3000, &p->ms) == 1;
+        ok += p->ok;
+        step(NS_TCP, STEP_RUN, "%d/%u", ok, i + 1);
+        net_draw(k_status);
+        plat_frame();
+    }
+    step(NS_TCP, ok ? STEP_OK : STEP_BAD, "%d of %d", ok, r->ntcp);
+    return GO_ON;
+}
+
+static step_end load_page(dm_net_result *r)
+{
+    if (!begin(NS_HTTP, "Loading a web page..."))
+        return STOPPED;
+    uint32_t first = 0, total = 0;
+    dm_strlcpy(r->http_host, WEB_PAGE, sizeof(r->http_host));
+    int32_t got = plat_net_http(r->http_host, "/", g_http, sizeof(g_http), 8000, &first, &total);
+    uint64_t got_at = dm_time_us();
+    if (got > 0)
+    {
+        r->http_status = dm_http_status(g_http);
+        r->http_ok = r->http_status >= 200 && r->http_status < 400;
+        r->http_ms = first;
+        r->http_bytes = (uint32_t)got;
+        // the server's date is the internet time that the Clock check compares with
+        char date[48];
+        if (dm_http_header(g_http, "Date", date, sizeof(date)) > 0)
+            r->http_date_unix = dm_http_parse_date(date);
+        if (r->http_date_unix)
+        {
+            A.net_unix = r->http_date_unix;
+            A.net_unix_at_us = got_at;
+        }
+    }
+    if (r->http_ok)
+        step(NS_HTTP, STEP_OK, "HTTP %d, %lu ms", r->http_status, (unsigned long)r->http_ms);
+    else
+        step(NS_HTTP, STEP_BAD, got > 0 ? "HTTP %d" : "failed", r->http_status);
+    return GO_ON;
+}
+
+static step_end look_for_login_page(dm_net_result *r)
+{
+    (void)r;
+    if (!begin(NS_PORTAL, "Checking for a login page (captive portal)..."))
+        return STOPPED;
+    uint32_t first = 0, total = 0;
+    if (plat_net_http(LOGIN_CHECK, "/success.txt", g_http, sizeof(g_http), 6000, &first, &total) <= 0)
+    {
+        step(NS_PORTAL, STEP_NA, "no answer");
+        return GO_ON;
+    }
+    const char *body = strstr(g_http, "\r\n\r\n");
+    g_portal = !(dm_http_status(g_http) == 200 && body && strstr(body, "success"));
+    step(NS_PORTAL, g_portal ? STEP_BAD : STEP_OK, g_portal ? "intercepted" : "none");
+    return GO_ON;
+}
+
+static step_end measure_speed(dm_net_result *r)
+{
+    if (!r->http_ok)
+    {
+        step(NS_SPEED, STEP_NA, "skipped");
+        return GO_ON;
+    }
+    if (!begin(NS_SPEED, "Measuring the download speed (about 8 seconds)..."))
+        return STOPPED;
+    for (unsigned i = 0; i < DM_ARRAY_LEN(k_speed) && !r->throughput_kbs; i++)
+    {
+        uint32_t first = 0, total = 0;
+        int32_t got = plat_net_http(k_speed[i].host, k_speed[i].path, g_http, sizeof(g_http), 8000, &first, &total);
+        if (got > 32 * 1024 && dm_http_status(g_http) == 200 && total > first)
+            r->throughput_kbs = (uint32_t)((uint64_t)got * 1000 / 1024 / DM_MAX(total, 1u));
+    }
+    if (r->throughput_kbs)
+        step(NS_SPEED, STEP_OK, "%lu KB/s", (unsigned long)r->throughput_kbs);
+    else
+        step(NS_SPEED, STEP_NA, "not measured");
+    return GO_ON;
+}
+
+static void net_run(void)
+{
+    static step_end (*const k_run[])(dm_net_result *) = {
+        start_wifi,  connect_wifi, try_router,          look_up_name,
+        try_servers, load_page,    look_for_login_page, measure_speed,
+    };
+    dm_net_result *r = &A.net;
+    memset(r, 0, sizeof(*r));
+    g_net_lines = false;
+    g_portal = -1;
+    for (int i = 0; i < NS_COUNT; i++)
+        step(i, STEP_WAIT, NULL);
+    dm_section *s = sec_begin(SEC_NETWORK);
+
+    step_end end = GO_ON;
+    for (unsigned i = 0; i < DM_ARRAY_LEN(k_run) && end == GO_ON; i++)
+        end = k_run[i](r);
+
+    net_draw(end == STOPPED ? "Cancelled." : "Finished.");
     plat_snapshot("network_steps");
     plat_net_disconnect();
     for (int i = 0; i < 60; i++)
         plat_frame();
     wait_release();
-    if (cancelled)
-    {
+    if (end == STOPPED)
         sec_skip(s, "Network test cancelled");
-        sec_end(s);
-        return;
+    else
+    {
+        A.net_done = true;
+        g_net_dsi = plat_wifi_dsi_mode();
+        g_net_no_ap = !r->associated && plat_wifi_wfc_count() <= 0;
+        net_lines(s);
+        g_net_lines = true;
     }
-    A.net_done = true;
-    g_net_dsi = plat_wifi_dsi_mode();
-    g_net_no_ap = !r->associated && plat_wifi_wfc_count() <= 0;
-    net_lines(s);
-    g_net_lines = true;
     sec_end(s);
 }
 
