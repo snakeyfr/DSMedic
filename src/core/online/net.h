@@ -44,6 +44,16 @@ int dm_signal_bar(int rssi, bool dsi_mode);
 const char *dm_sec_name(dm_sec s);
 void dm_wifi_scan_report(const dm_scan *sc, dm_section *s, bool privacy);
 
+// The Signal Meter: the latest readings of one network
+#define DM_METER_READINGS 112
+typedef struct
+{
+    int v[DM_METER_READINGS]; // the oldest first
+    int n;
+    int best, worst; // of all readings since it was started
+} dm_meter;
+void dm_meter_add(dm_meter *m, int rssi);
+
 typedef struct
 {
     const char *name;

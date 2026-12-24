@@ -15,8 +15,8 @@ MENUS = {
     "home": ("DS Medic", "wide", ["quick", "battery", "tests", "repair", "sysinfo", "reports", "more"]),
     "tests": ("All Tests", 3, ["display", "touch", "buttons", "audio", "cameras", "wireless", "card", "nand", "power",
                                "system", "setup", "moretests"]),
-    "wireless": ("Wi-Fi", "list", ["wifi", "network"]),
-    "card": ("Memory Card", "list", ["storage", "speed", "fakecard", "files"]),
+    "wireless": ("Wi-Fi", "list", ["wifi", "network", "signal"]),
+    "card": ("Memory Card", "list", ["storage", "speed", "fakecard", "files", "readtest", "space"]),
     "power": ("Battery & Power", "list", ["gauge", "runtime", "led"]),
     "system": ("System", "list", ["firmware", "memory", "clock", "slots", "gamecard"]),
     "reports": ("Reports", "list", ["report", "diag", "share", "history"]),
@@ -24,6 +24,7 @@ MENUS = {
     "updates": ("Updates", "list", ["main", "beta", "tester", "better_build", "all_versions"]),
     "about": ("About", "list", ["about_app", "ai", "changelog", "website", "github"]),
 }
+FEATURES = ["signal", "files", "readtest", "space", "gamecard", "history"]  # entries that have to be unlocked
 SETTINGS_LINES = ["privacy", "thorough", "diag", "unlock", "theme", "lang", "experimental"]
 REPAIR_TOOLS = ["pixels", "online", "log", "photos", "backup", "check"]  # Repair Mode > More repair tools
 
@@ -66,6 +67,7 @@ class Script:
         self.notice = notice
         self.basic = basic
         self.dsi_dsmode = dsi_dsmode
+        self.unlocked = unlocked.split()
         self.tester = False  # the Tester branch is unlocked: Updates shows it
         self.better_build = notice == "build"  # another build does more here: Updates has it
         self.path = []  # the menus that are open below the start screen
@@ -117,6 +119,7 @@ class Script:
         # a DSi in DS mode shows NAND and Cameras too, dimmed: they say why they can't run (not in the Flashcart build)
         gone = ["nand", "cameras"] if self.basic and not self.dsi_dsmode else []
         gone += [n for n in ("tester", "better_build") if not getattr(self, n)]
+        gone += [n for n in FEATURES if n not in self.unlocked]
         return [n for n in MENUS[menu][2] if n not in gone]
 
     def choose(self, menu, name):

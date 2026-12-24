@@ -70,6 +70,8 @@ typedef struct
     char slot1[16];      // the game card, see plat_slot1_header()
     long card_lost_mb;   // a fake card: what is written above this is lost (0 = a real card)
     long card_repeat_mb; // a fake card that starts again from the beginning after so much
+    long card_bad, card_bad_n; // --card-bad SECTOR:COUNT: these cannot be read
+    bool wifi_walk;      // the user walks away from the router and comes back
     // the DS Medic server
     const char *builtin_server, *builtin_key; // as if built into the app
     bool net_real;           // requests go to a real server on this PC

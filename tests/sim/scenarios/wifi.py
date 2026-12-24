@@ -1,9 +1,9 @@
-"""The network test when something is wrong between the console and the internet.
+"""The network test when something is wrong between the console and the internet, and the Signal Meter.
 
 SPDX-License-Identifier: MIT
 """
-from cards import card_twl
-from harness import check, scenario
+from cards import card_pico, card_twl
+from harness import check, scenario, settings_with
 
 
 @scenario("twl_dsi_net_faults", "twl", "dsi", card_twl, args=["--net-portal"],
@@ -80,3 +80,37 @@ def _(c):
     c.exit_ok()
     c.status("network", "FAIL", "WARN", "INFO", "SKIP")
     c.text(r"No saved Wi-Fi connection|System Settings > Internet")
+
+
+@scenario("twl_signal_meter", "twl", "dsi", card_twl, args=["--wifi-walk"], settings=settings_with("signal"),
+          unlocked="signal",
+          desc="Wi-Fi > Signal Meter while walking away from the router and back: the value, the graph and the best and "
+               "weakest follow, and a network that is out of range says so")
+def _(s):
+    s.boot().menu("signal").until("signal_meter", 2000).wait(300).shot("near").wait(300).shot("far").wait(600).shot("back")
+    s.press("DOWN").press("DOWN").wait(20).shot("other").wait(500).shot("other_far").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("near", r"HomeNet .*-6\d dBm Best: -48 dBm")
+    c.shot_text("far", r"HomeNet .*-8\d dBm Best: -48 dBm Weakest: -8\d dBm")
+    c.shot_text("back", r"HomeNet .*-(4|5)\d dBm Best: -48 dBm Weakest: -88 dBm")
+    c.shot_text("other", r"Neighbour5G|OldRouter")
+    c.shot_text("other_far", r"Out of range")
+    c.wifi([])   # it only listens
+
+
+@scenario("pico_signal_meter", "pico", "dslite", card_pico, basic=True, args=["--wifi-walk"],
+          settings=settings_with("signal"), unlocked="signal", desc="Signal Meter in DS mode, where the hardware counts from 0 to 255")
+def _(s):
+    s.boot().menu("signal").until("signal_meter", 2000).wait(400).shot("meter").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("meter", r"HomeNet .*\d+ of 255 Best: 208 of 255 Weakest: \d+ of 255")

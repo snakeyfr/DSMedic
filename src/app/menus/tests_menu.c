@@ -68,24 +68,33 @@ static void do_power(void)
 // ---------------------------------------------------------------------------
 // parts with several checks
 
+#define EVERYBODY DM_FEAT_COUNT // a check that nobody has to unlock
+
 typedef struct
 {
     menu_item item;
     void (*open)(void);
     const char *key;
+    dm_feature feature; // what has to be unlocked for it
 } part_check;
 
 static void part_menu(const char *title, const part_check *checks, int n, int *sel)
 {
     menu_item items[8];
+    const part_check *shown[8];
+    int m = 0;
     for (int i = 0; i < n; i++)
-        items[i] = checks[i].item;
+        if (checks[i].feature == EVERYBODY || unlocked(checks[i].feature))
+        {
+            shown[m] = &checks[i];
+            items[m++] = checks[i].item;
+        }
     while (!A.leave)
     {
-        int c = menu_pick(title, items, n, sel, NULL);
+        int c = menu_pick(title, items, m, sel, NULL);
         if (c < 0)
             return;
-        menu_open(checks[c].open, checks[c].key);
+        menu_open(shown[c]->open, shown[c]->key);
     }
 }
 
@@ -96,24 +105,29 @@ static void card_menu(void)
             "File system, free space, both copies of the file table, cluster size and the card's identity. It only "
             "reads.",
             SEC_STORAGE, false, NULL },
-          do_storage, "storage" },
+          do_storage, "storage", EVERYBODY },
         { { "Speed test",
             "Writes, checks and reads a temporary file to measure the real speed. The file is deleted afterwards.",
             SEC_SPEED, false, NULL },
-          do_speed, "speed" },
+          do_speed, "speed", EVERYBODY },
         { { "Fake card test",
             "Finds cards that hold less than they say. Writes to free places all over the card, reads them again and "
             "puts back what was there.",
             -1, false, NULL },
-          fake_card_test, "fakecard" },
+          fake_card_test, "fakecard", EVERYBODY },
         { { "File Check (beta)",
             "Size and checksums of any file on the card, to compare it with the one of a download. Finds .nds files "
             "that were cut off.",
             -1, false, NULL },
-          file_check, NULL },
+          file_check, NULL, DM_FEAT_FILES },
+        { { "Read Test (beta)",
+            "Reads the card and counts the sectors that it does not give back. It never writes.", -1, false, NULL },
+          read_test, "readtest", DM_FEAT_READTEST },
+        { { "Card Space (beta)", "Which folders and files take the most room on the card.", -1, false, NULL },
+          card_space, NULL, DM_FEAT_SPACE },
     };
     static int sel;
-    part_menu("Memory Card", k_checks, DM_ARRAY_LEN(k_checks) - !unlocked(DM_FEAT_FILES), &sel);
+    part_menu("Memory Card", k_checks, DM_ARRAY_LEN(k_checks), &sel);
 }
 
 static void wifi_menu(void)
@@ -121,12 +135,17 @@ static void wifi_menu(void)
     static const part_check k_checks[] = {
         { { "Wi-Fi Scan", "Lists the networks around you with their signal, channel and security.", SEC_WIFI,
             false, NULL },
-          test_wifi_scan, "wifi" },
+          test_wifi_scan, "wifi", EVERYBODY },
         { { "Network Test",
             "Connects with your saved settings and tests the router, DNS, internet servers, web access and download "
             "speed.",
             SEC_NETWORK, false, NULL },
-          test_network, "network" },
+          test_network, "network", EVERYBODY },
+        { { "Signal Meter (beta)",
+            "Follows the signal of one network while you walk around, to find a good place for the console or the "
+            "router.",
+            -1, false, NULL },
+          signal_meter, NULL, DM_FEAT_SIGNAL },
     };
     static int sel;
     part_menu("Wi-Fi", k_checks, DM_ARRAY_LEN(k_checks), &sel);
@@ -136,14 +155,14 @@ static void power_menu(void)
 {
     static const part_check k_checks[] = {
         { { "Check battery & power", "The battery's gauge, the charger and the power chip.", SEC_POWER, false, NULL },
-          do_power, "power" },
+          do_power, "power", EVERYBODY },
         { { "Battery Test",
             "Measures how long a full battery lasts, which takes hours, and puts the time next to Nintendo's for a new "
             "one.",
             -1, false, NULL },
-          battery_test, "battery" },
+          battery_test, "battery", EVERYBODY },
         { { "Power LED test", "Changes the power light for a few seconds, to see whether it works.", -1, false, NULL },
-          power_led_test, "power" },
+          power_led_test, "power", EVERYBODY },
     };
     static int sel;
     part_menu("Battery & Power", k_checks, DM_ARRAY_LEN(k_checks) - !power_led_can(), &sel);
@@ -156,23 +175,23 @@ static void system_menu(void)
             "The firmware chip: both copies of your settings, the calibration of Wi-Fi and touch screen, and their "
             "checksums.",
             SEC_FIRMWARE, false, NULL },
-          do_firmware, "firmware" },
+          do_firmware, "firmware", EVERYBODY },
         { { "Memory Test", "Full test of the free main RAM and the spare video RAM with several patterns.", SEC_MEMORY,
             false, NULL },
-          do_memory, "memory" },
+          do_memory, "memory", EVERYBODY },
         { { "Clock (RTC)", "Whether the clock ticks right, has a valid date and did not lose power.", SEC_CLOCK, false,
             NULL },
-          do_clock, "clock" },
+          do_clock, "clock", EVERYBODY },
         { { "Slot-1 / Slot-2", "The game card slot, the card driver (DLDI) and any GBA cartridge.", SEC_SLOTS, false,
             NULL },
-          do_slots, "slots" },
+          do_slots, "slots", EVERYBODY },
         { { "Game Card Test (beta)",
             "Finds dirty contacts: reads the title page of a game card again and again and compares. It only reads.",
             -1, false, NULL },
-          game_card_test, NULL },
+          game_card_test, NULL, DM_FEAT_GAMECARD },
     };
     static int sel;
-    part_menu("System", k_checks, DM_ARRAY_LEN(k_checks) - !(unlocked(DM_FEAT_GAMECARD) && app_dsi()), &sel);
+    part_menu("System", k_checks, DM_ARRAY_LEN(k_checks) - !app_dsi(), &sel);
 }
 
 // ---------------------------------------------------------------------------

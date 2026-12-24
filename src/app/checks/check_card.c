@@ -18,12 +18,13 @@ dm_target card_target(void)
 #endif
 }
 
-// The card's section, from what the last check and the fake card test found.
+// The card's section, from what the last check, the fake card test and the Read Test found.
 static void storage_lines(dm_section *s)
 {
     sec_kv(s, ST_NONE, "Device", "%s", plat_root_name());
     dm_storage_report(A.stor, s, card_target());
     dm_capacity_report(&A.capacity, s);
+    dm_readtest_report(&A.readtest, s);
     if (A.hw.a7.sd_cid_ok && app_on_dsi_sd())
     {
         sec_head(s, "Card identity");

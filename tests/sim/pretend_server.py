@@ -244,8 +244,8 @@ SETTINGS_ON = f"diagnostics=on\r\nask_after_tests=on\r\nlast_version={VERSION}\r
 
 SETTINGS_ASKS = (f"diagnostics=on\r\nask_after_tests=off\r\nlast_version={VERSION}\r\ntold_server=yes\r\n"
                  f"unlocked_features=on\r\ndevice_secret={SECRET}\r\n")
-SETTINGS_TESTER = SETTINGS_ASKS + "tester=yes\r\nunlocked=updates history files theme gamecard\r\n"
-ALL_UNLOCKED = "updates history files theme gamecard"
+ALL_UNLOCKED = "updates history files theme gamecard signal readtest space"
+SETTINGS_TESTER = SETTINGS_ASKS + f"tester=yes\r\nunlocked={ALL_UNLOCKED}\r\n"
 SERIAL = "TW1234567890"  # of the test NAND
 
 

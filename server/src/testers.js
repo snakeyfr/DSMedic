@@ -20,6 +20,9 @@ export const FEATURES = {
   history: { name: 'Health History', about: 'Keeps the result of each health check on the card and shows what changed.' },
   files: { name: 'File Check', about: 'Shows the checksums of any file on the card, to compare them with the ones of a download.' },
   gamecard: { name: 'Game Card Test', about: 'Finds dirty contacts of a game card in the slot of a DSi that runs DS Medic from its SD card.' },
+  signal: { name: 'Signal Meter', about: 'Follows the Wi-Fi signal of one network while you walk around, to find a good place.' },
+  readtest: { name: 'Read Test', about: 'Reads the memory card and counts the sectors that it does not give back. It never writes.' },
+  space: { name: 'Card Space', about: 'Shows which folders and files take the most room on the memory card.' },
   theme: { name: 'Tester colours', about: 'Two more colour themes in Settings > Colours.' },
 };
 // Who gets a feature, by branch (pushed.js): a key of STATES.

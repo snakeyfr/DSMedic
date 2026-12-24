@@ -41,6 +41,17 @@ int dm_signal_bar(int rssi, bool dsi_mode)
     return DM_CLAMP(rssi * 100 / 255, 0, 100);
 }
 
+void dm_meter_add(dm_meter *m, int rssi)
+{
+    if (m->n == 0 || rssi > m->best)
+        m->best = rssi;
+    if (m->n == 0 || rssi < m->worst)
+        m->worst = rssi;
+    if (m->n == DM_METER_READINGS) // full: the oldest one goes
+        memmove(&m->v[0], &m->v[1], sizeof(m->v[0]) * (size_t)--m->n);
+    m->v[m->n++] = rssi;
+}
+
 void dm_wifi_scan_report(const dm_scan *sc, dm_section *s, bool privacy)
 {
     if (sc->n == 0)

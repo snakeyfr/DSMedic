@@ -82,8 +82,13 @@ void plat_wifi_scan_get(dm_scan *sc)
     if (!g_wifi)
         return;
     int visible = DM_MIN((int)((sim_frames - g_scan_start) / 30) + 2, (int)DM_ARRAY_LEN(aps));
+    // away from the router for 10 seconds, 1 dB weaker every 15 frames, and back again
+    int step = O.wifi_walk ? (int)((sim_frames - g_scan_start) / 15 % 80) : 0, weaker = step < 40 ? step : 80 - step;
     for (int i = 0; i < visible; i++)
     {
+        const int dbm = aps[i].dbm - weaker;
+        if (dbm < -95)
+            continue; // out of range
         dm_ap *o = &sc->ap[sc->n++];
         dm_strlcpy(o->ssid, aps[i].ssid, sizeof(o->ssid));
         static const uint8_t base[6] = { 0x02, 0x1A, 0x11, 0x00, 0x00, 0x00 };
@@ -91,7 +96,7 @@ void plat_wifi_scan_get(dm_scan *sc)
         o->bssid[5] = (uint8_t)(0x10 + i);
         o->channel = (uint8_t)aps[i].ch;
         // a number from 0 to 255 in DS mode
-        o->rssi = sc->dsi_mode ? aps[i].dbm : (aps[i].dbm + 100) * 4;
+        o->rssi = sc->dsi_mode ? dbm : (dbm + 100) * 4;
         o->security = aps[i].sec;
         o->compatible = sc->dsi_mode ? aps[i].sec != DM_SEC_OTHER : (aps[i].sec == DM_SEC_OPEN || aps[i].sec == DM_SEC_WEP);
     }

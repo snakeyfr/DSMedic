@@ -40,8 +40,13 @@ static const char *const k_v140[] = {
     "New in Repair Mode: Save your photos copies the photos of a DSi to the card, and Check a NAND backup says if a "
     "backup is complete and from this console.",
     "New: the fake card test finds memory cards that hold less than they say.",
-    "New: testers get test versions and new tools before everybody else. Settings > Unlocked features says how to "
-    "become one, and can turn all of that off.",
+    "Updates have branches: Main has the finished versions, and Beta has the next one earlier. You can choose either "
+    "at any time in More > Updates. Testers have a branch of their own.",
+    "New: some tools go to testers first, like the Signal Meter for Wi-Fi, the Read Test and Card Space for the memory "
+    "card. Settings > Unlocked features says how to become a tester, and can turn all of that off.",
+    "A light look in mint green. The old colours are in Settings > Colours.",
+    "On a DSpico, Setup Check knows other menus than Pico Launcher, too, and says when their files are hidden. A file "
+    "that it does not find there is only a note now: the card did start.",
     "Fixed: on a DSi that runs DS Medic from its own SD card, Setup Check took 40 points off. It took DS Medic's own "
     "empty card driver for the one of a flashcart.",
     "Fixed: Run again did nothing in the results of a health check.",

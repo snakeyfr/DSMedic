@@ -5,6 +5,25 @@
 #include "net.h"
 #include "tt.h"
 
+static void test_meter(void)
+{
+    dm_meter m;
+    memset(&m, 0, sizeof(m));
+    dm_meter_add(&m, -60);
+    CHECK_EQ(m.best, -60);
+    CHECK_EQ(m.worst, -60);
+    dm_meter_add(&m, -48);
+    dm_meter_add(&m, -83);
+    for (int i = 0; i < DM_METER_READINGS; i++)
+        dm_meter_add(&m, -70 - i % 3);
+    CHECK_EQ(m.n, DM_METER_READINGS); // the first three are gone from the graph...
+    CHECK_EQ(m.v[0], -70);
+    CHECK_EQ(m.v[1], -71);
+    CHECK_EQ(m.v[DM_METER_READINGS - 1], -70 - (DM_METER_READINGS - 1) % 3);
+    CHECK_EQ(m.best, -48); // ...and still count here
+    CHECK_EQ(m.worst, -83);
+}
+
 static void test_net(void)
 {
     CHECK_EQ(dm_http_parse_date("Sun, 20 Dec 2026 14:30:05 GMT"), 1797777005LL);
@@ -148,5 +167,5 @@ static void test_net(void)
 }
 
 const tt_case net_tests[] = {
-    TT_CASE(test_net), { NULL, NULL },
+    TT_CASE(test_net), TT_CASE(test_meter), { NULL, NULL },
 };

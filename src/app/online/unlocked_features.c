@@ -117,12 +117,13 @@ static int top_unlocked(const char *title)
     int n = 0;
     for (int i = 0; i < DM_FEAT_COUNT; i++)
         n += unlocked(i);
-    int h = DM_MAX(62, 23 + n * 10);
+    const int top = n > 5 ? 58 : 92, h = DM_MAX(62, 23 + n * 10); // many: they need the console's place, too
     top_header();
-    top_identity(58);
-    ui_round_rect(SCR_TOP, 6, 92, SCR_W - 12, h, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 14, 96, C_ACC_L, title);
-    int y = 112;
+    if (n <= 5)
+        top_identity(58);
+    ui_round_rect(SCR_TOP, 6, top, SCR_W - 12, h, C_PANEL);
+    ui_text(SCR_TOP, &font_bold, 14, top + 4, C_ACC_L, title);
+    int y = top + 20;
     for (int i = 0; i < DM_FEAT_COUNT; i++)
         if (unlocked(i))
         {
@@ -131,20 +132,32 @@ static int top_unlocked(const char *title)
             ui_text_right(SCR_TOP, &font_small, SCR_W - 14, y, C_DIM, dm_feature_where(i));
             y += 10;
         }
-    if (y == 112)
+    if (n == 0)
         ui_text(SCR_TOP, &font_small, 14, y, C_DIM,
                 A.set.unlock != DM_CONSENT_IN ? "Off: nothing is asked or shown."
                 : A.set.tester                ? "Nothing new at the moment."
                                               : "Nothing at the moment.");
-    return 92 + h;
+    return top + h;
 }
 
+// One line for each, or one paragraph if there are many: a message has room for 11 lines.
 static void list_features(char *t, size_t len, uint32_t which, bool where)
 {
+    const bool many = __builtin_popcount(which) > 5;
+    const char *between = "";
     for (int i = 0; i < DM_FEAT_COUNT; i++)
-        if (which >> i & 1)
+    {
+        if (!(which >> i & 1))
+            continue;
+        if (many)
+            phrase_add(t, len, "%-s%s", between, dm_feature_name(i));
+        else
             phrase_add(t, len, G_BULLET " %s%s%s\n", dm_feature_name(i), where ? ", " : "",
                        where ? dm_feature_where(i) : "");
+        between = ", ";
+    }
+    if (many)
+        phrase_add(t, len, where ? ".\n\nThe top screen says where they are." : ".\n");
 }
 
 bool unlock_tell(void)

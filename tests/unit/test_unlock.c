@@ -6,13 +6,13 @@
 
 static void test_feature_names(void)
 {
-    char t[64];
+    char t[80];
     dm_features_text(0, t, sizeof(t));
     CHECK_STR(t, "");
     dm_features_text(1u << DM_FEAT_HISTORY, t, sizeof(t));
     CHECK_STR(t, "history");
-    dm_features_text(0xFF, t, sizeof(t)); // bits without a feature change nothing
-    CHECK_STR(t, "updates history files theme gamecard");
+    dm_features_text(0xFFFF, t, sizeof(t)); // bits without a feature change nothing
+    CHECK_STR(t, "updates history files theme gamecard signal readtest space");
     CHECK_EQ(dm_features_read(t), (1u << DM_FEAT_COUNT) - 1);
     CHECK_EQ(dm_features_read(""), 0);
     CHECK_EQ(dm_features_read("theme"), 1u << DM_FEAT_THEME);

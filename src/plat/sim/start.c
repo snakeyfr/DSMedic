@@ -256,6 +256,10 @@ void plat_init(int argc, char **argv)
             O.card_lost_mb = atol(NEXT());
         else if (!strcmp(a, "--card-repeat-mb"))
             O.card_repeat_mb = atol(NEXT());
+        else if (!strcmp(a, "--card-bad"))
+            range_arg(NEXT(), &O.card_bad, &O.card_bad_n);
+        else if (!strcmp(a, "--wifi-walk"))
+            O.wifi_walk = true;
         else
             usage();
 #undef NEXT

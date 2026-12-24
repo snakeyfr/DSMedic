@@ -477,7 +477,7 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("not_a_tester", r"This console is not on the testers' list\. Nothing was downloaded")
-    c.shot_text("gone", r"Not unlocked for this console any more: . Tester branch")
+    c.shot_text("gone", r"Not unlocked for this console any more: Tester branch")
     c.shot_text("list", r"Updates come from Main")
     c.shot_text("list", r"Tester", present=False)
     sealed(c, want=["get tester.txt", "get update.txt"])

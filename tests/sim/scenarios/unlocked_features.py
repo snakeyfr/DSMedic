@@ -46,8 +46,10 @@ def _(c):
     first = c.r.first
     c.shot_text("reports_before", r"Health History", present=False, run=first)
     c.shot_text("card_before", r"File Check \(beta\)", present=False, run=first)
-    for what in (r"Tester branch, in More > Updates", r"Health History, in Reports", r"File Check, in All Tests",
-                 r"Tester colours, in Settings > Colours", r"You can turn them off in Settings"):
+    for what in (r"Tester branch in More > Updates", r"Health History in Reports", r"File Check in All Tests > Card",
+                 r"Tester colours in Settings > Colours", r"Signal Meter in All Tests > Wi-Fi",
+                 r"Tester branch, Health History, File Check, .*Card Space\. The top screen says where they are\.",
+                 r"You can turn them off in Settings"):
         c.shot_text("come", what, run=first)
     c.shot_text("message", r"A message from the makers of DS Medic .*Shown once\. Really\.", run=first)
     c.shot_text("same", r"Nothing has changed since the last time", run=first)
@@ -66,11 +68,12 @@ def _(c):
     hellos(c, 0)      # nothing was online in the second start
     c.wifi([])
     st = settings_of(c)
-    c.ok("tester=yes" in st and "unlocked=updates history files theme gamecard" in st and "last_message=12" in st,
+    c.ok("tester=yes" in st and f"unlocked={ALL_UNLOCKED}" in st and "last_message=12" in st,
          "settings.ini: tester, the features and the message that was shown")
 
 
 @scenario("twl_unlock_along", "twl", "dsi", card_twl, settings=None, args=BUILTIN + ["--unlock", "history"],
+          unlocked="history",
           desc="First start, OK, one test, Upload: the question goes along in the same connection, right after the "
                "report, and what came is said after the report's result")
 def _(s):
@@ -204,7 +207,7 @@ def _(c):
     c.exit_ok()
     c.shot_text("not_checked", r"This server does not unlock features\. What is unlocked stays as it was")
     c.shot_text("card", r"File Check \(beta\)")
-    c.ok("unlocked=updates history files theme gamecard" in settings_of(c), "settings.ini: as before")
+    c.ok(f"unlocked={ALL_UNLOCKED}" in settings_of(c), "settings.ini: as before")
 
 
 @scenario("twl_unlock_no_answer", "twl", "dsi", card_twl,
@@ -296,7 +299,7 @@ def _(c):
                                b"2026-11-02 09:30,Quick,nand=PASS power=PASS\r\n"
                                b"edited by hand, broken\r\n"
                                b"2026-12-01 18:15,Full,nand=FAIL power=PASS battery=\r\n"),
-          unlocked="files",
+          unlocked="files history",
           desc="Health History: a stopped check adds nothing, a complete one is added; what changed since the "
                "check before, and deleting it all")
 def _(s):

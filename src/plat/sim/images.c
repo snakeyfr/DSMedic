@@ -27,6 +27,8 @@ bool img_read(void *ctx, uint32_t sector, uint32_t count, void *buf)
     if (!im->f || sector + count > im->sectors)
         return false;
     sim_us += (uint64_t)O.io_us * count;
+    if (im == &img_card && sector < O.card_bad + O.card_bad_n && sector + count > O.card_bad)
+        return false;
     if (im == &img_card && (O.card_lost_mb || O.card_repeat_mb))
     {
         for (uint32_t i = 0; i < count; i++)

@@ -246,7 +246,9 @@ def check_privacy(c, masked=True):
         c.text(p, "report", present=not masked)
 
 
-SETTINGS_GAMECARD = SETTINGS_OFF + "unlocked_features=on\r\nunlocked=gamecard\r\n"
+def settings_with(*features):
+    """settings.ini of a console that has these features unlocked."""
+    return SETTINGS_OFF + "unlocked_features=on\r\nunlocked=" + " ".join(features) + "\r\n"
 
 
 def _part(key):

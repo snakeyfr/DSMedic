@@ -30,6 +30,7 @@
 #include "net.h"
 #include "plat.h"
 #include "power.h"
+#include "readtest.h"
 #include "repair.h"
 #include "report.h"
 #include "reportfile.h"
@@ -149,6 +150,7 @@ typedef struct
     dm_storage *stor;
     bool stor_done;
     dm_capacity capacity; // fake card test
+    dm_readtest readtest; // Read Test
     dm_gamecard gamecard; // Game Card Test
     dm_bench bench;
     bool bench_done;
@@ -468,6 +470,9 @@ void more_tests_menu(void);      // more_tests.c
 void fake_card_test(void);       // fake_card.c
 void game_card_test(void);       // game_card.c (an unlocked feature)
 void file_check(void);           // file_check.c: the checksums of a file (an unlocked feature)
+void read_test(void);            // read_test.c: can the whole card be read? (an unlocked feature)
+void card_space(void);           // card_space.c: what fills the card (an unlocked feature)
+void signal_meter(void);         // signal_meter.c: one network's signal, live (an unlocked feature)
 
 // ==== repair/ ====================================================================================
 
