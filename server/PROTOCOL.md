@@ -77,7 +77,9 @@ Medic never uses anything else from an answer that is not encrypted.
 | `forget` | The console's token, 64 lowercase hex digits | `deleted`, the number of reports |
 | `get fixes.txt` | | The fixes list (`src/core/online/fixes.h` has the format) |
 | `get tools.txt` | | The tools list (`src/core/online/tools.h`) |
-| `get update.txt` | Nothing, or who asks ([below](#unlocked-features)) | The newest version for this console (`src/core/online/update.h`) |
+| `get update.txt` | Nothing, or who asks ([below](#unlocked-features)) | The newest version on the Main branch (`src/core/online/update.h`) |
+| `get beta.txt` | | The newest version on the Beta branch |
+| `get tester.txt` | Who asks | The newest version on the Tester branch |
 | `hello` | Who asks ([below](#unlocked-features)) | What is unlocked for this console, and a message |
 | `updated` | The version and the build that were installed, such as `1.3.1 twl` | `ok` |
 
@@ -85,6 +87,7 @@ Medic never uses anything else from an answer that is not encrypted.
 |---|---|
 | 200 | Done |
 | 400 | The body is not what it should be |
+| 403 | `get tester.txt` from a console that is not on the testers' list |
 | 404 | There is no such list, or no such operation |
 | 413 | The report is too large (48 KB) |
 | 429 | Enough from this console or address for now |
@@ -101,6 +104,28 @@ are kept, as a number.
 
 There are three builds, and messages and lists call them `twl` (TWiLight Menu++), `dspico` (DSpico, from
 1.4.0 on) and `flashcart` (Flashcart).
+
+## Branches
+
+Versions come out on three branches, and whoever uses DS Medic chooses one under **More > Updates**:
+
+| Branch | List | Who can use it |
+|---|---|---|
+| Main | `update.txt` | Everybody |
+| Beta | `beta.txt` | Everybody who wants to try what comes next |
+| Tester | `tester.txt` | Consoles on the testers' list |
+
+A branch also has the versions of the ones above it, so somebody on Beta gets each finished version as
+soon as it is the newest. A version that is not for Main says so in its list, with `branch = beta` or
+`branch = tester`.
+
+A version is offered when its number is higher than the one of the copy that asks. The number has four
+parts, and the last one is the build: `1.4.0.2` is the second build of 1.4.0. Screens and file names
+leave the build out where it does not matter.
+
+DS Medic up to 1.3.2 and the first build of 1.4.0 know only `update.txt`. The first build of 1.4.0 says
+who asks, and when that is a tester with test versions unlocked, the server answers with the Tester
+list, marked `test = yes`.
 
 ## Files
 
@@ -145,8 +170,9 @@ not at all when that setting is off:
 
 ```
 hello
-version = 1.4.0
+version = 1.4.0.2
 edition = twl
+branch = main
 token = <the console's token, 64 lowercase hex digits>
 serial = <32 lowercase hex digits, only when DS Medic knows the serial number>
 ```
@@ -169,6 +195,7 @@ serial numbers, and so the message is encrypted like every other.
 tester = yes
 feature = updates
 feature = history
+feature = signal
 
 [message]
 id = 12
@@ -179,21 +206,24 @@ text = of the new graph.
 
 | Feature | |
 |---|---|
-| `updates` | Check for Updates also offers versions that are not out yet |
+| `updates` | The Tester branch under More > Updates |
 | `history` | Health History |
 | `files` | File Check |
-| `theme` | Two more colour themes |
 | `gamecard` | Game Card Test (a DSi that runs DS Medic from its SD card) |
+| `signal` | Signal Meter |
+| `readtest` | Read Test |
+| `space` | Card Space |
+| `theme` | Two more colour themes |
 
-A console that is not on the list gets `tester = no` and only what is unlocked for everyone. The server
-keeps nothing about it. For one that is on the list, it keeps when it asked, with which version and
+A console that is not on the list gets `tester = no` and only what is unlocked for everyone, or for
+everyone who chose Beta. That is what `branch` is for. The server keeps nothing about it. For one that is on the list, it keeps when it asked, with which version and
 build, and its device ID. `forget` deletes these.
 
 The answer replaces what DS Medic knew before. So a feature that was taken away is gone after the next
 answer, and stays until then. DS Medic ignores features that it does not know. The message is optional.
 DS Medic shows each one once, going by its `id`.
 
-`get update.txt` takes the same lines as `hello`. A server that does not know `hello` answers it with
+`get tester.txt` and `get update.txt` take the same lines as `hello`. A server that does not know `hello` answers it with
 404, and then DS Medic keeps what it had.
 
 This decides what the app shows. It is no protection: DS Medic is open source, and whoever changes and
@@ -209,7 +239,7 @@ your own network such as `tools/diag_server.py`:
 | | |
 |---|---|
 | `POST <server>upload`, `POST <server>feedback` | The JSON as it is, answered with JSON as above |
-| `GET <server>fixes.txt`, `tools.txt`, `update.txt` | The lists |
+| `GET <server>fixes.txt`, `tools.txt`, `update.txt`, `beta.txt` | The lists |
 | `GET <server>tools/<file>`, `GET <server>update/<file>` | The files |
 
 ## Values to test with

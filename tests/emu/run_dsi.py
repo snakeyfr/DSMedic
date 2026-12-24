@@ -17,7 +17,7 @@ import sys
 from emulator import FW_MAC, FW_NICK, card_dsi, check, hidden_pico, main, scenario, second_start  # first
 import nandcrypt
 from cards import card_pico, card_r4
-from harness import SETTINGS_GAMECARD
+from harness import settings_with
 from images import nand_image, photo_fs
 from screens import INFO_PAGES
 from steps import (SETTINGS_NAND, card_bytes, check_twlcfg_fixed, check_twlm_settings_kept, enter_from_offer,
@@ -152,13 +152,16 @@ def _(c):
     c.sec_text("Battery & Power", r"\[INFO\] To compare it, let the test run until the console is off")
 
 
-@scenario("dsi_tools", *TWL, dsi="dsinand.img", settings=SETTINGS_GAMECARD,
-          desc="Card speed, the fake card test, the game card test, and Save your photos; then the Full Report")
+@scenario("dsi_tools", *TWL, dsi="dsinand.img", settings=settings_with("gamecard", "readtest", "space"),
+          desc="Card speed, the fake card test, the Read Test of the files, Card Space, the game card test, and Save your "
+               "photos; then the Full Report")
 def _(s):
     s.boot()
     s.simple("speed", "speed", "speed")
     s.menu("fakecard").until("ask Fake card test").press("A").until("msg Only a part was tested", 9000).shot("fakecard")
     s.press("A")
+    s.menu("readtest").until("ask3 Read Test").press("A").until("msg All your files can be read", 9000).press("A")
+    s.menu("space").until("card_space", 9000).shot("space").press("B")
     s.menu("gamecard").until("ask Game Card Test").press("A").until("msg The card reads fine", 9000).shot("gamecard")
     s.press("A").until("ask Game Card Test").press("B")
     s.menu("repair").until("msg Repair Mode").press("A")
@@ -175,6 +178,7 @@ def _(c):
     c.text(r"\[PASS\] The first 64\.0 MB are real: \d+ places in it kept their data")
     c.text(r"The card says it has 1022\.8 GB\. The rest is not in use")
     c.text(r"\[PASS\] Game card test: all \d+ reads were right")
+    c.text(r"\[PASS\] Everything in use could be read")
     photo = photo_fs(nand_image("dsinand.img"))[2]
     for i in (1, 2, 3):
         name = f"HNI_{i:04d}.JPG"

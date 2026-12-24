@@ -7,8 +7,8 @@
 // Specification, "Card Status"; also in Linux, include/linux/mmc/mmc.h).
 // badblocks(8) on Linux finds bad places the same way when it only reads.
 //
-// What it cannot find is data that came back wrong without an error. File
-// Check compares a file with the one of a download.
+// What it cannot find is data that came back wrong without an error. For that,
+// File Check shows a file's checksum, to compare it with the download's.
 // SPDX-License-Identifier: MIT
 #ifndef DM_READTEST_H
 #define DM_READTEST_H
@@ -18,12 +18,13 @@
 #include "report.h"
 
 #define DM_READTEST_BLOCK 64    // sectors at a time: 32 KB
-#define DM_READTEST_GIVE_UP 200 // bad sectors: each of them can take seconds, and the card is failing anyway
+#define DM_READTEST_GIVE_UP 200 // bad sectors: then it is clear that the card is failing
 
 typedef struct
 {
     bool ran;            // there is a result
     bool whole;          // the whole card, not only what is in use
+    bool to_fs_end;      // the card did not say how big it is: up to the end of its file system
     bool stopped;        // by the user: what was read until then counts
     bool gave_up;        // after too many bad sectors
     char error[64];      // why the test could not run, "" when it did

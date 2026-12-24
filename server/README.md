@@ -90,7 +90,7 @@ Open `https://<the server>/admin` in a browser.
 | **Reports** | Every report, with its serial number. Search for an ID (`DM-7K3F-9QXC`), a serial number, a device ID or a word. One click makes a console a tester |
 | **Feedback** | What people wrote, in the app and with the form on the website |
 | **Testers** | The consoles that get features before everybody else, and who gets which feature |
-| **Updates** | Push a new version to testers or to everyone, and take it back |
+| **Updates** | Push a new version to Tester, Beta or Main, and take it back |
 | **Website** | News for the home page and the app, files to download, and tips for Repair Mode |
 | **Data** | Download copies, delete old data, and see what was done on the admin page |
 | **Settings** | Turn parts of the server off for a while, download the key, and sign out everywhere |
@@ -105,29 +105,39 @@ Open `https://<the server>/admin` in a browser.
 3. DS Medic 1.3.2 and older do not say which console they are, and some consoles have no Wi-Fi. For
    these, open the tester and send its owner the address of the **download page** that you find there. It
    always has the newest version for this tester. The owner copies it to the card once. From 1.4.0 on,
-   DS Medic finds the next test versions by itself.
+   the tester finds the next ones in the app, under **More > Updates** > **Tester**.
 4. **Revoke** takes the console off the list. The next time it goes online, its features are gone. Its
    download page stops working at once.
 
-Under **Testers** you also choose who gets each feature: nobody, testers or everyone. So once a feature
-is good, everyone can have it without a new version.
+Under **Testers** you also choose who gets each feature: nobody, **Tester** (the consoles on the list),
+**Beta** (and everyone who chose the Beta branch in the app) or **Main** (everyone). So once a feature is
+good, everyone can have it without a new version.
 
 A DS Medic ID belongs to a console and its card. With another card, or without the `DSMedic` folder, it
 is a different one, and you have to add the console again.
 
 ### Push an update
 
+Versions come out on three branches. **Main** is for everyone. **Beta** is for everyone who chooses it in
+the app under **More > Updates**, or on the website. **Tester** is for the consoles on the testers' list.
+
 1. Open **Updates** and upload `DSMedic_TWL.nds`, `DSMedic_DSpico.nds` and `DSMedic_Flashcart.nds`, or
    the release's `.zip`.
    If you published a release on GitHub, there is a button that gets it from there instead.
-2. Write what is new, a line for each thing. **Push to testers** offers it to testers only, in the app
-   and on their own download pages.
-3. When it works well, open it again and choose **Push to everyone**. The home page then shows it too.
-4. **Take it back** stops offering it. Consoles that already have it keep it, because DS Medic never goes
-   back to an older version by itself.
+2. Write what is new, a line for each thing. **Push to Tester** offers it to testers only, in the app and
+   on their own download pages.
+3. When it works well, open it again and choose **Push to Beta**, and later **Push to Main**. The home page
+   then shows it too.
+4. **Take it back** stops offering it. Consoles that already have it keep it. Their owners can go back
+   under **More > Updates**.
 
-Two different files can never have the same version number. So give each test version a number of its own
-(`VERSION` in the `Makefile`): 1.4.0.1 and 1.4.0.2 come before 1.4.1.
+You can also publish a beta on GitHub: make a release with the tag `v1.5.0-beta.1`, choose **Set as a
+pre-release**, and add the three `.nds` files. Within ten minutes it shows up under **Updates**, and one
+click takes it from there.
+
+Two different files can never have the same number. So raise `DM_BUILD` in
+`src/core/common/dm_common.h` for every version that you give to somebody: the third build of 1.5.0 is
+1.5.0.3, and `v1.5.0-beta.3` on GitHub. A new version number starts again at build 1.
 
 ### News, files and tips
 
@@ -156,7 +166,7 @@ you did not create the Worker from GitHub, connect it now: open the Worker, then
 | Repair Mode's tips | Edit `tools/fixes.txt` and run `make fixes` |
 | The tools | Run `python3 tools/pin_server_tools.py --latest`, which moves each tool to its newest release, and look at the changes. New tools and links go into `content/tools.json` |
 | The home page | Edit `src/home.js`. News and files need no change here: add them on the admin page. It always offers the newest version that is out and lists what is new in it. Its pictures are the ones in `docs/`, made by `tools/make_doc_shots.py` |
-| The update that consoles get | Write its notes into `content/update.txt`. DS Medic shows them before the update, and the home page as "New in" that version. `make dist` then adds the files' sizes and SHA-1s. Publish the release with exactly the files from `dist/` |
+| The update that consoles get | Write its notes into `content/update.txt`. DS Medic shows them before the update, and the home page as "New in" that version. `make dist` then adds the files' sizes and checksums (`make dist BRANCH=beta` for a beta). Publish the release with exactly the files from `dist/` |
 
 The server offers a new version of DS Medic once its files are on the releases page and the server has
 its own copy of them. It looks about every ten minutes, whenever somebody opens the home page or a
@@ -272,8 +282,9 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `src/counter.js` | The download counter, as a row of numbers and as a picture |
 | `src/tests.js` | Downloads that were tests, for the counter to leave out |
 | `src/admin.js`, `src/panel.js` | The admin page: signing in and what its buttons do, and its pages |
-| `src/testers.js`, `src/testpage.js` | Which console gets which feature, and a tester's own download page |
-| `src/pushed.js`, `src/rom.js` | Versions pushed on the admin page, and the look into a file whether it is DS Medic |
+| `src/testers.js` | Which console gets which feature |
+| `src/testpage.js` | The download pages for Beta and for each tester |
+| `src/pushed.js`, `src/rom.js` | The three branches, versions pushed on the admin page, and the look into a file whether it is DS Medic |
 | `src/extras.js` | News, files and tips from the admin page |
 | `src/copies.js` | Copies of the data to download |
 | `src/text.js` | Text that a DS can show, and version numbers |

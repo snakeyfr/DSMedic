@@ -54,7 +54,7 @@ This page describes version 1.4.0. This is how far it has been tested, as of Dec
 | | |
 |---|---|
 | **Seen on a real console**, with versions up to 1.3.2 | DS Medic starts on a DSi, runs its checks and sends a report over Wi-Fi. One console has installed an update. 1.4.0 itself is new: how it does on your console is what we would like to hear |
-| **Tested in an emulator, with the released files** | The checks and the menus on a DS Lite and a DSi, Wi-Fi, updates, and the repairs of a card, of the firmware settings and of the clock |
+| **Tested in an emulator, with the released files** | The checks and the menus on a DS Lite and a DSi, Wi-Fi, updates, and the repairs of the NAND, of a card, of the firmware settings and of the clock |
 | **Tested on simulated consoles only** | Most kinds of broken parts and fake cards, game cards, the 3DS, and most of the flashcarts |
 | **EXPERIMENTAL, off until you turn it on** | Everything that writes to the DSi's NAND, to the file system of a memory card or to the firmware chip. **None of it has been tried on a real console** |
 | **Not possible** | A quick answer on how worn a battery is: no chip in these consoles reports it. A certain answer on the motherboard: only the name printed on the board is certain |
@@ -117,7 +117,8 @@ DS Medic speaks English, French, German, Italian and Spanish, and follows the la
 were made with the help of AI. [Corrections are welcome](lang/README.md).
 
 **Unlocked features.** Some new tools are tried by a few testers before everybody gets them. Settings > Unlocked features
-says how to become one, and can turn that off. Right now these are Health History, the Game Card Test and File Check.
+says how to become one, and can turn that off. Right now these are Health History, File
+Check, the Game Card Test, a Signal Meter for Wi-Fi, a Read Test for the memory card and Card Space, which shows what fills it.
 
 ## Repair Mode
 
@@ -142,7 +143,7 @@ emulator, **not on a real console**. We recommend leaving them off.
 | Problem | What the repair does | Without it |
 |---|---|---|
 | Card: the two file tables differ, not safely removed, lost clusters | Checks the whole card, then corrects only that | Let a PC check the card: that is the better way |
-| NAND: the two file tables differ | Copies the one that the DSi uses over the other | The DSi usually works as before |
+| NAND: the two file tables differ | Copies the one with fewer errors over the other | Usually nothing changes. If the first one is badly damaged, the DSi may not start again |
 | NAND: one of the two settings files is damaged | Copies the good one | The DSi does the same when you open its System Settings |
 | Firmware: one of the two copies of your settings is damaged | Copies the good one | The console uses the good one |
 
@@ -155,8 +156,15 @@ What happens in such a repair:
 4. If a write fails, everything is put back. After a power cut, the next start of DS Medic puts everything back.
 
 DS Medic only changes the two file systems of the NAND, never the parts that start the console, and it never touches the
-NAND of a 3DS. It cannot repair failing hardware. What else is under More repair tools: make or check a **NAND backup**,
-**save the photos** of a DSi to the card, and the log of all repairs.
+NAND of a 3DS. It cannot repair failing hardware.
+
+How well does it work? In an emulated DSi, 11 kinds of damage were made in copies of a real DSi's NAND. DS Medic repaired
+all of them, and the DSi's own menu started from every copy afterwards. The power was cut 7 times during a repair, and
+the NAND was as before each time. [SOURCES.md](SOURCES.md#nand-dsi) has the details. It is still an emulator, so the
+warning above stays.
+
+What else is under More repair tools: make or check a **NAND backup**, **save the photos** of a DSi to the card, and the
+log of all repairs.
 
 ### When a DSi does not start
 
@@ -210,9 +218,17 @@ server can't be reached, a QR code opens it as an issue on this page, or it is s
 [feedback form](https://dsmedic.excellent-lavender.workers.dev/feedback) too. What you write there lands in the same list, and
 you need no account.
 
-**Updates.** More > Updates shows what changed in a newer version, downloads the file of your build and checks it. Only then
-does it replace the copy that you are running, and the old one is kept as `.bak`. It then tells the server the new version
-and build, which adds one to the download counter on this page.
+**Updates.** Versions come out on three branches. You choose one under More > Updates, and can go back to Main at any time:
+
+| Branch | What you get |
+|---|---|
+| **Main** | Finished versions. Right for most people |
+| **Beta** | What comes next, for everybody who wants to try it. On the releases page these are marked as pre-release |
+| **Tester** | Test versions, for the consoles on the testers' list. Nobody else sees this branch in the app |
+
+DS Medic shows what changed in a newer version, downloads the file of your build and checks it. Only then does it replace
+the copy that you are running, and the old one is kept as `.bak`. It then tells the server the new version and build,
+which adds one to the download counter on this page.
 
 **If 1.3.0 or 1.3.1 says "The DS Medic server did not answer"**, copy the new file to your card, just this once. Those
 versions had a problem with networks that use IPv6.
@@ -260,7 +276,7 @@ For the home server the address is `http://<your computer's address>:8080/dsmedi
 | `POST feedback` | Stores feedback in `<data>/feedback/` (read it with `--feedback`) |
 | `GET fixes.txt` | The online fixes list for Repair Mode's tips (starter list: `tools/fixes.txt`) |
 | `GET tools.txt`, `tools/<file>` | Install Tools. Make the list with `tools/make_tools_list.py` from `tools/tools.in` |
-| `GET update.txt`, `update/<file>` | Check for Updates. Make it from a release with `tools/make_update.py --zip DSMedic_v1.4.0.zip` |
+| `GET update.txt`, `beta.txt`, `update/<file>` | Updates on Main and Beta. Make the list from a release with `tools/make_update.py --zip DSMedic_v1.4.0.zip` |
 
 It logs no IP addresses and no feedback text. If others use your server, keep its data private: DS
 Medic promises its users that their data is never shared or used against them.

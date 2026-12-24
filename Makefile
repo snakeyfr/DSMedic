@@ -22,9 +22,9 @@
 #
 # SPDX-License-Identifier: MIT
 
-VERSION      := 1.4.0
-# The day of this version. DS Medic shows it as the day it was built, instead of the real one: so whoever builds
-# the same source with the same BlocksDS gets the same files, byte for byte (BUILDING.md).
+# The day of this version, whose number is in src/core/common/dm_common.h. DS Medic shows it as the day it was built,
+# instead of the real one: so whoever builds the same source with the same BlocksDS gets the same files, byte for byte
+# (BUILDING.md).
 VERSION_DATE := 2026-12-24
 
 # ---- toolchain -------------------------------------------------------------
@@ -370,8 +370,10 @@ check: test sim all
 check-all: check sim-lang server-test emu emu-dsi emu-online armtest
 
 # ---- release ----------------------------------------------------------------------------
+# make dist BRANCH=beta makes a version for the Beta branch
+BRANCH ?= main
 dist: all
-	$(PYTHON) tools/make_dist.py $(VERSION)
+	$(PYTHON) tools/make_dist.py $(BRANCH)
 
 clean:
 	rm -rf build

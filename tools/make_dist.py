@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Builds the release zip dist/DSMedic_v<VERSION>.zip.
 
-    make_dist.py VERSION
+    make_dist.py [main | beta]
+
+The version and the build are the ones in src/core/common/dm_common.h. A beta
+is named after both, like its release on GitHub: DSMedic_v1.5.0-beta.2.zip is
+the second build of 1.5.0.
 
 Layout of the zip:
 
@@ -18,7 +22,7 @@ Layout of the zip:
 Run "make check-all" first so the test results and screenshots are current;
 missing ones are skipped with a warning.
 
-The three .nds files are also copied to dist/, and their sizes and SHA-1s go
+The three .nds files are also copied to dist/, and their sizes and checksums go
 into the version's block in server/content/update.txt, from which the public
 server offers the update. Publish exactly the files from dist/, and push
 update.txt. (VERSION_DATE in the Makefile makes the same source give the same
@@ -41,6 +45,7 @@ ROMS = {"twl": ("build/DSMedic_TWL.nds", "TWiLightMenu/DSMedic_TWL.nds"),
         "dspico": ("build/DSMedic_DSpico.nds", "DSpico/DSMedic_DSpico.nds"),
         "flashcart": ("build/DSMedic_Flashcart.nds", "Flashcart/DSMedic_Flashcart.nds")}
 UPDATES = os.path.join(ROOT, "server", "content", "update.txt")
+SOURCE = os.path.join(ROOT, "src", "core", "common", "dm_common.h")
 
 # (source under build/, name in the zip). sim = DS Medic code run by the PC
 # simulator; emu = the real ROM in melonDS. Screenshots are named by the
@@ -145,8 +150,15 @@ def source_files():
             yield os.path.join(dirpath, f), os.path.normpath(os.path.join(rel, f))
 
 
-def put_update(version):
-    """Writes this build's sizes and SHA-1s into the version's block of the public server's updates list."""
+def version_of_source():
+    """The version and the build that the .nds files have: ("1.4.0", "2")."""
+    with open(SOURCE, encoding="utf-8") as f:
+        found = dict(re.findall(r'#define (DM_VERSION_STR|DM_BUILD) "([^"]+)"', f.read()))
+    return found["DM_VERSION_STR"], found["DM_BUILD"]
+
+
+def put_update(version, beta):
+    """Writes this build's sizes and checksums into its block of the public server's updates list."""
     server = os.path.join(B, "server.txt")
     if not os.path.exists(server) or not open(server).read().strip():
         print("warning: this build has no server built in, so server/content/update.txt was left alone", file=sys.stderr)
@@ -156,11 +168,11 @@ def put_update(version):
         with open(os.path.join(ROOT, path), "rb") as f:
             data = f.read()
         files += (f"[file]\nedition = {edition}\nfile    = {version}/{os.path.basename(path)}\nsize    = {len(data)}\n"
-                  f"sha1    = {hashlib.sha1(data).hexdigest()}\n")
+                  f"sha1    = {hashlib.sha1(data).hexdigest()}\nsha256  = {hashlib.sha256(data).hexdigest()}\n")
     with open(UPDATES, encoding="utf-8") as f:
         text = f.read()
     head, *blocks = re.split(r"^(?=\[update\]\s*$)", text, flags=re.M)
-    date = f"date    = {datetime.date.today().isoformat()}\n"
+    date = f"date    = {datetime.date.today().isoformat()}\n" + ("branch  = beta\n" if beta else "")
     for i, block in enumerate(blocks):
         if re.search(rf"^version\s*=\s*{re.escape(version)}\s*$", block, re.M):
             top, *old = re.split(r"^(?=\[file\]\s*$)", block, maxsplit=1, flags=re.M)
@@ -169,7 +181,7 @@ def put_update(version):
             if old:
                 print(f"note: {version} was built before. If those files are on the releases page already, replace "
                       "them with the ones in dist/", file=sys.stderr)
-            top = re.sub(r"^date\s*=.*\n", "", top, flags=re.M)
+            top = re.sub(r"^(date|branch)\s*=.*\n", "", top, flags=re.M)
             top = re.sub(r"^(version\s*=.*\n)", lambda m: m.group(1) + date, top, count=1, flags=re.M)
             blocks[i] = top.rstrip("\n") + "\n" + files + ("\n" if i + 1 < len(blocks) else "")
             break
@@ -183,11 +195,13 @@ def put_update(version):
 
 
 def main():
-    if len(sys.argv) != 2:
+    branch = sys.argv[1] if len(sys.argv) == 2 else "main"
+    if len(sys.argv) > 2 or branch not in ("main", "beta"):
         print(__doc__)
         return 2
-    version = sys.argv[1]
-    top = f"DSMedic_v{version}"
+    version, build = version_of_source()
+    beta = branch == "beta"
+    top = f"DSMedic_v{version}" + (f"-beta.{build}" if beta else "")
     out_dir = os.path.join(ROOT, "dist")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, top + ".zip")
@@ -196,7 +210,7 @@ def main():
         if not os.path.exists(os.path.join(ROOT, src)):
             print(f"error: {src} is missing - run make first", file=sys.stderr)
             return 1
-    put_update(version)  # first: the zip holds the source too
+    put_update(f"{version}.{build}", beta)  # first: the zip holds the source too
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for src, dst in ROMS.values():
             z.write(os.path.join(ROOT, src), f"{top}/{dst}")

@@ -30,11 +30,11 @@ export function counterPicture(downloads) {
   const width = CELL * all.length;
   const svg = html`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="62" viewBox="0 0 ${width} 62" role="img" font-family="${FONT}" text-anchor="middle">
 <title>DS Medic: ${all.map(([n, what]) => `${n} ${what}`).join(', ')}</title>
-<rect x=".5" y=".5" width="${width - 1}" height="61" rx="11.5" fill="#141e33" stroke="#2f4269"/>
-<path d="M${CELL} 0H12A12 12 0 0 0 0 12V50A12 12 0 0 0 12 62H${CELL}z" fill="#2566c4"/>
+<rect x=".5" y=".5" width="${width - 1}" height="61" rx="11.5" fill="#fff" stroke="#a8ccbc"/>
+<path d="M${CELL} 0H12A12 12 0 0 0 0 12V50A12 12 0 0 0 12 62H${CELL}z" fill="#07794d"/>
 ${all.map(([n, what], i) => html`<g transform="translate(${i * CELL + CELL / 2})">
-<text y="31" font-size="23" font-weight="700" fill="#fff">${n}</text><text y="49" font-size="12.5" fill="${i ? '#b4c2dc' : '#e3edff'}">${what}</text></g>
-${i > 1 && html`<path d="M${i * CELL + 0.5} 14v34" stroke="#2f4269"/>
+<text y="31" font-size="23" font-weight="700" fill="${i ? '#182b24' : '#fff'}">${n}</text><text y="49" font-size="12.5" fill="${i ? '#465e54' : '#e6f6ee'}">${what}</text></g>
+${i > 1 && html`<path d="M${i * CELL + 0.5} 14v34" stroke="#c3dcd0"/>
 `}`)}</svg>
 `;
   return new Response(String(svg), {

@@ -72,6 +72,23 @@ static void test_healthy_card(void)
     tt_img_close(&g_card.img);
 }
 
+// The driver of a flashcart does not say how big the card is.
+static void test_unknown_size(void)
+{
+    dm_blockdev bd;
+    if (!open_card(&bd))
+        return;
+    const uint32_t size = bd.num_sectors;
+    dm_readtest r;
+    bd.num_sectors = 0;
+    CHECK(dm_readtest_run(&bd, true, NULL, NULL, &r));
+    CHECK(r.to_fs_end);
+    CHECK(r.total <= size && r.total + 64 > size); // this file system fills the image
+    CHECK_EQ(r.done, r.total);
+    CHECK_EQ(line(&r, "Every sector up to the end of the file system could be read"), ST_PASS);
+    tt_img_close(&g_card.img);
+}
+
 static void test_bad_places(void)
 {
     dm_blockdev bd;
@@ -149,9 +166,11 @@ static void test_no_result(void)
     bd.num_sectors = 0;
     CHECK(!dm_readtest_run(&bd, true, NULL, NULL, &r));
     CHECK(r.error[0]);
+    CHECK_EQ(dm_readtest_status(&r), ST_SKIP);
     tt_img_close(&g_card.img);
 }
 
 const tt_case readtest_tests[] = {
-    TT_CASE(test_healthy_card), TT_CASE(test_bad_places), TT_CASE(test_no_result), { NULL, NULL },
+    TT_CASE(test_healthy_card), TT_CASE(test_unknown_size), TT_CASE(test_bad_places), TT_CASE(test_no_result),
+    { NULL, NULL },
 };

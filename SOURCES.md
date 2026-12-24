@@ -57,6 +57,27 @@ Nintendo's own System Menu (1.4.2, US) was started from each copy in an emulator
 menu, or a part of it, from working. The same was done with the ways to install Unlaunch: up to version 1.3.2 DS Medic
 took the newer installer's files for damage.
 
+The EXPERIMENTAL repairs were tried on copies of the same NAND, on December 24, 2026. The emulated DSi ran the real
+`.nds` file with a DSi's own boot code, and the System Menu was started from each copy before and after the repair:
+
+| Damage in the copy | After the repair |
+| --- | --- |
+| A settings file damaged, or one of the two missing (3 kinds) | Both files are the same and valid |
+| Main partition: one entry wrong in the first or second file table (2 kinds) | Both tables are the same |
+| Main partition: 6 sectors of the first or second file table full of garbage (2 kinds) | The NAND is as it was before the damage, byte for byte |
+| Main partition: first or second file table empty (2 kinds) | The same |
+| Photo partition: one byte of the second file table wrong, or its first table empty (2 kinds) | The same |
+| Both settings files empty | No repair is offered, because there is nothing to copy from |
+
+The System Menu looked the same as on the undamaged NAND after all 11 repairs. Two kinds of damage had kept it from
+starting before: the first file table of the main partition empty, or full of garbage. One repair had a cost: where the
+damage was a free block marked as used in the first table, it stays marked. That wastes 16 KB and does no harm.
+
+The power was cut 7 times during these repairs, at the first write, in the middle and at the last one. DS Medic undid
+the half-done repair at the next start each time, and the NAND was as before, byte for byte.
+
+This is still an emulator. Nobody has tried these repairs on a damaged real console yet.
+
 Not checked: other versions of the System Menu, and consoles from China and Korea. For these the rules follow the
 documentation only.
 
@@ -78,11 +99,14 @@ What the DSi's own error screens mean, from GBATEK ("DSi SD/MMC Bootloader") and
 | exFAT and GPT cannot be read | libnds and Pico Loader build [FatFs](https://elm-chan.org/fsw/ff/) without either | In the simulator and unit tests |
 | 32 KB clusters | [dsi.cfw.guide](https://dsi.cfw.guide/sd-card-setup.html) recommends them. No source says what smaller ones do, so DS Medic does not warn about them | |
 | Fake cards | The kinds that [F3](https://github.com/AltraMayor/f3) knows | Unit tests for each kind, two of them in the simulator |
-| Setup Check: which files belong where | [TWiLight Menu++](https://wiki.ds-homebrew.com/twilightmenu/installing-dsi), [Pico Launcher](https://github.com/LNH-team/pico-launcher), [Pico Loader](https://github.com/LNH-team/pico-loader) | In the simulator |
+| Setup Check: which files belong where | [TWiLight Menu++](https://wiki.ds-homebrew.com/twilightmenu/installing-dsi), [Pico Launcher](https://github.com/LNH-team/pico-launcher), [Pico Loader](https://github.com/LNH-team/pico-loader), and the [DSpico's bootloader](https://github.com/LNH-team/dspico-bootloader), which starts `_picoboot.nds` | In the simulator and the emulator, also with other menus and with hidden files. Not on a real DSpico |
+| Read Test | It only reads, like [badblocks](https://github.com/tytso/e2fsprogs/blob/master/misc/badblocks.8.in) does by default. A card answers with an error when it cannot correct its data ([Linux, mmc.h](https://github.com/torvalds/linux/blob/master/include/linux/mmc/mmc.h): `R1_CARD_ECC_FAILED`) | Unit tests and the simulator with made-up bad sectors, the emulator with a good card |
+| Card Space | The sizes and the space in use as the file table has them (FAT specification) | Two ways of counting have to agree on the test images |
 | Names of flashcarts | [DS-Homebrew's DLDI drivers](https://github.com/DS-Homebrew/DLDI) | |
 
 Not certain: the fake card test tries up to 1,024 places on the card. Only a test that fills the card, such as H2testw or F3 on
-a PC, looks at every byte.
+a PC, looks at every byte. The Read Test finds what a card cannot read. It does not notice data that comes back wrong
+without an error. For that, File Check shows a file's checksum, to compare it with the one of the download.
 
 ## Firmware chip and clock
 
@@ -102,7 +126,7 @@ a PC, looks at every byte.
 | Lid | GBATEK, "DS Keypad": a magnetic sensor | Simulator |
 | Display | Nintendo on [dots](https://en-americas-support.nintendo.com/app/answers/detail/a_id/4649), [lines](https://en-americas-support.nintendo.com/app/answers/detail/a_id/4643) and [blotches](https://en-americas-support.nintendo.com/app/answers/detail/a_id/4642). You say what you see | |
 | Cameras | GBATEK, "DSi Cameras" | Emulator, 15 pictures per second |
-| Wi-Fi | [DSWiFi](https://github.com/blocksds/dswifi). Signals are shown as the hardware gives them, dBm on a DSi and 0 to 255 on a DS. Which networks work: [Nintendo](https://en-americas-support.nintendo.com/app/answers/detail/a_id/498) | A real DSi has sent a report over Wi-Fi. The rest in the emulator |
+| Wi-Fi | [DSWiFi](https://github.com/blocksds/dswifi). Signals, also in the Signal Meter, are shown as the hardware gives them: dBm on a DSi and 0 to 255 on a DS. Which networks work: [Nintendo](https://en-americas-support.nintendo.com/app/answers/detail/a_id/498) | A real DSi has sent a report over Wi-Fi. The rest in the emulator |
 | Game card, GBA cartridge | GBATEK, "DS Cartridge Header", "GBA Cartridge Header" (checksums) | Only made-up game cards in the simulator and an emulated slot |
 
 Not certain: the Stuck Pixel Fixer. People report that flashing colours woke up a stuck dot, but we found no study that

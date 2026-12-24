@@ -98,9 +98,16 @@ static bool plan(reader *k)
 {
     dm_readtest *r = k->r;
     dm_fat_usage u;
-    r->total = k->bd->num_sectors;
     if (r->whole)
-        return true;
+    {
+        r->total = k->bd->num_sectors;
+        r->to_fs_end = !r->total && k->v; // a flashcart's driver does not say how big the card is
+        if (r->to_fs_end)
+            r->total = k->v->part_lba + k->v->total_sectors;
+        if (!r->total)
+            dm_strlcpy(r->error, "The card does not say how big it is.", sizeof(r->error));
+        return r->total != 0;
+    }
     if (!dm_fat_count(k->v, &u, k->cb, k->ctx))
     {
         r->stopped = u.cancelled;
@@ -125,12 +132,10 @@ bool dm_readtest_run(const dm_blockdev *bd, bool whole, dm_progress_fn cb, void 
         dm_strlcpy(r->error, "Not enough memory for this test.", sizeof(r->error));
     else if (!whole && !k.v)
         dm_strlcpy(r->error, "The card's file system could not be opened.", sizeof(r->error));
-    else if (whole && !bd->num_sectors)
-        dm_strlcpy(r->error, "The card does not say how big it is.", sizeof(r->error));
     else if (plan(&k))
     {
         if (whole)
-            read_range(&k, 0, bd->num_sectors);
+            read_range(&k, 0, r->total);
         else
             read_used(&k);
         r->ran = r->done > 0;
@@ -173,7 +178,9 @@ void dm_readtest_report(const dm_readtest *r, dm_section *s)
     else if (r->second_try)
         sec_warn(s, "%lu {1?place|places} could only be read the second time", (unsigned long)r->second_try);
     else if (!r->stopped)
-        sec_pass(s, r->whole ? "Every sector of the card could be read" : "Everything in use could be read");
+        sec_pass(s, r->to_fs_end ? "Every sector up to the end of the file system could be read"
+                    : r->whole   ? "Every sector of the card could be read"
+                                 : "Everything in use could be read");
     if (r->done < r->total)
         sec_kv(s, ST_NONE, "Read", "%s of %s", done, total);
     else

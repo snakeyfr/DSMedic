@@ -41,7 +41,8 @@ E-mail and other addresses in the text are taken out before it is stored.</p>
 <h2>When it looks for unlocked features</h2>
 <p>A few consoles can use new features before everybody else: the people who run DS Medic keep a list of them. From version 1.4.0 on, DS Medic
 asks this server whether your console is on it, but only while it is online for something you chose, and only if <b>Unlocked features</b> is on in its
-settings. It sends its version and edition, the secret number behind your device ID and, on a DSi, a code made from the serial number.</p>
+settings. It sends its version and edition, the branch you chose for updates (Main, Beta or Tester), the secret number behind your device ID and, on
+a DSi, a code made from the serial number. Looking for updates on the Tester branch sends the same.</p>
 <ul>
 <li>If your console is not on the list, the server answers and keeps nothing of this.</li>
 <li>If it is, the list has its serial number or device ID and the name that the people who run DS Medic gave it. The server also notes when it was
@@ -131,9 +132,9 @@ const file = (type, body) => () =>
 export const robots = file('text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /get/\nDisallow: /tools/\nDisallow: /update/\nDisallow: /files/\nDisallow: /test/\n');
 
 export const icon = file('image/svg+xml', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-<rect x="1" y="1" width="30" height="30" rx="7" fill="#2f7fe0"/>
+<rect x="1" y="1" width="30" height="30" rx="7" fill="#088656"/>
 <path d="M13 5h6v7h7v6h-7v7h-6v-7H6v-6h7z" fill="#fff"/>
-<path d="M4 26h8l2-4 3 6 2-2h9" fill="none" stroke="#bfe0ff" stroke-width="2" stroke-linejoin="round"/></svg>
+<path d="M4 26h8l2-4 3 6 2-2h9" fill="none" stroke="#bfe6d4" stroke-width="2" stroke-linejoin="round"/></svg>
 `);
 
 export const style = file('text/css; charset=utf-8', STYLE);

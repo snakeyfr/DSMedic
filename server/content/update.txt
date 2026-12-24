@@ -1,35 +1,22 @@
 # DS Medic versions the public server offers, the newest first.
-# Write the notes by hand (up to 8 lines of 99 characters, shown before an
-# update and on the home page). "make dist" adds the [file] blocks of the
-# release it builds. The server leaves out a version without files, and offers
-# one only once its files are on the project's releases page.
+# The number is the full one, with the build at the end (DM_VERSION_FULL). Write
+# the notes by hand (up to 8 lines of 99 characters, shown before an update and
+# on the home page). "make dist" adds the [file] blocks of the release it
+# builds, and "branch = beta" for a beta. The server leaves out a version
+# without files, and offers one only once its files are on the releases page:
+# v1.4.0 for 1.4.0.2, and v1.5.0-beta.2 for the beta 1.5.0.2.
 
 [update]
-version = 1.4.0
+version = 1.4.0.2
 date    = 2026-12-24
 notes   = Taken out: scores and the quick battery test. They were guesses, as a developer pointed out
 notes   = Battery Test now measures the hours from full to empty and compares them with Nintendo's
-notes   = Fixed: a jailbreak with the newer Unlaunch installer was called a damaged System Menu
-notes   = Fixed: some DSi motherboards were named wrongly, and Setup Check could never pass on a DSi
+notes   = More > Updates has two branches: Main, and Beta for whoever wants new things sooner
+notes   = Fixed: Unlaunch taken for damage, wrong motherboard names, Setup Check stuck on a DSi
 notes   = EXPERIMENTAL repairs (NAND, card file system, firmware) are off until you turn them on
-notes   = A simpler start screen, and results in plain words
+notes   = A lighter look, a simpler start screen, and results in plain words
 notes   = French, German, Italian and Spanish
-notes   = A build for the DSpico, and tests for fake cards and NAND backups
-[file]
-edition = twl
-file    = 1.4.0/DSMedic_TWL.nds
-size    = 987136
-sha1    = d1dcc95680dc92ced62bbb8612e9a74a1578b11a
-[file]
-edition = dspico
-file    = 1.4.0/DSMedic_DSpico.nds
-size    = 987136
-sha1    = ace7c738cdd5f6eb8e24e9bbc962f4ebcd66b654
-[file]
-edition = flashcart
-file    = 1.4.0/DSMedic_Flashcart.nds
-size    = 971264
-sha1    = 8d05291e89c09037cec27fdeff6e95dfa51ea76e
+notes   = A build for the DSpico, which knows other menus and hidden files, and tests for fake cards
 
 [update]
 version = 1.3.2

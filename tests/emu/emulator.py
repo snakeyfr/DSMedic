@@ -309,7 +309,8 @@ def start(sc, harness, romdir, out, sd, image, ctx, user, args):
     notice = start_notice(BUILDS[sc["rom"]], "dsi" if sc["dsi"] else "dslite", sd)
     if image:  # its settings.ini is not in the folder
         notice = None if "last_version=" in (sc["settings"] or "") else "basic"
-    s = Script(basic=not sc["dsi"], notice=notice)
+    m = re.search(r"^unlocked=(.*?)\r?$", sc["settings"] or "", re.M)
+    s = Script(basic=not sc["dsi"], unlocked=m.group(1) if m else "", notice=notice)
     user(s)
     os.makedirs(out, exist_ok=True)
     script = os.path.join(out, "script.txt")

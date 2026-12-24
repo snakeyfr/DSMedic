@@ -11460,16 +11460,16 @@ msgid "Reading the card..."
 msgstr "Lecture de la carte..."
 
 #: src/core/storage/readtest.c
+msgid "The card does not say how big it is."
+msgstr "La carte ne dit pas sa taille."
+
+#: src/core/storage/readtest.c
 msgid "The card's file table could not be read."
 msgstr "La table des fichiers de la carte n'a pas pu être lue."
 
 #: src/core/storage/readtest.c
 msgid "Not enough memory for this test."
 msgstr "Pas assez de mémoire pour ce test."
-
-#: src/core/storage/readtest.c
-msgid "The card does not say how big it is."
-msgstr "La carte ne dit pas sa taille."
 
 #: src/core/storage/readtest.c
 msgid "%lu {1?sector|sectors} cannot be read, %lu of them in use"
@@ -11482,6 +11482,10 @@ msgstr "La carte est en train de lâcher. Copiez vos fichiers sur un PC maintena
 #: src/core/storage/readtest.c
 msgid "%lu {1?place|places} could only be read the second time"
 msgstr "%lu {1?endroit n'a été lu|endroits n'ont été lus} qu'au deuxième essai"
+
+#: src/core/storage/readtest.c
+msgid "Every sector up to the end of the file system could be read"
+msgstr "Tous les secteurs jusqu'à la fin du système de fichiers sont lisibles"
 
 #: src/core/storage/readtest.c
 msgid "Every sector of the card could be read"

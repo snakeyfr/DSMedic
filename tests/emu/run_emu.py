@@ -23,6 +23,7 @@ import urllib.parse
 from emulator import FW_NICK, SERVER, check, hidden_pico, main, scenario  # first: it knows where the others are
 from cards import card_pico, card_r4, card_twl
 from config import VERSION
+from harness import settings_with
 from images import card_faults
 from pictures import decode_qr
 from screens import INFO_PAGES
@@ -107,6 +108,30 @@ def _(c):
     c.text(r"\[PASS\] Pico Loader ARM9 present")
     c.text(r"Hidden files \.+ _picoboot\.nds, _pico \(that is fine\)")
     c.sec_text("Setup Check", "missing", present=False)
+
+
+@scenario("pico_dslite_new_tools", "DSMedic_DSpico.nds", sd_image="fat16.img",
+          settings=settings_with("signal", "readtest", "space"),
+          desc="The Signal Meter with the emulator's access point, the Read Test of a whole card, and Card Space")
+def _(s):
+    s.boot()
+    s.menu("signal").until("signal_meter", 3000).wait(240).shot("signal").press("B")
+    s.menu("readtest").until("ask3 Read Test").press("Y").until("msg The whole card can be read", 30000).shot("readtest")
+    s.press("A").menu("space").until("card_space", 6000).shot("space").press("DOWN").press("A").wait(90).shot("folder")
+    s.press("B").wait(30).press("B")
+    s.full_report()
+    s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok("powered off")
+    c.no_emulator_errors()
+    c.reached("signal_meter", "ask3 Read Test", "card_space", "ask Exit")
+    c.sec_text("Storage / SD Card", r"\[PASS\] Every sector up to the end of the file system could be\s+read")
+    c.sec_text("Storage / SD Card", r"Read \.+ 64\.0 MB")
+    c.durations_sane()
+    c.privacy()
 
 
 @scenario("flash_dslite_german", "DSMedic_Flashcart.nds", card_r4, args=["--fw-language", "3"],

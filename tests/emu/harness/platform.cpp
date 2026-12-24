@@ -105,6 +105,8 @@ bool CheckLocalFileWritable(const std::string &filepath)
 
 bool CloseFile(FileHandle *file)
 {
+    if (file == g.nand)
+        g.nand = nullptr; // the next file may get the same address, and is not the NAND
     return fclose(as_file(file)) == 0;
 }
 
