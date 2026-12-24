@@ -1,19 +1,26 @@
 #!/usr/bin/env python3
-"""Puts a DS Medic release on your DS Medic server for Check for Updates.
+"""Puts a DS Medic release on your DS Medic server for More > Updates.
 
     make_update.py --data DIR --zip DSMedic_v1.3.0.zip [--notes TEXT ...]
     make_update.py --data DIR --nds build/DSMedic_TWL.nds build/DSMedic_DSpico.nds build/DSMedic_Flashcart.nds \
-                   --version 1.4.0
+                   --version 1.5.0.1 --branch beta
 
 Copies the release's .nds files to DIR/update/ and writes DIR/update.txt with
 their sizes and SHA-1s, which tools/diag_server.py then serves:
 
-    GET <prefix>update.txt        the newest version and what changed
+    GET <prefix>update.txt        the newest version on Main, and what changed
+    GET <prefix>beta.txt          the same for Beta (--branch beta)
     GET <prefix>update/<file>     the files (DS Medic checks size and SHA-1)
 
+A console on Beta only reads beta.txt. So when a finished version is newer than
+the last beta, put it on both.
+
 From a release zip (dist/DSMedic_v<version>.zip, or the one on the releases
-page) the version comes from the zip's name. --notes lines (up to 8) are shown
-on the console before it updates; without them the console shows none.
+page) the version comes from the zip's name. If that version was built more
+than once, give the full number with --version (DM_VERSION_FULL in
+src/core/common/dm_common.h), or DS Medic takes the file for an older one.
+--notes lines (up to 8) are shown on the console before it updates; without
+them the console shows none.
 
 Only the DS Medic files are taken from a zip, by name, and nothing in it is
 run or unpacked anywhere else. Standard library only.
@@ -31,6 +38,7 @@ MAX_SIZE = 16 * 1024 * 1024  # as the console (src/core/online/update.h)
 MAX_NOTES = 8
 VERSION = re.compile(r"^\d{1,4}(\.\d{1,4}){0,3}$")
 FILES = {"twl": "DSMedic_TWL.nds", "dspico": "DSMedic_DSpico.nds", "flashcart": "DSMedic_Flashcart.nds"}
+LISTS = {"main": "update.txt", "beta": "beta.txt", "tester": "tester.txt"}  # by branch
 NAMES = {name: ed for ed, name in FILES.items()}
 NAMES["DSMedic_Pico.nds"] = "flashcart"  # version 1.0.0's name for it
 
@@ -96,6 +104,7 @@ def main():
     src.add_argument("--zip", help="a release zip, DSMedic_v<version>.zip")
     src.add_argument("--nds", nargs="+", help="the .nds files of one version")
     ap.add_argument("--version", help="the version of the files (needed with --nds)")
+    ap.add_argument("--branch", choices=LISTS, default="main", help="who gets it (default: main)")
     ap.add_argument("--date", default=datetime.date.today().isoformat(), help="release date (default: today)")
     ap.add_argument("--notes", action="append", default=[], help="a line on what changed (repeat, up to 8)")
     a = ap.parse_args()
@@ -117,11 +126,14 @@ def main():
         die(f"at most {MAX_NOTES} --notes lines")
     date = "".join(c for c in a.date if 0x20 <= ord(c) < 0x7F)[:15]
 
-    up = os.path.join(a.data, "update")
+    folder = "" if a.branch == "main" else a.branch + "/"  # so that the files of two branches do not get mixed up
+    up = os.path.join(a.data, "update", folder)
     os.makedirs(up, exist_ok=True)
     lines = ["# DS Medic update list, made by tools/make_update.py. Served by tools/diag_server.py",
-             "# as <prefix>update.txt; the files below are in update/.",
+             f"# as <prefix>{LISTS[a.branch]}; the files below are in update/.",
              "[update]", f"version = {version}", f"date = {date}"]
+    if a.branch != "main":
+        lines.append(f"branch = {a.branch}")
     lines += [f"notes = {n}" for n in notes]
     for ed in FILES:
         if ed not in found:
@@ -131,10 +143,10 @@ def main():
         with open(tmp, "wb") as f:
             f.write(data)
         os.replace(tmp, os.path.join(up, name))
-        lines += ["[file]", f"edition = {ed}", f"file = {name}", f"size = {len(data)}",
+        lines += ["[file]", f"edition = {ed}", f"file = {folder}{name}", f"size = {len(data)}",
                   f"sha1 = {hashlib.sha1(data).hexdigest()}"]
-        print(f"  {ed:9} update/{name}  {len(data)} bytes")
-    out = os.path.join(a.data, "update.txt")
+        print(f"  {ed:9} update/{folder}{name}  {len(data)} bytes")
+    out = os.path.join(a.data, LISTS[a.branch])
     with open(out + ".tmp", "w", newline="\r\n") as f:
         f.write("\n".join(lines) + "\n")
     os.replace(out + ".tmp", out)

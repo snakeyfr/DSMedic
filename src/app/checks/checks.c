@@ -266,7 +266,7 @@ void run_setup(void)
     o.is_3ds = A.con.is_3ds;
     o.nand_known = A.nand_done;
     o.unlaunch_installed = A.nand_done && A.nand->unl.installed;
-    o.dldi_name = A.hw.dldi_present ? A.hw.dldi_name : NULL;
+    o.on_dspico = !strcmp(A.fc.io, "PICO");
     sec_kv(s, ST_NONE, "Running from", "%s", plat_root_name());
     dm_flashcart_check(&A.fc, fs, dsi, app_dsi(), s);
     if (o.target == DM_TARGET_PICO)
@@ -274,7 +274,7 @@ void run_setup(void)
         // the files of a DSpico: on a DSpico, or on an unlisted card that has Pico Launcher
         uint32_t psz;
         bool pdir = false;
-        bool dspico = !strcmp(A.fc.io, "PICO") || (!A.fc.model && fs->stat(fs->ctx, "/_picoboot.nds", &psz, &pdir) && !pdir);
+        bool dspico = o.on_dspico || (!A.fc.model && fs->stat(fs->ctx, "/_picoboot.nds", &psz, &pdir) && !pdir);
         if (dspico && !DM_DS_ONLY)
             dm_setup_check(fs, &o, s);
         else if (A.fc.model && !DM_DS_ONLY)

@@ -34,9 +34,9 @@ static const app_tile k_more[] = {
     { .label = "Install Tools", .note = "homebrew apps", .icon = ICO_DOWNLOAD, .open = tools_menu, .key = "tools",
       .desc = "Tools and replacement files from the DS Medic server. Each file is checked before it goes on the "
               "card. Tools that change the NAND are marked as experimental." },
-    { .label = "Updates", .name = "Check for Updates", .note = "newer version?", .icon = ICO_UPDATE,
-      .open = update_check,
-      .desc = "Looks for a newer DS Medic. Nothing is installed until you say so." },
+    { .label = "Updates", .note = "newer version?", .icon = ICO_UPDATE, .open = update_menu,
+      .desc = "Finished versions of DS Medic, or the next one before it is finished. Nothing is installed until you "
+              "say so." },
     { .label = "Settings", .note = "language, look", .icon = ICO_GEAR, .open = settings_menu,
       .desc = "Language, colours, privacy, how the checks work, and a switch for everything that goes online." },
     { .label = "Feedback", .name = "Send Feedback", .note = "tell us", .icon = ICO_SPEECH, .open = feedback_menu,

@@ -12,10 +12,9 @@ from cards import card_pico, card_twl, nds_image, put
 from config import VERSION
 from harness import check, scenario, second_start
 from pictures import decode_qr
-from pretend_server import (ALL_UNLOCKED, BUILTIN, NEW_VERSION, OLD_SELF, SELF_DSI, SERIAL, SETTINGS_ASKS,
-                            SETTINGS_TESTER, check_update, hellos, sealed, serial_code, update_files,
-                            update_server)
-from steps import card_bytes, check_now, install_log, settings_of, to_unlock
+from pretend_server import (ALL_UNLOCKED, BUILTIN, SELF_DSI, SERIAL, SETTINGS_ASKS, SETTINGS_TESTER, check_update,
+                            hellos, sealed, serial_code, update_server)
+from steps import check_now, settings_of, to_unlock
 
 
 @scenario("twl_unlock_check_now", "twl", "dsi", card_twl, settings=SETTINGS_ASKS,
@@ -47,7 +46,7 @@ def _(c):
     first = c.r.first
     c.shot_text("reports_before", r"Health History", present=False, run=first)
     c.shot_text("card_before", r"File Check \(beta\)", present=False, run=first)
-    for what in (r"Test versions, in Check for Updates", r"Health History, in Reports", r"File Check, in All Tests",
+    for what in (r"Tester branch, in More > Updates", r"Health History, in Reports", r"File Check, in All Tests",
                  r"Tester colours, in Settings > Colours", r"You can turn them off in Settings"):
         c.shot_text("come", what, run=first)
     c.shot_text("message", r"A message from the makers of DS Medic .*Shown once\. Really\.", run=first)
@@ -56,10 +55,11 @@ def _(c):
     c.shot_text("card_after", r"File Check \(beta\)", run=first)
     q = hellos(c, 2, run=first)
     for h in q:
-        c.ok(h.get("version") == VERSION and h.get("edition") == "twl", "it says the version and the build")
+        c.ok(h.get("version") == VERSION and h.get("edition") == "twl" and h.get("branch") == "main",
+             "it says the version, the build and the branch")
         c.ok(re.fullmatch(r"[0-9a-f]{64}", h.get("token", "")) is not None, "its token")
         c.ok(h.get("serial") == serial_code(SERIAL), "and the code of its serial number, as the server makes it")
-        c.ok(sorted(h) == ["edition", "serial", "token", "version"], f"and nothing else ({sorted(h)})")
+        c.ok(sorted(h) == ["branch", "edition", "serial", "token", "version"], f"and nothing else ({sorted(h)})")
     c.wifi(["on", "hello", "off", "on", "hello", "off"], run=first)
     sealed(c, run=first, want=[])
     c.shot_text("card_later", r"File Check \(beta\)")
@@ -84,7 +84,7 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("come", r"Health History, in Reports")
-    c.shot_text("come", r"File Check|Tester colours|Test versions", present=False)
+    c.shot_text("come", r"File Check|Tester colours|Tester branch", present=False)
     sealed(c, want=["upload"])
     q = hellos(c, 1)
     c.ok(q and q[0].get("serial") == serial_code(SERIAL), "the code of its serial number")
@@ -96,7 +96,7 @@ def _(c):
 @scenario("twl_unlock_revoked", "twl", "dsi", card_twl, settings=SETTINGS_TESTER + "theme=sunset\r\n",
           args=BUILTIN + ["--unlock", "none", "--tools", "{out}/server"], prep=update_server(SELF_DSI, version=VERSION),
           unlocked="files",
-          desc="Taken back on the server: at the next check (here Check for Updates) they are gone from the menus "
+          desc="Taken back on the server: at the next check (here in Updates) they are gone from the menus "
                "and the colours are the console's again; the next start does not have them either")
 def _(s):
     s.boot().menu("card").until("Memory Card").shot("card_before").press("B")
@@ -119,7 +119,7 @@ def _(c):
     first = c.r.first
     c.accent("main_menu", 28, run=first)                       # sunset, a colour for testers
     c.shot_text("card_before", r"File Check \(beta\)", run=first)
-    for what in (r"Not unlocked for this console any more", r"Test versions", r"Health History", r"File Check",
+    for what in (r"Not unlocked for this console any more", r"Tester branch", r"Health History", r"File Check",
                  r"Tester colours", r"Files that they made stay on the card"):
         c.shot_text("gone", what, run=first)
     c.shot_text("card_after", r"File Check \(beta\)", present=False, run=first)
@@ -155,11 +155,11 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("on", r"Test versions .*Unlocked features: ON")
+    c.shot_text("on", r"Tester branch .*Unlocked features: ON")
     c.shot_text("off", r"Off: nothing is asked or shown.*Unlocked features: OFF")
     c.shot_text("dimmed", r"Turn Unlocked features on first")
     c.shot_text("card_off", r"File Check \(beta\)", present=False)
-    c.shot_text("on_again", r"Test versions .*Unlocked features: ON")
+    c.shot_text("on_again", r"Tester branch .*Unlocked features: ON")
     c.shot_text("card_on", r"File Check \(beta\)")
     sealed(c, want=["upload"])
     hellos(c, 0)
@@ -249,7 +249,7 @@ def _(c):
     c.shot_text("come", r"File Check, in All Tests")
     c.shot_text("card", r"File Check \(beta\)")
     q = hellos(c, 1)
-    c.ok(q and sorted(q[0]) == ["edition", "token", "version"] and q[0]["edition"] == "dspico",
+    c.ok(q and sorted(q[0]) == ["branch", "edition", "token", "version"] and q[0]["edition"] == "dspico",
          "no serial number, and the DSpico build")
 
 
@@ -288,75 +288,6 @@ def _(c):
     hellos(c, 2, run=first)
     hellos(c, 2)
     c.ok("last_message=13" in settings_of(c), "settings.ini: the newest message that was shown")
-
-
-def test_version_server(ctx):
-    """The server has this version for everyone, and a test version for testers."""
-    update_server(SELF_DSI, version=VERSION)(ctx)
-    p = os.path.join(ctx["out"], "server", "update.txt")
-    text = open(p, encoding="utf-8").read()
-    put(ctx["out"], "server/update_test.txt",
-        text.replace(f"version = {VERSION}", f"version = {NEW_VERSION}").replace("\ndate =", "\ntest = yes\ndate =")
-        .encode())
-
-
-@scenario("twl_test_version", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, prep=test_version_server,
-          args=BUILTIN + ["--unlock", "updates", "--tools", "{out}/server"],
-          unlocked="files",
-          desc="A tester's Check for Updates offers the test version, says that it is one, and installs it; the "
-               "server is told the edition and version, as for every update")
-def _(s):
-    s.boot()
-    check_update(s).until("ask3 Test version available", 20000).shot("offer").press("A")
-    s.until("msg Updated", 20000).shot("updated").press("A").until("msg Unlocked features").press("A")
-    return s.exit()
-
-
-@check
-def _(c):
-    c.exit_ok()
-    c.shot_text("offer", r"DS Medic 9\.9\.0 is a test version, only for testers so far\. You have " + re.escape(VERSION))
-    c.shot_text("updated", r"is installed at /_nds/DSMedic\.nds and checked")
-    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is the test version")
-    c.ok(card_bytes(c, SELF_DSI + ".bak") == OLD_SELF, "the old copy is kept as DSMedic.nds.bak")
-    log = install_log(c)
-    c.ok(re.search(r"dsmedic 9\.9\.0 -> /_nds/DSMedic\.nds: installed", log), "install_log.txt: installed")
-    c.ok("dsmedic 9.9.0 -> test version: only for testers so far" in log, "install_log.txt: a test version")
-    req = sealed(c, want=["get update.txt", "GET /update/DSMedic_TWL.nds", "updated"])
-    c.ok(req and b"token = " in req[0][1] and serial_code(SERIAL).encode() in req[0][1] and
-         SERIAL.encode() not in req[0][1], "the question for the list says who asks, with the code of the number")
-
-
-def _is_test_version(ctx):
-    update_server(SELF_DSI, version="1.0.9")(ctx)
-    put(ctx["card"], "DSMedic/install_log.txt",
-        f"2026-12-22 10:00  dsmedic {VERSION} -> /_nds/DSMedic.nds: installed\r\n"
-        f"2026-12-22 10:00  dsmedic {VERSION} -> download counter: told\r\n"
-        f"2026-12-22 10:00  dsmedic {VERSION} -> test version: only for testers so far\r\n".encode())
-
-
-@scenario("twl_test_version_back", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, prep=_is_test_version,
-          args=BUILTIN + ["--unlock", "none", "--tools", "{out}/server"],
-          unlocked="files",
-          desc="This copy is a test version that was taken back: Check for Updates puts the newest one for everyone "
-               "back, and that does not count as an update")
-def _(s):
-    s.boot()
-    check_update(s).until("ask3 Test version", 20000).shot("offer").press("A")
-    s.until("msg Updated", 20000).shot("back").press("A").until("msg Unlocked features").press("A")
-    return s.exit()
-
-
-@check
-def _(c):
-    c.exit_ok()
-    c.shot_text("offer", r"You have DS Medic " + re.escape(VERSION) + r", a test version\. The newest one for "
-                         r"everyone is 1\.0\.9")
-    c.shot_text("offer", r"A: Go back")
-    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is the one for everyone")
-    c.ok(card_bytes(c, SELF_DSI + ".bak") == OLD_SELF, "the test version is kept as DSMedic.nds.bak")
-    c.ok(re.search(r"dsmedic 1\.0\.9 -> /_nds/DSMedic\.nds: put back", install_log(c)), "install_log.txt: put back")
-    sealed(c, want=["get update.txt", "GET /update/DSMedic_TWL.nds"])      # not counted
 
 
 @scenario("twl_history", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, args=["--battery", "0x05"],

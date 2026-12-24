@@ -20,7 +20,7 @@ import re
 import sys
 import urllib.parse
 
-from emulator import FW_NICK, SERVER, check, main, scenario  # first: it knows where the others are
+from emulator import FW_NICK, SERVER, check, hidden_pico, main, scenario  # first: it knows where the others are
 from cards import card_pico, card_r4, card_twl
 from config import VERSION
 from images import card_faults
@@ -90,6 +90,23 @@ def _(c):
     for page in INFO_PAGES:
         c.ok(any(re.match(r"\d+_sysinfo_" + page[2:] + r"\.png$", f) for f in c.r.screens),
              f"screenshot sysinfo_{page[2:]}")
+
+
+@scenario("pico_dslite_hidden", "DSMedic_DSpico.nds", sd_image="fat16.img", sd_prep=hidden_pico,
+          desc="A DSpico whose Pico Launcher files are hidden: they are found")
+def _(s):
+    s.boot().quick_check().save_report()
+    s.press("B").exit()
+
+
+@check
+def _(c):
+    common_basic(c, "DSpico build")
+    c.section("Setup Check", "PASS")
+    c.text(r"\[PASS\] Pico Launcher \(_picoboot\.nds\) OK")
+    c.text(r"\[PASS\] Pico Loader ARM9 present")
+    c.text(r"Hidden files \.+ _picoboot\.nds, _pico \(that is fine\)")
+    c.sec_text("Setup Check", "missing", present=False)
 
 
 @scenario("flash_dslite_german", "DSMedic_Flashcart.nds", card_r4, args=["--fw-language", "3"],

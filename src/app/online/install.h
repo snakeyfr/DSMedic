@@ -49,11 +49,13 @@ void install_log_line(const char *id, const char *version, const char *path, con
 
 // ---- update.c: a newer DS Medic, or another build of it -------------------------------------
 
+// Where this copy's updates come from. The user chooses it in More > Updates.
+dm_branch update_branch(void);
 void top_update(void); // the top screen while it asks
 // Whether there is a server to ask. If not, the phone can look instead.
 bool update_server(const char *title);
-// Downloads update.txt and reads it. false: why says why. When it has
-// something for this copy, the connection stays up for its download.
+// Asks what is new on the branch of this copy. false: why says why not. When
+// there is something for this copy, the connection stays up for its download.
 bool fetch_update(dm_update *up, const char *title, const char *edition, char *why, size_t wl);
 // For when fetch_update() did not work.
 void update_failed(const char *title, const char *why);
@@ -63,7 +65,7 @@ bool can_update(const dm_update *up, const char *edition);
 // started with. false: not known, not on this card, or a name with characters
 // the updater does not write to.
 bool self_path(char *out, size_t len);
-// Downloads f, a file of up, to path. back: from a test version to an older one.
+// Downloads f, a file of up, to path. back: it is older than this copy.
 inst_rc update_install(const char *title, const dm_update *up, const dm_update_file *f, const char *path,
                        bool back, char *msg, size_t ml);
 // Tells the server's download counter, with the network up. When that fails,

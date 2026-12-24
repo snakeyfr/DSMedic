@@ -21,6 +21,7 @@ MENUS = {
     "system": ("System", "list", ["firmware", "memory", "clock", "slots", "gamecard"]),
     "reports": ("Reports", "list", ["report", "diag", "share", "history"]),
     "more": ("More", 2, ["tools", "updates", "settings", "feedback", "about", "exit"]),
+    "updates": ("Updates", "list", ["main", "beta", "tester", "better_build", "all_versions"]),
     "about": ("About", "list", ["about_app", "ai", "changelog", "website", "github"]),
 }
 SETTINGS_LINES = ["privacy", "thorough", "diag", "unlock", "theme", "lang", "experimental"]
@@ -65,6 +66,8 @@ class Script:
         self.notice = notice
         self.basic = basic
         self.dsi_dsmode = dsi_dsmode
+        self.tester = False  # the Tester branch is unlocked: Updates shows it
+        self.better_build = notice == "build"  # another build does more here: Updates has it
         self.path = []  # the menus that are open below the start screen
         self.dpad = False  # True: the buttons are chosen with the + Control Pad, not tapped
         self.at = {"home": 0, "tests": 0, "more": 0}  # the button the cursor is on
@@ -112,7 +115,8 @@ class Script:
     def entries(self, menu):
         """What is on a menu of this console."""
         # a DSi in DS mode shows NAND and Cameras too, dimmed: they say why they can't run (not in the Flashcart build)
-        gone = ("nand", "cameras") if self.basic and not self.dsi_dsmode else ()
+        gone = ["nand", "cameras"] if self.basic and not self.dsi_dsmode else []
+        gone += [n for n in ("tester", "better_build") if not getattr(self, n)]
         return [n for n in MENUS[menu][2] if n not in gone]
 
     def choose(self, menu, name):

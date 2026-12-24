@@ -19,7 +19,7 @@ import re
 import sys
 
 from cards import DSPICO_DLDI, card_pico, card_twl, crc16, put
-from config import ROOT, VERSION
+from config import RELEASED_AS, ROOT, VERSION
 from harness import between, check, scenario, second_start
 from pretend_server import (FLASH_AT, FLASH_SELF, OLD_ID, OLD_SELF, SELF_DSI, SERIAL, SETTINGS_120, SETTINGS_ASKS,
                             SETTINGS_ON, check_payload, check_update, outbox_of, update_files)
@@ -155,7 +155,7 @@ def biggest(ctx):
           desc="After the update from 1.2.0: the biggest report DS Medic can make waits on the card and is taken; "
                "one that is not complete is refused, deleted, and does not hold up the others")
 def _(s):
-    s.until("ask3 Diagnostics").press("A").until("msg What's new in " + VERSION).press("A")
+    s.until("ask3 Diagnostics").press("A").until("msg What's new in " + RELEASED_AS).press("A")
     s.until("msg What goes online").press("A")
     s.simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
@@ -287,7 +287,7 @@ def _(c):
     c.ok(card_bytes(c, "GodMode9i.nds") == GM9I, "GodMode9i")
     c.shot_text("list", r"nds-bootstrap \(release\)(?!.*(homebrew|Safe NAND)).*GodMode9i")
     c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
-    c.shot_text("update", r"DS Medic 9\.9\.0 is out")
+    c.shot_text("update", r"DS Medic 9\.9\.0 \([\d-]+\) is out|DS Medic 9\.9\.0 is out")
     here = open(os.path.join(ROOT, "tools", "fixes.txt"), "rb").read()
     c.ok(card_bytes(c, "DSMedic/fixes.txt") == here, "the fixes list is tools/fixes.txt")
     check_wire(c, ["box", "/tools/nds-bootstrap-release-2.17.0.nds", "/tools/GodMode9i-3.10.0.nds", "box", "box",
@@ -575,7 +575,7 @@ def _(c):
     c.ok(ctx["list"] == [dict(who=SERIAL, name="Sam")], f"the list has the report's serial number ({ctx['list']})")
     c.ok(ctx["said"][0].startswith("Sam is a tester now. The console gets its features the next time it goes online."),
          f"the admin page says so ({ctx['said']})")
-    c.shot_text("come", r"Test versions, .* Health History, .* File Check, ")
+    c.shot_text("come", r"Tester branch, .* Health History, .* File Check, ")
     c.shot_text("come", r"Tester colours", present=False)      # switched off for everybody
     c.shot_text("message", r"Thank you\. Have fun\.")
     c.shot_text("changed", r"The answer did not come from the DS Medic server, so it was not used")
@@ -607,7 +607,7 @@ NEXT = "9.9.0.2"  # after 9.9.0, which everyone has
 
 
 def pushed(ctx):
-    """prep: two test versions' files are sent on the admin page and pushed to testers; this console is one."""
+    """prep: a version's files are sent on the admin page and pushed to Tester; this console is a tester's."""
     put(ctx["card"], SELF_DSI, OLD_SELF)
     sv = ctx["server"]
     paths = {}
@@ -621,41 +621,50 @@ def pushed(ctx):
 
 @scenario("server_pushed_version", "twl", "dsi", card_twl, args=REAL, args2=REAL, settings=SETTINGS_ASKS,
           prep=real(files=release(test_tools()), updates=test_updates(), more=pushed),
-          desc="A test version sent and pushed on the admin page: a tester's console is offered it and installs it. "
-               "Taken back there, the same console is offered the version for everyone")
+          desc="A version sent and pushed to Tester on the admin page: a tester's console sees the Tester branch after "
+               "its first connection, and installs it from there. Pushed on to Beta, it is there for everybody, while "
+               "Main still has the finished version")
 def _(s):
     s.boot()
-    check_update(s).until("ask3 Test version available", 20000).shot("test").press("A")
-    s.until("msg Updated", 40000).press("A").until("msg Features unlocked").press("A")
+    check_update(s).until("ask3 Update available", 20000).shot("main").press("B")
+    s.until("msg Features unlocked").press("A")
+    check_update(s, "tester", switch=True).until("ask3 Update available", 20000).shot("test").press("A")
+    s.until("msg Updated", 40000).press("A")
     return s.exit()
 
 
-between(lambda ctx: ctx["said"].append(ctx["server"].admin("version-back", version=NEXT)))
+between(lambda ctx: ctx["said"].append(ctx["server"].admin(
+    "version", version=NEXT, to="beta", notes="A list of older results\nFaster checks")))
 
 
 @second_start
 def _(s):
+    s.tester = True
     s.boot()
-    check_update(s).until("ask3 Update available", 20000).shot("everyone").press("B")
+    check_update(s, "beta", switch=True).until("ask3 Update available", 20000).shot("beta").press("B")
+    check_update(s, "main", switch=True).until("ask3 Update available", 20000).shot("main_later").press("B")
     return s.exit()
 
 
 @check
 def _(c):
     c.exit_ok()
-    ctx = c.r.ctx
-    c.ok("all three builds" in (ctx["said"][0] or "") and "Testers are offered" in (ctx["said"][1] or "") and
-         "is taken back" in (ctx["said"][3] or ""), f"the admin page: {ctx['said']}")
-    c.shot_text("test", r"DS Medic 9\.9\.0\.2 is a test version, only for testers so far", run=c.r.first)
-    c.shot_text("test", r"A list of older results .*Faster checks", run=c.r.first)
-    c.shot_text("everyone", r"DS Medic 9\.9\.0 is out")
+    ctx, first = c.r.ctx, c.r.first
+    c.ok("all three builds" in (ctx["said"][0] or "") and "Tester" in (ctx["said"][1] or "") and
+         "Beta" in (ctx["said"][3] or ""), f"the admin page: {ctx['said']}")
+    c.shot_text("main", r"DS Medic 9\.9\.0 .*is out", run=first)
+    c.shot_text("test", r"DS Medic 9\.9\.0\.2 .*is a test version, only for testers so far", run=first)
+    c.shot_text("test", r"A list of older results .*Faster checks", run=first)
+    c.shot_text("test", r"counts as one download", run=first)
+    c.shot_text("beta", r"DS Medic 9\.9\.0\.2 .*is a beta: parts of it may not work yet")
+    c.shot_text("main_later", r"DS Medic 9\.9\.0 .*is out")
     c.ok(card_bytes(c, SELF_DSI) == ds_medic(NEXT, "TWiLight Menu++", ctx["key"]), "the test version is on the card")
-    c.ok(f"{NEXT} -> test version: only for testers so far" in told(c), f"the log: {told(c)}")
-    c.shot_text("test", r"counts as one download", run=c.r.first)
+    c.ok(f"{NEXT} -> /_nds/DSMedic.nds: installed" in told(c), f"the log: {told(c)}")
     c.ok(counted(c) == {f"{NEXT}/DSMedic_TWL.nds": 1}, f"it was really installed, so it counts ({counted(c)})")
     lines = [q.split(b"\r\n", 1)[0].decode() for q, _ in ctx["wire"].seen]
-    c.ok(re.fullmatch(r"GET /update/9\.9\.0\.2/[0-9a-f]{16}/DSMedic_TWL\.nds HTTP/1\.1", lines[2]) is not None,
-         f"its file has an address that only testers are told ({lines})")
+    gets = [x for x in lines if x.startswith("GET ")]
+    c.ok(len(gets) == 1 and re.fullmatch(r"GET /update/9\.9\.0\.2/[0-9a-f]{16}/DSMedic_TWL\.nds HTTP/1\.1", gets[0])
+         is not None, f"its file has an address that only testers are told ({gets})")
 
 
 if __name__ == "__main__":

@@ -112,7 +112,7 @@ bool dm_report_write(FILE *f, const dm_report_meta *m, dm_section *const *secs, 
     char buf[320];
     dm_counts c = dm_count_results(secs, n);
     fprintf(f, "%s\n", RULE);
-    fprintf(f, "                  DS Medic Diagnostic Report v%s\n", DM_VERSION_STR);
+    fprintf(f, "                  DS Medic Diagnostic Report v%s\n", DM_VERSION_FULL);
     fprintf(f, "%s\n", RULE);
     fprintf(f, "Build     : %s\n", m->edition ? m->edition : "-");
     fprintf(f, "Console   : %s%s%s%s\n", m->console ? m->console : "-", m->mode ? " (" : "", m->mode ? m->mode : "",

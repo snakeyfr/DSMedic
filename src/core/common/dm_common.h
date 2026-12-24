@@ -9,6 +9,10 @@
 #include <string.h>
 
 #define DM_VERSION_STR "1.4.0"
+// Goes up whenever this version is built again for others to use, also as a beta. DS Medic compares the full number,
+// so 1.4.0.2 is an update for a copy of 1.4.0 that was built before it.
+#define DM_BUILD "2"
+#define DM_VERSION_FULL DM_VERSION_STR "." DM_BUILD
 #define DM_APP_NAME "DS Medic"
 // The project's page, for QR codes a phone opens (releases, feedback). A fork
 // puts its own here.

@@ -96,7 +96,8 @@ std::unique_ptr<NDS> make_dsi(NDSArgs &&args, const Options &o, std::optional<FA
     {
         d.DSiSDCard.emplace(std::move(*card));
         std::vector<u8> copy = rom;
-        d.DSiSDCard->InjectFile(romname, copy.data(), (u32)copy.size());
+        if (o.sd_slot)
+            d.DSiSDCard->InjectFile(romname, copy.data(), (u32)copy.size());
     }
     return std::make_unique<DSi>(std::move(d));
 }

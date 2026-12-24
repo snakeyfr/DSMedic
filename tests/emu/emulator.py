@@ -15,6 +15,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zlib
@@ -24,7 +25,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tests", "sim"))
 sys.path.insert(0, os.path.join(ROOT, "tests", "tools"))
 import nandcrypt  # noqa: E402
-from cards import card_twl, put  # noqa: E402
+from cards import card_pico, card_twl, put  # noqa: E402
 from config import IMG  # noqa: E402
 from harness import SETTINGS_OFF  # noqa: E402
 from screens import Script, start_notice  # noqa: E402
@@ -228,7 +229,7 @@ SCENARIOS = []
 
 
 def scenario(name, rom, card=None, jit=True, sd_image=None, desc="", args=(), sd_prep=None,
-             settings=SETTINGS_OFF, prep=None, dsi=None, dldi=False, then=None, again=()):
+             settings=SETTINGS_OFF, prep=None, dsi=None, dldi=False, slot=None, then=None, again=()):
     """card: function filling the SD folder (fresh 64 MB FAT16 image synced
     with it); sd_image: a card image from build/testimg, copied for the run;
     sd_prep(path): damages that copy first; args: more harness options;
@@ -237,13 +238,15 @@ def scenario(name, rom, card=None, jit=True, sd_image=None, desc="", args=(), sd
     what the run needs, with ctx["out"] and ctx["sd"], and can set
     ctx["args"] and ctx["stop"]; dsi: the console is a DSi in DSi mode, with
     this NAND from build/testimg (the run gets a copy of it), and its card is
-    in its own SD slot, or with dldi in a flashcart; then(s): the user at a
+    in its own SD slot, or with dldi in a flashcart; slot: function filling a
+    second card, the one in the DSi's slot besides the flashcart's (its folder
+    is slot in the output folder); then(s): the user at a
     second start with the same card and NAND (args are for the first one,
     which is c.r.first, and again for this one)."""
     def deco(fn):
         SCENARIOS.append(dict(name=name, rom=rom, card=card, jit=jit, sd_image=sd_image, script_fn=fn,
                               desc=desc, args=list(args), sd_prep=sd_prep, settings=settings, prep=prep,
-                              dsi=dsi, dldi=dldi, then=then, again=list(again)))
+                              dsi=dsi, dldi=dldi, slot=slot, then=then, again=list(again)))
         return fn
     return deco
 
@@ -285,6 +288,9 @@ def run_one(sc, harness, romdir, outroot):
     if sc["dsi"]:
         ctx["nand"], ctx["nand_before"] = os.path.join(out, "nand.bin"), encrypted(sc["dsi"], outroot)
         shutil.copyfile(ctx["nand_before"], ctx["nand"])
+    if sc["slot"]:
+        os.makedirs(os.path.join(out, "slot"))
+        sc["slot"](os.path.join(out, "slot"))
     if sc["prep"]:
         sc["prep"](ctx)
     try:
@@ -313,6 +319,8 @@ def start(sc, harness, romdir, out, sd, image, ctx, user, args):
     cmd += ["--sd-image", image] if image else ["--sd", sd]
     if sc["dsi"]:
         cmd += ["--nand", ctx["nand"]] + ([] if sc["dldi"] else ["--sd-slot"])
+    if sc["slot"]:
+        cmd += ["--slot-sd", os.path.join(ctx["out"], "slot")]
     if not sc["jit"]:
         cmd.append("--no-jit")
     cmd += args + ctx["args"]
@@ -341,7 +349,8 @@ def run_script(sc, harness, romdir, out, sd, image, ctx):
         manifest = os.path.join(IMG, sc["sd_image"] + ".manifest")
         inspect_image(image, sd, out, manifest if os.path.exists(manifest) else None)
     # FAT image files are large and only useful while running
-    for junk in ("sd.img", "sd.img.idx", "card.img", "partition.img", "run1/sd.img", "run1/sd.img.idx"):
+    for junk in ("sd.img", "sd.img.idx", "slot.img", "slot.img.idx", "card.img", "partition.img", "run1/sd.img",
+                 "run1/sd.img.idx"):
         try:
             os.remove(os.path.join(out, junk))
         except OSError:
@@ -404,6 +413,18 @@ def image_put(image, rel, data, out):
     subprocess.run(["mcopy", "-o", "-i", img, tmp, "::/" + rel], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os.remove(tmp)
+
+
+def hidden_pico(image):
+    """A DSpico's card where everything of Pico Launcher is hidden. Pico Launcher lists no hidden files since 1.2.0, so
+    guides tell people to hide its own: https://sanrax.github.io/flashcart-guides/tutorials/dsiware/"""
+    part = f"{image}@@{partition_of(image)[0] * 512}"
+    with tempfile.TemporaryDirectory() as files:
+        card_pico(files)
+        for name in ("_pico", "_picoboot.nds"):
+            subprocess.run(["mcopy", "-s", "-Q", "-i", part, os.path.join(files, name), "::/"], check=True)
+    subprocess.run(["mattrib", "+h", "+s", "-i", part, "::/_pico", "::/_picoboot.nds"], check=True)
+    subprocess.run(["mattrib", "+h", "-/", "-i", part, "::/_pico"], check=True)
 
 
 def inspect_image(image, sd, out, manifest=None):

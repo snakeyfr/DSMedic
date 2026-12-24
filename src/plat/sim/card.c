@@ -48,6 +48,13 @@ const char *plat_root_name(void)
     return name;
 }
 
+// The card is a folder on the PC, which has no such mark.
+bool plat_file_hidden(const char *path)
+{
+    (void)path;
+    return false;
+}
+
 const dm_blockdev *plat_bd_card(void)
 {
     return img_card.f ? &bd_card : NULL;

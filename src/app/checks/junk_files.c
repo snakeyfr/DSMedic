@@ -153,7 +153,7 @@ int junk_move(int *failed, char *where, size_t wlen)
         return -1;
     fprintf(list, "# Moved by DS Medic %s. To put a file back, move it to the path on its left and remove the "
                   "number in front of its name.\n",
-            DM_VERSION_STR);
+            DM_VERSION_FULL);
     int moved = 0, num = 1;
     for (int i = 0; i < g_njunk; i++)
     {

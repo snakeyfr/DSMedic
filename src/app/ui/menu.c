@@ -9,16 +9,18 @@
 #define MENU_Y0 21
 #define MENU_ROWS 10
 
+void top_panel(const char *label, const char *desc)
+{
+    ui_round_rect(SCR_TOP, 6, 88, SCR_W - 12, 98, C_PANEL);
+    ui_text(SCR_TOP, &font_bold, 14, 93, C_ACC_L, label);
+    draw_wrapped(SCR_TOP, 14, 110, 39, 6, C_TEXT, desc ? desc : "");
+}
+
 void top_describe(const char *label, const char *desc, int sec)
 {
     top_header();
     top_identity(58);
-    ui_round_rect(SCR_TOP, 6, 88, SCR_W - 12, 98, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 14, 93, C_ACC_L, label);
-    char lines[6][64];
-    int n = ui_wrap(desc ? desc : "", 39, lines, 6);
-    for (int i = 0; i < n; i++)
-        ui_text(SCR_TOP, &font_small, 14, 110 + i * 11, C_TEXT, lines[i]);
+    top_panel(label, desc);
     if (sec >= 0 && sec < SEC_COUNT && A.sec[sec].ran)
     {
         const dm_section *s = &A.sec[sec];

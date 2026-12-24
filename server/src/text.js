@@ -52,11 +52,29 @@ export function notesFrom(markdown) {
 
 // ---- version numbers ---------------------------------------------------------------------------
 //
-// 2 to 4 numbers. A fourth one is for test versions: 1.4.0.1 is newer than
-// 1.4.0 and older than 1.4.1.
+// 1.4.0 is the version. The fourth number, as in 1.4.0.2, says which build of
+// it, and goes up whenever a version is built again for others to use. The
+// first builds, up to 1.4.0, have none. Consoles compare all four.
+//
+// On GitHub, 1.5.0.2 is the release v1.5.0 when it is for everyone, and the
+// pre-release v1.5.0-beta.2 when it is for Beta.
 
 export function compareVersions(a, b) {
   const [x, y] = [a, b].map((v) => v.split('.').map(Number));
   for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
   return 0;
 }
+
+export const withoutBuild = (version) => version.split('.').slice(0, 3).join('.');
+export const tagOf = (version, beta) => `v${withoutBuild(version)}${beta ? `-beta.${version.split('.')[3] || 1}` : ''}`;
+
+// The newest release first. A beta comes before its version: v1.5.0-beta.2
+// is older than v1.5.0. Tags that are none of the two are left out.
+export function sortTags(tags) {
+  const number = (tag) => {
+    const [, version, build = 9999] = /^v(\d{1,4}(?:\.\d{1,4}){1,2})(?:-beta\.(\d{1,4}))?$/.exec(tag) || [];
+    return version && [...version.split('.'), 0].slice(0, 3).join('.') + '.' + build;
+  };
+  return tags.filter(number).sort((a, b) => compareVersions(number(b), number(a)));
+}
+export const isBeta = (tag) => tag.includes('-beta.');

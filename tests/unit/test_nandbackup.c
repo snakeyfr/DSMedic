@@ -433,7 +433,7 @@ static bool card_list(void *ctx, const char *dir, int idx, char *name, size_t le
 
 static void test_find_files(void)
 {
-    const dm_vfs fs = { card_stat, NULL, card_list, NULL };
+    const dm_vfs fs = { card_stat, NULL, card_list, NULL, NULL };
     dm_nb_file f[8];
     int n = dm_nand_backup_files(&fs, f, 8);
     CHECK_EQ(n, 5);

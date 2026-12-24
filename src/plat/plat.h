@@ -70,6 +70,7 @@ uint32_t plat_heap_free(void);
 // ---- storage ----------------------------------------------------------------
 const char *plat_root(void);    // "sd:/", "fat:/" or "" when no file system
 const char *plat_root_name(void);
+bool plat_file_hidden(const char *path); // whether a file or folder ("fat:/_pico") has the "Hidden" mark
 // The .nds file DS Medic was started from, as a path on plat_root()
 // ("/_nds/DSMedic.nds"). false: not known, or on another drive.
 bool plat_self_path(char *out, size_t len);

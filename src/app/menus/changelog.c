@@ -215,37 +215,52 @@ static bool used_before(void)
     return false;
 }
 
+// The full list is in the changelog above.
+#define FULL_LIST "\n\nThe full list: More > About > What's New / Changelog."
+static const char k_version_news[] =
+    G_BULLET " A simpler start screen, and results in plain words.\n"
+    G_BULLET " Guesses are gone, such as the quick battery test and the scores.\n"
+    G_BULLET " Fixed: Unlaunch was taken for damage, and Setup Check stayed at 55.\n"
+    G_BULLET " Updates: finished versions from Main, or the next one early from Beta."
+    FULL_LIST;
+// for whoever has an earlier build of this version
+static const char k_build_news[] =
+    G_BULLET " Updates: finished versions from Main, or the next one early from Beta.\n"
+    G_BULLET " Setup Check finds a DSpico's hidden menu files and names the menu they belong to."
+    FULL_LIST;
+
+// What goes online that did not in the version from.
+static void tell_online(const char *from)
+{
+    char t[600] = "";
+    if (dm_version_cmp(from, "1.4.0") < 0 && A.set.unlock == DM_CONSENT_IN)
+        phrase_add(t, sizeof(t), "%s\n",
+                   G_BULLET " While it is online, DS Medic looks for features unlocked for this console. "
+                            "Settings > Unlocked features turns that off.");
+    if (dm_version_cmp(from, "1.3.0") < 0)
+        phrase_add(t, sizeof(t), "%s\n",
+                   G_BULLET " DS Medic has its own server now. What you send goes to it encrypted.");
+    if (dm_version_cmp(from, "1.3.1") < 0)
+        phrase_add(t, sizeof(t), "%s\n",
+                   G_BULLET " An installed update is counted: only its version and build are sent.");
+    if (t[0])
+        msg_box("What goes online", t);
+}
+
 void whats_new_startup(void)
 {
-    if (!strcmp(A.set.last_version, DM_VERSION_STR))
+    if (!strcmp(A.set.last_version, DM_VERSION_FULL))
         return;
     // after an update only: a first start has nothing "new"
     bool updated = A.set.last_version[0] != 0 || used_before();
-    const char *from = A.set.last_version[0] ? A.set.last_version : "1.1.0"; // it left no version before 1.2.0
-    bool server_new = dm_version_cmp(from, "1.3.0") < 0, count_new = dm_version_cmp(from, "1.3.1") < 0;
-    dm_strlcpy(A.set.last_version, DM_VERSION_STR, sizeof(A.set.last_version));
+    char from[sizeof(A.set.last_version)];
+    dm_strlcpy(from, A.set.last_version[0] ? A.set.last_version : "1.1.0", sizeof(from)); // it left none before 1.2.0
+    dm_strlcpy(A.set.last_version, DM_VERSION_FULL, sizeof(A.set.last_version));
     app_settings_save();
     if (!updated)
         return;
     char title[40];
     phrase(title, sizeof(title), "What's new in %s", DM_VERSION_STR);
-    msg_box(title,
-            G_BULLET " A simpler start screen, and results in plain words.\n" G_BULLET
-                     " Guesses are gone, such as the quick battery test and the scores.\n" G_BULLET
-                     " Fixed: Unlaunch was taken for a damaged System Menu, and Setup Check stayed at 55.\n\n"
-                     "The full list: More > About > What's New / Changelog.");
-    // and what goes online that did not before
-    char t[600] = "";
-    if (A.set.unlock == DM_CONSENT_IN)
-        phrase_add(t, sizeof(t), "%s\n",
-                   G_BULLET " While it is online, DS Medic looks for features unlocked for this console. "
-                            "Settings > Unlocked features turns that off.");
-    if (server_new)
-        phrase_add(t, sizeof(t), "%s\n",
-                   G_BULLET " DS Medic has its own server now. What you send goes to it encrypted.");
-    if (count_new)
-        phrase_add(t, sizeof(t), "%s\n",
-                   G_BULLET " An installed update is counted: only its version and build are sent.");
-    if (t[0])
-        msg_box("What goes online", t);
+    msg_box(title, dm_version_cmp(from, DM_VERSION_STR) < 0 ? k_version_news : k_build_news);
+    tell_online(from);
 }

@@ -17,7 +17,8 @@
 //   emu_harness ROM.nds OUTDIR [--sd DIR | --sd-image FILE] [--script FILE]
 //                              [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]
 //                              [--net PORT | --net6 PORT]
-//                              [--dsi | --nand FILE] [--dsi-files DIR] [--sd-slot]
+//                              [--dsi | --nand FILE] [--dsi-files DIR]
+//                              [--sd-slot | --slot-sd DIR]
 //                              [--cut-nand-write N] [--boot-nand]
 //
 // The console is a DS Lite. --dsi makes it a DSi in DSi mode, --nand FILE a DSi
@@ -32,7 +33,8 @@
 // --sd DIR uses a fresh FAT image (--sd-size MB, default 64) synced with the
 // folder DIR; --sd-image FILE uses an existing card image as it is (it is
 // written to). It is the card of a flashcart (DLDI), or with --sd-slot the one
-// in the DSi's own SD slot.
+// in the DSi's own SD slot. --slot-sd DIR: the DSi has one more card there,
+// besides the one in the flashcart.
 //
 // --net PORT gives melonDS's access point a network (DHCP, DNS and TCP by
 // libslirp). Nothing leaves this PC: every name leads here, and every TCP
@@ -101,6 +103,7 @@ struct Options
     std::string nand;      // its NAND
     std::string dsi_files; // boot ROMs and firmware of a real one
     bool sd_slot = false;  // the card is in the console, not in a flashcart
+    std::string slot_sd;   // the card is in a flashcart, and this one is in the console
     bool boot_nand = false; // it starts from its NAND, not with the ROM
 };
 
@@ -127,7 +130,7 @@ extern State g;
 
 // ---- console.cpp
 std::vector<u8> load_file(const std::string &path);
-// A DSi. card: what is in its SD slot; the ROM is put on it, too.
+// A DSi. card: what is in its SD slot; with --sd-slot the ROM is put on it, too.
 std::unique_ptr<NDS> make_dsi(NDSArgs &&args, const Options &o, std::optional<FATStorageArgs> &&card,
                               const std::vector<u8> &rom, const std::string &romname);
 // What a loader leaves in memory for a program that it started from the DSi's SD card: its path.

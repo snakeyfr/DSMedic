@@ -9,7 +9,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 IMG = os.path.join(ROOT, "build", "testimg")
 _common = os.path.join(ROOT, "src", "core", "common", "dm_common.h")
-VERSION = re.search(r'DM_VERSION_STR "([^"]+)"', open(_common).read()).group(1)
+_defines = dict(re.findall(r'#define (DM_VERSION_STR|DM_BUILD) "([^"]+)"', open(_common).read()))
+RELEASED_AS = _defines["DM_VERSION_STR"]  # "1.4.0": on the start screen and in What's new
+VERSION = RELEASED_AS + "." + _defines["DM_BUILD"]  # "1.4.0.2", with the build: everywhere else
 
 KEEP = False  # --keep: the image copies and NAND backups of the repair runs stay
 LANG = "en"  # --lang: the language that the console is set to

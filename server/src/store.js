@@ -13,12 +13,12 @@ import { concat, digest, fromUtf8, hex, unhex, utf8 } from './bytes.js';
 import { Refused, checkFeedback, checkReport, checkSiteFeedback, problemsOf } from './check.js';
 import { fixesFor, ownFile, ownTool, siteFiles, siteNews, someTools, toolsFor } from './extras.js';
 import { DAY, LIMITS, MINUTE, RateLimiter, addressKey, day } from './limits.js';
-import { BUTTONS, filesOnPage, getFile, latestVersion, readReleases, readTotal, toolFile, tools, updateFile, updates } from './lists.js';
-import { pushedVersions, updateText } from './pushed.js';
+import { BUTTONS, allIn, filesOnPage, getFile, newestTags, readReleases, readTotal, toolFile, tools, updateFile, updates } from './lists.js';
+import { BRANCHES, NOWHERE, PRERELEASE, RELEASE, pushedVersions, updateText } from './pushed.js';
 import { keysFromSeed, openBox, sealAnswer } from './seal.js';
 import { deviceOf, forgetSeen, getsTests, hello, mayUse, newLink, testerAt } from './testers.js';
 import { TESTED, TESTS } from './tests.js';
-import { compareVersions, notesFrom } from './text.js';
+import { compareVersions, isBeta, notesFrom, sortTags, tagOf, withoutBuild } from './text.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
@@ -287,9 +287,16 @@ export class Store extends DurableObject {
       case 'get tools.txt':
         this.countLater('get.tools', now);
         return this.toolsList(now);
-      case 'get update.txt':
+      case 'get update.txt': // Main. The first 1.4.0 knows no branches: a tester's says who it is, and gets test versions here
         this.countLater('get.update', now);
-        return this.updateList(now, await getsTests(this, fromUtf8(body)));
+        return this.updateList(now, (await getsTests(this, fromUtf8(body))) ? 'tester' : 'main');
+      case 'get beta.txt':
+        this.countLater('get.update', now);
+        return this.updateList(now, 'beta');
+      case 'get tester.txt':
+        this.countLater('get.update', now);
+        if (!(await getsTests(this, fromUtf8(body)))) throw new Refused(403, "This console is not on the testers' list.");
+        return this.updateList(now, 'tester');
       case 'updated':
         return this.updated(fromUtf8(body), e, address, now);
       case 'hello':
@@ -448,8 +455,8 @@ export class Store extends DurableObject {
   // Gets what consoles may ask for and what is not here yet.
   async stock() {
     this.stocked = true;
-    const newest = this.on('updates') && updates.find((u) => this.isOut(u));
-    const files = [...(newest ? newest.files : []), ...(this.on('tools') ? tools : [])];
+    const newest = this.on('updates') ? ['everyone', 'beta'].map((who) => updates.find((u) => u.who === who && this.isOut(u))) : [];
+    const files = [...newest.flatMap((u) => u?.files || []), ...(this.on('tools') ? tools : [])];
     await Promise.all(files.filter((f) => !this.has(f)).map((f) => this.fetchFile(f)));
   }
 
@@ -472,29 +479,27 @@ export class Store extends DurableObject {
     return this.isReleased(u) && this.meta('held.' + u.version) !== '1';
   }
 
-  // Every version that is given out, the newest first. who: 'everyone', or
-  // 'testers' for one that was pushed to them on the admin page.
+  // Every version that is given out, the newest first. Its who says to whom (pushed.js).
   versions() {
-    const own = updates.filter((u) => this.isOut(u)).map((u) => ({ ...u, who: 'everyone' }));
+    const own = updates.filter((u) => this.isOut(u));
     const pushed = pushedVersions(this).filter((p) => p.who !== 'nobody' && !own.some((u) => u.version === p.version));
     return [...own, ...pushed].sort((a, b) => compareVersions(b.version, a.version));
   }
 
-  // The newest one for everyone.
-  newest() {
-    return this.versions().find((u) => u.who === 'everyone') || null;
+  // The newest one of a branch: 'main', 'beta' or 'tester' (pushed.js).
+  newest(branch = 'main') {
+    return this.versions().find((u) => BRANCHES[branch].includes(u.who)) || null;
   }
 
   // The one that the website shows. While updates are turned off, this server
   // hands out none of the files that are not on GitHub.
-  onSite() {
-    return this.versions().find((u) => u.who === 'everyone' && (this.on('updates') || u.files.every((f) => f.url))) || null;
+  onSite(branch = 'main') {
+    return this.versions().find((u) => BRANCHES[branch].includes(u.who) && (this.on('updates') || u.files.every((f) => f.url))) || null;
   }
 
-  // The newest one that a console can have: its files are here. tests: also
-  // the ones for testers.
-  offered(tests = false) {
-    return this.versions().find((u) => (tests || u.who === 'everyone') && u.files.every((f) => this.has(f))) || null;
+  // The newest one that a console can have: its files are here.
+  offered(branch = 'main') {
+    return this.versions().find((u) => BRANCHES[branch].includes(u.who) && u.files.every((f) => this.has(f))) || null;
   }
 
   // The file of an update, by the name on the list that a console got.
@@ -508,7 +513,7 @@ export class Store extends DurableObject {
   // A tester's own page: the newest version for this tester, by the page's code.
   forTester(code) {
     const t = testerAt(this, code);
-    return t && { release: this.on('updates') ? this.offered(mayUse(this, t, 'updates')) : null };
+    return t && { release: this.on('updates') ? this.offered(mayUse(this, t, 'updates') ? 'tester' : 'main') : null };
   }
   testFile(name) {
     const [code, file] = name.split('/');
@@ -521,12 +526,12 @@ export class Store extends DurableObject {
     await within(this.look(now), there ? WAIT_KNOWN : WAIT_NEW);
   }
 
-  async updateList(now, tests) {
+  async updateList(now, branch) {
     if (this.on('updates')) {
-      await this.freshen(now, this.offered(tests));
-      const u = this.offered(tests);
-      if (u) return u.pushed ? updateText(u) : u.text;
-      if (this.looking || updates.some((x) => this.isOut(x))) throw new Refused(503, NOT_YET);
+      await this.freshen(now, this.offered(branch));
+      const u = this.offered(branch);
+      if (u) return updateText(u);
+      if (this.looking || this.newest(branch)) throw new Refused(503, NOT_YET);
     }
     throw new Refused(404, 'The server has no update to offer.');
   }
@@ -564,12 +569,14 @@ export class Store extends DurableObject {
     this.setMeta('releases.next', now + 10 * MINUTE); // first, so that a mistake here cannot make it ask all the time
     const found = await readReleases();
     if (found) {
-      const there = (u) => u.files.every((f) => found.get('v' + u.version)?.files.get(f.name.split('/')[1])?.size === f.size);
-      for (const u of updates) this.setReleased(u, there(u));
-      for (const u of pushedVersions(this)) this.setOnGitHub(u, there(u));
-      const [version] = [...found].filter(([tag, r]) => /^v\d+(\.\d+){1,3}$/.test(tag) && Object.keys(BUTTONS).every((name) => r.files.has(name)))
-        .map(([tag]) => tag.slice(1)).sort((a, b) => compareVersions(b, a));
-      this.setNewOnGitHub(version && { version, notes: notesFrom(found.get('v' + version).text), test: found.get('v' + version).test });
+      for (const u of updates) this.setReleased(u, allIn(found.get(u.tag), u));
+      this.setMeta('github.other', JSON.stringify(updates.filter((u) => found.has(u.tag) && !this.isReleased(u)).map((u) => u.tag)));
+      for (const u of pushedVersions(this)) { // first where it was
+        const at = [u.github || RELEASE, RELEASE, PRERELEASE].find((x) => allIn(found.get(tagOf(u.version, x === PRERELEASE)), u));
+        this.setOnGitHub(u, at || NOWHERE);
+      }
+      const whole = [...found].filter(([, r]) => Object.keys(BUTTONS).every((name) => r.files.has(name))).map(([tag]) => tag);
+      this.setNewOnGitHub(whole, (tag) => notesFrom(found.get(tag).text));
       this.keepGitHubsCount(found);
     } else {
       const [total] = await Promise.all([readTotal(), this.lookAtPages(now)]);
@@ -579,40 +586,47 @@ export class Store extends DurableObject {
   }
 
   // GitHub's list is not to be had, so this looks at the pages of the
-  // versions: new ones each time, all of them once a day.
+  // versions: new ones each time, all of them once a day. They have the names
+  // of the files only, so a pushed version is not found there, only missed.
   async lookAtPages(now) {
     const all = now >= Number(this.meta('releases.all'));
     if (all) this.setMeta('releases.all', now + DAY);
     const there = (u, names) => u.files.every((f) => names.includes(f.name.split('/')[1]));
     await Promise.all([
       ...updates.filter((u) => all || !this.isReleased(u)).map(async (u) => {
-        const names = await filesOnPage(u.version);
+        const names = await filesOnPage(u.tag);
         if (names) this.setReleased(u, there(u, names)); // else: as it was
       }),
-      ...pushedVersions(this).filter((u) => all || !u.github).map(async (u) => {
-        const names = await filesOnPage(u.version);
-        if (names) this.setOnGitHub(u, there(u, names));
+      ...pushedVersions(this).filter((u) => all && u.tag).map(async (u) => {
+        const names = await filesOnPage(u.tag);
+        if (names && !there(u, names)) this.setOnGitHub(u, NOWHERE);
       }),
       this.lookForNew(),
     ]);
   }
 
   async lookForNew() {
-    const version = await latestVersion();
-    if (!version || updates.some((u) => u.version === version)) return;
-    const names = await filesOnPage(version);
-    if (names && Object.keys(BUTTONS).every((name) => names.includes(name))) this.setNewOnGitHub({ version, notes: [], test: false });
+    const tags = (await newestTags()).slice(0, 4);
+    if (!tags.length) return; // no answer
+    const whole = await Promise.all(tags.map(async (tag) => {
+      const names = updates.some((u) => u.tag === tag) ? null : await filesOnPage(tag);
+      return names && Object.keys(BUTTONS).every((name) => names.includes(name)) ? tag : null;
+    }));
+    this.setNewOnGitHub(whole.filter(Boolean), () => []);
   }
 
-  // The newest version there, for the admin page. Notes that are known stay.
-  setNewOnGitHub(found) {
-    const before = JSON.parse(this.meta('github.new') || 'null');
-    if (found && !found.notes.length && before?.version === found.version) return;
-    this.setMeta('github.new', JSON.stringify(found || null));
+  // The newest release there and the newest beta, for the admin page. notes(tag):
+  // what is new in it. The pages do not say, so then the ones that are known stay.
+  setNewOnGitHub(tags, notes) {
+    const before = JSON.parse(this.meta('github.found') || '[]');
+    const sorted = sortTags(tags);
+    const newest = [sorted.find((x) => !isBeta(x)), isBeta(sorted[0] || '') && sorted[0]].filter(Boolean);
+    const all = newest.map((tag) => ({ tag, notes: notes(tag) }));
+    this.setMeta('github.found', JSON.stringify(all.map((x) => (x.notes.length ? x : before.find((b) => b.tag === x.tag) || x))));
   }
 
-  setOnGitHub(u, ok) {
-    if (ok !== Boolean(u.github)) this.sql.exec('UPDATE versions SET github = ? WHERE version = ?', ok ? 1 : 0, u.version);
+  setOnGitHub(u, where) {
+    if (where !== u.github) this.sql.exec('UPDATE versions SET github = ? WHERE version = ?', where, u.version);
   }
 
   setReleased(u, ok) {
@@ -690,12 +704,13 @@ export class Store extends DurableObject {
   // people see what it said the last time.
   async front() {
     await within(this.look(Date.now()), WAIT_KNOWN);
-    const u = this.onSite();
-    const release = u && {
-      version: u.version, date: u.date, notes: u.notes, github: !u.pushed || Boolean(u.github),
-      files: u.files.map(({ edition, name, size }) => ({ edition, name, size })),
+    const [u, beta] = [this.onSite(), this.onSite('beta')];
+    const show = (x, version) => ({ version, tag: x.tag, date: x.date, notes: x.notes, files: x.files.map(({ edition, name, size }) => ({ edition, name, size })) });
+    return {
+      release: u && show(u, withoutBuild(u.version)),
+      beta: beta?.who === 'beta' ? show(beta, beta.version) : null, // only when it is newer than Main
+      downloads: this.downloads(), news: siteNews(this), files: this.on('files') ? siteFiles(this) : [],
     };
-    return { version: u?.version || null, downloads: this.downloads(), release, news: siteNews(this), files: this.on('files') ? siteFiles(this) : [] };
   }
 
   // What a tester's own page shows, or null when there is no such page.
@@ -703,13 +718,13 @@ export class Store extends DurableObject {
     if (!this.forTester(code)) return null;
     await this.freshen(Date.now(), this.forTester(code).release);
     const u = this.forTester(code).release;
-    return { release: u && { version: u.version, date: u.date, notes: u.notes, test: u.who === 'testers', files: u.files.map(({ edition, size }) => ({ edition, size })) } };
+    return { release: u && { version: u.version, date: u.date, notes: u.notes, who: u.who, files: u.files.map(({ edition, size }) => ({ edition, size })) } };
   }
 
   // A download button of the website: counts it, and says where the file is.
   // person: whether it is somebody's download. goes: whether GitHub counts it.
-  button(name, ip, person, goes) {
-    const files = this.onSite()?.files || [];
+  button(name, ip, person, goes, branch = 'main') {
+    const files = this.onSite(branch)?.files || [];
     const f = files.find((x) => x.edition === BUTTONS[name]) ||
       // until 1.3.2 the file for flashcarts was the one for a DSpico too
       (BUTTONS[name] === 'dspico' && files.find((x) => x.edition === 'flashcart')) || null;

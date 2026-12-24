@@ -109,10 +109,10 @@ static void test_setup(void)
     dm_fat *v = (dm_fat *)malloc(sizeof(dm_fat));
     CHECK_EQ(dm_fat_mount_auto(v, &bd, NULL), DM_FAT_OK);
     fatvfs ctx = { v };
-    dm_vfs fs = { v_stat, v_read, v_list, &ctx };
+    dm_vfs fs = { v_stat, v_read, v_list, &ctx, NULL };
 
     dm_section s;
-    dm_setup_opts o = { .target = DM_TARGET_PICO, .dldi_name = "DSpico" };
+    dm_setup_opts o = { .target = DM_TARGET_PICO };
     sec_init(&s, "setup", "Setup");
     dm_setup_check(&fs, &o, &s);
     sec_finish(&s);
@@ -172,7 +172,7 @@ static void test_setup(void)
         dm_fat *v2 = (dm_fat *)malloc(sizeof(dm_fat));
         CHECK_EQ(dm_fat_mount_auto(v2, &bd2, NULL), DM_FAT_OK);
         fatvfs c2 = { v2 };
-        dm_vfs fs2 = { v_stat, v_read, v_list, &c2 };
+        dm_vfs fs2 = { v_stat, v_read, v_list, &c2, NULL };
         sec_init(&s, "setup", "Setup");
         dm_setup_check(&fs2, &o, &s);
         sec_finish(&s);
@@ -186,6 +186,78 @@ static void test_setup(void)
     tt_img_close(&img);
 }
 
+// A DSpico's card in memory: its menu file with this banner title, or nothing at all. What is there is hidden.
+typedef struct
+{
+    const char *title; // NULL: an empty card
+    uint8_t menu[0x1000];
+} pico_card;
+
+static bool pico_stat(void *ctx, const char *path, uint32_t *size, bool *is_dir)
+{
+    const pico_card *c = ctx;
+    *is_dir = !strcmp(path, "/_pico");
+    *size = *is_dir ? 0 : sizeof(c->menu);
+    return c->title && (*is_dir || !strcmp(path, "/_picoboot.nds"));
+}
+
+static int32_t pico_read(void *ctx, const char *path, uint32_t off, void *buf, uint32_t len)
+{
+    const pico_card *c = ctx;
+    if (strcmp(path, "/_picoboot.nds") || off > sizeof(c->menu) || len > sizeof(c->menu) - off)
+        return -1;
+    memcpy(buf, c->menu + off, len);
+    return (int32_t)len;
+}
+
+static bool pico_hidden(void *ctx, const char *path)
+{
+    uint32_t size;
+    bool is_dir;
+    return pico_stat(ctx, path, &size, &is_dir);
+}
+
+static void pico_check(const char *title, bool on_dspico, dm_section *s)
+{
+    static pico_card c;
+    memset(&c, 0, sizeof(c));
+    c.title = title;
+    memcpy(c.menu, nds_hdr(), 0x200);
+    dm_wr32le(c.menu + 0x68, 0x400);
+    dm_wr16le(c.menu + 0x15E, dm_crc16(0xFFFF, c.menu, 0x15E));
+    c.menu[0x400] = 1; // the banner's version
+    for (size_t i = 0; title && title[i]; i++)
+        c.menu[0x400 + 0x340 + 2 * i] = (uint8_t)title[i];
+    dm_vfs fs = { pico_stat, pico_read, NULL, &c, pico_hidden };
+    dm_setup_opts o = { .target = DM_TARGET_PICO, .on_dspico = on_dspico };
+    sec_init(s, "setup", "Setup");
+    dm_setup_check(&fs, &o, s);
+    sec_finish(s);
+}
+
+static void test_dspico(void)
+{
+    dm_section s;
+    pico_check("Pico Launcher\nLNH team", true, &s);
+    CHECK_EQ(tt_find(&s, "Pico Launcher (_picoboot.nds) OK"), ST_PASS);
+    CHECK_EQ(tt_find(&s, "_picoboot.nds, _pico (that is fine)"), ST_NONE);
+    CHECK_EQ(tt_find(&s, "Pico Loader ARM7 missing (/_pico/picoLoader7.bin)"), ST_FAIL);
+    sec_free(&s);
+    pico_check("AKMenu-Next\ngithub.com/coderkei", true, &s);
+    CHECK_EQ(tt_find(&s, "AKMenu-Next (_picoboot.nds) OK"), ST_PASS);
+    sec_free(&s);
+    pico_check("", true, &s);
+    CHECK_EQ(tt_find(&s, "Pico Launcher (_picoboot.nds) OK"), ST_PASS);
+    sec_free(&s);
+    // nothing is found, but DS Medic was started from it
+    pico_check(NULL, true, &s);
+    CHECK_EQ(tt_find(&s, "No _picoboot.nds in the card's root"), ST_INFO);
+    CHECK_EQ(tt_find(&s, "No _pico folder in the card's root"), ST_INFO);
+    CHECK_EQ(s.n_warn + s.n_fail, 0);
+    CHECK(tt_find(&s, "that is fine") < 0);
+    sec_free(&s);
+}
+
 const tt_case carts_tests[] = {
-    TT_CASE(test_headers), TT_CASE(test_setup), { NULL, NULL },
+    TT_CASE(test_headers), TT_CASE(test_setup), TT_CASE(test_dspico), { NULL, NULL },
 };

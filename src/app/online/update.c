@@ -1,6 +1,6 @@
-// DS Medic - More > Updates: asks the DS Medic server for a newer version
-// (update.txt), puts it in the place of this copy, and tells the server's
-// download counter.
+// DS Medic - what is behind More > Updates: asks the DS Medic server for the
+// newest version on a branch, puts it in the place of this copy, and tells the
+// server's download counter. update_menu.c has the screens.
 // SPDX-License-Identifier: MIT
 #include "install.h"
 #include "lang.h"
@@ -50,7 +50,7 @@ void update_tell_late(void)
     bool untold = false;
     while (fgets(line, sizeof(line), f))
     {
-        const char *what = strstr(line, "  dsmedic " DM_VERSION_STR " -> ");
+        const char *what = strstr(line, "  dsmedic " DM_VERSION_FULL " -> ");
         if (!what)
             continue;
         if (strstr(what, "-> " COUNTER ":"))
@@ -60,44 +60,31 @@ void update_tell_late(void)
     }
     fclose(f);
     if (untold)
-        update_tell(DM_VERSION_STR, DM_EDITION_KEY);
+        update_tell(DM_VERSION_FULL, DM_EDITION_KEY);
 }
 
 // ---------------------------------------------------------------------------
-// Check for Updates: update.txt on the same server
+// what is new
 
 #define UPDATE_LIST_MAX (16 * 1024)
+
+dm_branch update_branch(void)
+{
+    if (A.set.branch == DM_BRANCH_TESTER && !unlocked(DM_FEAT_UPDATES))
+        return DM_BRANCH_MAIN; // this console is not on the testers' list any more
+    return (dm_branch)A.set.branch;
+}
 
 void top_update(void)
 {
     top_header();
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 66, C_ACC_L, "Check for Updates");
-    char t[48];
-    phrase(t, sizeof(t), "You have DS Medic %s", DM_VERSION_STR);
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 66, C_ACC_L, "Updates");
+    char t[64];
+    phrase(t, sizeof(t), "You have DS Medic %s", DM_VERSION_FULL);
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 90, C_TEXT, t);
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 102, C_TEXT, DM_EDITION_NAME);
-    if (unlocked(DM_FEAT_UPDATES))
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 122, C_ACC_L, "Test versions are unlocked.");
-}
-
-// What changed, on the top screen, while the bottom screen asks.
-static void top_update_notes(const dm_update *up)
-{
-    top_header();
-    char t[48];
-    phrase(t, sizeof(t), "What's new in %s", up->version);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 58, C_ACC_L, t);
-    int y = 78;
-    for (int i = 0; i < up->nnotes && y <= 172; i++)
-    {
-        char b[112], lines[4][64];
-        phrase(b, sizeof(b), G_BULLET " %s", up->notes[i]);
-        int n = ui_wrap(b, 38, lines, 4);
-        for (int j = 0; j < n && y <= 172; j++, y += 11)
-            ui_text(SCR_TOP, &font_small, 10 + (j ? 8 : 0), y, C_TEXT, lines[j]);
-    }
-    if (!up->nnotes)
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 84, C_DIM, "(the server gives no notes)");
+    phrase(t, sizeof(t), "Updates come from %s", dm_branch_name(update_branch()));
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 122, C_DIM, t);
 }
 
 // The releases page as a QR code, for the phone.
@@ -109,7 +96,7 @@ void releases_qr(void)
     phrase(t, sizeof(t),
            "Point your phone's camera at the top screen to open DS Medic's releases page: every version, what "
            "changed, and the files to download.\n\nThis is %s, %s.",
-           DM_VERSION_STR, DM_EDITION_NAME);
+           DM_VERSION_FULL, DM_EDITION_NAME);
     qr_screen("Releases", url, t, shown);
 }
 
@@ -124,45 +111,31 @@ bool self_path(char *out, size_t len)
     return n >= 6 && strcasecmp(out + n - 4, ".nds") == 0 && dm_tool_file_ok(out + 1);
 }
 
-#define TEST_VERSION "test version"
-
-// Whether this copy of DS Medic was installed as a test version.
-static bool is_test_copy(void)
-{
-    char p[DM_PATH_MAX], line[400];
-    FILE *f = repair_path("install_log.txt", p, sizeof(p)) ? fopen(p, "rb") : NULL;
-    if (!f)
-        return false;
-    bool test = false;
-    while (!test && fgets(line, sizeof(line), f))
-        test = strstr(line, "  dsmedic " DM_VERSION_STR " -> " TEST_VERSION ":") != NULL;
-    fclose(f);
-    return test;
-}
-
-// Whether this copy of DS Medic can become the version that the server has: a
-// newer one, or the one for everyone after a test version that was taken back.
-// The same version will do when it becomes another build.
+// Whether this copy of DS Medic can become the version that the server has. An
+// older one is fine too: that is how to go back from Beta to Main. For another
+// build of DS Medic it has to be this version or a newer one.
 bool can_update(const dm_update *up, const char *edition)
 {
-    int cmp = dm_version_cmp(up->version, DM_VERSION_STR);
-    if (cmp == 0 ? !strcmp(edition, DM_EDITION_KEY) : cmp < 0 && !is_test_copy())
-        return false;
-    return dm_update_file_for(up, edition) != NULL;
+    int cmp = dm_version_cmp(up->version, DM_VERSION_FULL);
+    bool same_build = !strcmp(edition, DM_EDITION_KEY);
+    return (same_build ? cmp != 0 : cmp >= 0) && dm_update_file_for(up, edition) != NULL;
 }
 
-// Downloads update.txt and reads it. false: why says why. When it has
-// something for this copy, the connection stays up for its download.
+// Asks what is new on the branch of this copy. false: why says why not. When
+// there is something for this copy, the connection stays up for its download.
 bool fetch_update(dm_update *up, const char *title, const char *edition, char *why, size_t wl)
 {
+    static const char *const k_lists[DM_BRANCH_COUNT] = { "get update.txt", "get beta.txt", "get tester.txt" };
+    dm_branch branch = update_branch();
     size_t len = 0;
     int st = 0;
-    char *text = NULL, who[300];
+    char *text = NULL, who[320];
     if (net_up(title, why, wl))
     {
         work_tick(-1, "Asking the DS Medic server...");
-        size_t n = unlock_hello(who, sizeof(who)); // a tester is offered test versions too
-        text = app_server_call("get update.txt", n ? who : NULL, n, UPDATE_LIST_MAX, &len, &st, why, wl);
+        // only testers have to say who they are
+        size_t n = branch == DM_BRANCH_TESTER ? unlock_hello(who, sizeof(who)) : 0;
+        text = app_server_call(k_lists[branch], n ? who : NULL, n, UPDATE_LIST_MAX, &len, &st, why, wl);
         if (st == 200)
             update_tell_late();
     }
@@ -213,9 +186,9 @@ void update_failed(const char *title, const char *why)
         releases_qr();
 }
 
-// Downloads f, a file of up, to path. back: from a test version to an older one.
-inst_rc update_install(const char *title, const dm_update *up, const dm_update_file *f, const char *path,
-                              bool back, char *msg, size_t ml)
+// Downloads f, a file of up, to path. back: it is older than this copy.
+inst_rc update_install(const char *title, const dm_update *up, const dm_update_file *f, const char *path, bool back,
+                       char *msg, size_t ml)
 {
     char why[480];
     dm_tool t;
@@ -236,154 +209,5 @@ inst_rc update_install(const char *title, const dm_update *up, const dm_update_f
     }
     static const char *const k_log[] = { "installed", "already there", "FAILED", "cancelled" };
     install_log(&t, path, rc == INST_FAIL ? msg : rc == INST_OK && back ? "put back" : k_log[rc]);
-    if (up->test && rc == INST_OK)
-        install_log_line(t.id, t.version, TEST_VERSION, "only for testers so far");
     return rc;
-}
-
-void update_check(void)
-{
-    top_update();
-    char why[480];
-    if (!update_server("Check for Updates"))
-        return;
-    const char *name, *better = build_better(&name);
-    if (better)
-    {
-        char q[300], get[40];
-        phrase(q, sizeof(q),
-               "%s DS Medic, which checks more here.\n\nGet that one, or look for a newer Flashcart build?",
-               app_on_dsi_sd() ? "For the console's own SD card there is the TWiLight Menu++ build of"
-               : A.fc.dsi_mode ? "Your card is a DSpico. It has its own build of"
-                               : "If your card is a DSpico, it has its own build of");
-        phrase(get, sizeof(get), "Get the %s", name);
-        int c = ask_choice3("Check for Updates", q, get, "Look for a newer Flashcart build", "Back");
-        if (c == 0)
-            build_get(better, name);
-        if (c != 1)
-            return;
-    }
-    if (!ask_yes_no("Check for Updates",
-                    A.set.unlock == DM_CONSENT_IN
-                        ? "DS Medic asks its server for the newest version, with your Wi-Fi settings, and looks for "
-                          "features unlocked for this console.\n\nNothing is installed until you say so."
-                        : "DS Medic asks its server for the newest version, with your Wi-Fi settings. Only the app's "
-                          "version and build are sent.\n\nNothing is installed until you say so.",
-                    "Check now", "Back"))
-        return;
-    static dm_update up;
-    bool ok = fetch_update(&up, "Check for Updates", DM_EDITION_KEY, why, sizeof(why));
-    top_update();
-    if (!ok)
-    {
-        update_failed("Check for Updates", why);
-        return;
-    }
-    int cmp = dm_version_cmp(up.version, DM_VERSION_STR);
-    bool back = cmp < 0 && can_update(&up, DM_EDITION_KEY); // from a test version
-    if (cmp <= 0 && !back)
-    {
-        char t[200];
-        if (cmp == 0)
-            phrase(t, sizeof(t), "You have the newest version: DS Medic %s.", DM_VERSION_STR);
-        else
-            phrase(t, sizeof(t), "You have the newest version: DS Medic %s. The server offers %s, which is older.",
-                   DM_VERSION_STR, up.version);
-        msg_box("Up to date", t);
-        return;
-    }
-    const dm_update_file *f = dm_update_file_for(&up, DM_EDITION_KEY);
-    if (!f)
-    {
-        char t[240];
-        phrase(t, sizeof(t),
-               "DS Medic %s is out, but the server does not have its %s, so this copy cannot update from it.",
-               up.version, DM_EDITION_NAME);
-        msg_box("No file for this build", t);
-        return;
-    }
-    char path[DM_PATH_MAX], sz[16], q[420];
-    dm_tool_size(sz, sizeof(sz), f->size);
-    bool self = self_path(path, sizeof(path));
-    int c;
-    top_update_notes(&up);
-    if (back && self)
-    {
-        phrase(q, sizeof(q),
-               "You have DS Medic %s, a test version. The newest one for everyone is %s.\n\nThis puts %s back over "
-               "%s (%s, checked first; the test version is kept as .bak).",
-               DM_VERSION_STR, up.version, up.version, path, sz);
-        c = ask_choice3("Test version", q, "Go back", "Save in DSMedic/Downloads", "Keep the test version");
-    }
-    else if (up.test && self)
-    {
-        phrase(q, sizeof(q),
-               "DS Medic %s is a test version, only for testers so far. You have %s; what changes is above.\n\n"
-               "Update puts it over %s (%s, checked first; the old copy is kept as .bak) and counts as one "
-               "download.",
-               up.version, DM_VERSION_STR, path, sz);
-        c = ask_choice3("Test version available", q, "Update", "Save in DSMedic/Downloads", "Not now");
-    }
-    else if (self)
-    {
-        phrase(q, sizeof(q),
-               "DS Medic %s is out%s%s%s. You have %s; what changed is above.\n\nUpdate puts it over %s (%s, "
-               "checked first; the old copy is kept as .bak) and counts as one download.",
-               up.version, up.date[0] ? " (" : "", up.date, up.date[0] ? ")" : "", DM_VERSION_STR, path, sz);
-        c = ask_choice3("Update available", q, "Update", "Save in DSMedic/Downloads", "Not now");
-    }
-    else
-    {
-        phrase(q, sizeof(q),
-               "DS Medic %s is %s. You have %s; what changed is on the top screen.\n\nDS Medic cannot tell which "
-               "file it was started from, so it can save that version (%s) in DSMedic/Downloads for you to "
-               "copy over.",
-               up.version, up.test ? "a test version" : back ? "the newest one for everyone" : "out", DM_VERSION_STR,
-               sz);
-        c = ask_yes_no("Update available", q, "Save it", "Not now") ? 1 : -1;
-    }
-    top_update();
-    if (c < 0)
-    {
-        app_wifi_off();
-        return;
-    }
-    if (c == 1)
-        snprintf(path, sizeof(path), "/DSMedic/Downloads/%s", base_name(f->file));
-    if (app_cannot(DM_NEED_WRITE, why, sizeof(why)))
-    {
-        app_wifi_off();
-        msg_box("Can't update here", why);
-        return;
-    }
-    char msg[400];
-    inst_rc rc = update_install("Check for Updates", &up, f, path, back, msg, sizeof(msg));
-    if (rc == INST_OK && c == 0 && !back) // going back is no update
-        update_tell(up.version, DM_EDITION_KEY);
-    net_down();
-    top_update();
-    char out[600];
-    switch (rc)
-    {
-    case INST_OK:
-        if (c == 0)
-            phrase(out, sizeof(out), "%s\n\nExit and start DS Medic again to use the new version.", msg);
-        else
-            phrase(out, sizeof(out), "%s\n\nCopy it over your DS Medic file with a PC, or start it from there.",
-                   msg);
-        msg_box(c == 0 ? "Updated" : "Saved", out);
-        break;
-    case INST_SAME:
-        phrase(out, sizeof(out), "%s\n\nStart DS Medic again from it to use version %s.", msg, up.version);
-        msg_box("Already downloaded", out);
-        break;
-    case INST_CANCEL:
-        msg_box("Cancelled", "Nothing was changed.");
-        break;
-    default:
-        app_error("Update to %s: %s", up.version, msg);
-        phrase(out, sizeof(out), "%s.\n\nNothing on the card was changed: this version of DS Medic stays.", msg);
-        msg_box("Not updated", out);
-        break;
-    }
 }

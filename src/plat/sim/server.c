@@ -108,13 +108,15 @@ static int server_answer(const char *op, const char *text, uint8_t **out, size_t
         *n = strlen((char *)*out);
         return 404;
     }
+    if (!strcmp(op, "get tester.txt") && (!text || !strstr(text, "token = ") || !strstr(O.unlock, "updates")))
+    {
+        *out = (uint8_t *)strdup("{\"ok\":false,\"error\":\"This console is not on the testers' list.\"}");
+        *n = strlen((char *)*out);
+        return 403;
+    }
     if (!strncmp(op, "get ", 4))
     {
-        // a tester's console is offered test versions too
-        if (!strcmp(op, "get update.txt") && text && strstr(text, "token = ") && strstr(O.unlock, "updates"))
-            *out = server_file("update_test.txt", n);
-        if (!*out)
-            *out = server_file(op + 4, n);
+        *out = server_file(op + 4, n);
         if (*out)
             return 200;
     }
@@ -144,7 +146,8 @@ static void plain_op(const char *head, char *op, size_t len)
         snprintf(op, len, "%s", s ? s + 1 : path);
         return;
     }
-    static const char *const k_known[] = { "/tools/", "/update/", "/fixes.txt", "/tools.txt", "/update.txt" };
+    static const char *const k_known[] = { "/tools/",     "/update/",   "/fixes.txt", "/tools.txt",
+                                           "/update.txt", "/beta.txt", "/tester.txt" };
     const char *at = NULL;
     for (size_t i = 0; i < DM_ARRAY_LEN(k_known) && !at; i++)
         at = strstr(path, k_known[i]);

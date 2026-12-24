@@ -22,6 +22,7 @@ static void test_settings_file(void)
     CHECK(!s.tester && !s.features && !s.last_message);
 
     CHECK(!s.no_build_notice && !s.experimental);
+    CHECK_EQ(s.branch, DM_BRANCH_MAIN);
     char first[800];
     CHECK(dm_settings_format(&s, first, sizeof(first)) > 0 && !strstr(first, "dsi_mode_notice"));
     CHECK(!strstr(first, "experimental")); // hidden tools are not named in the file
@@ -29,6 +30,7 @@ static void test_settings_file(void)
                           "device_secret=00112233445566778899aabbccddeeff\r\nuploads=7\r\nreports=12\r\n"
                           "server=http://example.com/dsm/\r\nlast_version=1.2.0\r\nbogus line\r\nunknown=1\r\n"
                           "language=de\r\ntold_server=yes\r\nunlocked_features=on\r\ntester=yes\r\nlast_message=12\r\n"
+                          "updates=beta\r\n"
                           "unlocked=history later files\r\ndsi_mode_notice=off\r\nexperimental=on\r\n"
                           "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d\r\n");
     CHECK_EQ(s.diag_consent, DM_CONSENT_IN);
@@ -50,6 +52,7 @@ static void test_settings_file(void)
     CHECK_EQ(s.last_message, 12);
     CHECK(s.no_build_notice);
     CHECK(s.experimental);
+    CHECK_EQ(s.branch, DM_BRANCH_BETA);
 
     // round trip
     char buf[800];
@@ -69,7 +72,8 @@ static void test_settings_file(void)
     CHECK_STR(t.theme, "console");
     CHECK(!t.told_server && !t.server_key[0]);
     CHECK_EQ(t.unlock, DM_CONSENT_UNSET);
-    dm_settings_parse(&t, "unlocked_features=off\nunlocked=\n");
+    dm_settings_parse(&t, "unlocked_features=off\nunlocked=\nupdates=nightly\n");
+    CHECK_EQ(t.branch, DM_BRANCH_MAIN); // there is no such branch
     CHECK_EQ(t.unlock, DM_CONSENT_OUT);
     CHECK_EQ(t.features, 0);
     // a server key that cannot be right is kept, so that DS Medic says so

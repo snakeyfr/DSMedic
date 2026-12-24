@@ -8,23 +8,22 @@
 // is gone after the first answer that does not name it any more. With the
 // setting off nothing is asked, and nothing that was unlocked is shown.
 // SPDX-License-Identifier: MIT
-#include "app.h"
+#include "install.h"
+#include "lang.h"
+#include "seal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "seal.h"
-#include "lang.h"
-
 #define ANSWER_MAX 4096
 #define ASKING "Looking for unlocked features..."
 
 static uint32_t g_asked;    // the connection that needs no question (any more)
-static uint8_t g_shown;     // the features that the user knows of
+static uint32_t g_shown;    // the features that the user knows of
 static dm_unlock g_message; // from the server, not shown yet (msg_id 0: none)
 
-static uint8_t usable(void)
+static uint32_t usable(void)
 {
     return A.set.unlock == DM_CONSENT_IN ? A.set.features : 0;
 }
@@ -57,14 +56,14 @@ size_t unlock_hello(char *out, size_t len)
     uint8_t token[32];
     app_identity();
     app_device_token(token, NULL);
-    return dm_hello(out, len, DM_EDITION_KEY, token, A.ident_serial);
+    return dm_hello(out, len, DM_EDITION_KEY, update_branch(), token, A.ident_serial);
 }
 
 // Asks the server, with the network up. False: why says why there is no
 // answer, and everything stays as it was.
 static bool ask(app_again tries, char *why, size_t wl)
 {
-    char body[300];
+    char body[320];
     size_t n = unlock_hello(body, sizeof(body)), len = 0;
     int st = 0;
     if (!n)
@@ -140,7 +139,7 @@ static int top_unlocked(const char *title)
     return 92 + h;
 }
 
-static void list_features(char *t, size_t len, uint8_t which, bool where)
+static void list_features(char *t, size_t len, uint32_t which, bool where)
 {
     for (int i = 0; i < DM_FEAT_COUNT; i++)
         if (which >> i & 1)
@@ -150,7 +149,7 @@ static void list_features(char *t, size_t len, uint8_t which, bool where)
 
 bool unlock_tell(void)
 {
-    uint8_t now = usable(), come = now & ~g_shown, gone = g_shown & ~now;
+    uint32_t now = usable(), come = now & ~g_shown, gone = g_shown & ~now;
     bool said = come || gone || g_message.msg_id;
     char t[480];
     g_shown = now;

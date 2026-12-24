@@ -14,6 +14,16 @@ namespace fs = std::filesystem;
 
 State g;
 
+// A card made from a folder: a fresh image every run, and what was written to it goes back to the folder.
+static FATStorageArgs card_from(const std::string &folder, const std::string &img, u64 mb)
+{
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    fs::remove(img, ec);
+    fs::remove(img + ".idx", ec);
+    return FATStorageArgs{ img, mb * 1024 * 1024, false, fs::absolute(folder).string() };
+}
+
 int main(int argc, char **argv)
 {
     Options o = parse_args(argc, argv);
@@ -25,14 +35,7 @@ int main(int argc, char **argv)
     std::string romname = fs::path(o.rom).filename().string();
     std::optional<FATStorageArgs> card;
     if (!o.sd.empty())
-    {
-        fs::create_directories(o.sd, ec);
-        // a fresh image every run, synced from (and back to) the folder
-        std::string img = o.out + "/sd.img";
-        fs::remove(img, ec);
-        fs::remove(img + ".idx", ec);
-        card = FATStorageArgs{ img, o.sd_mb * 1024 * 1024, false, fs::absolute(o.sd).string() };
-    }
+        card = card_from(o.sd, o.out + "/sd.img", o.sd_mb);
     else if (!o.sd_image.empty())
     {
         if (!fs::is_regular_file(o.sd_image, ec))
@@ -48,6 +51,8 @@ int main(int argc, char **argv)
         cartargs.SDCard = std::move(*card);
         card.reset();
     }
+    if (!o.slot_sd.empty())
+        card = card_from(o.slot_sd, o.out + "/slot.img", o.sd_mb);
     auto cartrom = std::make_unique<u8[]>(rom.size());
     memcpy(cartrom.get(), rom.data(), rom.size());
     auto cart = NDSCart::ParseROM(std::move(cartrom), (u32)rom.size(), nullptr, std::move(cartargs));

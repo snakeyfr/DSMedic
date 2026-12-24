@@ -15,8 +15,8 @@ def crc16(data, crc=0xFFFF):
     return crc
 
 
-def nds_image(title, gamecode, unitcode=0x00, size=0x8000):
-    """A small .nds file with a valid header (logo CRC, header CRC)."""
+def nds_image(title, gamecode, unitcode=0x00, size=0x8000, name=""):
+    """A small .nds file with a valid header (logo CRC, header CRC), and with name with a banner that has this title."""
     h = bytearray(0x200)
     h[0:12] = title.encode()[:12].ljust(12, b"\0")
     h[12:16] = gamecode.encode()[:4]
@@ -24,11 +24,16 @@ def nds_image(title, gamecode, unitcode=0x00, size=0x8000):
     h[0x12] = unitcode
     struct.pack_into("<IIII", h, 0x20, 0x4000, 0x02000000, 0x02000000, 0x2000)
     struct.pack_into("<IIII", h, 0x30, 0x6000, 0x02380000, 0x02380000, 0x1000)
+    if name:
+        struct.pack_into("<I", h, 0x68, 0x7000)
     struct.pack_into("<I", h, 0x80, size)
     struct.pack_into("<H", h, 0x15C, 0xCF56)
     struct.pack_into("<H", h, 0x15E, crc16(h[:0x15E]))
-    body = bytes((i * 7 + 3) & 0xFF for i in range(size - 0x200))
-    return bytes(h) + body
+    body = bytearray((i * 7 + 3) & 0xFF for i in range(size - 0x200))
+    if name:
+        banner = b"\1\0" + bytes(0x23E) + 6 * name.encode("utf-16-le").ljust(0x100, b"\0")
+        body[0x7000 - 0x200:0x7000 - 0x200 + len(banner)] = banner
+    return bytes(h + body)
 
 
 def put(root, rel, data):
@@ -68,7 +73,7 @@ def card_twl_damaged(root):
 
 def card_pico(root):
     """A DSpico micro-SD card with Pico Launcher and Pico Loader."""
-    put(root, "_picoboot.nds", nds_image("PICOLAUNCHER", "PICO", 0x00, 0x10000))
+    put(root, "_picoboot.nds", nds_image("PICOLAUNCHER", "PICO", 0x00, 0x10000, "Pico Launcher\nLNH team"))
     put(root, "_pico/picoLoader7.bin", bytes(range(256)) * 32)
     put(root, "_pico/picoLoader9.bin", bytes(range(256)) * 256)
     put(root, "_pico/aplist.bin", b"APLS" + bytes(124))
@@ -84,6 +89,11 @@ def card_pico_broken(root):
     """Pico Launcher with a corrupt header and a missing Pico Loader ARM9 binary."""
     put(root, "_picoboot.nds", b"\xff" * 0x400)
     put(root, "_pico/picoLoader7.bin", bytes(range(256)) * 32)
+
+
+def card_akmenu(root):
+    """A DSpico that starts another menu, without Pico Loader."""
+    put(root, "_picoboot.nds", nds_image("AKMENU", "NEXT", 0x03, name="AKMenu-Next\ngithub.com/coderkei"))
 
 
 def card_empty(root):

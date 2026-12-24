@@ -180,6 +180,7 @@ footer p:first-child a { margin-right: 18px; white-space: nowrap; }
 .shots p { color: var(--quiet); margin: 0; }
 .hero ~ h2 { font-size: 26px; margin: 58px 0 12px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; margin: 0 0 14px; }
+.three { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 .two .card { margin: 0; padding: 20px 22px; }
 .two h2, .two h3 { font-size: 18px; margin: 0 0 8px; }
 .two ol, .two ul { padding-left: 22px; }

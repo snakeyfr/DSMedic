@@ -344,7 +344,7 @@ char *app_server_call(const char *op, const void *body, size_t n, size_t max, si
     // the download counter is not worth waiting for
     app_again tries = !strncmp(op, "get ", 4) ? AGAIN_ALWAYS : !strcmp(op, "updated") ? AGAIN_NEVER : AGAIN_UNSENT;
     char *text = app_server_ask(op, body, n, max, tries, len, status, why, wl);
-    if (*status == 200)
+    if (*status == 200 || *status == 403) // 403: this console is not on the testers' list any more
         unlock_along(op); // the server is there: what may this console use now?
     return text;
 }

@@ -14,10 +14,11 @@
 #define DM_UNLOCK_H
 
 #include "dm_common.h"
+#include "update.h"
 
 typedef enum
 {
-    DM_FEAT_UPDATES = 0, // Check for Updates also offers test versions
+    DM_FEAT_UPDATES = 0, // the Tester branch in Updates
     DM_FEAT_HISTORY,     // Health History
     DM_FEAT_FILES,       // File Check
     DM_FEAT_THEME,       // two more colour themes
@@ -28,7 +29,7 @@ typedef enum
 typedef struct
 {
     bool tester;       // this console is on the server's list
-    uint8_t features;  // one bit for each dm_feature
+    uint32_t features; // one bit for each dm_feature
     uint32_t msg_id;   // a message for the user; 0: there is none
     char msg_title[32];
     char msg[480];     // as msg_box() shows it: up to 11 lines of 40 characters
@@ -41,15 +42,15 @@ const char *dm_feature_name(dm_feature f);
 const char *dm_feature_where(dm_feature f);
 
 // "updates history" and back, for the settings file. Unknown names are left out.
-void dm_features_text(uint8_t features, char *out, size_t len);
-uint8_t dm_features_read(const char *text);
+void dm_features_text(uint32_t features, char *out, size_t len);
+uint32_t dm_features_read(const char *text);
 
 // What is sent in place of a serial number: 32 hex digits.
 void dm_serial_code(const char *serial, char out[33]);
-// What DS Medic says about itself. edition: "twl", "dspico" or "flashcart"; token: from
-// dm_device_token(); serial: "" when it is not known. Returns the length, 0
-// when it does not fit.
-size_t dm_hello(char *out, size_t len, const char *edition, const uint8_t token[32], const char *serial);
+// What DS Medic says about itself. edition: "twl", "dspico" or "flashcart"; branch: where its updates come from;
+// token: from dm_device_token(); serial: "" when it is not known. Returns the length, 0 when it does not fit.
+size_t dm_hello(char *out, size_t len, const char *edition, dm_branch branch, const uint8_t token[32],
+                const char *serial);
 // Reads the server's answer. False when it is not one: u is empty then.
 bool dm_unlock_parse(dm_unlock *u, const char *text, size_t len);
 

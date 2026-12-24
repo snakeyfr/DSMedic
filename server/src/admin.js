@@ -15,6 +15,7 @@ import { html } from './html.js';
 import { DAY, HOUR, LIMITS, SWITCHES, addressKey } from './limits.js';
 import * as pages from './panel.js';
 import { WHO, addFiles, addFromGitHub, giveTo, newOnGitHub, removeVersion, setNotes } from './pushed.js';
+import { updates } from './lists.js';
 import { buildNames, missingFrom } from './rom.js';
 import { FEATURES, STATES, changeTester, newLink, putTester, removeTester, whoIs } from './testers.js';
 
@@ -206,44 +207,46 @@ async function act(store, form, { address, now, back }) {
     }
     case 'feature': {
       const to = get('to');
-      if (!Object.hasOwn(FEATURES, id) || !Object.hasOwn(STATES, to) || (to === 'all' && FEATURES[id].most === 'testers')) break;
+      if (!Object.hasOwn(FEATURES, id) || !Object.hasOwn(STATES, to) || !pages.statesOf(FEATURES[id]).includes(to)) break;
       store.setMeta('feature.' + id, to);
       store.did(`${FEATURES[id].name}: ${STATES[to]}`, now);
-      return { to: '/admin/testers#features', text: `${FEATURES[id].name}: ${{ off: 'nobody gets it', testers: 'testers get it', all: 'everyone gets it' }[to]} from now on.` };
+      const who = { off: 'nobody gets it', testers: 'testers get it', beta: 'testers and everyone on Beta get it', all: 'everyone gets it' }[to];
+      return { to: '/admin/testers#features', text: `${FEATURES[id].name}: ${who} from now on.` };
     }
 
     // ---- updates
     case 'look': {
       await store.forgetReleases();
       await store.look(now);
-      const [found, out] = [newOnGitHub(store), store.newest()?.version];
-      return { to: '/admin/updates', text: found ? `DS Medic ${found.version} is on GitHub.` : out ? `Nothing newer than ${out} is on GitHub.` : 'There is no version on GitHub, or it did not answer.' };
+      const [found, out] = [newOnGitHub(store).map((x) => x.tag).join(' and '), store.newest('tester')?.version];
+      return { to: '/admin/updates', text: found ? `New on GitHub: ${found}.` : out ? `Nothing newer than ${out} is on GitHub.` : 'There is no version on GitHub, or it did not answer.' };
     }
     case 'version-github': {
-      const v = await addFromGitHub(store, now);
+      const v = await addFromGitHub(store, get('tag'), now);
       store.did(`Took DS Medic ${v} from GitHub`, now);
       return { to: '/admin/updates/' + v, text: `DS Medic ${v} is here. Say what is new and choose who gets it.` };
     }
     case 'version': {
       const to = get('to');
-      if (to !== 'save' && to !== 'testers' && to !== 'everyone') break;
+      if (to !== 'save' && (to === 'nobody' || !Object.hasOwn(WHO, to))) break;
       setNotes(store, version, get('notes'));
       if (to === 'save') return { to: '/admin/updates/' + version, text: 'Saved.' };
       await checkPassword(store, form, address, now);
       giveTo(store, version, to, now);
-      store.did(`Pushed DS Medic ${version} to ${WHO[to].toLowerCase()}`, now);
-      return { to: '/admin/updates', text: to === 'everyone' ? `DS Medic ${version} is out: everyone is offered it now, in the app and on the website.` : `Testers are offered DS Medic ${version} now, in the app under More > Updates.` };
+      store.did(`Pushed DS Medic ${version} to ${WHO[to]}`, now);
+      const where = { testers: ': testers find it in the app under More > Updates', beta: ', in the app and on the website', everyone: ', in the app and on the website' }[to];
+      return { to: '/admin/updates', text: `DS Medic ${version} is on ${WHO[to]} now${where}.` };
     }
     case 'version-again':
       await checkPassword(store, form, address, now);
-      giveTo(store, version, 'everyone', now);
+      giveTo(store, version, updates.find((u) => u.version === version)?.who || 'everyone', now);
       store.did(`Gave out DS Medic ${version} again`, now);
       return { to: '/admin/updates', text: `DS Medic ${version} is out again.` };
     case 'version-back': {
       giveTo(store, version, 'nobody', now);
       store.did(`Took back DS Medic ${version}`, now);
       const next = store.newest()?.version;
-      return { to: '/admin/updates', text: `DS Medic ${version} is taken back. ${next ? `Everyone is offered ${next}.` : 'Nobody is offered an update now.'}` };
+      return { to: '/admin/updates', text: `DS Medic ${version} is taken back. ${next ? `Main has ${next} now.` : 'There is no version on Main now.'}` };
     }
     case 'version-delete':
       removeVersion(store, version);
@@ -366,7 +369,7 @@ async function upload(store, form, { address, now }) {
       return {
         to: '/admin/updates/' + version,
         text: missing.length ? `DS Medic ${version} for ${buildNames(all.map((f) => f.edition))} is here. Still missing: ${buildNames(missing)}.`
-          : `DS Medic ${version} is here, all three builds. Say what is new and choose who gets it.`,
+          : `DS Medic ${version} is here, all three files. Say what is new and choose who gets it.`,
       };
     }
     case 'file': {

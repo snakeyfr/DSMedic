@@ -41,20 +41,21 @@ async function bundle(changeTools, updates) {
 }
 
 // The list of DS Medic's releases, where the server asks for it, and as GitHub
-// gives it. files: [tag, name, size, count] each.
+// gives it. files: [tag, name, size, count, bytes] each. With the bytes it says their
+// SHA-256, as GitHub does.
 export const RELEASES = 'https://api.github.com/repos/snakeyfr/DSMedic/releases?per_page=100';
 export const DOWNLOAD = 'https://github.com/snakeyfr/DSMedic/releases/download/';
 export const FILES = ['DSMedic_TWL.nds', 'DSMedic_DSpico.nds', 'DSMedic_Flashcart.nds'];
 export const BUILDS = ['twl', 'dspico', 'flashcart']; // the same, as the lists call them
 // One version in an updates list. sha1Of(name): its file's.
-export const updateBlock = (version, size, sha1Of, { names = FILES, date = '2027-01-09', notes = ['Better'] } = {}) =>
-  `[update]\nversion = ${version}\ndate = ${date}\n${notes.map((x) => `notes = ${x}\n`).join('')}` +
-  names.map((name) => `[file]\nedition = ${BUILDS[FILES.indexOf(name)]}\nfile = ${version}/${name}\nsize = ${size}\nsha1 = ${sha1Of(name)}\n`).join('') + '\n';
+export const updateBlock = (version, size, sha1Of, { names = FILES, date = '2027-01-09', notes = ['Better'], branch, sha256Of } = {}) =>
+  `[update]\nversion = ${version}\ndate = ${date}\n${branch ? `branch = ${branch}\n` : ''}${notes.map((x) => `notes = ${x}\n`).join('')}` +
+  names.map((name) => `[file]\nedition = ${BUILDS[FILES.indexOf(name)]}\nfile = ${version}/${name}\nsize = ${size}\nsha1 = ${sha1Of(name)}\n${sha256Of ? `sha256 = ${sha256Of(name)}\n` : ''}`).join('') + '\n';
 export function releases(files) {
   const all = new Map();
-  for (const [tag, name, size, count = 0] of files) {
+  for (const [tag, name, size, count = 0, bytes] of files) {
     if (!all.has(tag)) all.set(tag, { tag_name: tag, draft: false, prerelease: false, body: 'Notes', assets: [] });
-    all.get(tag).assets.push({ name, size, download_count: count, state: 'uploaded' });
+    all.get(tag).assets.push({ name, size, download_count: count, state: 'uploaded', digest: bytes ? 'sha256:' + createHash('sha256').update(bytes).digest('hex') : null });
   }
   return Response.json([...all.values()]);
 }

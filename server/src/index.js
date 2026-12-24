@@ -8,7 +8,8 @@
 //                          Cloudflare hands out docs/ by itself (wrangler.jsonc)
 //        /feedback         the website's feedback form (feedback.js)
 //   GET  /get/<file>       the website's download buttons: counted, then GitHub
-//                          gives the file
+//        /get/beta/<file>  gives the file
+//        /beta             the page with the newest beta (testpage.js)
 //   GET  /files/<file>     other downloads of the website
 //   GET  /test/<code>      a tester's own page, and its files (testpage.js)
 //   GET  /downloads.svg    the download counter as a picture, for GitHub
@@ -27,7 +28,7 @@ import { BUTTONS, latest } from './lists.js';
 import { ai, icon, notFound, privacy, robots, style } from './pages.js';
 import { looksSealed } from './seal.js';
 import { Store } from './store.js';
-import { testPage } from './testpage.js';
+import { betaPage, testPage } from './testpage.js';
 
 export { Store };
 
@@ -81,13 +82,12 @@ async function download(request, env, kind, name) {
 // can do without.
 const soon = (answer) => Promise.race([answer, new Promise((done) => setTimeout(done, 2000, null))]).catch(() => null);
 
-// The newest release and the download counter. When the store does not answer:
-// what it said last.
-let last = { release: null, downloads: null };
+// The newest release, the newest beta and the download counter. When the store
+// does not answer: what it said last.
+let last = { release: null, beta: null, downloads: null };
 async function front(env) {
   last = (await soon(ask(() => theStore(env), (store) => store.front()))) || last;
-  const { release, downloads, news = [], files = [] } = last;
-  return { release, downloads, news, files };
+  return last;
 }
 
 // Programs that look through the web, link previews, and browsers that load
@@ -103,9 +103,9 @@ function isDownload(request) {
 }
 
 // A download button of the website. It works even when the counting does not.
-async function button(request, env, name) {
+async function button(request, env, name, branch) {
   const url = await soon(
-    theStore(env).button(name, request.headers.get('CF-Connecting-IP'), isDownload(request), request.method === 'GET'));
+    theStore(env).button(name, request.headers.get('CF-Connecting-IP'), isDownload(request), request.method === 'GET', branch));
   return new Response(null, { status: 302, headers: { Location: url || latest(name), ...NO_STORE } });
 }
 
@@ -141,7 +141,9 @@ export default {
         return await sendFeedback(request, url, (typed) => ask(() => theStore(env), (store) => store.siteFeedback(typed, request.headers.get('CF-Connecting-IP'))));
       if (get && path === '/') return home(url.origin, await front(env));
       if (get && path === '/downloads.svg') return counterPicture((await front(env)).downloads);
-      if (get && path.startsWith('/get/') && Object.hasOwn(BUTTONS, path.slice(5))) return await button(request, env, path.slice(5));
+      if (get && path === '/beta') return betaPage((await front(env)).beta);
+      const [, beta, wanted] = /^\/get\/(beta\/)?(\w+\.nds)$/.exec(path) || [];
+      if (get && Object.hasOwn(BUTTONS, wanted)) return await button(request, env, wanted, beta ? 'beta' : 'main');
       if (get && Object.hasOwn(PAGES, path)) return PAGES[path](url.origin);
       return notFound();
     } catch {

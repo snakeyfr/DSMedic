@@ -1,4 +1,4 @@
-// DS Medic - Check for Updates: update.txt and version numbers.
+// DS Medic - Updates: the branches, the lists of what is new, and version numbers.
 // SPDX-License-Identifier: MIT
 #include "tt.h"
 
@@ -24,11 +24,29 @@ static void test_versions(void)
     CHECK(dm_version_cmp("1.9.2", "1.10.0") < 0);
     CHECK_EQ(dm_version_cmp("1.2", "1.2.0"), 0);
     CHECK_EQ(dm_version_cmp("1.2.0", "1.2.0"), 0);
-    CHECK(dm_version_cmp("1.2.0.1", "1.2.0") > 0);
+    CHECK(dm_version_cmp("1.2.0.1", "1.2.0") > 0); // a newer build of the same version
     CHECK(dm_version_cmp("2.0", "1.99.99") > 0);
     CHECK(dm_version_cmp("1.2.0", "junk") > 0); // a real version is newer than none
     CHECK(dm_version_cmp("junk", "1.2.0") < 0);
     CHECK_EQ(dm_version_cmp("junk", "also junk"), 0);
+
+    // this copy: 1.4.0.2 is an update for the 1.4.0 that was built before it
+    CHECK(dm_version_ok(DM_VERSION_FULL));
+    CHECK(dm_version_cmp(DM_VERSION_FULL, DM_VERSION_STR) > 0);
+}
+
+static void test_branches(void)
+{
+    CHECK_EQ(dm_branch_read("main"), DM_BRANCH_MAIN);
+    CHECK_EQ(dm_branch_read("beta"), DM_BRANCH_BETA);
+    CHECK_EQ(dm_branch_read("tester"), DM_BRANCH_TESTER);
+    CHECK_EQ(dm_branch_read("Beta"), DM_BRANCH_MAIN); // anything else
+    CHECK_EQ(dm_branch_read(""), DM_BRANCH_MAIN);
+    for (int b = 0; b < DM_BRANCH_COUNT; b++)
+    {
+        CHECK_EQ(dm_branch_read(dm_branch_id(b)), b);
+        CHECK(dm_branch_name(b)[0] != 0);
+    }
 }
 
 static const char k_list[] = "# made by make_update.py\r\n"
@@ -60,7 +78,7 @@ static void test_update_parse(void)
     CHECK(dm_update_parse(&u, k_list, sizeof(k_list) - 1));
     CHECK_STR(u.version, "1.3.0");
     CHECK_STR(u.date, "2027-01-15");
-    CHECK(!u.test);
+    CHECK_EQ(u.branch, DM_BRANCH_MAIN);
     CHECK_EQ(u.nnotes, 2);
     CHECK_STR(u.notes[0], "Faster checks on big cards");
     CHECK_STR(u.notes[1], "More flashcarts known"); // control characters are left out
@@ -83,11 +101,11 @@ static void test_update_parse(void)
     CHECK_STR(u.error, "");
 
     // a version for testers, whose files nobody can guess
-    static const char tests_only[] = "[update]\nversion = 1.4.0\ndate    = 2027-02-01\ntest    = yes\n"
+    static const char tests_only[] = "[update]\nversion = 1.4.0\ndate    = 2027-02-01\nbranch  = tester\n"
                                      "[file]\nedition = twl\nfile    = 1.4.0/0123456789abcdef/DSMedic_TWL.nds\n"
                                      "size    = 10\nsha1    = 00112233445566778899aabbccddeeff00112233\n";
     CHECK(dm_update_parse(&u, tests_only, sizeof(tests_only) - 1));
-    CHECK(u.test);
+    CHECK_EQ(u.branch, DM_BRANCH_TESTER);
     f = dm_update_file_for(&u, "twl");
     CHECK(f != NULL && !strcmp(f->file, "1.4.0/0123456789abcdef/DSMedic_TWL.nds"));
 
@@ -139,6 +157,7 @@ static void test_update_parse(void)
 
 const tt_case update_tests[] = {
     TT_CASE(test_versions),
+    TT_CASE(test_branches),
     TT_CASE(test_update_parse),
     { NULL, NULL },
 };

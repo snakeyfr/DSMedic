@@ -183,7 +183,7 @@ def _(c):
                "so do Updates")
 def _(s):
     s.boot().simple("setup", "setup", "setup")
-    s.menu("updates").until("ask3 Check for Updates").shot("updates").press("A")
+    s.menu("updates").until("Updates").press("DOWN").press("DOWN").shot("updates").press("A")
     s.until("ask TWiLight Menu++ build", 20000).shot("get").press("A")
     return s.until("ask TWiLight Menu++ build", 20000).shot("got").press("A").wait(200)
 
@@ -195,7 +195,8 @@ def _(c):
                                 r"features\. Please get the TWiLight Menu\+\+ build: it has the DSi features too\.")
     c.sec_text("Setup Check", r"TWiLight main menu")       # what is on the card is TWiLight's
     c.shot_text("updates", r"For the console's own SD card there is the TWiLight Menu\+\+ build of DS Medic, which checks "
-                           r"more here\. Get that one, or look for a newer Flashcart build\?")
+                           r"more here\.")
+    c.shot_text("updates", r"Main . Beta . Get the TWiLight Menu\+\+ build All versions")
     c.ok(card_bytes(c, "_nds/DSMedic_TWL.nds") == update_files()["twl"], "the TWiLight Menu++ build is on the card")
     c.file("_nds/DSMedic_Flashcart.nds", present=False)
 
@@ -206,10 +207,10 @@ def _(c):
                "still looks for a newer Flashcart build, and gets the DSpico build")
 def _(s):
     s.boot().simple("setup", "setup", "setup")
-    s.menu("updates").until("ask3 Check for Updates").shot("updates").press("B")
-    s.menu("updates").until("ask3 Check for Updates").press("Y").until("ask Check for Updates").press("A")
-    s.until("msg Up to date", 20000).shot("up_to_date").press("A")
-    s.menu("updates").until("ask3 Check for Updates").press("A").until("ask DSpico build", 20000).press("A")
+    s.better_build = True
+    s.menu("updates").until("Updates").press("DOWN").press("DOWN").shot("updates").press("B")
+    s.menu("main").until("msg Up to date", 20000).shot("up_to_date").press("A")
+    s.menu("better_build").until("ask DSpico build", 20000).press("A")
     return s.until("ask DSpico build", 20000).shot("got").press("A").wait(200)
 
 
@@ -219,7 +220,7 @@ def _(c):
     c.sec_text("Setup Check", r"Your DSpico has its own build of DS Medic: it checks the card's menu\s+files too")
     c.sec_text("Setup Check", r"Pico Loader ARM9", present=False)
     c.shot_text("updates", r"Your card is a DSpico\. It has its own build of DS Medic, which checks more here\.")
-    c.shot_text("updates", r"A: Get the DSpico build Y: Look for a newer Flashcart build B: Back")
+    c.shot_text("updates", r"Main . Beta . Get the DSpico build All versions")
     c.shot_text("up_to_date", r"You have the newest version")
     c.ok(card_bytes(c, "Apps/DSMedic_DSpico.nds") == update_files()["dspico"], "the DSpico build is on the card")
     check_tool_gets(c, ["update.txt", "update.txt", "update/DSMedic_DSpico.nds"])

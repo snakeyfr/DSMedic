@@ -65,7 +65,7 @@ test("a tester's page has the newest version for this tester, and nobody else's 
 
   await b.upload('version', files('9.1.0'));
   assert.match((await look(sam)).text, /DS Medic 9\.0\.0/, 'a draft is not shown');
-  assert.match(await push('9.1.0', 'testers'), /^Testers are offered DS Medic 9\.1\.0/);
+  assert.match(await push('9.1.0', 'testers'), /^DS Medic 9\.1\.0 is on Tester now/);
   p = await look(sam);
   assert.match(p.text, /DS Medic 9\.1\.0 <span class="badge info">Test version<\/span>[^]*Only testers have it so far[^]*A &lt;new&gt; test/);
   for (const [i, name] of FILES.entries()) {

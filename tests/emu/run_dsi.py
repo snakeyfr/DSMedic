@@ -14,7 +14,7 @@ import os
 import re
 import sys
 
-from emulator import FW_MAC, FW_NICK, card_dsi, check, main, scenario, second_start  # first: it knows where the others are
+from emulator import FW_MAC, FW_NICK, card_dsi, check, hidden_pico, main, scenario, second_start  # first
 import nandcrypt
 from cards import card_pico, card_r4
 from harness import SETTINGS_GAMECARD
@@ -300,6 +300,23 @@ def _(c):
     c.section("NAND Health", "PASS")
     c.section("Setup Check", "PASS", "WARN")
     c.text(r"\[PASS\] Pico Launcher \(_picoboot\.nds\) OK")
+
+
+@scenario("dsi_pico_two_cards", "DSMedic_DSpico.nds", sd_image="fat16.img", sd_prep=hidden_pico, dsi="dsinand.img",
+          dldi=True, slot=card_dsi,
+          desc="A DSpico with hidden files, and TWiLight Menu++ on the card in the DSi's own slot: the DSpico's is checked")
+def _(s):
+    s.boot().quick_check().save_report().press("B").exit()
+
+
+@check
+def _(c):
+    common(c, "DSpico build", "fat:/")
+    c.nand_unchanged()
+    c.section("Setup Check", "PASS")
+    c.text(r"\[PASS\] Pico Launcher \(_picoboot\.nds\) OK")
+    c.sec_text("Setup Check", "missing", present=False)
+    c.ok(not os.path.exists(os.path.join(c.r.dir, "slot", "DSMedic")), "nothing was written to the card in the DSi")
 
 
 @scenario("dsi_flash", *FLASH, dsi="dsinand.img", dldi=True,

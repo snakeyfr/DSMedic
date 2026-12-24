@@ -16,7 +16,7 @@ import { PROJECT } from './pages.js';
 import { WHO, newOnGitHub, pushedVersion, pushedVersions } from './pushed.js';
 import { EDITIONS, missingFrom } from './rom.js';
 import { FEATURES, STATES, isSerial, linkOf, stateOf } from './testers.js';
-import { NOTE, NOTES, compareVersions } from './text.js';
+import { NOTE, NOTES, compareVersions, isBeta } from './text.js';
 
 const PER_PAGE = 50;
 const GUIDE = `${PROJECT}/blob/main/server/README.md`;
@@ -291,6 +291,9 @@ ${rows.length > 0 && form(c, 'delete-site-feedback', html`<label for="sure">To d
 
 // ---- testers -----------------------------------------------------------------------------------
 
+// The states that a feature can have: the Tester branch is for testers only.
+export const statesOf = (f) => (f.most === 'testers' ? ['off', 'testers'] : Object.keys(STATES));
+
 const givenTo = (t) => (t.gets === null ? 'Everything' : t.gets.split(' ').filter(Boolean).map((id) => FEATURES[id]?.name || id).join(', ') || 'Nothing');
 
 export function testersPage(c) {
@@ -317,10 +320,12 @@ so take the DS Medic ID. Both are in the app under <b>Settings &gt; Unlocked fea
 ${table(head('Serial number'), rows(dsi), 'No DSi on the list yet.')}
 <h2>DS and DS Lite</h2>
 ${table(head('DS Medic ID'), rows(ds), 'No DS on the list yet.')}
-<h2 id="features">What they can use</h2>
+<h2 id="features">Push a feature</h2>
+<p>These are in the app already, but hidden. Choose who gets each one: <b>Tester</b> is this list, <b>Beta</b> is everyone who chose the Beta branch
+under Updates in the app, and the testers, and <b>Main</b> is everyone.</p>
 <div class="card">${Object.entries(FEATURES).map(([id, f]) => html`<div class="feature"><p><b>${f.name}</b><br><span class="quiet">${f.about}</span></p>
-${form(c, 'feature', html`${hidden({ id })}${Object.entries(STATES).filter(([k]) => k !== 'all' || f.most !== 'testers').map(([k, name]) =>
-    html`<button name="to" value="${k}" class="small ${stateOf(store, id) === k ? 'chosen' : 'plain'}"${stateOf(store, id) === k ? html` aria-pressed="true"` : ''}>${name}</button>`)}`, 'choices')}</div>`)}
+${form(c, 'feature', html`${hidden({ id })}${statesOf(f).map((k) =>
+    html`<button name="to" value="${k}" class="small ${stateOf(store, id) === k ? 'chosen' : 'plain'}"${stateOf(store, id) === k ? html` aria-pressed="true"` : ''}>${STATES[k]}</button>`)}`, 'choices')}</div>`)}
 </div>
 <p class="quiet">In the app, <b>Settings &gt; Unlocked features</b> turns them off for people who do not want them.</p>`, { ...c, here: '/testers' });
 }
@@ -361,13 +366,13 @@ ${button(c, 'tester-remove', 'Take it off the list', { who }, 'bad')}</div>
 
 // ---- updates -----------------------------------------------------------------------------------
 
-const LOOK = { nobody: 'none', testers: 'info', everyone: 'pass' };
+const LOOK = { nobody: 'none', testers: 'info', beta: 'warn', everyone: 'pass' };
 const installed = (store, version, place = 'console') => store.one('SELECT ifnull(sum(n), 0) AS n FROM downloads WHERE place = ? AND file LIKE ?', place, version + '/%').n;
 
 // How a version stands, in one word.
 function stateOfVersion(store, u) {
-  if (!u.pushed) return store.isOut(u) ? 'everyone' : 'nobody';
-  return updates.some((x) => x.version === u.version && store.isOut(x)) ? 'everyone' : u.who;
+  const own = updates.find((x) => x.version === u.version && store.isOut(x));
+  return own ? own.who : u.pushed ? u.who : 'nobody';
 }
 const stateBadge = (store, u) => {
   const s = stateOfVersion(store, u);
@@ -383,32 +388,42 @@ function allVersions(store) {
   return [...pushed, ...updates.filter((u) => !pushed.some((p) => p.version === u.version))].sort((a, b) => compareVersions(b.version, a.version));
 }
 
+// Releases on GitHub with other files than the ones on this server's list. No
+// console gets those, so whoever published them should know.
+const wrongFiles = (store) => JSON.parse(store.meta('github.other') || '[]').map((tag) => html`<p class="note bad">${tag} is on GitHub, but its files are not
+the ones that this server knows, or not all of them. No console gets it before the right files are there.</p>`);
+
+// What a branch is offered now. below: the branch that it gets its versions from as well.
+function branchCard(store, branch, name, who, below) {
+  const [now, newest] = [store.offered(branch), store.newest(branch)];
+  const same = below && now?.version === store.offered(below)?.version;
+  return html`<section class="card"><h2>${name}</h2><p class="big">${now?.version || 'nothing yet'}</p>
+<p class="quiet">${who} ${same ? 'There is nothing newer for them right now.' : now ? `Since ${now.date}. ${many(installed(store, now.version), 'console')} updated to it.` : 'No version is out.'}${
+    newest && newest.version !== now?.version && ` ${newest.version} is out, but the server does not have its files yet.`}</p></section>`;
+}
+
 export function updatesPage(c) {
   const { store } = c;
   const found = newOnGitHub(store);
-  const now = store.offered();
-  const test = store.offered(true);
-  const waiting = store.newest();
   return show('Updates', html`<h1>Updates</h1>
-<div class="two">
-<section class="card"><h2>Everyone gets</h2><p class="big">${now?.version || 'nothing yet'}</p>
-<p class="quiet">${now && `Since ${now.date}. ${many(installed(store, now.version), 'console')} updated to it.`}
-${waiting ? waiting.version !== now?.version && `${waiting.version} is out, but the server does not have its files yet.` : 'No version is out.'}</p></section>
-<section class="card"><h2>Testers get</h2><p class="big">${test?.version || 'nothing yet'}</p>
-<p class="quiet">${test && test.version !== now?.version ? `Since ${test.date}. ${many(installed(store, test.version), 'console')} updated to it.` : 'The same as everyone.'}</p></section>
+<div class="two three">
+${branchCard(store, 'main', 'Main', 'For everyone.')}
+${branchCard(store, 'beta', 'Beta', 'For everyone who chooses it in the app.', 'main')}
+${branchCard(store, 'tester', 'Tester', "For the consoles on the testers' list.", 'beta')}
 </div>
 ${!store.on('updates') && html`<p class="note bad">Updates are turned off in <a href="/admin/settings">Settings</a>, so no console gets any.</p>`}
+${wrongFiles(store)}
 <h2>Push an update</h2>
-${found && html`<div class="card"><p><b>DS Medic ${found.version} is on GitHub</b>, and no console gets it yet.</p>
-${button(c, 'version-github', `Take ${found.version} from GitHub`)}</div>`}
+${found.map(({ tag }) => html`<div class="card"><p><b>${tag} is on GitHub</b>${isBeta(tag) ? ', as a beta' : ''}, and no console gets it yet.</p>
+${button(c, 'version-github', `Take ${tag} from GitHub`, { tag })}</div>`)}
 ${upload(c, 'version', html`<p class="field"><label for="files">The three DS Medic files, or the .zip of a release</label>
 <input id="files" name="files" type="file" multiple required accept=".nds,.zip">
 <small>Choose ${Object.values(EDITIONS).map((x) => x.file).join(', ')} together. They say themselves which version they are.</small></p>
 <button>Upload</button>
-<p class="quiet">Nothing goes to a console yet: next you write what is new and choose who gets it. A release that you publish on GitHub shows
-up here by itself within ten minutes.</p>`)}
+<p class="quiet">Nothing goes to a console yet: next you write what is new and choose the branch. A release that you publish on GitHub shows
+up here by itself within ten minutes, also a pre-release for Beta (<code>v1.5.0-beta.1</code>).</p>`)}
 <h2>All versions</h2>
-${table(['Version', 'Who gets it', 'Date', 'Updated on a DS', ''], allVersions(store).map((u) => [
+${table(['Version', 'Branch', 'Date', 'Updated on a DS', ''], allVersions(store).map((u) => [
     html`<a href="/admin/updates/${u.version}"><b>${u.version}</b></a>`, stateBadge(store, u), u.date, num(installed(store, u.version)),
     html`<a class="button small plain" href="/admin/updates/${u.version}">Open</a>`]), 'None yet.')}
 ${button(c, 'look', 'Look on GitHub for new versions', {}, 'small plain')}`, { ...c, here: '/updates' });
@@ -424,7 +439,8 @@ export function versionPage(c, version) {
   const own = updates.find((x) => x.version === version);
   const missing = u.pushed ? missingFrom(u.files) : [];
   const takeBack = state !== 'nobody' && html`<h2>Take it back</h2>
-<div class="acts">Consoles are not offered it any more${state === 'everyone' ? ', and the website goes back to the version before' : ''}. Those that have it already keep it.
+<div class="acts">Consoles are not offered it any more${state === 'everyone' ? ', and the website goes back to the version before' : ''}. Those that have it already keep it, until
+their owner goes back under Updates in the app.
 ${button(c, 'version-back', 'Take it back', { version }, 'bad')}</div>`;
   const files = html`<div class="card"><table class="facts">${u.files.map((f) => html`<tr><th>${EDITIONS[f.edition].name}</th><td>${size(f.size)}, ${
     store.has(f) ? 'here and checked' : 'not here yet'} <span class="quiet more">SHA-1 <code>${f.sha1}</code></span></td></tr>`)}${
@@ -433,13 +449,13 @@ ${button(c, 'version-back', 'Take it back', { version }, 'bad')}</div>`;
 ${u.pushed && html`<tr><th>From testers' pages</th><td>${many(installed(store, version, 'test'), 'download')}</td></tr>`}</table></div>`;
   if (!u.pushed)
     return show(`DS Medic ${version}`, html`<h1>DS Medic ${version} ${stateBadge(store, u)}</h1>
-<p>This version is in the project's own list. Everyone gets it once it is published on GitHub.</p>
+<p>This version is in the project's own list, for ${WHO[u.who]}. Consoles get it once ${u.tag} is on GitHub.</p>
 ${files}
 <h2>What is new</h2>
 <div class="card"><ul>${u.notes.map((x) => html`<li>${x}</li>`)}</ul></div>
 ${takeBack}
 ${state === 'nobody' && store.isReleased(u) ? html`<h2>Give it out again</h2>${form(c, 'version-again', html`${hidden({ version })}
-${password('Needed, because consoles install it.')}<button>Give it to everyone</button>`, 'card form')}` : ''}
+${password('Needed, because consoles install it.')}<button>Push to ${WHO[u.who]}</button>`, 'card form')}` : ''}
 <p><a href="/admin/updates">All versions</a></p>`, { ...c, here: '/updates' });
   return show(`DS Medic ${version}`, html`<h1>DS Medic ${version} ${stateBadge(store, u)}</h1>
 ${files}
@@ -447,12 +463,12 @@ ${files}
 ${own && store.isReleased(own) ? '' : form(c, 'version', html`${hidden({ version })}
 ${area(c, 'notes', 'What is new', { or: u.notes.join('\n'), rows: 8, most: 1200, hint: `One line for each thing, up to ${NOTES} lines with ${NOTE} characters. DS Medic shows them before it updates, and the website lists them.` })}
 ${password('Needed to push, because consoles install what you push. Not to save.')}
-<p class="choices"><button name="to" value="testers"${state === 'testers' ? html` class="plain"` : ''}>${state === 'testers' ? 'Testers have it' : state === 'everyone' ? 'Only testers' : 'Push to testers'}</button>
-${state === 'everyone' ? '' : html`<button name="to" value="everyone">Push to everyone</button>`}
-<button name="to" value="save" class="plain">Only save</button></p>
-<p class="quiet">Testers find it in the app under <b>Updates</b>. Those who still have DS Medic 1.3.2 or older, or no Wi-Fi, get it from their own
-download page: open a <a href="/admin/testers">tester</a> to see its address. When everyone gets it, it is also on the website.${
-    u.github ? '' : ' It is not on GitHub: the website gives out the files that you uploaded here.'}</p>`, 'card form')}
+<p class="choices">${['testers', 'beta', 'everyone'].map((who) => (state === who ? html`<span class="badge ${LOOK[who]}">On ${WHO[who]}</span>
+` : html`<button name="to" value="${who}">Push to ${WHO[who]}</button>
+`))}<button name="to" value="save" class="plain">Only save</button></p>
+<p class="quiet"><b>Tester:</b> only the consoles on the <a href="/admin/testers">testers' list</a>. <b>Beta:</b> everyone who chooses Beta in the app or on the website,
+and the testers. <b>Main:</b> everyone. Testers with DS Medic 1.3.2 or older, or without Wi-Fi, get it from their own download page: open a tester to see
+its address.${u.tag ? '' : ' It is not on GitHub: the website gives out the files that you uploaded here.'}</p>`, 'card form')}
 ${takeBack}
 ${state === 'nobody' && html`<h2>Delete</h2>${button(c, 'version-delete', 'Delete this version', { version }, 'bad')}`}
 <p><a href="/admin/updates">All versions</a></p>`, { ...c, here: '/updates' });
@@ -590,7 +606,7 @@ export function overview(c) {
 ${off.length ? html`<p class="note">Turned off in <a href="/admin/settings">Settings</a>: ${off.map((k) => SWITCHES[k]).join(', ')}.</p>` : ''}
 ${used > LIMITS.storage * 0.8 ? html`<p class="note bad">The storage is ${Math.round((100 * used) / LIMITS.storage)}% full.
 New reports are refused when it is full: delete old ones under <a href="/admin/data">Data</a>.</p>` : ''}
-${found && html`<p class="note">DS Medic ${found.version} is on GitHub, but no console gets it yet. <a href="/admin/updates">Push it</a></p>`}
+${wrongFiles(store)}${found.map(({ tag }) => html`<p class="note">${tag} is on GitHub, but no console gets it yet. <a href="/admin/updates">Push it</a></p>`)}
 <div class="tiles">${doIt('/updates', 'Push an update', 'Give consoles a new DS Medic')}${doIt('/testers', 'Add a tester', 'Unlock features for a console')}${
     doIt('/website', 'Write news', 'For the website and the app')}${doIt('/website/files', 'Add a file', 'For the website and Install Tools')}</div>
 <h2>In numbers</h2>

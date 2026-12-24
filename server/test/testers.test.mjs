@@ -22,8 +22,8 @@ const ALL = Object.keys(FEATURES);
 const code = (serial) => createHash('sha512').update('DSMedic serial v1' + serial).digest('hex').slice(0, 32);
 
 // A console says hello: { status, tester, features, message }.
-async function hello({ serial, tok = token(), version = '1.3.3', edition = 'twl', ip = `198.51.101.${++ips}` } = {}) {
-  const r = await s.ask('hello', `version = ${version}\nedition = ${edition}\ntoken = ${tok.toString('hex')}\n${serial ? `serial = ${code(serial)}\n` : ''}`, { ip });
+async function hello({ serial, tok = token(), version = '1.3.3', edition = 'twl', branch, ip = `198.51.101.${++ips}` } = {}) {
+  const r = await s.ask('hello', `version = ${version}\nedition = ${edition}\n${branch ? `branch = ${branch}\n` : ''}token = ${tok.toString('hex')}\n${serial ? `serial = ${code(serial)}\n` : ''}`, { ip });
   const get = (k) => [...r.text.matchAll(new RegExp(`^${k} = (.*)$`, 'gm'))].map((m) => m[1]);
   return {
     status: r.status, said: r.text, tester: get('tester')[0] === 'yes', features: get('feature'),
@@ -100,15 +100,19 @@ test('one click in the reports makes a tester', async () => {
   for (const who of ['TW4000000001', ds]) await b.act({ act: 'tester-remove', who });
 });
 
-test('each feature is for nobody, testers or everyone, and a tester can get only some', async () => {
+test('each feature is for a branch or for nobody, and a tester can get only some', async () => {
   await add('TW5000000001');
-  const both = async () => [(await hello({ serial: 'TW5000000001' })).features, (await hello()).features];
+  const both = async (branch) => [(await hello({ serial: 'TW5000000001', branch })).features, (await hello({ branch })).features];
   assert.match(await b.done(b.act({ act: 'feature', id: 'history', to: 'all' })), /Health History: everyone gets it/);
   assert.deepEqual(await both(), [ALL, ['history']]);
   await b.act({ act: 'feature', id: 'history', to: 'off' });
   assert.deepEqual(await both(), [ALL.filter((x) => x !== 'history'), []]);
+  // Beta: the consoles that follow it, and the testers wherever they are
+  assert.match(await b.done(b.act({ act: 'feature', id: 'history', to: 'beta' })), /Health History: testers and everyone on Beta get it/);
+  assert.deepEqual([await both(), await both('beta'), await both('main'), await both('nonsense')], [[ALL, []], [ALL, ['history']], [ALL, []], [ALL, []]]);
   await b.act({ act: 'feature', id: 'history', to: 'testers' });
-  assert.equal((await b.act({ act: 'feature', id: 'updates', to: 'all' })).status, 400, 'test versions are never for everyone');
+  assert.deepEqual(await both('beta'), [ALL, []]);
+  for (const to of ['all', 'beta', 'nonsense']) assert.equal((await b.act({ act: 'feature', id: 'updates', to })).status, 400, 'the Tester branch is for testers only');
   assert.equal((await b.act({ act: 'feature', id: 'constructor', to: 'off' })).status, 400);
   const some = [['token', await b.token()], ['act', 'tester-save'], ['who', 'TW5000000001'], ['name', 'Kim'], ['all', '0'], ['gets', 'files'], ['gets', 'theme'], ['gets', 'nonsense']];
   assert.match(await b.done(b.act(some)), /^Saved\. Kim gets the change/);

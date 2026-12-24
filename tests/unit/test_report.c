@@ -163,7 +163,7 @@ static void test_report_file(void)
                          .datetime = "2026-12-20 14:30", .privacy = true };
     CHECK(dm_report_write(f, &m, secs, 4));
     fclose(f);
-    CHECK(strstr(buf, "DS Medic Diagnostic Report v" DM_VERSION_STR) != NULL);
+    CHECK(strstr(buf, "DS Medic Diagnostic Report v" DM_VERSION_FULL) != NULL);
     CHECK(strstr(buf, "RESULT: 0 with a problem, 1 to check, 1 fine") != NULL);
     CHECK(strstr(buf, "[PASS] Partition table matches") != NULL);
     CHECK(strstr(buf, "Free .............. 120.5 MB") != NULL);

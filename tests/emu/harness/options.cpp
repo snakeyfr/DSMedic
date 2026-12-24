@@ -11,7 +11,8 @@ static void usage()
             "usage: emu_harness ROM.nds OUTDIR [--sd DIR | --sd-image FILE] [--script FILE]\n"
             "                   [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]\n"
             "                   [--fw-bad-copy] [--rtc-reset | --rtc-low] [--net PORT | --net6 PORT]\n"
-            "                   [--dsi | --nand FILE] [--dsi-files DIR] [--sd-slot] [--cut-nand-write N]\n"
+            "                   [--dsi | --nand FILE] [--dsi-files DIR] [--sd-slot | --slot-sd DIR]\n"
+            "                   [--cut-nand-write N]\n"
             "                   [--boot-nand] [--fw-language N] [--fw-bad-copies] [--save-firmware FILE]\n");
     exit(2);
 }
@@ -70,6 +71,8 @@ Options parse_args(int argc, char **argv)
             o.dsi_files = next();
         else if (a == "--sd-slot")
             o.sd_slot = true;
+        else if (a == "--slot-sd")
+            o.slot_sd = next();
         else if (a == "--boot-nand")
             o.boot_nand = true;
         else if (a == "--cut-nand-write")
@@ -79,7 +82,8 @@ Options parse_args(int argc, char **argv)
         else
             pos.push_back(a);
     }
-    if (pos.size() != 2 || (!o.sd.empty() && !o.sd_image.empty()) || (!o.dsi && (o.sd_slot || !o.dsi_files.empty())) ||
+    if (pos.size() != 2 || (!o.sd.empty() && !o.sd_image.empty()) || (!o.dsi && (o.sd_slot || !o.slot_sd.empty() || !o.dsi_files.empty())) ||
+        (o.sd_slot && !o.slot_sd.empty()) ||
         (o.boot_nand && (o.nand.empty() || o.dsi_files.empty())))
         usage();
     o.rom = pos[0];

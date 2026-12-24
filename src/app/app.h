@@ -293,6 +293,7 @@ typedef struct
 int menu_pick_ex(const char *title, const menu_item *items, int n, int *sel, void (*draw_top)(int idx),
                  const menu_footer *footer);
 void top_describe(const char *label, const char *desc, int sec);
+void top_panel(const char *label, const char *desc); // its lower part
 
 // ---- ui/tiles.c: big buttons with an icon, all on one screen: one tap opens one -----------------
 typedef struct
@@ -560,7 +561,7 @@ int32_t app_exchange(const dm_url *u, const char *head, const void *body, uint32
 bool app_try_again(void);
 
 // ---- online/server.c: the DS Medic server and random numbers ------------------------------------
-#define DM_USER_AGENT "DSMedic/" DM_VERSION_STR " (Nintendo DS)"
+#define DM_USER_AGENT "DSMedic/" DM_VERSION_FULL " (Nintendo DS)"
 typedef struct
 {
     char host[64];
@@ -608,12 +609,12 @@ void unlock_menu(void); // Settings > Unlocked features
 // ---- online/send_feedback.c ---------------------------------------------------------------------
 void feedback_menu(void);
 
-// ---- online/tools_menu.c, update.c, builds.c: files from the DS Medic server --------------------
+// ---- online/tools_menu.c, update_menu.c, builds.c: files from the DS Medic server ---------------
 void tools_menu(void);
-// Check for Updates: asks the DS Medic server (update.txt) for a newer
-// version and puts it over this copy after checking it; with no server, a
-// QR code opens the releases page on a phone.
-void update_check(void);
+// More > Updates: the branches Main, Beta and Tester. Asks the DS Medic server
+// for the newest version there and puts it over this copy after checking it;
+// with no server, a QR code opens the releases page on a phone.
+void update_menu(void);
 // The build of DS Medic that does more than this one here ("twl", "dspico"),
 // and its name. NULL: there is none. Only the Flashcart build has one, on a
 // DSpico, in DSi mode or on the console's own SD card.

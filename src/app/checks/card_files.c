@@ -99,9 +99,17 @@ static bool card_list(void *ctx, const char *dir, int idx, char *name, size_t na
     return true;
 }
 
+static bool card_hidden(void *ctx, const char *path)
+{
+    (void)ctx;
+    char full[DM_PATH_MAX];
+    full_path(path, full, sizeof(full));
+    return plat_file_hidden(full);
+}
+
 const dm_vfs *card_files(void)
 {
-    static const dm_vfs k_card = { card_stat, card_read, card_list, NULL };
+    static const dm_vfs k_card = { card_stat, card_read, card_list, NULL, card_hidden };
     return plat_root()[0] ? &k_card : NULL;
 }
 

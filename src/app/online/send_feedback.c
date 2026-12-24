@@ -81,7 +81,7 @@ static void top_review(const dm_feedback *f)
     char tests[32] = "";
     if (f->nresults)
         phrase(tests, sizeof(tests), ", %d test {1?result|results}", f->nresults);
-    phrase(info, sizeof(info), "Also sent: DS Medic %s %s, %s%s%s (%s mode)%s%s%s", DM_VERSION_STR,
+    phrase(info, sizeof(info), "Also sent: DS Medic %s %s, %s%s%s (%s mode)%s%s%s", DM_VERSION_FULL,
            DM_EDITION_SHORT, f->model ? f->model : "console", f->system_version ? " " : "",
            f->system_version ? f->system_version : "", f->mode, f->flashcart ? ", " : "",
            f->flashcart ? f->flashcart : "", tests);
@@ -215,7 +215,7 @@ static int fb_review(int kind, int rating, const char *clean, bool with_results)
 
     dm_feedback f;
     memset(&f, 0, sizeof(f));
-    f.app_version = DM_VERSION_STR;
+    f.app_version = DM_VERSION_FULL;
     f.edition = DM_EDITION_SHORT;
     f.kind = kind;
     f.rating = rating;

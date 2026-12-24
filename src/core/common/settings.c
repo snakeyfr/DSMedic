@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "settings.h"
 #include "unlock.h"
+#include "update.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -104,6 +105,8 @@ void dm_settings_parse(dm_settings *s, const char *text)
                     s->uploads = (uint32_t)strtoul(v, NULL, 10);
                 else if (!strcmp(k, "reports"))
                     s->reports = (uint32_t)strtoul(v, NULL, 10);
+                else if (!strcmp(k, "updates"))
+                    s->branch = dm_branch_read(v);
                 else if (!strcmp(k, "unlocked_features") && parse_bool(v, &b))
                     s->unlock = b ? DM_CONSENT_IN : DM_CONSENT_OUT;
                 else if (!strcmp(k, "tester") && parse_bool(v, &b))
@@ -141,7 +144,7 @@ static const char *consent_word(int c)
 
 size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
 {
-    char sec[33] = "", features[48];
+    char sec[33] = "", features[160];
     dm_features_text(s->features, features, sizeof(features));
     if (s->have_secret)
         for (int i = 0; i < 16; i++)
@@ -157,6 +160,7 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      "uploads=%lu\r\n"
                      "reports=%lu\r\n"
                      "told_server=%s\r\n"
+                     "updates=%s\r\n"
                      "unlocked_features=%s\r\n"
                      "tester=%s\r\n"
                      "unlocked=%s\r\n"
@@ -167,7 +171,8 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      "%s%s%s",
                      consent_word(s->diag_consent), s->ask_after_tests ? "on" : "off", s->theme, s->language,
                      s->last_version, (unsigned long)s->uploads, (unsigned long)s->reports,
-                     s->told_server ? "yes" : "no", consent_word(s->unlock), s->tester ? "yes" : "no", features,
+                     s->told_server ? "yes" : "no", dm_branch_id((dm_branch)s->branch), consent_word(s->unlock),
+                     s->tester ? "yes" : "no", features,
                      (unsigned long)s->last_message, s->no_build_notice ? "dsi_mode_notice=off\r\n" : "",
                      s->experimental ? "experimental=on\r\n" : "",
                      s->have_secret ? "device_secret=" : "", sec, s->have_secret ? "\r\n" : "",

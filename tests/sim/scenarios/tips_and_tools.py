@@ -19,7 +19,7 @@ def check_fixes_get(c, req, what):
     head, body = req
     c.ok(head.startswith("GET /dsmedic/fixes.txt HTTP/1.1\r\n"), f"{what}: GET <server>fixes.txt over HTTP/1.1")
     c.ok("\r\nHost: diag.example\r\n" in head + "\r\n", f"{what}: Host header")
-    c.ok(re.search(r"\r\nUser-Agent: DSMedic/\d+\.\d+\.\d+ \(Nintendo DS\)", head) is not None,
+    c.ok(re.search(r"\r\nUser-Agent: DSMedic/[\d.]+ \(Nintendo DS\)", head) is not None,
          f"{what}: User-Agent is the app version only")
     c.ok(not body, f"{what}: nothing sent in the body")
     # the request line (/dsmedic/...) and "DSMedic/1.x" are not the nickname "Medic"

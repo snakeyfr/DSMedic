@@ -16,15 +16,14 @@ import { plain } from './text.js';
 
 // What the server can unlock. DS Medic knows the same names (src/core/online/unlock.h).
 export const FEATURES = {
-  updates: { name: 'Test versions', about: 'Check for Updates also offers the versions that you push to testers.', most: 'testers' },
+  updates: { name: 'Tester branch', about: 'Updates in the app also shows Tester, with the versions that you push there.', most: 'testers' },
   history: { name: 'Health History', about: 'Keeps the result of each health check on the card and shows what changed.' },
   files: { name: 'File Check', about: 'Shows the checksums of any file on the card, to compare them with the ones of a download.' },
   gamecard: { name: 'Game Card Test', about: 'Finds dirty contacts of a game card in the slot of a DSi that runs DS Medic from its SD card.' },
   theme: { name: 'Tester colours', about: 'Two more colour themes in Settings > Colours.' },
 };
-export const STATES = { off: 'Nobody', testers: 'Testers', all: 'Everyone' };
-
-// Who gets a feature: 'off', 'testers' or 'all'.
+// Who gets a feature, by branch (pushed.js): a key of STATES.
+export const STATES = { off: 'Nobody', testers: 'Tester', beta: 'Beta', all: 'Main' };
 export const stateOf = (store, id) => store.meta('feature.' + id) || 'testers';
 
 // ---- who is who --------------------------------------------------------------------------------
@@ -53,7 +52,10 @@ async function readIdentity(text) {
   const token = get('token', /^[0-9a-f]{64}$/);
   const version = get('version', VERSION);
   if (!token || !version) throw new Refused(400, 'The message is damaged.');
-  return { version, edition: get('edition', /^[a-z]{1,16}$/), code: get('serial', /^[0-9a-f]{32}$/), device: await deviceOf(unhex(token)) };
+  return {
+    version, edition: get('edition', /^[a-z]{1,16}$/), branch: get('branch', /^(main|beta|tester)$/) || 'main',
+    code: get('serial', /^[0-9a-f]{32}$/), device: await deviceOf(unhex(token)),
+  };
 }
 
 function testerFor(store, { code, device }) {
@@ -62,9 +64,11 @@ function testerFor(store, { code, device }) {
     || store.one('SELECT * FROM testers WHERE device = ?', device); // a DSi that runs DS Medic in DS mode has no serial number to show
 }
 
-export const mayUse = (store, tester, id) => {
+// tester: the console's line on the list, or null. branch: what it chose in the app.
+export const mayUse = (store, tester, id, branch = 'main') => {
   const state = stateOf(store, id);
-  return state === 'all' || (state === 'testers' && Boolean(tester) && (tester.gets === null || tester.gets.split(' ').includes(id)));
+  if (state === 'all' || (state === 'beta' && branch !== 'main')) return true;
+  return state !== 'off' && Boolean(tester) && (tester.gets === null || tester.gets.split(' ').includes(id));
 };
 
 // ---- what consoles ask -------------------------------------------------------------------------
@@ -75,7 +79,7 @@ export async function hello(store, text, address, now) {
   const t = testerFor(store, me);
   if (t) store.sql.exec('UPDATE testers SET seen = ?, version = ?, edition = ?, device = ? WHERE who = ?', now, me.version, me.edition, me.device, t.who);
   const out = ['[unlocked]', `tester = ${t ? 'yes' : 'no'}`];
-  for (const id of Object.keys(FEATURES)) if (mayUse(store, t, id)) out.push(`feature = ${id}`);
+  for (const id of Object.keys(FEATURES)) if (mayUse(store, t, id, me.branch)) out.push(`feature = ${id}`);
   // the newest message, for a month. DS Medic shows each one once
   const m = store.one(`SELECT id, title, text FROM news WHERE app IN ('everyone', ?) AND at > ? ORDER BY id DESC LIMIT 1`, t ? 'testers' : 'everyone', now - 30 * DAY);
   if (m) out.push('', '[message]', `id = ${m.id}`, `title = ${plain(m.title).replace(/\n/g, ' ')}`, ...textLines(m.text));
@@ -86,8 +90,8 @@ export async function hello(store, text, address, now) {
 // space, and \n where a new line starts.
 export const textLines = (text) => plain(text).split('\n').map((x, i, all) => `text = ${x}${i + 1 < all.length ? '\\n' : ''}`);
 
-// Whether this console is offered test versions. It says who it is along with
-// its question for the list of versions. DS Medic before 1.4.0 says nothing.
+// Whether this console may have the versions of the Tester branch. It says who it
+// is along with its question for them. DS Medic before 1.4.0 says nothing.
 export async function getsTests(store, text) {
   const me = text && (await readIdentity(text).catch(() => null));
   return Boolean(me) && mayUse(store, testerFor(store, me), 'updates');

@@ -39,20 +39,20 @@ static void test_hello(void)
     for (int i = 0; i < 32; i++)
         token[i] = (uint8_t)(i * 7);
     char t[400];
-    size_t n = dm_hello(t, sizeof(t), "twl", token, "TWW123456789");
+    size_t n = dm_hello(t, sizeof(t), "twl", DM_BRANCH_MAIN, token, "TWW123456789");
     CHECK_EQ(n, strlen(t));
-    CHECK_STR(t, "version = " DM_VERSION_STR "\nedition = twl\n"
+    CHECK_STR(t, "version = " DM_VERSION_FULL "\nedition = twl\nbranch = main\n"
                  "token = 00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9\n"
                  "serial = 9f812b2dcaec519ca95d7b5103e380d8\n");
     CHECK(!strstr(t, "TWW123456789")); // the number itself never goes out this way
 
     // a DS and a DSi in DS mode: no serial number to read
-    dm_hello(t, sizeof(t), "flashcart", token, "");
-    CHECK(strstr(t, "edition = flashcart\n") != NULL);
+    dm_hello(t, sizeof(t), "flashcart", DM_BRANCH_BETA, token, "");
+    CHECK(strstr(t, "edition = flashcart\nbranch = beta\n") != NULL);
     CHECK(!strstr(t, "serial"));
-    n = dm_hello(t, sizeof(t), "twl", token, NULL);
+    n = dm_hello(t, sizeof(t), "twl", DM_BRANCH_TESTER, token, NULL);
     CHECK(n > 0 && !strstr(t, "serial"));
-    CHECK_EQ(dm_hello(t, 60, "twl", token, ""), 0); // does not fit: nothing is sent
+    CHECK_EQ(dm_hello(t, 60, "twl", DM_BRANCH_MAIN, token, ""), 0); // does not fit: nothing is sent
 }
 
 static bool parse(dm_unlock *u, const char *text)

@@ -218,7 +218,7 @@ int32_t plat_net_http(const char *host, const char *path, char *buf, uint32_t bu
         return -1;
     char req[256];
     int len = snprintf(req, sizeof(req),
-                       "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: DSMedic/" DM_VERSION_STR
+                       "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: DSMedic/" DM_VERSION_FULL
                        " (Nintendo DS)\r\nAccept: */*\r\nConnection: close\r\n\r\n",
                        path, host);
     if (len < 0 || len >= (int)sizeof(req) || !send_all(fd, req, (uint32_t)len, t0, timeout_ms, NULL))

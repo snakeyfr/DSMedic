@@ -2,6 +2,7 @@
 // it should be, and slow, silent, wrong or strange.
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -159,6 +160,36 @@ test('a version is offered once its files are on the releases page', async () =>
   }
 });
 
+// The first 1.4.0 files were replaced by a newer build before they were out. They
+// say 1.4.0 about themselves, and compare that with the four numbers here.
+test('a newer build of the same version is offered, and only with its own files', async () => {
+  const sum = (b) => createHash('sha256').update(b).digest('hex');
+  const w = gitHub([]);
+  const h = await start({ github: w.answer, updates: updateBlock('9.0.0.2', 5000, (name) => sha1(bytes('9.0.0.2', name)), { sha256Of: (name) => sum(bytes('9.0.0.2', name)) }) });
+  try {
+    const store = await h.store();
+    const b = browser(h);
+    await b.login();
+    // the release has the tag v9.0.0. First somebody puts the older files there.
+    const put = (version) => {
+      w.instead = (url) => (url === RELEASES ? releases(FILES.map((name) => ['v9.0.0', name, 5000, 3, bytes(version, name)]))
+        : url.startsWith(DOWNLOAD + 'v9.0.0/') && new Response(bytes(version, url.split('/').pop())));
+    };
+    const now = async () => (await store.forgetReleases(), version(await h.ask('get update.txt')));
+    put('9.0.0');
+    assert.equal(await now(), '404 The server has no update to offer.');
+    for (const page of ['/admin', '/admin/updates']) assert.match((await b.get(page)).text, /v9\.0\.0 is on GitHub, but its files are not\s+the ones that this server knows/);
+    put('9.0.0.2');
+    assert.equal(await now(), '9.0.0.2');
+    assert.ok(!(await b.get('/admin')).text.includes('its files are not'));
+    assert.equal(sha1((await get(h, '/update/9.0.0.2/' + FILES[0])).data), sha1(bytes('9.0.0.2', FILES[0])));
+    assert.match(String((await get(h, '/')).data), /releases\/tag\/v9\.0\.0">Version 9\.0\.0<\/a>/);
+    assert.equal((await h.get('/get/' + FILES[0], { method: 'HEAD' })).headers.get('Location'), `${DOWNLOAD}v9.0.0/${FILES[0]}`);
+  } finally {
+    await h.stop();
+  }
+});
+
 test('a console only hears of files that are here', async () => {
   const list = structuredClone(tools);
   const w = gitHub(['9.0.0'], madeUp(list));
@@ -198,15 +229,15 @@ test('a console only hears of files that are here', async () => {
     assert.match(page, new RegExp(`${toolFile(gone).replaceAll('.', '\\.')} could not be fetched`));
     assert.match(page, new RegExp(`9\\.1\\.0/${FILES[1].replace('.', '\\.')} could not be fetched`));
     assert.ok(!page.includes(`9.1.0/${FILES[0]} could not`));
-    const everyone = (text) => /<h2>Everyone gets<\/h2><p class="big">([^<]*)<\/p>\s*<p class="quiet">([^<]*)<\/p>/.exec(text).slice(1);
-    assert.equal(everyone(updatesNow)[0], '9.0.0');
-    assert.match(everyone(updatesNow)[1], /9\.1\.0 is out, but the server does not have its files yet\./);
+    const main = (text) => /<h2>Main<\/h2><p class="big">([^<]*)<\/p>\s*<p class="quiet">([^<]*)<\/p>/.exec(text).slice(1);
+    assert.equal(main(updatesNow)[0], '9.0.0');
+    assert.match(main(updatesNow)[1], /9\.1\.0 is out, but the server does not have its files yet\./);
     // and then all is well
     w.instead = null;
     assert.equal(await now(), '9.1.0');
     assert.deepEqual(await files(), all);
     for (const name of FILES) assert.equal(sha1((await get(h, '/update/9.1.0/' + name)).data), sha1(bytes('9.1.0', name)));
-    const after = everyone((await b.get('/admin/updates')).text);
+    const after = main((await b.get('/admin/updates')).text);
     assert.equal(after[0], '9.1.0');
     assert.ok(!after[1].includes('is out'), after[1]);
   } finally {

@@ -5,7 +5,8 @@ SPDX-License-Identifier: MIT
 import os
 import re
 
-from cards import R4_DLDI, card_empty, card_pico, card_pico_broken, card_r4, card_twl, card_twl_damaged
+from cards import (R4_DLDI, card_akmenu, card_empty, card_pico, card_pico_broken, card_r4, card_twl,
+                   card_twl_damaged)
 from harness import SETTINGS_OFF, check, check_privacy, scenario
 from images import patch_bytes
 
@@ -364,6 +365,35 @@ def _(c):
     c.status("setup", "FAIL")
     c.text(r"_picoboot.nds\)? is damaged|Pico Launcher[^\n]*damaged")
     c.text(r"Pico Loader ARM9 missing")
+
+
+@scenario("pico_other_menu", "pico", "dslite", card_akmenu, basic=True,
+          desc="A DSpico with another menu and without a _pico folder: nothing is called missing")
+def _(s):
+    s.boot().simple("setup", "setup", "setup")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.status("setup", "PASS")
+    c.text(r"AKMenu-Next \(_picoboot\.nds\) OK")
+    c.text(r"No _pico folder in the card's root")
+
+
+@scenario("pico_no_menu_file", "pico", "dslite", card_empty, basic=True,
+          desc="A DSpico whose menu file cannot be found: it did start, so that is no fault")
+def _(s):
+    s.boot().simple("setup", "setup", "setup")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.status("setup", "PASS")
+    c.text(r"No _picoboot\.nds in the card's root")
 
 
 @scenario("pico_dsi", "pico", "dsi", card_pico,

@@ -65,6 +65,7 @@ typedef struct
     int32_t (*read)(void *ctx, const char *path, uint32_t off, void *buf, uint32_t len);
     bool (*list)(void *ctx, const char *dir, int idx, char *name, size_t namelen, uint32_t *size, bool *is_dir);
     void *ctx;
+    bool (*hidden)(void *ctx, const char *path); // it has the "Hidden" mark; can be NULL
 } dm_vfs;
 
 typedef struct
@@ -75,7 +76,7 @@ typedef struct
     bool dsi_mode;
     bool dsi_family;         // DSi/3DS console, also when running in DS mode
     bool is_3ds;
-    const char *dldi_name;   // Pico
+    bool on_dspico;          // DS Medic was started from a DSpico
 } dm_setup_opts;
 
 void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s);

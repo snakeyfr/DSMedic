@@ -1,4 +1,5 @@
-// DS Medic - Check for Updates: update.txt and version numbers.
+// DS Medic - Updates: the branches, the lists of what is new, and version
+// numbers (see update.h).
 // SPDX-License-Identifier: MIT
 #include "update.h"
 
@@ -7,6 +8,36 @@
 
 #include "textlist.h"
 #include "tools.h"
+
+// ---------------------------------------------------------------------------
+// the branches
+
+static const struct
+{
+    const char *id, *name;
+} k_branches[DM_BRANCH_COUNT] = {
+    [DM_BRANCH_MAIN] = { "main", "Main" },
+    [DM_BRANCH_BETA] = { "beta", "Beta" },
+    [DM_BRANCH_TESTER] = { "tester", "Tester" },
+};
+
+const char *dm_branch_id(dm_branch b)
+{
+    return k_branches[b].id;
+}
+
+const char *dm_branch_name(dm_branch b)
+{
+    return k_branches[b].name;
+}
+
+dm_branch dm_branch_read(const char *id)
+{
+    for (int b = 0; b < DM_BRANCH_COUNT; b++)
+        if (!strcmp(id, k_branches[b].id))
+            return (dm_branch)b;
+    return DM_BRANCH_MAIN;
+}
 
 // ---------------------------------------------------------------------------
 // version numbers
@@ -56,7 +87,7 @@ int dm_version_cmp(const char *a, const char *b)
 }
 
 // ---------------------------------------------------------------------------
-// update.txt
+// a list
 
 typedef struct
 {
@@ -163,8 +194,8 @@ bool dm_update_parse(dm_update *u, const char *text, size_t len)
         }
         else if (head && !strcmp(k, "date"))
             dm_textlist_line(u->date, sizeof(u->date), v);
-        else if (head && !strcmp(k, "test"))
-            u->test = !strcmp(v, "yes");
+        else if (head && !strcmp(k, "branch"))
+            u->branch = dm_branch_read(v);
         else if (head && !strcmp(k, "notes") && *v && u->nnotes < DM_UPDATE_NOTES)
             dm_textlist_line(u->notes[u->nnotes++], sizeof(u->notes[0]), v);
     }

@@ -195,8 +195,9 @@ def release(tools, version="9.9.0"):
     by = {t["id"]: t for t in tools["tools"]}
     out = {f"{GITHUB}{t['repo']}/releases/download/{t['tag']}/{t['asset']}": blob
            for t, blob in ((by["godmode9i"], GM9I), (by["nds-bootstrap-release"], ZIP))}
+    tag = "v" + ".".join(version.split(".")[:3])  # without the build
     for ed, name in FILES.items():
-        out[f"{GITHUB}snakeyfr/DSMedic/releases/download/v{version}/{name}"] = update_files()[ed]
+        out[f"{GITHUB}snakeyfr/DSMedic/releases/download/{tag}/{name}"] = update_files()[ed]
     return out
 
 

@@ -153,7 +153,7 @@ def check_tool_gets(c, want):
     lines = [h.split("\r\n", 1)[0] for h, _ in reqs]
     c.ok(lines == [f"GET /dsmedic/{w} HTTP/1.1" for w in want], f"requests {lines} == {want}")
     for i, (head, body) in enumerate(reqs):
-        c.ok("\r\nHost: diag.example" in head and re.search(r"\r\nUser-Agent: DSMedic/\d+\.\d+\.\d+ "
+        c.ok("\r\nHost: diag.example" in head and re.search(r"\r\nUser-Agent: DSMedic/[\d.]+ "
                                                            r"\(Nintendo DS\)", head) is not None and not body,
              f"request {i + 1}: Host, the app version only, no body")
         rest = re.sub(r"\r\nUser-Agent: [^\r]*", "", head.split("\r\n", 1)[-1])
@@ -176,9 +176,9 @@ def update_files():
 RELEASE = {"twl": "DSMedic_TWL.nds", "dspico": "DSMedic_DSpico.nds", "flashcart": "DSMedic_Flashcart.nds"}
 
 
-def update_server(self_rel, editions=tuple(RELEASE), version=NEW_VERSION):
-    """prep: the server's update/ folder and update.txt, made by tools/make_update.py from the release's
-    files, and the card's own (older) copy of DS Medic at self_rel."""
+def update_server(self_rel, editions=tuple(RELEASE), version=NEW_VERSION, branch="main"):
+    """prep: the server's update/ folder and the list of a branch (update.txt, beta.txt or tester.txt), made by
+    tools/make_update.py from the release's files, and the card's own (older) copy of DS Medic at self_rel."""
     def prep(ctx):
         data = os.path.join(ctx["out"], "server")
         rel = os.path.join(ctx["out"], "release")
@@ -188,7 +188,7 @@ def update_server(self_rel, editions=tuple(RELEASE), version=NEW_VERSION):
             put(rel, name, update_files()[ed])
             files.append(os.path.join(rel, name))
         p = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "make_update.py"), "--data", data,
-                            "--nds", *files, "--version", version, "--date", "2027-01-15",
+                            "--nds", *files, "--version", version, "--date", "2027-01-15", "--branch", branch,
                             "--notes", "Faster checks on big cards", "--notes", "Support for more flashcarts"],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         with open(os.path.join(ctx["out"], "make_update.txt"), "wb") as f:
@@ -203,9 +203,14 @@ def check_update_list(c, version=NEW_VERSION, n=3):
     c.ok(f"update.txt: DS Medic {version}, {n} file(s)" in text, f"make_update.py wrote the list ({text[-80:]!r})")
 
 
-def check_update(s):
-    """Main menu -> Check for Updates -> Check now."""
-    return s.menu("updates").until("ask Check for Updates").press("A")
+def check_update(s, branch="main", switch=False):
+    """More > Updates, and the branch, which is then asked for something newer. switch: this copy follows another
+    one, so the question comes first."""
+    s.tester = s.tester or branch == "tester"
+    s.menu(branch)
+    if switch:
+        s.until("ask Switch to " + branch.capitalize()).shot("switch_to_" + branch).press("A")
+    return s
 
 
 def no_private(c, text, what):

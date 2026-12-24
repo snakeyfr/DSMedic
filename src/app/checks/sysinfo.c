@@ -253,7 +253,7 @@ static void page_regs(dm_section *s)
 
 static void page_software(dm_section *s)
 {
-    sec_kv(s, ST_NONE, "DS Medic", "v%s, %s", DM_VERSION_STR, DM_EDITION_NAME);
+    sec_kv(s, ST_NONE, "DS Medic", "v%s, %s", DM_VERSION_FULL, DM_EDITION_NAME);
     sec_kv(s, ST_NONE, "Built", "%s", __DATE__); // VERSION_DATE in the Makefile
     sec_kv(s, ST_NONE, "Language", "%-s", dm_lang_id(dm_lang_now()));
     sec_kv(s, ST_NONE, "SDK", "%s", DM_SDK_VERSION);

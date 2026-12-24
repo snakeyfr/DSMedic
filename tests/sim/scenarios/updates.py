@@ -1,15 +1,16 @@
-"""Check for Updates, and What's New after one.
+"""More > Updates with its branches, and What's New after an update.
 
 SPDX-License-Identifier: MIT
 """
 import re
 
 from cards import card_pico, card_r4, card_twl, put
-from config import VERSION
+from config import RELEASED_AS, VERSION
 from harness import check, scenario, second_start
 from pictures import decode_qr
-from pretend_server import (OLD_SELF, SELF_DS, SELF_DSI, SETTINGS_SERVER, TOOLS_ARGS, check_tool_gets,
-                            check_update, check_update_list, update_files, update_server, uploads)
+from pretend_server import (BUILTIN, OLD_SELF, SELF_DS, SELF_DSI, SETTINGS_SERVER, SETTINGS_TESTER, SERIAL, TOOLS_ARGS,
+                            check_tool_gets, check_update, check_update_list, hellos, sealed, serial_code, update_files,
+                            update_server, uploads)
 from steps import card_bytes, install_log, settings_of
 
 
@@ -17,7 +18,7 @@ from steps import card_bytes, install_log, settings_of
           settings="diagnostics=off\r\nask_after_tests=on\r\nlast_version=1.1.0\r\n",
           desc="Updated from 1.1.0: \"What's new\" once at the start, then the changelog from the menu")
 def _(s):
-    s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
+    s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
     s.until("msg What goes online").shot("goes_online").press("A")
     s.until("DS Medic").menu("changelog")
     s.until("changelog").shot("changelog")
@@ -35,7 +36,7 @@ def _(c):
     c.shot_text("goes_online", r"DS Medic has its own server now\. What you send goes to it encrypted")
     c.shot_text("goes_online", r"An installed update is counted")
     c.shot_text("goes_online", r"unlocked", present=False)     # opted out of diagnostics: it does not look for any
-    c.shot_text("changelog", r"Version " + re.escape(VERSION) + r", this one")
+    c.shot_text("changelog", r"Version " + re.escape(RELEASED_AS) + r", this one")
     c.shot_text("changelog", r"the scores out of 100")
     c.shot_text("changelog_2", r"Version 1\.0\.0 \(December 2026\)")
     st = settings_of(c)
@@ -47,7 +48,7 @@ def _(c):
           settings="diagnostics=on\r\nask_after_tests=off\r\nlast_version=1.3.0\r\ntold_server=on\r\n",
           desc="Updated from 1.3.0, which had the server already: \"What's new\" says only what is new since then")
 def _(s):
-    s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
+    s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
     s.until("msg What goes online").shot("goes_online").press("A")
     s.until("DS Medic")
     return s.exit()
@@ -69,7 +70,7 @@ def _(c):
           desc="Updated from 1.3.1, on a DS Lite: \"What's new\" does not repeat what 1.3.1 said, nor what the Basic "
                "Health Check is")
 def _(s):
-    s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
+    s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
     s.until("msg What goes online").shot("goes_online").press("A").until("DS Medic")
     return s.exit()
 
@@ -91,7 +92,7 @@ def _(c):
 def _(s):
     s.until("msg Basic Health Check").press("A")
     s.until("ask Diagnostics").press("B")
-    s.until("msg What's new in " + VERSION).shot("whats_new").press("A")
+    s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
     s.until("msg What goes online").press("A")
     s.until("DS Medic").shot("main_menu")
     return s.exit()
@@ -113,11 +114,11 @@ def _(c):
 
 
 @scenario("twl_update_no_server", "twl", "dsi", card_twl,
-          desc="Check for Updates with no DS Medic server: a QR code opens the releases page on the phone; "
-               "nothing is sent")
+          desc="Updates with no DS Medic server: a QR code opens the releases page on the phone; nothing is sent")
 def _(s):
-    s.boot().menu("updates").until("ask Check for Updates").shot("no_server").press("A")
+    s.boot().menu("main").until("ask Check for Updates").shot("no_server").press("A")
     s.until("qr").shot("releases_qr").press("B")
+    s.menu("all_versions").until("qr").shot("releases_qr_2").press("B")
     s.until("DS Medic")
     return s.exit()
 
@@ -132,6 +133,7 @@ def _(c):
     text = decode_qr(c, "releases_qr")
     if text is not None:
         c.ok(text == "https://github.com/snakeyfr/DSMedic/releases", f"the QR code opens the releases page ({text!r})")
+        c.ok(decode_qr(c, "releases_qr_2") == text, "All versions opens the same page")
     c.ok(not uploads(c.r.dir), "nothing was sent")
 
 
@@ -154,7 +156,7 @@ def _(c):
     check_update_list(c)
     c.shot_text("update_available", r"What's new in 9\.9\.0")
     c.shot_text("update_available", r"Faster checks on big cards")
-    c.shot_text("update_available", r"DS Medic 9\.9\.0 is out \(2027-01-15\)")
+    c.shot_text("update_available", r"DS Medic 9\.9\.0 \(2027-01-15\) is out\. You have " + re.escape(VERSION))
     c.shot_text("update_available", r"/_nds/DSMedic\.nds")
     c.shot_text("updated", r"is installed at /_nds/DSMedic\.nds and checked")
     c.shot_text("updated", r"Exit and start DS Medic again")
@@ -224,7 +226,7 @@ def _(s):
 def _(c):
     c.exit_ok()
     check_update_list(c, VERSION)
-    c.shot_text("up_to_date", r"You have the newest version: DS Medic " + re.escape(VERSION))
+    c.shot_text("up_to_date", r"You have the newest version on Main: DS Medic " + re.escape(VERSION))
     c.ok(card_bytes(c, SELF_DSI) == OLD_SELF, "nothing changed")
     check_tool_gets(c, ["update.txt"])
 
@@ -288,7 +290,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("waited", r"DS Medic 9\.9\.0 is out")
+    c.shot_text("waited", r"DS Medic 9\.9\.0 \(2027-01-15\) is out")
     c.shot_text("updated", r"is installed at /DSMedic\.nds and checked")
     get = "get update/DSMedic_DSpico.nds: "
     c.wifi(["on", "no connection", "off", "on", "get update.txt: ok", "off", "on", get + "silent", "off", "on",
@@ -340,3 +342,142 @@ def _(c):
            ["on", "get update.txt: silent", "off", "on", "get update.txt: silent", "off"] +
            ["on", "get update.txt: busy", "get update.txt: busy", "off", "on", "no connection", "off"])
     c.ok(card_bytes(c, SELF_DSI) == OLD_SELF, "the card's DS Medic is unchanged")
+
+
+# ---- Main, Beta and Tester
+
+BETA = "9.9.1.1"
+
+
+def two_branches(ctx):
+    """prep: the server has this version on Main and a newer one on Beta."""
+    update_server(SELF_DSI, version=VERSION)(ctx)
+    update_server(SELF_DSI, version=BETA, branch="beta")(ctx)
+
+
+@scenario("twl_updates_beta", "twl", "dsi", card_twl, settings=SETTINGS_SERVER, prep=two_branches, args=TOOLS_ARGS,
+          args2=TOOLS_ARGS,
+          desc="Updates starts on Main, where nothing is newer. Beta asks first: no changes nothing, yes looks there and "
+               "installs what it has. The next start is on Beta")
+def _(s):
+    s.boot().menu("updates").until("Updates").shot("list").press("DOWN").shot("about_beta").press("B")
+    check_update(s).until("msg Up to date", 20000).press("A")
+    s.menu("beta").until("ask Switch to Beta").shot("question").press("B").until("Updates").shot("still_main")
+    check_update(s, "beta", switch=True).until("ask3 Update available", 20000).shot("beta").press("A")
+    s.until("msg Updated", 20000).shot("updated").press("A")
+    return s.exit()
+
+
+@second_start
+def _(s):
+    s.boot().menu("updates").until("Updates").shot("list").press("B")
+    check_update(s, "beta").until("ask3 Update available", 20000).press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    first = c.r.first
+    c.shot_text("list", r"You have DS Medic " + re.escape(VERSION) + r" TWiLight Menu\+\+ build Updates come from Main",
+                run=first)
+    c.shot_text("list", r"Finished versions\. The right choice for almost everybody", run=first)
+    c.shot_text("list", r"Only the version and build are sent", run=first)
+    c.shot_text("list", r"Main . Beta All versions", run=first)              # the check mark is behind Main
+    c.shot_text("list", r"Tester", present=False, run=first)
+    c.shot_text("about_beta", r"What comes next, before it is finished", run=first)
+    c.shot_text("question", r"something in it may not work yet\. You can go back to Main here at any time", run=first)
+    c.shot_text("still_main", r"Updates come from Main", run=first)
+    c.shot_text("beta", r"DS Medic 9\.9\.1\.1 \(2027-01-15\) is a beta: parts of it may not work yet\. You have "
+                + re.escape(VERSION), run=first)
+    c.shot_text("updated", r"is installed at /_nds/DSMedic\.nds and checked", run=first)
+    c.shot_text("list", r"Updates come from Beta")
+    c.shot_text("list", r"Main . Beta . All versions")                      # the cursor stands before Beta
+    c.ok("updates=beta" in settings_of(c), "settings.ini: updates=beta")
+    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is the beta")
+    c.ok(card_bytes(c, SELF_DSI + ".bak") == OLD_SELF, "the old copy is kept as DSMedic.nds.bak")
+    lines = [h.split(" ")[1] for h, _ in uploads(first.dir)]
+    c.ok(lines == ["/dsmedic/update.txt", "/dsmedic/beta.txt", "/dsmedic/update/beta/DSMedic_TWL.nds"],
+         f"asked for Main, then for Beta: {lines}")
+
+
+@scenario("twl_updates_back_to_main", "twl", "dsi", card_twl, settings=SETTINGS_SERVER + "updates=beta\r\n",
+          prep=update_server(SELF_DSI, version="1.0.9"), args=TOOLS_ARGS,
+          desc="From Beta back to Main, whose newest version is older than this copy: it can stay, or the older one is put "
+               "back over it")
+def _(s):
+    s.boot()
+    check_update(s, "main", switch=True).until("ask Older version", 20000).shot("older").press("B")
+    check_update(s).until("ask Older version", 20000).press("A").until("msg Updated", 20000).shot("back").press("A")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("switch_to_main", r"Main has the finished versions of DS Medic\. If this copy is newer than the newest one "
+                                  r"there, you can keep it or go back\. A: Switch B: Stay with Beta")
+    c.shot_text("older", r"You have DS Medic " + re.escape(VERSION) + r"\. The newest version on Main is 1\.0\.9, which is "
+                         r"older\. Go back puts it over /_nds/DSMedic\.nds \(128 KB, checked first; this copy is kept as "
+                         r"\.bak\)\. A: Go back B: Keep this one")
+    c.shot_text("back", r"is installed at /_nds/DSMedic\.nds and checked")
+    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is the one from Main")
+    c.ok(card_bytes(c, SELF_DSI + ".bak") == OLD_SELF, "this copy is kept as DSMedic.nds.bak")
+    c.ok(re.search(r"dsmedic 1\.0\.9 -> /_nds/DSMedic\.nds: put back", install_log(c)), "install_log.txt: put back")
+    c.ok("updates=main" in settings_of(c), "settings.ini: updates=main")
+
+
+FOLLOWS_TESTER = SETTINGS_TESTER + "updates=tester\r\n"
+
+
+@scenario("twl_updates_tester", "twl", "dsi", card_twl, settings=SETTINGS_TESTER,
+          prep=update_server(SELF_DSI, version=BETA, branch="tester"),
+          args=BUILTIN + ["--unlock", "updates", "--tools", "{out}/server"], unlocked="files",
+          desc="A tester has a third branch. DS Medic says which console it is, installs the test version, and tells the "
+               "server the build and version, as for every update")
+def _(s):
+    s.tester = True
+    s.boot().menu("updates").until("Updates").press("DOWN").press("DOWN").shot("about_tester").press("B")
+    check_update(s, "tester", switch=True).until("ask3 Update available", 20000).shot("offer").press("A")
+    s.until("msg Updated", 20000).press("A").until("msg Unlocked features").press("A")
+    s.until("Updates").shot("list")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("about_tester", r"Test versions, for the consoles on the list of testers")
+    c.shot_text("about_tester", r"says which console this is")
+    c.shot_text("offer", r"DS Medic 9\.9\.1\.1 \(2027-01-15\) is a test version, only for testers so far")
+    c.shot_text("list", r"Updates come from Tester")
+    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is the test version")
+    req = sealed(c, want=["get tester.txt", "GET /update/tester/DSMedic_TWL.nds", "updated"])
+    c.ok(req and b"token = " in req[0][1] and serial_code(SERIAL).encode() in req[0][1] and
+         SERIAL.encode() not in req[0][1], "the question says who asks, with the code of the serial number")
+    c.ok(len(req) == 3 and req[2][1] == b"9.9.1.1 twl", "the download counter is told the version and the build")
+
+
+@scenario("twl_updates_not_tester", "twl", "dsi", card_twl, settings=FOLLOWS_TESTER, prep=two_branches,
+          args=BUILTIN + ["--unlock", "none", "--tools", "{out}/server"], unlocked="files",
+          desc="Taken off the list of testers: the server says so, the Tester branch is gone, and updates come from Main "
+               "again")
+def _(s):
+    s.boot()
+    check_update(s, "tester").until("ask No update information", 20000).shot("not_a_tester").press("B")
+    s.until("msg Unlocked features").shot("gone").press("A")
+    s.until("Updates").shot("list")
+    s.tester = False
+    check_update(s).until("msg Up to date", 20000).press("A")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("not_a_tester", r"This console is not on the testers' list\. Nothing was downloaded")
+    c.shot_text("gone", r"Not unlocked for this console any more: . Tester branch")
+    c.shot_text("list", r"Updates come from Main")
+    c.shot_text("list", r"Tester", present=False)
+    sealed(c, want=["get tester.txt", "get update.txt"])
+    hellos(c, 2)

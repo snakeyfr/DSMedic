@@ -8,6 +8,7 @@
 #include <strings.h>
 #include <sys/statvfs.h>
 
+#include <fat.h>
 #include <nds/arm9/dldi.h>
 #include <nds/arm9/sdmmc.h>
 
@@ -83,6 +84,12 @@ bool plat_self_path(char *out, size_t len)
         return false;
     int n = snprintf(out, len, "/%s", ds_argv0 + rl);
     return n > 1 && (size_t)n < len;
+}
+
+bool plat_file_hidden(const char *path)
+{
+    int attr = FAT_getAttr(path);
+    return attr >= 0 && (attr & ATTR_HIDDEN);
 }
 
 const char *plat_root_name(void)

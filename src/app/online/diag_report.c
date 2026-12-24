@@ -91,7 +91,7 @@ void diag_fill(const char *trigger)
     memset(&diag_now, 0, sizeof(diag_now));
     app_identity();
     dm_diag_input *in = &diag_now.in;
-    in->app_version = DM_VERSION_STR;
+    in->app_version = DM_VERSION_FULL;
     in->edition = DM_EDITION_SHORT;
     in->trigger = trigger;
     in->session = A.session;

@@ -8,7 +8,7 @@ import os
 import re
 
 from cards import card_pico, card_pico_broken, card_r4, card_twl, put
-from config import VERSION
+from config import RELEASED_AS
 from harness import check, scenario, second_start
 from images import nand_backup
 from pictures import decode_qr
@@ -106,7 +106,7 @@ def waiting_reports(profile, n):
                "go now; they are sent with the next one, all under the new device ID; the next start does not ask")
 def _(s):
     s.until("ask3 Diagnostics").shot("notice").press("A")
-    s.until("msg What's new in " + VERSION).press("A").until("msg What goes online").press("A")
+    s.until("msg What's new in " + RELEASED_AS).press("A").until("msg What goes online").press("A")
     s.simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).shot("sent_all").press("A")
     return s.exit()
@@ -143,7 +143,7 @@ def _(c):
           desc="The same on a DS Lite with one report waiting: \"No, delete it\"; diagnostics stay on")
 def _(s):
     s.until("ask3 Diagnostics").shot("notice").press("Y")
-    s.until("msg What's new in " + VERSION).press("A").until("msg What goes online").press("A").until("DS Medic")
+    s.until("msg What's new in " + RELEASED_AS).press("A").until("msg What goes online").press("A").until("DS Medic")
     return s.exit()
 
 
@@ -167,7 +167,7 @@ def _(c):
           desc="The same with nothing waiting: Opt out")
 def _(s):
     s.until("ask Diagnostics").shot("notice").press("B")
-    s.until("msg What's new in " + VERSION).press("A").until("msg What goes online").press("A")
+    s.until("msg What's new in " + RELEASED_AS).press("A").until("msg What goes online").press("A")
     s.simple("firmware", "firmware")  # no "Upload info?"
     return s.exit()
 
@@ -378,7 +378,7 @@ def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Not sent", 20000).shot("bad_key").press("A")
     s.menu("tools").until("msg Install Tools").shot("tools_bad_key").press("A")
-    s.menu("updates").until("ask Check for Updates").shot("updates_bad_key").press("B")
+    s.menu("main").until("ask Check for Updates").shot("updates_bad_key").press("B")
     diag_settings(s, 4).until("ask Delete my data").shot("delete_card").press("A")
     s.until("msg Deleted").shot("deleted_card").press("A")
     s.until("Diagnostics").press("B").until("Settings").press("B")
@@ -481,7 +481,7 @@ def _(c):
         if text is not None:
             c.ok(text == url, f"{shot} opens {url} (got {text!r})")
     c.shot_text("online_updated", r"Downloaded 1 tip")
-    c.shot_text("update", r"DS Medic 9\.9\.0 is out")
+    c.shot_text("update", r"DS Medic 9\.9\.0 \(2027-01-15\) is out")
     c.shot_text("updated", r"Exit and start DS Medic again")
     c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the running copy is the new version")
     sealed(c, want=["get tools.txt", "GET /tools/godmode9i/GodMode9i.nds", "get fixes.txt", "get update.txt",

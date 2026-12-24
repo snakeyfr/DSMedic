@@ -117,7 +117,7 @@ Start <b>DSMedic_TWL.nds</b> from TWiLight Menu++ or Unlaunch for the full check
 only compatible with the <b>DSpico</b> as a flashcart. With any other card, use TWiLight Menu++ on the SD card of the console.`],
   ['Do I need the internet?', html`No. Only updates, tools, new tips, unlocked features, reports and feedback use it, over the Wi-Fi settings that are saved on
 your console.`],
-  ['How do I update?', html`In the app, choose <b>More</b>, then <b>Updates</b>. If version 1.3.0 or 1.3.1 says that the server did not answer, copy the new file to your card
+  ['How do I update?', html`In the app, choose <b>More</b>, then <b>Updates</b>, then <b>Main</b> or <b>Beta</b>. If version 1.3.0 or 1.3.1 says that the server did not answer, copy the new file to your card
 once: later versions update from the app again. <a href="${PROJECT}/releases">All versions</a> are on GitHub.`],
   ['Where are its files?', html`Reports, settings and backups are in the folder <b>DSMedic</b> on your card. A check runs anew each time you start it, so there is
 nothing old that could get stuck.`],
@@ -126,6 +126,9 @@ If something sounds wrong, <a href="${PROJECT}/blob/main/lang/README.md">you can
   ['My DSi does not start. What does the error mean?', html`<b>1-2435-8325</b>: the partition table or a file that the DSi needs to start is damaged. <b>2-2435-8325</b>: the
 NAND could not be read, or the System Menu is damaged. "An error has occurred. Press and hold the Power Button": the System Menu started, but a system file is missing or damaged. The
 <a href="${PROJECT}#when-a-dsi-does-not-start">project page</a> has more.`],
+  ['What are Main, Beta and Tester?', html`The three branches that versions come out on. <b>Main</b> has the finished ones and is right for most people. <b>Beta</b> has
+what comes next, for everybody who wants to try it. <b>Tester</b> is for the few consoles on the testers' list, and only they see it in the app. You can
+go back to Main at any time.`],
   ['What are unlocked features?', html`New things that a few testers try before everybody gets them. The people who run DS Medic unlock them for a console, and from
 version 1.4.0 on the app looks for them when it goes online. If you want to help testing, send a report from the app and write its ID (it looks like
 DM-7K3F-9QXC) in the <a href="/feedback">feedback form</a>.`],
@@ -133,10 +136,17 @@ DM-7K3F-9QXC) in the <a href="/feedback">feedback form</a>.`],
 <a href="${PROJECT}/issues">ask on GitHub</a> with the report that DS Medic saved on your card.`],
 ];
 
-// origin: this server's own address. release: the newest version that is out.
-// downloads: the counter. Both are null when not known. news and files: from
-// the admin page (all of it: store.js, front).
-export function home(origin, { release, downloads, news = [], files: more = [] }) {
+// Where the beta is, while there is one that is newer than Main.
+const betaCard = (beta) => html`<h2 id="beta">Want new things sooner?</h2>
+<div class="card"><p>The files above are finished versions: the <b>Main</b> branch. The <b>Beta</b> branch has what comes next, tried by fewer people. Everybody
+can use it: choose <b>Beta</b> under <b>More &gt; Updates</b> in the app, and go back to <b>Main</b> at any time.</p>
+<p>${beta ? html`<a class="button plain" href="/beta">Get the beta <span>DS Medic ${beta.version}</span></a>`
+    : html`<span class="quiet">There is no beta right now: Main has the newest version.</span>`}</p></div>`;
+
+// origin: this server's own address. release: the newest finished version. beta:
+// a newer one, for Beta. downloads: the counter. They are null when not known.
+// news and files: from the admin page (all of it: store.js, front).
+export function home(origin, { release, beta, downloads, news = [], files: more = [] }) {
   const all = filesAt(release, '/get/');
   const { twl, dspico, flashcart } = all;
   const three = dspico !== flashcart;
@@ -150,7 +160,7 @@ memory to the cameras, says in plain words what it found, and helps you to fix i
 <p class="get"><a class="button" href="${twl.url}" rel="nofollow">Download for TWiLight Menu++ <span>DSi, DSi XL, 3DS and 2DS</span></a>
 ${three && html`<a class="button" href="${dspico.url}" rel="nofollow">Download for DSpico <span>DSi, DSi XL, DS, DS Lite, 3DS and 2DS</span></a>
 `}<a class="button" href="${flashcart.url}" rel="nofollow">Download for flashcarts <span>DS and DS Lite${three ? '' : '. DSi, 3DS, 2DS: DSpico only'}</span></a></p>
-<p class="quiet under">${release && html`${release.github ? html`<a href="${PROJECT}/releases/tag/v${release.version}">${version}</a>` : version}, ${day(release.date)}. `}${changes
+<p class="quiet under">${release && html`${release.tag ? html`<a href="${PROJECT}/releases/tag/${release.tag}">${version}</a>` : version}, ${day(release.date)}. `}${changes
 && html`<a href="#new">What's new?</a> `}<a href="#download">Which file do I need?</a></p>
 ${counterRow(downloads)}
 <p class="notice"><b>AI notice:</b> DS Medic was made with the help of AI. <a href="/ai">How it is checked, and what that means for you</a></p>
@@ -169,6 +179,7 @@ ${news.map((x) => html`<article class="card"><h3>${x.title} <span class="quiet">
 `)}`}
 <h2 id="download">Which console do you have?</h2>
 ${ways(all)}
+${betaCard(beta)}
 ${more.length > 0 && html`
 <h2 id="files">More downloads</h2>
 <div class="card"><table class="more">${more.map((f) => html`<tr><td><a href="/files/${f.name}" class="name" rel="nofollow">${f.name}</a> <span class="quiet">${size(f.size)}</span></td>
@@ -186,7 +197,7 @@ ${changes && html`<h2 id="new">New in ${release.version}</h2>
 <ul class="news">
 ${release.notes.map((what) => html`<li>${what}</li>
 `)}</ul>
-${release.github && html`<p class="quiet">The <a href="${PROJECT}/releases/tag/v${release.version}">release notes</a> have the details.</p>
+${release.tag && html`<p class="quiet">The <a href="${PROJECT}/releases/tag/${release.tag}">release notes</a> have the details.</p>
 `}
 `}<h2 id="checks">Everything it checks</h2>
 <ul class="checks">

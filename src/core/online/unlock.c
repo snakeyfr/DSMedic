@@ -12,7 +12,7 @@ static const struct
 {
     const char *id, *name, *where;
 } k_features[DM_FEAT_COUNT] = {
-    [DM_FEAT_UPDATES] = { "updates", "Test versions", "in Check for Updates" },
+    [DM_FEAT_UPDATES] = { "updates", "Tester branch", "in More > Updates" },
     [DM_FEAT_HISTORY] = { "history", "Health History", "in Reports" },
     [DM_FEAT_FILES] = { "files", "File Check", "in All Tests > Card" },
     [DM_FEAT_THEME] = { "theme", "Tester colours", "in Settings > Colours" },
@@ -33,15 +33,15 @@ const char *dm_feature_where(dm_feature f)
 }
 
 // The bit of the feature with this name; 0: this DS Medic does not have it.
-static uint8_t feature_bit(const char *id, size_t n)
+static uint32_t feature_bit(const char *id, size_t n)
 {
     for (int i = 0; i < DM_FEAT_COUNT; i++)
         if (strlen(k_features[i].id) == n && !memcmp(k_features[i].id, id, n))
-            return (uint8_t)(1u << i);
+            return 1u << i;
     return 0;
 }
 
-void dm_features_text(uint8_t features, char *out, size_t len)
+void dm_features_text(uint32_t features, char *out, size_t len)
 {
     size_t w = 0;
     if (len)
@@ -51,9 +51,9 @@ void dm_features_text(uint8_t features, char *out, size_t len)
             w += (size_t)snprintf(out + w, len - w, "%s%s", w ? " " : "", k_features[i].id);
 }
 
-uint8_t dm_features_read(const char *text)
+uint32_t dm_features_read(const char *text)
 {
-    uint8_t got = 0;
+    uint32_t got = 0;
     while (*text)
     {
         size_t n = strcspn(text, " ");
@@ -80,7 +80,8 @@ void dm_serial_code(const char *serial, char out[33])
         snprintf(out + 2 * i, 3, "%02x", h[i]);
 }
 
-size_t dm_hello(char *out, size_t len, const char *edition, const uint8_t token[32], const char *serial)
+size_t dm_hello(char *out, size_t len, const char *edition, dm_branch branch, const uint8_t token[32],
+                const char *serial)
 {
     char hex[65], code[33];
     for (int i = 0; i < 32; i++)
@@ -88,8 +89,8 @@ size_t dm_hello(char *out, size_t len, const char *edition, const uint8_t token[
     bool known = serial && serial[0];
     if (known)
         dm_serial_code(serial, code);
-    int n = snprintf(out, len, "version = " DM_VERSION_STR "\nedition = %s\ntoken = %s\n%s%s%s", edition, hex,
-                     known ? "serial = " : "", known ? code : "", known ? "\n" : "");
+    int n = snprintf(out, len, "version = " DM_VERSION_FULL "\nedition = %s\nbranch = %s\ntoken = %s\n%s%s%s", edition,
+                     dm_branch_id(branch), hex, known ? "serial = " : "", known ? code : "", known ? "\n" : "");
     return n > 0 && (size_t)n < len ? (size_t)n : 0;
 }
 

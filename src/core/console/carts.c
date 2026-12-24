@@ -188,45 +188,104 @@ void dm_twlm_on_flashcart(const dm_vfs *fs, dm_section *s)
     check_twlm(fs, s);
 }
 
+// The name of a program: the first line of the English title in its banner. Empty when it has none.
+// https://problemkaputt.de/gbatek.htm#dscartridgeicontitle
+static void nds_title(const dm_vfs *fs, const char *path, char *out, size_t len)
+{
+    uint8_t at[4], version[2], t[2 * 48];
+    size_t n = 0;
+    if (fs->read(fs->ctx, path, 0x68, at, sizeof(at)) == (int32_t)sizeof(at) && dm_rd32le(at) &&
+        fs->read(fs->ctx, path, dm_rd32le(at), version, 2) == 2 && version[0] >= 1 && version[0] <= 3 &&
+        fs->read(fs->ctx, path, dm_rd32le(at) + 0x340, t, sizeof(t)) == (int32_t)sizeof(t))
+        for (size_t i = 0; i < sizeof(t) && n + 1 < len; i += 2)
+        {
+            uint16_t c = dm_rd16le(t + i);
+            if (!c || c == '\n')
+                break;
+            out[n++] = c >= 0x20 && c < 0x7F ? (char)c : '?';
+        }
+    out[n] = 0;
+}
+
+static bool fs_hidden(const dm_vfs *fs, const char *path)
+{
+    return fs->hidden && fs->hidden(fs->ctx, path);
+}
+
+// The menu of a DSpico. Its bootloader always starts /_picoboot.nds, which can also be another menu than Pico Launcher:
+//   https://github.com/LNH-team/dspico-bootloader (arm9/source/main.cpp)
+// So when DS Medic runs from a DSpico, the menu works, and it is no fault that its file cannot be found.
+static void check_picoboot(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
+{
+    if (o->on_dspico && !fs_exists(fs, "/_picoboot.nds", NULL, NULL))
+    {
+        sec_info(s, "No _picoboot.nds in the card's root");
+        sec_note(s, "Your DSpico did start, so nothing is broken: its firmware may start another file.");
+        return;
+    }
+    char title[32], what[64];
+    nds_title(fs, "/_picoboot.nds", title, sizeof(title));
+    snprintf(what, sizeof(what), "%s (_picoboot.nds)", title[0] ? title : "Pico Launcher");
+    check_nds(fs, s, "/_picoboot.nds", what, true);
+}
+
+// The files of Pico Loader, which starts the games.
+static void check_pico_loader(const dm_vfs *fs, dm_section *s)
+{
+    bool dir;
+    uint32_t bsz;
+    check_file(fs, s, "/_pico/picoLoader7.bin", "Pico Loader ARM7", NULL, 1024);
+    check_file(fs, s, "/_pico/picoLoader9.bin", "Pico Loader ARM9", NULL, 1024);
+    check_file(fs, s, "/_pico/aplist.bin", "AP patch list", N_("not found: some games need it"), 16);
+    check_file(fs, s, "/_pico/savelist.bin", "Save type list", N_("not found: some games need it"), 16);
+    check_file(fs, s, "/_pico/patchlist.bin", "Patch list", N_("not found: some games need it"), 16);
+    if (!fs_exists(fs, "/_pico/biosnds7.rom", &bsz, &dir) || dir)
+        sec_kv(s, ST_NONE, "biosnds7.rom", "not found (for DSiWare and encrypted games)");
+    else if (bsz == 0x4000)
+        sec_pass(s, "biosnds7.rom present");
+    else
+        sec_warn(s, "biosnds7.rom has wrong size (%lu)", (unsigned long)bsz);
+    if (fs_exists(fs, "/_pico/themes", NULL, &dir) && dir)
+        sec_kv(s, ST_NONE, "Themes", "installed");
+    if (fs_exists(fs, "/_pico/settings.json", NULL, &dir))
+        sec_kv(s, ST_NONE, "Settings", "settings.json present");
+}
+
 // Which files have to be where, by the projects' own instructions:
-//   DSpico              https://github.com/LNH-team/pico-launcher (README, "Compiling")
-//                       https://github.com/LNH-team/pico-loader (README, "Compiling"; the loader does start without
-//                       its three lists, but then some games do not work: arm7/source/loader/NdsLoader.cpp)
-//   TWiLight Menu++     https://wiki.ds-homebrew.com/twilightmenu/installing-dsi and .../installing-flashcard
+//   https://github.com/LNH-team/pico-launcher (README, "Compiling")
+//   https://github.com/LNH-team/pico-loader (README, "Compiling"; the loader does start without its three lists, but
+//   then some games do not work: arm7/source/loader/NdsLoader.cpp)
+static void check_dspico(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
+{
+    bool dir;
+    sec_head(s, "DSpico files");
+    check_picoboot(fs, o, s);
+    if (fs_exists(fs, "/_pico", NULL, &dir) && dir)
+        check_pico_loader(fs, s);
+    else if (o->on_dspico)
+    {
+        sec_info(s, "No _pico folder in the card's root");
+        sec_note(s, "Pico Launcher needs it to start games. Another menu may do without it.");
+    }
+    else
+    {
+        sec_fail(s, "/_pico folder missing");
+        sec_note(s, "Copy the Pico Launcher release files to the SD.");
+    }
+    // Pico Launcher lists no hidden files since 1.2.0, so many people hide its own ones
+    bool menu = fs_hidden(fs, "/_picoboot.nds"), folder = fs_hidden(fs, "/_pico");
+    if (menu || folder)
+        sec_kv(s, ST_NONE, "Hidden files", "%s%s%s (that is fine)", menu ? "_picoboot.nds" : "", menu && folder ? ", " : "",
+               folder ? "_pico" : "");
+}
+
+// TWiLight Menu++: https://wiki.ds-homebrew.com/twilightmenu/installing-dsi and .../installing-flashcard
 void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
 {
     bool dir;
     if (o->target == DM_TARGET_PICO)
     {
-        sec_head(s, "DSpico files");
-        check_nds(fs, s, "/_picoboot.nds", "Pico Launcher (_picoboot.nds)", true);
-        if (!fs_exists(fs, "/_pico", NULL, &dir) || !dir)
-        {
-            sec_fail(s, "/_pico folder missing");
-            sec_note(s, "Copy the Pico Launcher release files to the SD.");
-        }
-        else
-        {
-            check_file(fs, s, "/_pico/picoLoader7.bin", "Pico Loader ARM7", NULL, 1024);
-            check_file(fs, s, "/_pico/picoLoader9.bin", "Pico Loader ARM9", NULL, 1024);
-            check_file(fs, s, "/_pico/aplist.bin", "AP patch list", N_("not found: some games need it"), 16);
-            check_file(fs, s, "/_pico/savelist.bin", "Save type list", N_("not found: some games need it"), 16);
-            check_file(fs, s, "/_pico/patchlist.bin", "Patch list", N_("not found: some games need it"), 16);
-            uint32_t bsz;
-            if (fs_exists(fs, "/_pico/biosnds7.rom", &bsz, &dir) && !dir)
-            {
-                if (bsz == 0x4000)
-                    sec_pass(s, "biosnds7.rom present");
-                else
-                    sec_warn(s, "biosnds7.rom has wrong size (%lu)", (unsigned long)bsz);
-            }
-            else
-                sec_kv(s, ST_NONE, "biosnds7.rom", "not found (for DSiWare and encrypted games)");
-            if (fs_exists(fs, "/_pico/themes", NULL, &dir) && dir)
-                sec_kv(s, ST_NONE, "Themes", "installed");
-            if (fs_exists(fs, "/_pico/settings.json", NULL, &dir))
-                sec_kv(s, ST_NONE, "Settings", "settings.json present");
-        }
+        check_dspico(fs, o, s);
         return;
     }
 

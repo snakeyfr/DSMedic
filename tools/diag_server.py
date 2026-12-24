@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """DS Medic diagnostics server: receives the reports and feedback consoles
 send, and serves the online fixes list, the files for Install Tools and the
-updates for Check for Updates.
+updates for More > Updates.
 
     python3 tools/diag_server.py --port 8080 --data dsmedic-data
     python3 tools/diag_server.py --data dsmedic-data --list
@@ -19,7 +19,8 @@ run it on your own network, or behind a web server that also answers http.
   GET  <prefix>tools/<file>  a file from <data>/tools/ (only names the list
                              could use: letters, digits, . _ - + and /)
   GET  <prefix>update.txt    the newest version (<data>/update.txt, made by
-                             tools/make_update.py from a release)
+                             tools/make_update.py from a release), and
+                             beta.txt, the one for consoles on Beta
   GET  <prefix>update/<file> a file from <data>/update/ (the same names)
   GET  <prefix>              a one-line status
 
@@ -96,7 +97,7 @@ def make_handler(data_dir, prefix):
 
         def do_GET(self):
             path = self.path.split("?", 1)[0]
-            for name in ("fixes.txt", "tools.txt", "update.txt"):
+            for name in ("fixes.txt", "tools.txt", "update.txt", "beta.txt", "tester.txt"):
                 if self.path_is(name):
                     p = os.path.join(data_dir, name)
                     if not os.path.isfile(p):
