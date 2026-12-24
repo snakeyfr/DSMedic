@@ -118,211 +118,277 @@ static uint8_t *load_twin(dm_fat *v, const char *twin, dm_fat_dirent *te, uint32
     return buf;
 }
 
+// One rebuild: the file, its twin, and where the twin's contents go.
+typedef struct
+{
+    dm_fat *v;
+    dm_changeset *cs;
+    const char *path;   // the file to rebuild
+    dm_fat_dirent file; // its entry, if there is one
+    dm_fat_dirent twin; // the twin's entry
+    uint8_t *buf;       // the twin's contents, in whole clusters
+    uint32_t ncl;       // how many
+    uint32_t *list;     // the clusters that get them
+} rebuild;
+
+// Where the entry of a new file goes.
+typedef struct
+{
+    char name[11]; // like "TWLCFG1 DAT"
+    char dir[128]; // its folder, "" for the root
+    uint32_t lba, off;
+} new_entry;
+
+static bool put_cluster(rebuild *r, uint32_t i)
+{
+    uint32_t lba = dm_fat_clus_lba(r->v, r->list[i]);
+    const uint8_t *data = r->buf + (size_t)i * r->v->cluster_bytes;
+    for (uint32_t s = 0; s < r->v->sec_per_clus; s++)
+        if (!dm_cs_put(r->cs, lba + s, data + s * 512))
+            return false;
+    return true;
+}
+
+// Only a blank (erased) file is rebuilt: a file with contents of its own is never overwritten, even when it differs
+// from its twin.
+static bool file_is_blank(rebuild *r, char *why, size_t wl)
+{
+    const dm_fat_dirent *f = &r->file;
+    uint8_t *now = (uint8_t *)malloc((size_t)r->ncl * r->v->cluster_bytes);
+    if (!now)
+    {
+        WHY("Out of memory.");
+        return false;
+    }
+    bool blank = dm_fat_read(r->v, f, 0, now, f->size) == (int32_t)f->size && data_blank(now, f->size);
+    free(now);
+    if (!blank)
+        WHY("%s is not blank, so DS Medic leaves it alone.", r->path);
+    return blank;
+}
+
+// Damaged contents, same size: the twin's contents go into the file's own clusters.
+static bool refill_file(rebuild *r, char *why, size_t wl)
+{
+    const dm_fat_dirent *f = &r->file;
+    if (f->attr & DM_ATTR_DIR)
+    {
+        WHY("%s is a folder.", r->path);
+        return false;
+    }
+    if (f->size != r->twin.size || f->cluster == 0 || !chain_len(r->v, f->cluster, r->ncl, r->list))
+    {
+        WHY("The damaged file has a different size or layout, so DS Medic leaves it alone.");
+        return false;
+    }
+    if (!file_is_blank(r, why, wl))
+        return false;
+    for (uint32_t i = 0; i < r->ncl; i++)
+        if (!put_cluster(r, i))
+        {
+            WHY("Out of memory.");
+            return false;
+        }
+    return true;
+}
+
+// The name and the folder of a new file. It has to be the twin's folder.
+static bool name_and_folder(const rebuild *r, const char *twin, new_entry *e, char *why, size_t wl)
+{
+    const char *slash = strrchr(r->path, '/');
+    const char *tslash = strrchr(twin, '/');
+    size_t len = slash ? (size_t)(slash - r->path) : 0;
+    if (!slash || !tslash || len != (size_t)(tslash - twin) || strncmp(r->path, twin, len) != 0)
+    {
+        WHY("The file and its twin are not in the same folder.");
+        return false;
+    }
+    if (!make_83(slash + 1, e->name) || len >= sizeof(e->dir))
+    {
+        WHY("Unsupported file name.");
+        return false;
+    }
+    memcpy(e->dir, r->path, len);
+    e->dir[len] = '\0';
+    return true;
+}
+
+#define CANNOT_READ -2 // besides what free_entry says
+
+static int free_entry_at(dm_fat *v, uint32_t lba, new_entry *e)
+{
+    uint8_t sec[512];
+    if (!dm_bd_read(v->bd, lba, 1, sec))
+        return CANNOT_READ;
+    e->lba = lba;
+    return free_entry(sec, &e->off);
+}
+
+// Looks for a free entry in the folder that starts at cluster c (0: the root).
+static int find_free_entry(dm_fat *v, uint32_t c, new_entry *e)
+{
+    int found = 0;
+    if (c == 0 && v->type != DM_FS_FAT32)
+    {
+        for (uint32_t s = 0; s < v->root_sectors && !found; s++)
+            found = free_entry_at(v, v->root_lba + s, e);
+        return found;
+    }
+    if (c == 0)
+        c = v->root_cluster;
+    for (uint32_t hops = 0; !found && dm_fat_clus_ok(v, c) && hops < 4096; hops++)
+    {
+        for (uint32_t s = 0; s < v->sec_per_clus && !found; s++)
+            found = free_entry_at(v, dm_fat_clus_lba(v, c) + s, e);
+        c = dm_fat_next(v, c, 0);
+        if (dm_fat_is_eoc(c))
+            break;
+    }
+    return found;
+}
+
+// The new entry goes where the file has an empty one, or else into a free one of its folder.
+static bool place_entry(rebuild *r, bool empty_entry, new_entry *e, char *why, size_t wl)
+{
+    dm_fat_dirent folder = { 0 };
+    if (e->dir[0] && (!dm_fat_lookup(r->v, e->dir, &folder) || !(folder.attr & DM_ATTR_DIR) || folder.cluster == 0))
+    {
+        WHY("The folder %s cannot be found.", e->dir);
+        return false;
+    }
+    int found;
+    if (empty_entry)
+    {
+        e->lba = r->file.ent_lba;
+        e->off = r->file.ent_off;
+        const uint8_t *sec = dm_cs_sector(r->cs, e->lba);
+        if (sec)
+            memcpy(e->name, sec + e->off, 11); // keep the existing name
+        found = sec ? 1 : CANNOT_READ;
+    }
+    else
+        found = find_free_entry(r->v, folder.cluster, e);
+
+    if (found == CANNOT_READ)
+        WHY("Read error while planning.");
+    else if (found <= 0)
+        WHY("The folder %s has no free entry.", e->dir[0] ? e->dir : "/");
+    return found > 0;
+}
+
+// Clusters for the contents. They have to be free in every copy of the FAT.
+static bool take_free_clusters(rebuild *r)
+{
+    const uint32_t end = r->v->num_clusters + 2;
+    uint32_t got = 0;
+    for (uint32_t c = 2; c < end && got < r->ncl; c++)
+    {
+        bool is_free = true;
+        for (int k = 0; k < r->v->num_fats && is_free; k++)
+            is_free = dm_fat_next(r->v, c, k) == 0;
+        if (is_free)
+            r->list[got++] = c;
+    }
+    return got == r->ncl;
+}
+
+static bool put_contents(rebuild *r)
+{
+    for (uint32_t i = 0; i < r->ncl; i++)
+    {
+        uint32_t next = i + 1 < r->ncl ? r->list[i + 1] : DM_FAT_EOC;
+        if (!dm_cs_fat_set(r->cs, r->v, -1, r->list[i], next) || !put_cluster(r, i))
+            return false;
+    }
+    return true;
+}
+
+// The twin's entry, with the new name and clusters.
+static bool put_entry(rebuild *r, const new_entry *e)
+{
+    const uint8_t *from = dm_cs_sector(r->cs, r->twin.ent_lba);
+    if (!from)
+        return false;
+    uint8_t ent[32];
+    memcpy(ent, from + r->twin.ent_off, 32);
+    memcpy(ent, e->name, 11);
+    dm_wr16le(ent + 26, (uint16_t)r->list[0]);
+    dm_wr16le(ent + 20, r->v->type == DM_FS_FAT32 ? (uint16_t)(r->list[0] >> 16) : 0);
+    dm_wr32le(ent + 28, r->twin.size);
+    uint8_t *to = dm_cs_sector(r->cs, e->lba);
+    if (!to)
+        return false;
+    memcpy(to + e->off, ent, 32);
+    return true;
+}
+
+// FAT32: a known count of free clusters (FSInfo) stays in step.
+static bool update_free_count(rebuild *r)
+{
+    dm_fat *v = r->v;
+    dm_fsinfo fi;
+    if (v->type != DM_FS_FAT32 || !fix_fsinfo_ok(v) || !dm_fat_fsinfo(v, &fi) || !fi.sig_ok ||
+        fi.free_count == 0xFFFFFFFFu || fi.free_count < r->ncl)
+        return true;
+    uint8_t *p = dm_cs_sector(r->cs, v->part_lba + v->fsinfo_sector);
+    if (!p)
+        return false;
+    dm_wr32le(p + 488, fi.free_count - r->ncl);
+    return true;
+}
+
+// The file is missing, or an empty entry: a new one next to its twin.
+static bool create_file(rebuild *r, const char *twin, bool empty_entry, char *why, size_t wl)
+{
+    new_entry e;
+    if (!name_and_folder(r, twin, &e, why, wl) || !place_entry(r, empty_entry, &e, why, wl))
+        return false;
+    if (!take_free_clusters(r))
+    {
+        WHY("Not enough free space on the volume.");
+        return false;
+    }
+    if (!put_contents(r))
+    {
+        WHY("Out of memory.");
+        return false;
+    }
+    if (!put_entry(r, &e) || !update_free_count(r))
+    {
+        WHY("Read error while planning.");
+        return false;
+    }
+    return true;
+}
+
 bool dm_fix_plan_twin(dm_fat *v, dm_changeset *cs, const char *path, const char *twin, bool *creates, char *why,
                       size_t wl)
 {
-    bool creates_l;
-    if (!creates)
-        creates = &creates_l;
-    *creates = false;
+    if (creates)
+        *creates = false;
     v->active_copy = 0;
     dm_fat_drop_cache(v);
-    dm_fat_dirent te, fe;
-    uint32_t ncl = 0;
-    uint8_t *buf = load_twin(v, twin, &te, &ncl, why, wl);
-    if (!buf)
+    rebuild r = { .v = v, .cs = cs, .path = path };
+    r.buf = load_twin(v, twin, &r.twin, &r.ncl, why, wl);
+    if (!r.buf)
         return false;
+
     bool ok = false;
-    uint32_t *list = (uint32_t *)calloc(ncl, sizeof(uint32_t));
-    if (!list)
-    {
+    r.list = (uint32_t *)calloc(r.ncl, sizeof(uint32_t));
+    if (!r.list)
         WHY("Out of memory.");
-        goto out;
-    }
-    if (!fix_copies_identical(v, why, wl))
-        goto out;
-
-    bool exists = dm_fat_lookup(v, path, &fe);
-    bool empty_entry = exists && !(fe.attr & DM_ATTR_DIR) && fe.size == 0 && fe.cluster == 0;
-    if (exists && !empty_entry)
+    else if (fix_copies_identical(v, why, wl))
     {
-        if (fe.attr & DM_ATTR_DIR)
-        {
-            WHY("%s is a folder.", path);
-            goto out;
-        }
-        // Damaged contents, same size: overwrite the data in place.
-        if (fe.size != te.size || fe.cluster == 0 || !chain_len(v, fe.cluster, ncl, list))
-        {
-            WHY("The damaged file has a different size or layout, so DS Medic leaves it alone.");
-            goto out;
-        }
-        // Only a blank (erased) file is rebuilt: a file with contents of its
-        // own is never overwritten, even when it differs from its twin.
-        {
-            uint8_t *cur = (uint8_t *)malloc((size_t)ncl * v->cluster_bytes);
-            bool blank = cur && dm_fat_read(v, &fe, 0, cur, fe.size) == (int32_t)fe.size && data_blank(cur, fe.size);
-            if (!cur)
-                WHY("Out of memory.");
-            else if (!blank)
-                WHY("%s is not blank, so DS Medic leaves it alone.", path);
-            free(cur);
-            if (!blank)
-                goto out;
-        }
-        for (uint32_t j = 0; j < ncl; j++)
-            for (uint32_t s = 0; s < v->sec_per_clus; s++)
-                if (!dm_cs_put(cs, dm_fat_clus_lba(v, list[j]) + s, buf + (size_t)j * v->cluster_bytes + s * 512))
-                {
-                    WHY("Out of memory.");
-                    goto out;
-                }
-        ok = true;
-        goto out;
+        const dm_fat_dirent *f = &r.file;
+        bool exists = dm_fat_lookup(v, path, &r.file);
+        bool empty_entry = exists && !(f->attr & DM_ATTR_DIR) && f->size == 0 && f->cluster == 0;
+        bool create = !exists || empty_entry;
+        ok = create ? create_file(&r, twin, empty_entry, why, wl) : refill_file(&r, why, wl);
+        if (creates)
+            *creates = create && ok;
     }
-
-    // Missing (or an empty entry): create the file next to its twin.
-    {
-        const char *slash = strrchr(path, '/');
-        const char *tslash = strrchr(twin, '/');
-        if (!slash || !tslash || (slash - path) != (tslash - twin) || strncmp(path, twin, (size_t)(slash - path)) != 0)
-        {
-            WHY("The file and its twin are not in the same folder.");
-            goto out;
-        }
-        char name83[11];
-        if (!make_83(slash + 1, name83))
-        {
-            WHY("Unsupported file name.");
-            goto out;
-        }
-        // Parent folder
-        char dir[128];
-        size_t dl = (size_t)(slash - path);
-        if (dl >= sizeof(dir))
-            goto out;
-        memcpy(dir, path, dl);
-        dir[dl] = '\0';
-        uint32_t dcl = 0;
-        if (dl > 0)
-        {
-            dm_fat_dirent de;
-            if (!dm_fat_lookup(v, dir, &de) || !(de.attr & DM_ATTR_DIR) || de.cluster == 0)
-            {
-                WHY("The folder %s cannot be found.", dir);
-                goto out;
-            }
-            dcl = de.cluster;
-        }
-        // Directory slot: the empty entry, or a free one (scan the raw entries)
-        uint32_t slot_lba = 0, slot_off = 0;
-        int found = 0;
-        uint8_t sec[512];
-        if (empty_entry)
-        {
-            found = 1;
-            slot_lba = fe.ent_lba;
-            slot_off = fe.ent_off;
-            const uint8_t *ep = dm_cs_sector(cs, slot_lba);
-            if (!ep)
-                goto rd_err;
-            memcpy(name83, ep + slot_off, 11); // keep the existing name
-        }
-        else if (dcl == 0 && v->type != DM_FS_FAT32)
-        {
-            for (uint32_t s = 0; s < v->root_sectors && !found; s++)
-            {
-                slot_lba = v->root_lba + s;
-                if (!dm_bd_read(v->bd, slot_lba, 1, sec))
-                    goto rd_err;
-                found = free_entry(sec, &slot_off);
-            }
-        }
-        else
-        {
-            uint32_t c = dcl ? dcl : v->root_cluster;
-            for (uint32_t hops = 0; !found && dm_fat_clus_ok(v, c) && hops < 4096; hops++)
-            {
-                for (uint32_t s = 0; s < v->sec_per_clus && !found; s++)
-                {
-                    slot_lba = dm_fat_clus_lba(v, c) + s;
-                    if (!dm_bd_read(v->bd, slot_lba, 1, sec))
-                        goto rd_err;
-                    found = free_entry(sec, &slot_off);
-                }
-                uint32_t n = dm_fat_next(v, c, 0);
-                if (dm_fat_is_eoc(n))
-                    break;
-                c = n;
-            }
-        }
-        if (found <= 0)
-        {
-            WHY("The folder %s has no free entry.", dir[0] ? dir : "/");
-            goto out;
-        }
-        // Allocate free clusters (free in every copy).
-        uint32_t got = 0;
-        for (uint32_t c = 2; c < v->num_clusters + 2 && got < ncl; c++)
-        {
-            bool fr = true;
-            for (int k = 0; k < v->num_fats && fr; k++)
-                fr = dm_fat_next(v, c, k) == 0;
-            if (fr)
-                list[got++] = c;
-        }
-        if (got < ncl)
-        {
-            WHY("Not enough free space on the volume.");
-            goto out;
-        }
-        for (uint32_t j = 0; j < ncl; j++)
-        {
-            if (!dm_cs_fat_set(cs, v, -1, list[j], j + 1 < ncl ? list[j + 1] : DM_FAT_EOC))
-            {
-                WHY("Out of memory.");
-                goto out;
-            }
-            for (uint32_t s = 0; s < v->sec_per_clus; s++)
-                if (!dm_cs_put(cs, dm_fat_clus_lba(v, list[j]) + s, buf + (size_t)j * v->cluster_bytes + s * 512))
-                {
-                    WHY("Out of memory.");
-                    goto out;
-                }
-        }
-        // Directory entry: the twin's entry with the new name and clusters.
-        uint8_t ent[32];
-        const uint8_t *tp = dm_cs_sector(cs, te.ent_lba);
-        if (!tp)
-            goto rd_err;
-        memcpy(ent, tp + te.ent_off, 32);
-        memcpy(ent, name83, 11);
-        dm_wr16le(ent + 26, (uint16_t)list[0]);
-        dm_wr16le(ent + 20, v->type == DM_FS_FAT32 ? (uint16_t)(list[0] >> 16) : 0);
-        dm_wr32le(ent + 28, te.size);
-        uint8_t *sp = dm_cs_sector(cs, slot_lba);
-        if (!sp)
-            goto rd_err;
-        memcpy(sp + slot_off, ent, 32);
-        // FAT32: keep a known FSInfo free count in step.
-        dm_fsinfo fi;
-        if (v->type == DM_FS_FAT32 && fix_fsinfo_ok(v) && dm_fat_fsinfo(v, &fi) && fi.sig_ok &&
-            fi.free_count != 0xFFFFFFFFu && fi.free_count >= ncl)
-        {
-            uint8_t *p = dm_cs_sector(cs, v->part_lba + v->fsinfo_sector);
-            if (!p)
-                goto rd_err;
-            dm_wr32le(p + 488, fi.free_count - ncl);
-        }
-        *creates = true;
-        ok = true;
-        goto out;
-    }
-rd_err:
-    WHY("Read error while planning.");
-out:
-    free(list);
-    free(buf);
+    free(r.list);
+    free(r.buf);
     return ok && !cs->failed;
 }
 

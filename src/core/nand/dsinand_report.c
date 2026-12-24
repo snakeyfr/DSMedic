@@ -186,166 +186,189 @@ static void mask_serial(const char *in, char *out, size_t len, bool privacy)
     out[o] = '\0';
 }
 
-void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool privacy)
+static void report_size_and_table(const dm_nand *n, dm_section *h)
 {
-    char a[24], b[24];
-    if (n->is_3ds)
+    char size[24];
+    uint32_t sec = n->total_sectors;
+    dm_fmt_size(size, sizeof(size), (uint64_t)sec * 512);
+    if (sec == 0)
+        sec_info(h, "eMMC size unknown");
+    else if (sec == DM_DSI_NAND_240 || sec == DM_DSI_NAND_245)
+        sec_pass(h, "eMMC size %s (standard)", size);
+    else
+        sec_info(h, "eMMC size %s (non-standard)", size);
+
+    if (!n->mbr_ok)
+        sec_fail(h, "Partition table unreadable (no 55AA signature)");
+    else if (!n->mbr_layout_ok)
     {
-        if (h)
-        {
-            sec_info(h, "3DS TWL NAND (NCSD) detected");
-            sec_note(h, "DSi NAND checks do not apply to the 3DS.");
-        }
-        if (info)
-            sec_kv(info, ST_NONE, "NAND", "3DS NCSD layout");
+        sec_fail(h, "Partition table differs from the DSi layout");
+        sec_note(h, "The DSi's own menu does not start with a damaged partition table.");
+    }
+    else
+        sec_pass(h, "Partition table matches the DSi layout");
+    if (n->mbr_ok && !n->boot_code_zero)
+        sec_info(h, "The boot area of the partition table is not empty"); // the DSi starts all the same
+}
+
+static void report_main_fat(const dm_nand *n, dm_section *h)
+{
+    if (n->main_fatdiff > 0)
+    {
+        sec_warn(h, "FAT copies differ in %ld {1?sector|sectors}", (long)n->main_fatdiff);
+        // nandio.c in the newer Unlaunch installer, and the troubleshooting page of dsi.cfw.guide
+        sec_note(h, "Some homebrew tools only write the first copy, which is the one that the DSi uses.");
+    }
+    else if (n->main_fatdiff == 0)
+        sec_pass(h, "Both FAT copies are identical");
+    if (!n->main_usage_ok)
+        return;
+    char size[24];
+    uint64_t left = (uint64_t)n->main_usage.free_clusters * n->main.cluster_bytes;
+    dm_fmt_size(size, sizeof(size), left);
+    // the DSi's menu counts in blocks of 128 KB
+    sec_info(h, "%s free (%lu blocks)", size, (unsigned long)(left / (128 * 1024)));
+    if (n->main_usage.bad_clusters)
+        sec_warn(h, "%lu {1?cluster|clusters} marked bad", (unsigned long)n->main_usage.bad_clusters);
+}
+
+static void report_main_partition(const dm_nand *n, dm_section *h)
+{
+    if (n->main_rc != DM_FAT_OK)
+    {
+        sec_fail(h, "System partition (twln) cannot be read");
+        sec_note(h, "Error %d. The console may be bricked or the NAND keys are wrong (non-DSi console?).", n->main_rc);
         return;
     }
-
-    if (h)
+    sec_pass(h, "System partition mounts (%s)", dm_fs_name(n->main.type));
+    report_main_fat(n, h);
+    if (n->main_chk_ran)
     {
-        // Size
-        uint32_t sec = n->total_sectors;
-        dm_fmt_size(a, sizeof(a), (uint64_t)sec * 512);
-        if (sec == 0)
-            sec_info(h, "eMMC size unknown");
-        else if (sec == DM_DSI_NAND_240 || sec == DM_DSI_NAND_245)
-            sec_pass(h, "eMMC size %s (standard)", a);
-        else
-            sec_info(h, "eMMC size %s (non-standard)", a);
-
-        // Partition table
-        if (!n->mbr_ok)
-            sec_fail(h, "Partition table unreadable (no 55AA signature)");
-        else if (!n->mbr_layout_ok)
-        {
-            sec_fail(h, "Partition table differs from the DSi layout");
-            sec_note(h, "The DSi's own menu does not start with a damaged partition table.");
-        }
-        else
-            sec_pass(h, "Partition table matches the DSi layout");
-        if (n->mbr_ok && !n->boot_code_zero)
-            sec_info(h, "The boot area of the partition table is not empty"); // the DSi starts all the same
-
-        // Main partition
-        if (n->main_rc != DM_FAT_OK)
-        {
-            sec_fail(h, "System partition (twln) cannot be read");
-            sec_note(h, "Error %d. The console may be bricked or the NAND keys are wrong (non-DSi console?).",
-                     n->main_rc);
-        }
-        else
-        {
-            sec_pass(h, "System partition mounts (%s)", dm_fs_name(n->main.type));
-            if (n->main_fatdiff > 0)
-            {
-                sec_warn(h, "FAT copies differ in %ld {1?sector|sectors}", (long)n->main_fatdiff);
-                // nandio.c in the newer Unlaunch installer, and the troubleshooting page of dsi.cfw.guide
-                sec_note(h, "Some homebrew tools only write the first copy, which is the one that the DSi uses.");
-            }
-            else if (n->main_fatdiff == 0)
-                sec_pass(h, "Both FAT copies are identical");
-            if (n->main_usage_ok)
-            {
-                uint64_t fb = (uint64_t)n->main_usage.free_clusters * n->main.cluster_bytes;
-                dm_fmt_size(a, sizeof(a), fb);
-                // the DSi's menu counts in blocks of 128 KB
-                sec_info(h, "%s free (%lu blocks)", a, (unsigned long)(fb / (128 * 1024)));
-                if (n->main_usage.bad_clusters)
-                    sec_warn(h, "%lu {1?cluster|clusters} marked bad", (unsigned long)n->main_usage.bad_clusters);
-            }
-            if (n->main_chk_ran)
-            {
-                sec_head(h, "System partition structure");
-                dm_chk_report(&n->main_chk, h);
-            }
-
-            report_files(n, h);
-            if (n->hwinfo_ok)
-                sec_pass(h, "HWINFO_S: region %s, launcher %08lX", dm_region_name(n->region),
-                         (unsigned long)n->launcher_tid);
-            if (n->sysver[0])
-                sec_kv(h, ST_NONE, "System version", "%s", n->sysver);
-
-            report_titles(n, h);
-
-            report_unlaunch(n, h);
-        }
-
-        if (n->photo_rc != DM_FAT_OK)
-            sec_warn(h, "Photo partition (twlp) cannot be read");
-        else
-        {
-            sec_pass(h, "Photo partition mounts (%lu photos)", (unsigned long)n->photo_count);
-            if (n->photo_fatdiff > 0)
-                sec_warn(h, "Photo FAT copies differ (%ld sectors)", (long)n->photo_fatdiff);
-            if (n->photo_chk_ran)
-            {
-                sec_head(h, "Photo partition structure");
-                dm_chk_report(&n->photo_chk, h);
-            }
-        }
+        sec_head(h, "System partition structure");
+        dm_chk_report(&n->main_chk, h);
     }
 
-    if (info)
+    report_files(n, h);
+    if (n->hwinfo_ok)
+        sec_pass(h, "HWINFO_S: region %s, launcher %08lX", dm_region_name(n->region), (unsigned long)n->launcher_tid);
+    if (n->sysver[0])
+        sec_kv(h, ST_NONE, "System version", "%s", n->sysver);
+    report_titles(n, h);
+    report_unlaunch(n, h);
+}
+
+static void report_photo_partition(const dm_nand *n, dm_section *h)
+{
+    if (n->photo_rc != DM_FAT_OK)
     {
-        dm_fmt_size(a, sizeof(a), (uint64_t)n->total_sectors * 512);
-        sec_kv(info, ST_NONE, "eMMC size", "%s (%lu sectors)", a, (unsigned long)n->total_sectors);
-        if (n->hwinfo_ok)
-        {
-            char ser[16];
-            mask_serial(n->serial, ser, sizeof(ser), privacy);
-            sec_kv(info, ST_NONE, "Region", "%s (%u, '%c')", dm_region_name(n->region), n->region,
-                   n->region_letter >= 0x20 && n->region_letter < 0x7F ? n->region_letter : '?');
-            sec_kv(info, ST_NONE, "Serial", "%s", ser);
-            sec_kv(info, ST_NONE, "Launcher TID", "00030017-%08lX", (unsigned long)n->launcher_tid);
-        }
-        sec_kv(info, ST_NONE, "System version", "%s", n->sysver[0] ? n->sysver : "unknown");
-        for (int i = 0; i < 4; i++)
-        {
-            const dm_mbr_part *p = &n->mbr.p[i];
-            if (!p->type)
-                continue;
-            dm_fmt_size(b, sizeof(b), (uint64_t)p->sectors * 512);
-            sec_kv(info, ST_NONE, i == 0 ? "Partition 0" : (i == 1 ? "Partition 1" : (i == 2 ? "Partition 2" : "Partition 3")),
-                   "%02X @%06lX %s", p->type, (unsigned long)p->lba, b);
-        }
-        if (n->main_rc == DM_FAT_OK && n->main_usage_ok)
-        {
-            dm_fmt_size(a, sizeof(a), (uint64_t)n->main_usage.free_clusters * n->main.cluster_bytes);
-            dm_fmt_size(b, sizeof(b), (uint64_t)n->main.num_clusters * n->main.cluster_bytes);
-            sec_kv(info, ST_NONE, "twln free", "%s of %s", a, b);
-        }
-        if (n->photo_rc == DM_FAT_OK && n->photo_usage_ok)
-        {
-            dm_fmt_size(a, sizeof(a), (uint64_t)n->photo_usage.free_clusters * n->photo.cluster_bytes);
-            dm_fmt_size(b, sizeof(b), (uint64_t)n->photo.num_clusters * n->photo.cluster_bytes);
-            sec_kv(info, ST_NONE, "twlp free", "%s of %s", a, b);
-        }
-        sec_kv(info, ST_NONE, "Photos", "%lu", (unsigned long)n->photo_count);
-        sec_kv(info, ST_NONE, "Unlaunch", "%s", n->unl.kept ? "kept as a backup launcher"
-                                                : !n->unl.installed ? "not installed"
-                                                : n->unl.version[0] ? n->unl.version : "installed");
-        sec_kv(info, ST_NONE, "dev.kp", "%s", n->devkp_present ? (n->devkp_size ? "present (real)" : "present (empty)")
-                                                               : "absent");
-        if (n->sysmenu_log_size)
-        {
-            sec_kv(info, ST_NONE, "sysmenu.log", "%lu bytes, %lu lines", (unsigned long)n->sysmenu_log_size,
-                   (unsigned long)n->sysmenu_log_lines);
-            if (n->sysmenu_log_last[0])
-                sec_note(info, "last: %s", n->sysmenu_log_last);
-        }
-        for (int i = 0; i < n->nsys; i++)
-        {
-            static const char *const k_state[] = { "present", "missing", "present (blank)", "present (damaged)" };
-            sec_kv(info, ST_NONE, n->sys[i].path + 1, "%s", k_state[n->sys[i].state]);
-        }
-        sec_kv(info, ST_NONE, "Titles", "%d system, %d DSiWare", n->n_system, n->n_dsiware);
-        for (int i = 0; i < n->ntitles; i++)
-        {
-            const dm_title *t = &n->titles[i];
-            dm_fmt_size(a, sizeof(a), t->file_size);
-            sec_note(info, "%08lX-%08lX v%u %s %s", (unsigned long)t->tid_high, (unsigned long)t->tid_low, t->version,
-                     a, t->name);
-        }
+        sec_warn(h, "Photo partition (twlp) cannot be read");
+        return;
+    }
+    sec_pass(h, "Photo partition mounts (%lu photos)", (unsigned long)n->photo_count);
+    if (n->photo_fatdiff > 0)
+        sec_warn(h, "Photo FAT copies differ (%ld sectors)", (long)n->photo_fatdiff);
+    if (n->photo_chk_ran)
+    {
+        sec_head(h, "Photo partition structure");
+        dm_chk_report(&n->photo_chk, h);
+    }
+}
+
+static void info_identity(const dm_nand *n, dm_section *info, bool privacy)
+{
+    char text[24];
+    dm_fmt_size(text, sizeof(text), (uint64_t)n->total_sectors * 512);
+    sec_kv(info, ST_NONE, "eMMC size", "%s (%lu sectors)", text, (unsigned long)n->total_sectors);
+    if (n->hwinfo_ok)
+    {
+        char letter = n->region_letter >= 0x20 && n->region_letter < 0x7F ? n->region_letter : '?';
+        mask_serial(n->serial, text, 16, privacy);
+        sec_kv(info, ST_NONE, "Region", "%s (%u, '%c')", dm_region_name(n->region), n->region, letter);
+        sec_kv(info, ST_NONE, "Serial", "%s", text);
+        sec_kv(info, ST_NONE, "Launcher TID", "00030017-%08lX", (unsigned long)n->launcher_tid);
+    }
+    sec_kv(info, ST_NONE, "System version", "%s", n->sysver[0] ? n->sysver : "unknown");
+}
+
+static void info_partitions(const dm_nand *n, dm_section *info)
+{
+    static const char *const k_name[] = { "Partition 0", "Partition 1", "Partition 2", "Partition 3" };
+    char a[24], b[24];
+    for (int i = 0; i < 4; i++)
+    {
+        const dm_mbr_part *p = &n->mbr.p[i];
+        if (!p->type)
+            continue;
+        dm_fmt_size(a, sizeof(a), (uint64_t)p->sectors * 512);
+        sec_kv(info, ST_NONE, k_name[i], "%02X @%06lX %s", p->type, (unsigned long)p->lba, a);
+    }
+    if (n->main_rc == DM_FAT_OK && n->main_usage_ok)
+    {
+        dm_fmt_size(a, sizeof(a), (uint64_t)n->main_usage.free_clusters * n->main.cluster_bytes);
+        dm_fmt_size(b, sizeof(b), (uint64_t)n->main.num_clusters * n->main.cluster_bytes);
+        sec_kv(info, ST_NONE, "twln free", "%s of %s", a, b);
+    }
+    if (n->photo_rc == DM_FAT_OK && n->photo_usage_ok)
+    {
+        dm_fmt_size(a, sizeof(a), (uint64_t)n->photo_usage.free_clusters * n->photo.cluster_bytes);
+        dm_fmt_size(b, sizeof(b), (uint64_t)n->photo.num_clusters * n->photo.cluster_bytes);
+        sec_kv(info, ST_NONE, "twlp free", "%s of %s", a, b);
+    }
+    sec_kv(info, ST_NONE, "Photos", "%lu", (unsigned long)n->photo_count);
+}
+
+static void info_system_files(const dm_nand *n, dm_section *info)
+{
+    static const char *const k_state[] = { "present", "missing", "present (blank)", "present (damaged)" };
+    sec_kv(info, ST_NONE, "Unlaunch", "%s", n->unl.kept ? "kept as a backup launcher"
+                                            : !n->unl.installed ? "not installed"
+                                            : n->unl.version[0] ? n->unl.version : "installed");
+    sec_kv(info, ST_NONE, "dev.kp", "%s", n->devkp_present ? (n->devkp_size ? "present (real)" : "present (empty)")
+                                                           : "absent");
+    if (n->sysmenu_log_size)
+    {
+        sec_kv(info, ST_NONE, "sysmenu.log", "%lu bytes, %lu lines", (unsigned long)n->sysmenu_log_size,
+               (unsigned long)n->sysmenu_log_lines);
+        if (n->sysmenu_log_last[0])
+            sec_note(info, "last: %s", n->sysmenu_log_last);
+    }
+    for (int i = 0; i < n->nsys; i++)
+        sec_kv(info, ST_NONE, n->sys[i].path + 1, "%s", k_state[n->sys[i].state]);
+}
+
+static void info_titles(const dm_nand *n, dm_section *info)
+{
+    sec_kv(info, ST_NONE, "Titles", "%d system, %d DSiWare", n->n_system, n->n_dsiware);
+    for (int i = 0; i < n->ntitles; i++)
+    {
+        const dm_title *t = &n->titles[i];
+        char size[24];
+        dm_fmt_size(size, sizeof(size), t->file_size);
+        sec_note(info, "%08lX-%08lX v%u %s %s", (unsigned long)t->tid_high, (unsigned long)t->tid_low, t->version, size,
+                 t->name);
+    }
+}
+
+void dm_nand_report(const dm_nand *n, dm_section *h, dm_section *info, bool privacy)
+{
+    if (h && n->is_3ds)
+    {
+        sec_info(h, "3DS TWL NAND (NCSD) detected");
+        sec_note(h, "DSi NAND checks do not apply to the 3DS.");
+    }
+    else if (h)
+    {
+        report_size_and_table(n, h);
+        report_main_partition(n, h);
+        report_photo_partition(n, h);
+    }
+    if (info && n->is_3ds)
+        sec_kv(info, ST_NONE, "NAND", "3DS NCSD layout");
+    else if (info)
+    {
+        info_identity(n, info, privacy);
+        info_partitions(n, info);
+        info_system_files(n, info);
+        info_titles(n, info);
     }
 }

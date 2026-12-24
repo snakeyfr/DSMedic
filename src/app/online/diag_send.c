@@ -66,175 +66,230 @@ static post_rc post_report(const char *body, size_t n, char *id, size_t idlen, c
 
 // Builds a report and sends it with the reports waiting on the card (once:
 // only this report, nothing is queued). Returns true when it arrived.
+// One "Send": the report, where its copy is, and what came of it.
+typedef struct
+{
+    char *json; // this report
+    size_t n;
+    bool once;                   // not kept in the queue
+    char name[24];               // its file in the queue, or ""
+    char once_path[DM_PATH_MAX]; // once: its file on the card, or ""
+    int cr;                      // what app_wifi_connect said
+    int sent, waiting, dropped;  // reports, older ones included
+    bool cur_sent, cur_refused;  // this report
+    char id[40];                 // the upload ID of the last one sent
+    char why[96], refused[96];
+} sending;
+
+// A copy stays on the card: in the queue, or (sent once) as a single file.
+static void keep_copy(sending *s)
+{
+    if (!s->once)
+        outbox_add(s->json, s->n, s->name, sizeof(s->name));
+    else if (!repair_path("diagnostics_report.json", s->once_path, sizeof(s->once_path)) ||
+             !app_write_file(s->once_path, s->json, s->n))
+        s->once_path[0] = 0;
+}
+
+static void say_no_server(const sending *s, const char *reason)
+{
+    char t[480];
+    if (s->once ? s->once_path[0] : s->name[0])
+        phrase(t, sizeof(t), "%s\n\nThe report is saved on the card:\n%s%s\n\n%s", reason,
+               s->once ? "DSMedic/" : "DSMedic/outbox/", s->once ? "diagnostics_report.json" : s->name,
+               s->once ? "Nothing was sent."
+                       : "Nothing was sent. It goes with the next report you send from a DS Medic with a server.");
+    else
+        phrase(t, sizeof(t), "%s\n\nNothing was sent, and the report could not be saved on the card.", reason);
+    diag_log("report %s not sent: %s", s->once ? "(once)" : s->name, reason);
+    msg_box("Not sent", t);
+}
+
+// Sends one report of the queue, and takes it off the card once the server has it or refused it. file: room for it.
+static post_rc send_from_queue(sending *s, const char *name, const char *old_id, char *file)
+{
+    char p[DM_PATH_MAX], id[40];
+    if (!outbox_path(name, p, sizeof(p)) || !app_read_text(p, file, DIAG_FILE_MAX))
+        return POST_OK; // the next one may be fine
+    // DS Medic 1.2.0 made another device ID, which "Delete my data" could not find
+    char *at = strstr(file, old_id);
+    if (at)
+        memcpy(at, diag_now.devid, strlen(diag_now.devid));
+
+    bool cur = !strcmp(name, s->name);
+    post_rc rc = post_report(file, strlen(file), id, sizeof(id), s->why, sizeof(s->why));
+    if (rc == POST_FAILED)
+        return rc;
+    remove(p);
+    if (rc == POST_OK)
+    {
+        s->sent++;
+        s->cur_sent |= cur;
+        dm_strlcpy(s->id, id, sizeof(s->id));
+        diag_log("sent %s (%lu bytes), upload ID %s", name, (unsigned long)strlen(file), id[0] ? id : "-");
+        return rc;
+    }
+    s->dropped++;
+    s->cur_refused |= cur;
+    dm_strlcpy(s->refused, s->why, sizeof(s->refused));
+    s->why[0] = 0;
+    diag_log("the server refused %s, deleted: %s", name, s->refused);
+    return rc;
+}
+
+// The queue, oldest first. This report is the newest.
+static post_rc send_queue(sending *s)
+{
+    ob_name l[DIAG_WAITING_MAX + 4];
+    int nl = outbox_list(l, DIAG_WAITING_MAX + 4);
+    char old_id[20];
+    uint8_t token[32];
+    app_device_token(token, old_id);
+    post_rc rc = POST_OK;
+    char *file = malloc(DIAG_FILE_MAX);
+    for (int i = 0; i < nl && file && rc != POST_FAILED; i++)
+    {
+        char msg[48];
+        phrase(msg, sizeof(msg), "Sending report %d of %d...", i + 1, nl);
+        work_tick(i * 100 / nl, msg);
+        rc = send_from_queue(s, l[i].name, old_id, file);
+    }
+    free(file);
+    s->waiting = outbox_count();
+    return rc;
+}
+
+// Not in the queue: straight from memory.
+static void send_from_memory(sending *s)
+{
+    char id[40];
+    work_tick(50, "Sending the report...");
+    if (post_report(s->json, s->n, id, sizeof(id), s->why, sizeof(s->why)) != POST_OK)
+        return;
+    s->sent++;
+    s->cur_sent = true;
+    dm_strlcpy(s->id, id, sizeof(s->id));
+    diag_log("sent a report (%lu bytes), upload ID %s", (unsigned long)s->n, id[0] ? id : "-");
+}
+
+// Goes online and sends what there is. true: all of it is sent.
+static bool send_all(sending *s)
+{
+    work_begin_net("Send Diagnostics", "Starting Wi-Fi...");
+    s->cr = app_wifi_connect(s->why, sizeof(s->why));
+    if (s->cr == 0)
+    {
+        post_rc rc = s->once ? POST_OK : send_queue(s);
+        if ((s->once || !s->name[0]) && rc != POST_FAILED)
+            send_from_memory(s);
+        work_tick(100, "Done");
+    }
+    app_wifi_off();
+    work_end();
+
+    if (s->sent)
+    {
+        A.set.uploads += (uint32_t)s->sent;
+        app_settings_save();
+        char last[DM_PATH_MAX];
+        if (repair_path("diagnostics_last.json", last, sizeof(last)))
+            app_write_file(last, s->json, s->n);
+    }
+    return s->cur_sent && s->waiting == 0;
+}
+
+static void say_sent(const sending *s)
+{
+    char t[480], more[128] = "";
+    if (s->sent > 1)
+        phrase(more, sizeof(more), "\n%d reports were sent (%d had been waiting).", s->sent, s->sent - 1);
+    if (s->dropped)
+        phrase_add(more, sizeof(more), "\n%d old {1?one|ones} could not be used.", s->dropped);
+    phrase(t, sizeof(t),
+           "Thank you! Your report was received.%s\n\nUpload ID: %s\nKeep this ID if you ask for help: it finds "
+           "your report.\n\nYour data is never shared or used against you.",
+           more, s->id[0] ? s->id : "(none given)");
+    msg_box("Diagnostics sent", t);
+}
+
+static void say_refused(const sending *s)
+{
+    char t[480];
+    app_error("Upload refused: %s", s->refused);
+    phrase(t, sizeof(t), "The server could not use this report: %s.\n\nIt was deleted from the card.", s->refused);
+    msg_box("Not sent", t);
+}
+
+// What helps when there is no saved connection.
+static const char *wifi_hint(const sending *s)
+{
+    if (s->cr != -1 || plat_wifi_wfc_count() > 0)
+        return "";
+    return A.hw.dsi_mode ? "\n\nSet up a connection in System Settings > Internet."
+                         : "\n\nDS mode needs a connection saved from a DS Wi-Fi game (open or WEP networks only).";
+}
+
+static void say_not_sent(sending *s)
+{
+    char t[480];
+    if (s->cr == -2)
+        dm_strlcpy(s->why, "Cancelled", sizeof(s->why));
+    else if (s->cr == 0 && !s->why[0])
+        dm_strlcpy(s->why, "The report could not be read back from the card", sizeof(s->why));
+    app_error("Upload: %s", s->why);
+    diag_log("not sent: %s", s->why);
+    if (s->once)
+        phrase(t, sizeof(t), "%s.\n\nNothing was sent.%s", s->why,
+               s->once_path[0] ? " A copy is on the card: DSMedic/diagnostics_report.json." : "");
+    else if (s->sent && s->name[0])
+        phrase(t, sizeof(t),
+               "%d {1?report was|reports were} sent, then: %s.\n\n%d {3?report is|reports are} still waiting on the "
+               "card and will be sent next time.",
+               s->sent, s->why, s->waiting);
+    else
+        phrase(t, sizeof(t), "%s.\n\n%s%s", s->why,
+               s->name[0] ? "The report is saved on the card and will be sent the next time you send diagnostics."
+                          : "This report was not sent, and it could not be saved on the card.",
+               wifi_hint(s));
+    msg_box(s->cr == -2 ? "Cancelled" : "Not sent", t);
+}
+
 static bool diag_send(const char *trigger, bool once)
 {
-    char *json = malloc(DIAG_MAX), *file = NULL;
-    char t[480], name[24] = "", why[96] = "", refused[96] = "", id[40] = "", once_path[DM_PATH_MAX] = "", to[200];
-    bool ok = false, cur_sent = false, cur_refused = false;
-    int cr = -1, sent = 0, waiting = 0, dropped = 0;
-    if (!json)
+    sending s = { .once = once, .cr = -1 };
+    bool ok = false;
+    s.json = malloc(DIAG_MAX);
+    if (!s.json)
     {
         msg_box("Send Diagnostics", "Not enough memory to build the report.");
         return false;
     }
     diag_fill(trigger);
-    size_t n = dm_diag_payload(&diag_now.in, json, DIAG_MAX);
-    if (!n)
+    s.n = dm_diag_payload(&diag_now.in, s.json, DIAG_MAX);
+    if (!s.n)
     {
         app_error("Report did not fit in memory");
         msg_box("Send Diagnostics", "The report could not be built.");
         goto out;
     }
     A.diag_seq++;
+    keep_copy(&s);
 
-    // A copy stays on the card: in the queue, or (sent once) as a single file.
-    if (once)
+    char reason[200];
+    if (!app_server_where(reason, sizeof(reason)))
     {
-        if (!repair_path("diagnostics_report.json", once_path, sizeof(once_path)) ||
-            !app_write_file(once_path, json, n))
-            once_path[0] = 0;
-    }
-    else
-        outbox_add(json, n, name, sizeof(name));
-
-    if (!app_server_where(to, sizeof(to)))
-    {
-        if (once ? once_path[0] : name[0])
-            phrase(t, sizeof(t), "%s\n\nThe report is saved on the card:\n%s%s\n\n%s", to,
-                   once ? "DSMedic/" : "DSMedic/outbox/", once ? "diagnostics_report.json" : name,
-                   once ? "Nothing was sent."
-                        : "Nothing was sent. It goes with the next report you send from a DS Medic with a server.");
-        else
-            phrase(t, sizeof(t), "%s\n\nNothing was sent, and the report could not be saved on the card.", to);
-        diag_log("report %s not sent: %s", once ? "(once)" : name, to);
-        msg_box("Not sent", t);
+        say_no_server(&s, reason);
         goto out;
     }
-
-    work_begin_net("Send Diagnostics", "Starting Wi-Fi...");
-    cr = app_wifi_connect(why, sizeof(why));
-    if (cr == 0)
-    {
-        post_rc rc = POST_OK;
-        if (!once)
-        {
-            // the queue, oldest first (this report is the newest)
-            ob_name l[DIAG_WAITING_MAX + 4];
-            int nl = outbox_list(l, DIAG_WAITING_MAX + 4);
-            char old_id[20];
-            uint8_t token[32];
-            app_device_token(token, old_id);
-            file = malloc(DIAG_FILE_MAX);
-            for (int i = 0; i < nl && file && rc != POST_FAILED; i++)
-            {
-                char p[DM_PATH_MAX], msg[48], rid[40];
-                bool cur = !strcmp(l[i].name, name);
-                phrase(msg, sizeof(msg), "Sending report %d of %d...", i + 1, nl);
-                work_tick(i * 100 / nl, msg);
-                if (!outbox_path(l[i].name, p, sizeof(p)) || !app_read_text(p, file, DIAG_FILE_MAX))
-                    continue;
-                // DS Medic 1.2.0 made another device ID, which "Delete my data" could not find
-                char *at = strstr(file, old_id);
-                if (at)
-                    memcpy(at, diag_now.devid, strlen(diag_now.devid));
-                rc = post_report(file, strlen(file), rid, sizeof(rid), why, sizeof(why));
-                if (rc == POST_FAILED)
-                    break;
-                remove(p);
-                if (rc == POST_OK)
-                {
-                    sent++;
-                    cur_sent |= cur;
-                    dm_strlcpy(id, rid, sizeof(id));
-                    diag_log("sent %s (%lu bytes), upload ID %s", l[i].name, (unsigned long)strlen(file),
-                             rid[0] ? rid : "-");
-                    continue;
-                }
-                dropped++;
-                cur_refused |= cur;
-                dm_strlcpy(refused, why, sizeof(refused));
-                why[0] = 0;
-                diag_log("the server refused %s, deleted: %s", l[i].name, refused);
-            }
-            waiting = outbox_count();
-        }
-        if ((once || !name[0]) && rc != POST_FAILED)
-        {
-            // not in the queue: straight from memory
-            char rid[40];
-            work_tick(50, "Sending the report...");
-            rc = post_report(json, n, rid, sizeof(rid), why, sizeof(why));
-            if (rc == POST_OK)
-            {
-                sent++;
-                cur_sent = true;
-                dm_strlcpy(id, rid, sizeof(id));
-                diag_log("sent a report (%lu bytes), upload ID %s", (unsigned long)n, rid[0] ? rid : "-");
-            }
-        }
-        ok = cur_sent && waiting == 0;
-        work_tick(100, "Done");
-    }
-    app_wifi_off();
-    work_end();
-
-    if (sent)
-    {
-        A.set.uploads += (uint32_t)sent;
-        app_settings_save();
-        char last[DM_PATH_MAX];
-        if (repair_path("diagnostics_last.json", last, sizeof(last)))
-            app_write_file(last, json, n);
-    }
+    ok = send_all(&s);
     if (ok)
-    {
-        char more[128] = "";
-        if (sent > 1)
-            phrase(more, sizeof(more), "\n%d reports were sent (%d had been waiting).", sent, sent - 1);
-        if (dropped)
-            phrase_add(more, sizeof(more), "\n%d old {1?one|ones} could not be used.", dropped);
-        phrase(t, sizeof(t),
-               "Thank you! Your report was received.%s\n\nUpload ID: %s\nKeep this ID if you ask for help: it finds "
-               "your report.\n\nYour data is never shared or used against you.",
-               more, id[0] ? id : "(none given)");
-        msg_box("Diagnostics sent", t);
-    }
-    else if (cur_refused)
-    {
-        app_error("Upload refused: %s", refused);
-        phrase(t, sizeof(t), "The server could not use this report: %s.\n\nIt was deleted from the card.", refused);
-        msg_box("Not sent", t);
-    }
+        say_sent(&s);
+    else if (s.cur_refused)
+        say_refused(&s);
     else
-    {
-        if (cr == -2)
-            dm_strlcpy(why, "Cancelled", sizeof(why));
-        else if (cr == 0 && !why[0])
-            dm_strlcpy(why, "The report could not be read back from the card", sizeof(why));
-        app_error("Upload: %s", why);
-        diag_log("not sent: %s", why);
-        if (once)
-            phrase(t, sizeof(t), "%s.\n\nNothing was sent.%s", why,
-                   once_path[0] ? " A copy is on the card: DSMedic/diagnostics_report.json." : "");
-        else if (sent && name[0])
-            phrase(t, sizeof(t),
-                   "%d {1?report was|reports were} sent, then: %s.\n\n%d {3?report is|reports are} still waiting on the "
-                   "card and will be sent next time.",
-                   sent, why, waiting);
-        else
-            phrase(t, sizeof(t), "%s.\n\n%s%s", why,
-                   name[0] ? "The report is saved on the card and will be sent the next time you send diagnostics."
-                           : "This report was not sent, and it could not be saved on the card.",
-                   cr == -1 && plat_wifi_wfc_count() <= 0
-                       ? (A.hw.dsi_mode ? "\n\nSet up a connection in System Settings > Internet."
-                                        : "\n\nDS mode needs a connection saved from a DS Wi-Fi game (open or "
-                                          "WEP networks only).")
-                       : "");
-        msg_box(cr == -2 ? "Cancelled" : "Not sent", t);
-    }
+        say_not_sent(&s);
 out:
-    free(file);
-    free(json);
+    free(s.json);
     return ok;
 }
 
