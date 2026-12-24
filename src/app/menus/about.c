@@ -28,10 +28,10 @@ static void about(void)
 {
     dm_section s;
     sec_init(&s, "about", "About DS Medic");
-    sec_head(&s, "DS Medic %s, %s", DM_VERSION_FULL, DM_EDITION_NAME);
+    sec_head(&s, "DS Medic %s", DM_VERSION_FULL);
     sec_add(&s, ST_NONE, LN_TEXT, "A health checker and repair tool for the DS, DS Lite, DSi and DSi XL, inspired by "
                                   "WiiMedic. Free and open source.");
-    sec_head(&s, "This build");
+    sec_head(&s, "%s", DM_EDITION_NAME);
     sec_add(&s, ST_NONE, LN_TEXT,
 #if defined(DM_EDITION_DSPICO)
             "It is for a DSpico: every check on a DSi in DSi mode, the Basic Health Check in DS mode, and the "

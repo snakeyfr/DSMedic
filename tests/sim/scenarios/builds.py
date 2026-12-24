@@ -45,7 +45,7 @@ def _(c):
     r = c.r.first
     c.shot_text("basic_notice", r"A Nintendo DS Lite was detected\. It has no NAND, cameras or SD slot", run=r)
     c.shot_text("home", r"DS mode . Flashcart build . Basic", run=r)
-    c.shot_text("about", r"DS Medic " + re.escape(VERSION) + r", Flashcart build .* This build It is for flashcarts: it checks what a DS",
+    c.shot_text("about", r"DS Medic " + re.escape(VERSION) + r" .* Flashcart build It is for flashcarts: it checks what a DS",
                 run=r)
     for sid in ("nand", "camera"):
         c.ok(not r.sec[sid]["ran"], f"{sid}: not run")

@@ -1420,16 +1420,13 @@ msgid "About DS Medic"
 msgstr "Informazioni su DS Medic"
 
 #: src/app/menus/about.c
-msgid "DS Medic %s, %s"
-msgstr "DS Medic %s, %s"
+#: src/app/online/update.c
+msgid "DS Medic %s"
+msgstr "DS Medic %s"
 
 #: src/app/menus/about.c
 msgid "A health checker and repair tool for the DS, DS Lite, DSi and DSi XL, inspired by WiiMedic. Free and open source."
 msgstr "Uno strumento di controllo e riparazione per DS, DS Lite, DSi e DSi XL, ispirato a WiiMedic. Gratuito e open source."
-
-#: src/app/menus/about.c
-msgid "This build"
-msgstr "Questa versione"
 
 #: src/app/menus/about.c
 msgid "It is for a console's own SD card, started from TWiLight Menu++ or Unlaunch: every check, with the NAND, the cameras and the TWiLight Menu++ files."
@@ -1667,19 +1664,19 @@ msgstr "Novità: il test delle schede false trova le schede di memoria che conte
 
 #: src/app/menus/changelog.c
 msgid "Updates have branches: Main has the finished versions, and Beta has the next one earlier. You can choose either at any time in More > Updates. Testers have a branch of their own."
-msgstr ""
+msgstr "Gli aggiornamenti hanno dei rami: Main ha le versioni finite, Beta ha la prossima in anticipo. Puoi scegliere quando vuoi in Altro > Aggiornamenti. I tester hanno un ramo tutto loro."
 
 #: src/app/menus/changelog.c
 msgid "New: some tools go to testers first, like the Signal Meter for Wi-Fi, the Read Test and Card Space for the memory card. Settings > Unlocked features says how to become a tester, and can turn all of that off."
-msgstr ""
+msgstr "Novità: alcuni strumenti arrivano prima ai tester, come Misura segnale per il Wi-Fi, il Test di lettura e Spazio sulla scheda per la scheda di memoria. Impostazioni > Funzioni sbloccate dice come diventare tester, e può spegnere tutto."
 
 #: src/app/menus/changelog.c
 msgid "A light look in mint green. The old colours are in Settings > Colours."
-msgstr ""
+msgstr "Un aspetto chiaro in verde menta. I vecchi colori sono in Impostazioni > Colori."
 
 #: src/app/menus/changelog.c
-msgid "Fixed: on a DSpico, Setup Check only knew Pico Launcher. It names the menu that it finds now, and says when its files are hidden instead of calling them missing."
-msgstr ""
+msgid "On a DSpico, Setup Check knows other menus than Pico Launcher, too, and says when their files are hidden. A file that it does not find there is only a note now: the card did start."
+msgstr "Su un DSpico il controllo della configurazione conosce anche altri menu oltre a Pico Launcher, e dice quando i loro file sono nascosti. Un file che non trova ora è solo una nota: la scheda si è avviata."
 
 #: src/app/menus/changelog.c
 msgid "Fixed: on a DSi that runs DS Medic from its own SD card, Setup Check took 40 points off. It took DS Medic's own empty card driver for the one of a flashcart."
@@ -1725,6 +1722,11 @@ msgid ""
 "• Updates: finished versions from Main, or the next one early from Beta.\n\n"
 "The full list: More > About > What's New / Changelog."
 msgstr ""
+"• Un aspetto più chiaro, un inizio più semplice, risultati chiari.\n"
+"• Niente più supposizioni, come il test rapido della batteria e i punti.\n"
+"• Corretto: Unlaunch sembrava un danno, e la configurazione era a 55.\n"
+"• Aggiornamenti: versioni finite da Main, o la prossima prima da Beta.\n\n"
+"La lista completa: Altro > Informazioni > Novità di ogni versione."
 
 #: src/app/menus/changelog.c
 msgid ""
@@ -1733,6 +1735,10 @@ msgid ""
 "• Setup Check finds a DSpico's hidden menu files and names the menu they belong to.\n\n"
 "The full list: More > About > What's New / Changelog."
 msgstr ""
+"• Un aspetto più chiaro. I colori di prima: Impostazioni > Colori.\n"
+"• Aggiornamenti: versioni finite da Main, o la prossima prima da Beta.\n"
+"• Il controllo della configurazione trova il menu nascosto di un DSpico e dice quale è.\n\n"
+"La lista completa: Altro > Informazioni > Novità di ogni versione."
 
 #: src/app/menus/changelog.c
 msgid "• While it is online, DS Medic looks for features unlocked for this console. Settings > Unlocked features turns that off."
@@ -1793,7 +1799,7 @@ msgstr "nuova versione?"
 
 #: src/app/menus/home.c
 msgid "Finished versions of DS Medic, or the next one before it is finished. Nothing is installed until you say so."
-msgstr ""
+msgstr "Le versioni finite di DS Medic, o la prossima prima che sia finita. Non si installa nulla finché non lo dici tu."
 
 #: src/app/menus/home.c
 #: src/app/menus/settings_menu.c
@@ -2101,19 +2107,19 @@ msgstr "Dimensione e checksum di qualsiasi file sulla scheda, da confrontare con
 
 #: src/app/menus/tests_menu.c
 msgid "Read Test (beta)"
-msgstr ""
+msgstr "Test di lettura (beta)"
 
 #: src/app/menus/tests_menu.c
 msgid "Reads the card and counts the sectors that it does not give back. It never writes."
-msgstr ""
+msgstr "Legge la scheda e conta i settori che non restituisce. Non scrive mai."
 
 #: src/app/menus/tests_menu.c
 msgid "Card Space (beta)"
-msgstr ""
+msgstr "Spazio sulla scheda (beta)"
 
 #: src/app/menus/tests_menu.c
 msgid "Which folders and files take the most room on the card."
-msgstr ""
+msgstr "Quali cartelle e file occupano più spazio sulla scheda."
 
 #: src/app/menus/tests_menu.c
 msgid "Memory Card"
@@ -2134,11 +2140,11 @@ msgstr "Si collega con le tue impostazioni salvate e prova router, DNS, server i
 
 #: src/app/menus/tests_menu.c
 msgid "Signal Meter (beta)"
-msgstr ""
+msgstr "Misura segnale (beta)"
 
 #: src/app/menus/tests_menu.c
 msgid "Follows the signal of one network while you walk around, to find a good place for the console or the router."
-msgstr ""
+msgstr "Segue il segnale di una rete mentre cammini, per trovare un buon posto per la console o il router."
 
 #: src/app/menus/tests_menu.c
 msgid "Check battery & power"
@@ -3047,11 +3053,6 @@ msgid "%s: %lu of %lu KB"
 msgstr "%s: %lu di %lu KB"
 
 #: src/app/online/install.c
-#: src/app/online/server.c
-msgid "DSMedic/1.4.0.2 (Nintendo DS)"
-msgstr ""
-
-#: src/app/online/install.c
 msgid "The server address is not valid"
 msgstr "L'indirizzo del server non è valido"
 
@@ -3798,12 +3799,6 @@ msgid "Nothing at the moment."
 msgstr "Niente per ora."
 
 #: src/app/online/unlocked_features.c
-msgid ""
-".\n\n"
-"The top screen says where they are."
-msgstr ""
-
-#: src/app/online/unlocked_features.c
 msgid "Not unlocked for this console any more:\n\n"
 msgstr "Non più sbloccato per questa console:\n\n"
 
@@ -3991,7 +3986,7 @@ msgstr "Hai DS Medic %s"
 #: src/app/online/update.c
 #: src/app/online/update_menu.c
 msgid "Updates come from %s"
-msgstr ""
+msgstr "Aggiornamenti da %s"
 
 #: src/app/online/update.c
 msgid ""
@@ -4004,14 +3999,6 @@ msgstr ""
 #: src/app/online/update.c
 msgid "Releases"
 msgstr "Versioni"
-
-#: src/app/online/update.c
-msgid "get beta.txt"
-msgstr ""
-
-#: src/app/online/update.c
-msgid "get tester.txt"
-msgstr ""
 
 #: src/app/online/update.c
 msgid "The server's update list cannot be used: %s"
@@ -4037,31 +4024,29 @@ msgstr ""
 msgid "No update information"
 msgstr "Nessuna info sugli aggiornamenti"
 
-#: src/app/online/update.c
-msgid "DS Medic %s"
-msgstr "DS Medic %s"
-
 #: src/app/online/update_menu.c
 msgid "(the server gives no notes)"
 msgstr "(il server non dà note)"
 
 #: src/app/online/update_menu.c
 msgid "DS Medic %-s is out."
-msgstr ""
+msgstr "È uscito DS Medic %-s."
 
 #: src/app/online/update_menu.c
 msgid "DS Medic %-s is a beta: parts of it may not work yet."
-msgstr ""
+msgstr "DS Medic %-s è una beta: qualcosa può non funzionare ancora."
 
 #: src/app/online/update_menu.c
 msgid "DS Medic %-s is a test version, only for testers so far."
-msgstr ""
+msgstr "DS Medic %-s è una versione di prova, per ora solo per i tester."
 
 #: src/app/online/update_menu.c
 msgid ""
 "%s You have %-s; what changes is on the top screen.\n\n"
 "DS Medic cannot tell which file it was started from, so it can save that version (%-s) in DSMedic/Downloads for you to copy over."
 msgstr ""
+"%s Hai la %-s; le novità sono sullo schermo in alto.\n\n"
+"DS Medic non sa da quale file è stato avviato. Può salvare questa versione (%-s) in DSMedic/Downloads, poi la copi tu al suo posto."
 
 #: src/app/online/update_menu.c
 msgid "Update available"
@@ -4076,6 +4061,8 @@ msgid ""
 "%s You have %-s; what changes is above.\n\n"
 "Update puts it over %-s (%-s, checked first; the old copy is kept as .bak) and counts as one download."
 msgstr ""
+"%s Hai la %-s; le novità sono in alto.\n\n"
+"Va su %-s (%-s, prima controllata; la vecchia copia resta come .bak) e conta come un download."
 
 #: src/app/online/update_menu.c
 msgid "Update"
@@ -4087,37 +4074,43 @@ msgstr "Salva in DSMedic/Downloads"
 
 #: src/app/online/update_menu.c
 msgid "You have DS Medic %-s. The newest version on %s is %-s, which is older."
-msgstr ""
+msgstr "Hai DS Medic %-s. La versione più recente su %s è la %-s, che è più vecchia."
 
 #: src/app/online/update_menu.c
 msgid ""
 "%s\n\n"
 "DS Medic cannot tell which file it was started from, so it can save that version (%-s) in DSMedic/Downloads for you to copy over."
 msgstr ""
+"%s\n\n"
+"DS Medic non sa da quale file è stato avviato. Può salvare questa versione (%-s) in DSMedic/Downloads, poi la copi tu al suo posto."
 
 #: src/app/online/update_menu.c
 msgid "Older version"
-msgstr ""
+msgstr "Versione più vecchia"
 
 #: src/app/online/update_menu.c
 msgid "Keep this one"
-msgstr ""
+msgstr "Tieni questa"
 
 #: src/app/online/update_menu.c
 msgid ""
 "%s\n\n"
 "Go back puts it over %-s (%-s, checked first; this copy is kept as .bak)."
 msgstr ""
+"%s\n\n"
+"Torna indietro la mette su %-s (%-s, prima controllata; questa copia resta come .bak)."
 
 #: src/app/online/update_menu.c
 msgid "Go back"
-msgstr "Torna alla versione per tutti"
+msgstr "Torna indietro"
 
 #: src/app/online/update_menu.c
 msgid ""
 "%s\n\n"
 "Exit and start DS Medic again to use it."
 msgstr ""
+"%s\n\n"
+"Esci e riavvia DS Medic per usarla."
 
 #: src/app/online/update_menu.c
 msgid "Updated"
@@ -4153,7 +4146,7 @@ msgstr "Cerca aggiornamenti"
 
 #: src/app/online/update_menu.c
 msgid "You have the newest version on %s: DS Medic %s."
-msgstr ""
+msgstr "Hai la versione più recente su %s: DS Medic %s."
 
 #: src/app/online/update_menu.c
 msgid "Up to date"
@@ -4169,77 +4162,83 @@ msgstr "Nessun file per questa versione"
 
 #: src/app/online/update_menu.c
 msgid "Finished versions. The right choice for almost everybody."
-msgstr ""
+msgstr "Versioni finite. La scelta giusta per quasi tutti."
 
 #: src/app/online/update_menu.c
 msgid ""
 "Main has the finished versions of DS Medic.\n\n"
 "If this copy is newer than the newest one there, you can keep it or go back."
 msgstr ""
+"Main ha le versioni finite di DS Medic.\n\n"
+"Se questa copia è più nuova dell'ultima che c'è lì, puoi tenerla o tornare indietro."
 
 #: src/app/online/update_menu.c
 msgid "What comes next, before it is finished. Something in it may not work yet, and you can go back to Main at any time."
-msgstr ""
+msgstr "Quello che viene dopo, prima che sia finito. Qualcosa può non funzionare ancora, e puoi tornare a Main quando vuoi."
 
 #: src/app/online/update_menu.c
 msgid ""
 "Beta has the next version of DS Medic before it is finished. Fewer people have tried it, so something in it may not work yet.\n\n"
 "You can go back to Main here at any time."
 msgstr ""
+"Beta ha la prossima versione di DS Medic prima che sia finita. L'hanno provata meno persone, quindi qualcosa può non funzionare ancora.\n\n"
+"Puoi tornare a Main qui quando vuoi."
 
 #: src/app/online/update_menu.c
 msgid "Test versions, for the consoles on the list of testers, before anybody else gets them."
-msgstr ""
+msgstr "Versioni di prova per le console nell'elenco dei tester, prima di tutti gli altri."
 
 #: src/app/online/update_menu.c
 msgid ""
 "Tester has versions that hardly anybody has tried yet. Please tell us with More > Feedback what does not work.\n\n"
 "You can go back to Main here at any time."
 msgstr ""
+"Tester ha versioni che quasi nessuno ha ancora provato. Dicci con Altro > Feedback che cosa non funziona.\n\n"
+"Puoi tornare a Main qui quando vuoi."
 
 #: src/app/online/update_menu.c
 msgid "Switch to %s"
-msgstr ""
+msgstr "Passa a %s"
 
 #: src/app/online/update_menu.c
 msgid "Stay with %s"
-msgstr ""
+msgstr "Resta su %s"
 
 #: src/app/online/update_menu.c
 msgid "Switch"
-msgstr ""
+msgstr "Cambia"
 
 #: src/app/online/update_menu.c
 msgid "Asks the DS Medic server over Wi-Fi, and says which console this is."
-msgstr ""
+msgstr "Chiede al server di DS Medic via Wi-Fi, e dice quale console è."
 
 #: src/app/online/update_menu.c
 msgid "Asks the DS Medic server over Wi-Fi, also for unlocked features."
-msgstr ""
+msgstr "Chiede al server di DS Medic, anche per le funzioni sbloccate."
 
 #: src/app/online/update_menu.c
 msgid "Asks the DS Medic server over Wi-Fi. Only the version and build are sent."
-msgstr ""
+msgstr "Chiede al server di DS Medic. Invia solo il numero e la versione."
 
 #: src/app/online/update_menu.c
 msgid "For the console's own SD card there is the TWiLight Menu++ build of DS Medic, which checks more here."
-msgstr ""
+msgstr "Per la scheda SD della console c'è la versione TWiLight Menu++ di DS Medic, che qui controlla di più."
 
 #: src/app/online/update_menu.c
 msgid "Your card is a DSpico. It has its own build of DS Medic, which checks more here."
-msgstr ""
+msgstr "La tua scheda è un DSpico. Ha una sua versione di DS Medic, che qui controlla di più."
 
 #: src/app/online/update_menu.c
 msgid "If your card is a DSpico, it has its own build of DS Medic, which checks more here."
-msgstr ""
+msgstr "Se la tua scheda è un DSpico, ha una sua versione di DS Medic, che qui controlla di più."
 
 #: src/app/online/update_menu.c
 msgid "All versions"
-msgstr ""
+msgstr "Tutte le versioni"
 
 #: src/app/online/update_menu.c
 msgid "The releases page on GitHub, as a QR code for your phone: every version, what changed in it, and the files."
-msgstr ""
+msgstr "La pagina delle versioni su GitHub, come codice QR per il telefono: ogni versione, le novità e i file."
 
 #: src/app/online/wifi.c
 msgid "Wi-Fi did not start"
@@ -6810,15 +6809,15 @@ msgstr "Test fotocamere fermato prima della fine"
 #: src/app/tests/card_space.c
 #: src/core/online/unlock.c
 msgid "Card Space"
-msgstr ""
+msgstr "Spazio sulla scheda"
 
 #: src/app/tests/card_space.c
 msgid "The whole card"
-msgstr ""
+msgstr "Tutta la scheda"
 
 #: src/app/tests/card_space.c
 msgid "%s in %lu {2?file|files}"
-msgstr ""
+msgstr "%s in %lu file"
 
 #: src/app/tests/card_space.c
 #: src/app/tests/file_check.c
@@ -6827,7 +6826,7 @@ msgstr "A: apri questa cartella"
 
 #: src/app/tests/card_space.c
 msgid "Some folders could not be read."
-msgstr ""
+msgstr "Alcune cartelle non si leggono."
 
 #: src/app/tests/card_space.c
 #: src/app/tests/file_check.c
@@ -6836,11 +6835,11 @@ msgstr "In questa cartella non c'è niente."
 
 #: src/app/tests/card_space.c
 msgid "A: open  B: one folder up  ▲▼: choose"
-msgstr ""
+msgstr "A: apri  B: cartella sopra  ▲▼: scegli"
 
 #: src/app/tests/card_space.c
 msgid "A: open  B: back  ▲▼: choose"
-msgstr ""
+msgstr "A: apri  B: indietro  ▲▼: scegli"
 
 #: src/app/tests/card_space.c
 #: src/app/tests/file_check.c
@@ -6851,17 +6850,17 @@ msgstr "Memoria insufficiente."
 
 #: src/app/tests/card_space.c
 msgid "This folder is too deep inside the others."
-msgstr ""
+msgstr "Questa cartella è troppo in fondo alle altre."
 
 #: src/app/tests/card_space.c
 #: src/core/storage/space.c
 msgid "Adding up the files..."
-msgstr ""
+msgstr "Somma dei file..."
 
 #: src/app/tests/card_space.c
 #: src/core/storage/readtest.c
 msgid "The card's file system could not be opened."
-msgstr ""
+msgstr "Il file system della scheda non si apre."
 
 #: src/app/tests/display.c
 #: src/app/ui/theme.c
@@ -7668,76 +7667,84 @@ msgstr "La spia ha lampeggiato in fretta, poi piano, poi è rimasta accesa?"
 #: src/core/online/unlock.c
 #: src/core/storage/readtest.c
 msgid "Read Test"
-msgstr ""
+msgstr "Test di lettura"
 
 #: src/app/tests/read_test.c
 msgid ""
 "%lu {1?sector|sectors} cannot be read, %lu of them in use.\n\n"
 "%sCopy your files to a PC now, and use another card."
 msgstr ""
+"%lu {1?settore non si legge|settori non si leggono}, %lu in uso.\n\n"
+"%sCopia ora i tuoi file su un PC e usa un'altra scheda."
 
 #: src/app/tests/read_test.c
 msgid "DS Medic stopped there, because there may be many more. "
-msgstr ""
+msgstr "DS Medic si è fermato lì, perché possono essercene molti altri. "
 
 #: src/app/tests/read_test.c
 msgid ""
 "%lu {1?place|places} could only be read the second time. All the data came back.\n\n"
 "Switch the console off, take the card out, put it in again and repeat the test. If it stays like this, copy your files to a PC."
 msgstr ""
+"%lu {1?punto si è letto|punti si sono letti} solo al secondo tentativo. I dati ci sono tutti.\n\n"
+"Spegni la console, togli la scheda, rimettila e ripeti il test. Se resta così, copia i tuoi file su un PC."
 
 #: src/app/tests/read_test.c
 msgid "Not every read worked"
-msgstr ""
+msgstr "Qualche lettura non riuscita"
 
 #: src/app/tests/read_test.c
 msgid "Up to there, everything could be read: %s of %s."
-msgstr ""
+msgstr "Fin lì si è letto tutto: %s su %s."
 
 #: src/app/tests/read_test.c
 msgid "Stopped before the end"
-msgstr ""
+msgstr "Fermato prima della fine"
 
 #: src/app/tests/read_test.c
 msgid ""
 "%s, at %lu KB/s. The card reported no error.\n\n"
 "It cannot tell whether a file was already damaged when it was copied to the card."
 msgstr ""
+"%s, a %lu KB/s. La scheda non ha segnalato errori.\n\n"
+"Non può dire se un file era già rovinato quando è stato copiato sulla scheda."
 
 #: src/app/tests/read_test.c
 msgid "The whole card can be read"
-msgstr ""
+msgstr "Si legge tutta la scheda"
 
 #: src/app/tests/read_test.c
 msgid "All your files can be read"
-msgstr ""
+msgstr "Si leggono tutti i tuoi file"
 
 #: src/app/tests/read_test.c
 msgid "DS Medic cannot read the sectors of this card."
-msgstr ""
+msgstr "DS Medic non può leggere i settori di questa scheda."
 
 #: src/app/tests/read_test.c
 msgid ""
 "Reads the card and counts the sectors that it does not give back. It never writes.\n\n"
 "The whole card can take hours, so connect the charger for that. B stops it."
 msgstr ""
+"Legge la scheda e conta i settori che non restituisce. Non scrive mai.\n\n"
+"Tutta la scheda può richiedere ore: collega il caricatore. B ferma il test."
 
 #: src/app/tests/read_test.c
 msgid "Files only"
-msgstr ""
+msgstr "Solo i file"
 
 #: src/app/tests/read_test.c
 msgid "Whole card"
-msgstr ""
+msgstr "Tutta la scheda"
 
 #: src/app/tests/read_test.c
 msgid "Looking at what is in use..."
-msgstr ""
+msgstr "Cerco che cosa è in uso..."
 
 #: src/app/tests/signal_meter.c
 #: src/core/online/unlock.c
 msgid "Signal Meter"
-msgstr ""
+msgstr "Misura segnale"
 
 #: src/app/tests/signal_meter.c
 #: src/app/tests/wifi_scan.c
@@ -7750,15 +7757,15 @@ msgstr "(nascosto)"
 
 #: src/app/tests/signal_meter.c
 msgid "Looking for networks..."
-msgstr ""
+msgstr "Ricerca delle reti..."
 
 #: src/app/tests/signal_meter.c
 msgid "Out of range"
-msgstr ""
+msgstr "Fuori portata"
 
 #: src/app/tests/signal_meter.c
 msgid "Best: %s  Weakest: %s"
-msgstr ""
+msgstr "Max: %s  Min: %s"
 
 #: src/app/tests/signal_meter.c
 #: src/app/tests/wifi_scan.c
@@ -7773,7 +7780,7 @@ msgstr "Segnale"
 
 #: src/app/tests/signal_meter.c
 msgid "B: done  ▲▼: another network"
-msgstr ""
+msgstr "B: fine  ▲▼: altra rete"
 
 #: src/app/tests/signal_meter.c
 #: src/app/tests/wifi_scan.c
@@ -7782,7 +7789,7 @@ msgstr "Avvio del Wi-Fi..."
 
 #: src/app/tests/signal_meter.c
 msgid "The Wi-Fi hardware did not start."
-msgstr ""
+msgstr "L'hardware Wi-Fi non si è avviato."
 
 #: src/app/tests/touch.c
 msgid "Accuracy"
@@ -8124,7 +8131,7 @@ msgstr "Resta vicino al tuo punto di accesso."
 
 #: src/app/ui/theme.c
 msgid "Mint (light)"
-msgstr ""
+msgstr "Menta (chiaro)"
 
 #: src/app/ui/theme.c
 msgid "Console colour"
@@ -8497,15 +8504,15 @@ msgstr "creati al primo avvio"
 
 #: src/core/console/carts.c
 msgid "No _picoboot.nds in the card's root"
-msgstr ""
+msgstr "Nessun _picoboot.nds nella cartella principale"
 
 #: src/core/console/carts.c
 msgid "Your DSpico did start, so nothing is broken: its firmware may start another file."
-msgstr ""
+msgstr "Il tuo DSpico si è avviato, quindi non c'è niente di rotto: forse il suo firmware avvia un altro file."
 
 #: src/core/console/carts.c
 msgid "%s (_picoboot.nds)"
-msgstr ""
+msgstr "%s (_picoboot.nds)"
 
 #: server/content/tools.json
 #: src/core/console/carts.c
@@ -8560,11 +8567,11 @@ msgstr "File DSpico"
 
 #: src/core/console/carts.c
 msgid "No _pico folder in the card's root"
-msgstr ""
+msgstr "Nessuna cartella _pico nella cartella principale"
 
 #: src/core/console/carts.c
 msgid "Pico Launcher needs it to start games. Another menu may do without it."
-msgstr ""
+msgstr "A Pico Launcher serve per avviare i giochi. Un altro menu può farne a meno."
 
 #: src/core/console/carts.c
 msgid "/_pico folder missing"
@@ -8576,11 +8583,11 @@ msgstr "Copia i file di Pico Launcher sulla SD."
 
 #: src/core/console/carts.c
 msgid "Hidden files"
-msgstr ""
+msgstr "File nascosti"
 
 #: src/core/console/carts.c
 msgid "%s%s%s (that is fine)"
-msgstr ""
+msgstr "%s%s%s (va bene così)"
 
 #: src/core/console/carts.c
 msgid "TWiLight Menu++ folder not found"
@@ -10552,11 +10559,11 @@ msgstr "%lu KB"
 
 #: src/core/online/unlock.c
 msgid "Tester branch"
-msgstr ""
+msgstr "Ramo Tester"
 
 #: src/core/online/unlock.c
 msgid "in More > Updates"
-msgstr ""
+msgstr "Altro > Aggiornamenti"
 
 #: src/core/online/unlock.c
 msgid "in Reports"
@@ -10580,28 +10587,19 @@ msgstr "Test > Sistema"
 
 #: src/core/online/unlock.c
 msgid "in All Tests > Wi-Fi"
-msgstr ""
-
-#: src/core/online/unlock.c
-msgid ""
-"version = 1.4.0.2\n"
-"edition = %s\n"
-"branch = %s\n"
-"token = %s\n"
-"%s%s%s"
-msgstr ""
+msgstr "Test > Wi-Fi"
 
 #: src/core/online/update.c
 msgid "Main"
-msgstr ""
+msgstr "=Main"
 
 #: src/core/online/update.c
 msgid "Beta"
-msgstr ""
+msgstr "=Beta"
 
 #: src/core/online/update.c
 msgid "Tester"
-msgstr ""
+msgstr "=Tester"
 
 #: src/core/online/update.c
 msgid "its version is not a version number"
@@ -11455,51 +11453,51 @@ msgstr "altra"
 
 #: src/core/storage/readtest.c
 msgid "Bad sectors found, still reading..."
-msgstr ""
+msgstr "Trovati settori illeggibili, continuo..."
 
 #: src/core/storage/readtest.c
 msgid "Reading the card..."
-msgstr ""
+msgstr "Lettura della scheda..."
 
 #: src/core/storage/readtest.c
 msgid "The card's file table could not be read."
-msgstr ""
+msgstr "La tabella dei file della scheda non si legge."
 
 #: src/core/storage/readtest.c
 msgid "Not enough memory for this test."
-msgstr ""
+msgstr "Memoria insufficiente per questo test."
 
 #: src/core/storage/readtest.c
 msgid "The card does not say how big it is."
-msgstr ""
+msgstr "La scheda non dice quanto è grande."
 
 #: src/core/storage/readtest.c
 msgid "%lu {1?sector|sectors} cannot be read, %lu of them in use"
-msgstr ""
+msgstr "%lu {1?settore non si legge|settori non si leggono}, %lu in uso"
 
 #: src/core/storage/readtest.c
 msgid "The card is failing. Copy your files to a PC now, and use another card."
-msgstr ""
+msgstr "La scheda si sta guastando. Copia ora i tuoi file su un PC e usa un'altra scheda."
 
 #: src/core/storage/readtest.c
 msgid "%lu {1?place|places} could only be read the second time"
-msgstr ""
+msgstr "%lu {1?punto si è letto|punti si sono letti} solo al secondo tentativo"
 
 #: src/core/storage/readtest.c
 msgid "Every sector of the card could be read"
-msgstr ""
+msgstr "Si è letto ogni settore della scheda"
 
 #: src/core/storage/readtest.c
 msgid "Everything in use could be read"
-msgstr ""
+msgstr "Si è letto tutto ciò che è in uso"
 
 #: src/core/storage/readtest.c
 msgid "Read"
-msgstr ""
+msgstr "Letto"
 
 #: src/core/storage/readtest.c
 msgid "%lu KB/s, longest wait %lu ms"
-msgstr ""
+msgstr "%lu KB/s, attesa più lunga %lu ms"
 
 #: src/core/storage/storage.c
 msgid "Card size"

@@ -48,7 +48,7 @@ def _(c):
     c.shot_text("card_before", r"File Check \(beta\)", present=False, run=first)
     for what in (r"Tester branch in More > Updates", r"Health History in Reports", r"File Check in All Tests > Card",
                  r"Tester colours in Settings > Colours", r"Signal Meter in All Tests > Wi-Fi",
-                 r"Tester branch, Health History, File Check, .*Card Space\. The top screen says where they are\.",
+                 r"Tester branch, Health History, File Check, .*Card Space\. +Not everybody has them yet",
                  r"You can turn them off in Settings"):
         c.shot_text("come", what, run=first)
     c.shot_text("message", r"A message from the makers of DS Medic .*Shown once\. Really\.", run=first)

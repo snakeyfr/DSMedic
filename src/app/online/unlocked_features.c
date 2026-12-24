@@ -140,7 +140,8 @@ static int top_unlocked(const char *title)
     return top + h;
 }
 
-// One line for each, or one paragraph if there are many: a message has room for 11 lines.
+// One line for each, or one paragraph if there are many: a message has room for 11 lines. The top screen has the list,
+// too, with the places.
 static void list_features(char *t, size_t len, uint32_t which, bool where)
 {
     const bool many = __builtin_popcount(which) > 5;
@@ -157,7 +158,7 @@ static void list_features(char *t, size_t len, uint32_t which, bool where)
         between = ", ";
     }
     if (many)
-        phrase_add(t, len, where ? ".\n\nThe top screen says where they are." : ".\n");
+        phrase_add(t, len, "%-s", ".\n");
 }
 
 bool unlock_tell(void)

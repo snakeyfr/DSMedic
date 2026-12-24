@@ -320,7 +320,7 @@ def too_long(text, places):
 
 
 def looks_like_text(s):
-    if "\r" in s or s.startswith("# ") or re.fullmatch(r"[A-Z][a-z]{2} [ \d]\d \d{4}", s):  # for files and for the server; the day of the build
+    if "\r" in s or s.startswith(("# ", "DSMedic/", "version = ")) or re.fullmatch(r"get \w+\.txt", s) or re.fullmatch(r"[A-Z][a-z]{2} [ \d]\d \d{4}", s):  # for files and for the server; the day of the build
         return False
     if re.fullmatch(r"[ABXYLR+]+: %s", s):  # what a button does: some languages put a space before the colon
         return True
