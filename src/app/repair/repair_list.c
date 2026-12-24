@@ -325,6 +325,27 @@ static bool file_problem(const char *text)
            strstr(text, "folder missing");
 }
 
+// "The Setup Check found 5 file problems: ...; ...; and 3 more", as many as the detail screen has room for.
+static void name_files(fix_item *it)
+{
+    char lines[12][64], safety[2][64];
+    int ns, room = fix_detail_lines(it, safety, &ns);
+    for (int named = g_nfile; named > 0; named--)
+    {
+        phrase(it->problem, sizeof(it->problem), "The Setup Check found %d file {1?problem|problems}:", g_nfile);
+        for (int i = 0; i < named; i++)
+            phrase_add(it->problem, sizeof(it->problem), "%s %s", i ? ";" : "", g_file_lines[i]);
+        if (named < g_nfile)
+        {
+            phrase_add(it->problem, sizeof(it->problem), "%s ", ";");
+            phrase_add(it->problem, sizeof(it->problem), "and %d more", g_nfile - named);
+        }
+        bool whole = strlen(it->problem) + 1 < sizeof(it->problem);
+        if (whole && ui_wrap_typed(tr(it->problem), 38, lines, DM_ARRAY_LEN(lines)) <= room)
+            return;
+    }
+}
+
 static void build_files(void)
 {
     const dm_section *s = &A.sec[SEC_SETUP];
@@ -347,9 +368,7 @@ static void build_files(void)
         cover(SEC_SETUP, g_file_lines[i]);
     fix_item *it = fix_add(FIX_CARD_FILES, fail ? ST_FAIL : ST_WARN, SEC_SETUP,
                          app_on_dsi_sd() ? "SD card: missing or damaged files" : "Card: missing or damaged files");
-    phrase(it->problem, sizeof(it->problem), "The Setup Check found %d file {1?problem|problems}:", g_nfile);
-    for (int i = 0; i < g_nfile; i++)
-        phrase_add(it->problem, sizeof(it->problem), "%s %s", i ? ";" : "", g_file_lines[i]);
+    name_files(it);
     dm_strlcpy(it->plan,
                "Get new copies from the DS Medic server: its tools list says which file fixes which problem. Each "
                "download is checked (size and SHA-1) before it goes on the card, an old copy is kept as .bak, and "
@@ -453,6 +472,18 @@ static void build_dots(void)
                sizeof(it->plan));
 }
 
+// The notes below line i of the results, one sentence after the other.
+static void add_notes(fix_item *it, const dm_section *sec, int i)
+{
+    for (int j = i + 1; j < sec->nlines && sec->lines[j].kind == LN_NOTE; j++)
+    {
+        const char *note = sec->lines[j].text;
+        size_t n = strlen(note);
+        phrase_known(note, dm_line_shown(&sec->lines[j], NULL));
+        phrase_add(it->problem, sizeof(it->problem), n && strchr(".!?:", note[n - 1]) ? " %s" : " %s.", note);
+    }
+}
+
 static void build_tips(void)
 {
     for (int s = 0; s < SEC_COUNT; s++)
@@ -469,11 +500,7 @@ static void build_tips(void)
             phrase_known(it->title, dm_line_shown(l, NULL));
             phrase_known(l->text, dm_line_shown(l, NULL));
             phrase(it->problem, sizeof(it->problem), "%s: %s.", sec->title, l->text);
-            for (int j = i + 1; j < sec->nlines && sec->lines[j].kind == LN_NOTE; j++)
-            {
-                phrase_known(sec->lines[j].text, dm_line_shown(&sec->lines[j], NULL));
-                phrase_add(it->problem, sizeof(it->problem), " %s", sec->lines[j].text);
-            }
+            add_notes(it, sec, i);
             // the advice comes from the fixes list (built in, or downloaded with "Check online for fixes")
             const dm_fix *f = fixes_for(s, (dm_status)l->status, l->text);
             if (f)
@@ -506,7 +533,7 @@ static void check_list(void)
         bool found = false;
         for (int k = 0; k < s->nlines; k++)
             found |= strstr(s->lines[k].text, g_cov[i].needle) != NULL;
-        if (!found)
+        if (!found && !s->lost)
             plat_text_issue("not in the results", SCR_BOT, 0, 0, g_cov[i].needle);
     }
 }

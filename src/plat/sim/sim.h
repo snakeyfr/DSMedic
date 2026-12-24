@@ -67,6 +67,10 @@ typedef struct
     int language;       // number in the firmware's user settings
     bool fw_write_fail;
     long card_free_mb;  // -1 = the real free space of --root
+    bool card_locked;   // nothing on the card can be written, made, renamed or removed
+    long card_full;     // the card is full after so many KB written to its files (0 = never)
+    long fail_read, fail_read_n; // --fail-read N[:K]: the Nth read of a file on the card fails...
+    long no_memory, no_memory_n; // --no-memory N[:K]: the app's Nth request for memory fails...
     char slot1[16];      // the game card, see plat_slot1_header()
     long card_lost_mb;   // a fake card: what is written above this is lost (0 = a real card)
     long card_repeat_mb; // a fake card that starts again from the beginning after so much
@@ -118,6 +122,7 @@ extern plat_input sim_in;
 extern uint32_t sim_frames; // since the start
 extern int sim_mic_level;
 extern bool sim_charger;    // plugged in
+extern size_t sim_memory;   // the biggest piece of memory that can be had
 void load_script(void);
 const char *last_screen(void); // the name of the screen that was shown last
 

@@ -503,13 +503,19 @@ static void find_launcher(dm_nand *n)
     }
 }
 
-// Which titles there are.
-static void list_titles(dm_nand *n)
+// Which titles there are. false: too little memory to look.
+static bool list_titles(dm_nand *n)
 {
     dm_fat_dirent root, ke, te;
     dm_fat_dir *kinds = (dm_fat_dir *)malloc(sizeof(dm_fat_dir));
     dm_fat_dir *ids = (dm_fat_dir *)malloc(sizeof(dm_fat_dir));
-    if (kinds && ids && dm_fat_lookup(&n->main, "/title", &root) && (root.attr & DM_ATTR_DIR))
+    if (!kinds || !ids)
+    {
+        free(kinds);
+        free(ids);
+        return false;
+    }
+    if (dm_fat_lookup(&n->main, "/title", &root) && (root.attr & DM_ATTR_DIR))
     {
         dm_fat_opendir(&n->main, root.cluster, kinds);
         while (dm_fat_readdir(kinds, &ke) == 1)
@@ -548,16 +554,15 @@ static void list_titles(dm_nand *n)
         if (!there)
             n->gone |= 1u << i;
     }
+    return true;
 }
 
 // The titles that a stopped check did not get to are not damaged: it ends with false.
 bool nand_check_titles(dm_nand *n, const dm_nand_opts *o)
 {
     uint8_t *buf = (uint8_t *)malloc(BUF_SIZE);
-    if (!buf)
-        return true;
-    list_titles(n);
-    bool go_on = true;
+    n->no_memory = !buf || !list_titles(n);
+    bool go_on = !n->no_memory;
     // what came with the console first
     for (int pass = 0; pass < 2; pass++)
     {

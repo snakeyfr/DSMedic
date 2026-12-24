@@ -26,6 +26,7 @@ void sec_clear(dm_section *s)
     s->status = ST_NONE;
     s->ran = false;
     s->skipped = false;
+    s->lost = false;
     s->n_pass = s->n_warn = s->n_fail = 0;
     s->summary[0] = '\0';
     s->run_ms = 0;
@@ -45,8 +46,8 @@ static char *copy(const char *s)
     return t ? memcpy(t, s, n) : NULL;
 }
 
-// Adds a line. Its text in the console's language is in g_shown, if there is one.
-static dm_line *add_line(dm_section *s, dm_status st, dm_linekind kind, int bar, const char *text)
+// A new line with a copy of the text, or NULL when there is no memory for it.
+static dm_line *new_line(dm_section *s, const char *text)
 {
     if (s->nlines == s->cap)
     {
@@ -60,22 +61,33 @@ static dm_line *add_line(dm_section *s, dm_status st, dm_linekind kind, int bar,
     char *t = copy(text);
     if (t == NULL)
         return NULL;
-
     dm_line *l = &s->lines[s->nlines++];
     memset(l, 0, sizeof(*l));
-    l->status = (uint8_t)st;
-    l->kind = (uint8_t)kind;
-    l->bar = (uint8_t)DM_CLAMP(bar, 0, 100);
     l->text = t;
-    if (dm_lang_now() != DM_LANG_EN && strcmp(text, g_shown))
-        l->shown = copy(g_shown);
+    return l;
+}
 
+// Adds a line. Its text in the console's language is in g_shown, if there is one.
+// A line that there is no memory for still counts: a problem must not get lost.
+static dm_line *add_line(dm_section *s, dm_status st, dm_linekind kind, int bar, const char *text)
+{
     if (st == ST_PASS)
         s->n_pass++;
     else if (st == ST_WARN)
         s->n_warn++;
     else if (st == ST_FAIL)
         s->n_fail++;
+    dm_line *l = new_line(s, text);
+    if (l == NULL)
+    {
+        s->lost = true;
+        return NULL;
+    }
+    l->status = (uint8_t)st;
+    l->kind = (uint8_t)kind;
+    l->bar = (uint8_t)DM_CLAMP(bar, 0, 100);
+    if (dm_lang_now() != DM_LANG_EN && strcmp(text, g_shown))
+        l->shown = copy(g_shown);
     return l;
 }
 
@@ -241,6 +253,12 @@ void sec_skip(dm_section *s, const char *fmt, ...)
     va_end(ap);
 }
 
+void sec_no_memory(dm_section *s)
+{
+    sec_skip(s, "Not enough memory");
+    s->lost = true;
+}
+
 void sec_finish(dm_section *s)
 {
     s->ran = true;
@@ -263,6 +281,8 @@ void sec_finish(dm_section *s)
         else if ((st == ST_INFO || st == ST_SKIP) && worst == ST_NONE)
             worst = ST_INFO;
     }
+    if (s->lost) // what is missing must not look fine
+        worst = s->n_fail ? ST_FAIL : ST_WARN;
     s->status = worst == ST_NONE ? ST_INFO : worst;
     s->skipped = skipped && !result;
     if (s->summary[0] == '\0')
@@ -274,6 +294,8 @@ void sec_finish(dm_section *s)
             phrase(s->summary, sizeof(s->summary), "%d {1?problem|problems}", s->n_fail);
         else if (s->n_warn)
             phrase(s->summary, sizeof(s->summary), "%d {1?warning|warnings}", s->n_warn);
+        else if (s->lost)
+            dm_strlcpy(s->summary, "Not enough memory", sizeof(s->summary));
         else if (s->skipped)
         {
             dm_strlcpy(s->summary, skipped->text, sizeof(s->summary)); // "Cancelled", "Not possible on this card"

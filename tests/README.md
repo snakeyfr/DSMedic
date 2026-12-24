@@ -30,6 +30,9 @@ Nothing here talks to the real DS Medic server or counts as a download.
   found, and a healthy console must get no warning.
 * **Private things.** Every report and everything that is sent is searched for serial numbers, names, network names and
   addresses that must not be in it.
+* **Trouble.** No memory left, a card that is full or write-protected, files that cannot be read: DS Medic must say so,
+  and no result may look better than it is. The simulator does this with `--no-memory`, `--card-full`, `--card-locked` and
+  `--fail-read`, for a scenario or for random users.
 * **The network.** The connection breaks, nobody answers, or somebody in between changes messages or sends them again.
 * **The screens.** No text may be cut off or lie over another one.
 * **What nobody thought of.** Random users, broken data, and odd requests to the server

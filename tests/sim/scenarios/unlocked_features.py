@@ -363,9 +363,9 @@ def _(c):
 @scenario("twl_history", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, args=["--battery", "0x05"],
           prep=lambda ctx: put(ctx["card"], "DSMedic/history.csv",
                                b"date,check,parts\r\n"
-                               b"2026-11-02 09:30,Quick,nand=PASS power=PASS\r\n"
+                               b"2026-11-02 09:30,Quick,nand=PASS power=PASS setup=FAIL\r\n"
                                b"edited by hand, broken\r\n"
-                               b"2026-12-01 18:15,Full,nand=FAIL power=PASS battery=\r\n"),
+                               b"2026-12-01 18:15,Full,nand=FAIL power=PASS setup=WARN battery=\r\n"),
           unlocked="files history",
           desc="Health History: a stopped check adds nothing, a complete one is added; what changed since the "
                "check before, and deleting it all")
@@ -385,6 +385,8 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("before", r"Health History 1/2 . 2026-12-01 18:15 +Full . 2026-11-02 09:30 +Quick ")
+    c.shot_text("before", r"Homebrew setup: Check this")       # with "(it was: Problem)" it would be too long
+    c.shot_text("before", r"Check this \(it was", present=False)
     c.shot_text("not_stopped", r"Health History 1/2 ")
     c.shot_text("after", r"Quick Health Check 2026-12-20 10:0\d .*Internal memory: Good \(it was: Problem\).*Health History 1/3")
     c.shot_text("entry", r"Internal memory: Good \(it was: Problem\) . System settings: Good")

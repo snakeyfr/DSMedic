@@ -91,6 +91,8 @@ CHOICE = re.compile(r"\{(\d+)\?([^|{}]*)\|([^{}]*)\}")
 def mistakes(en, text):
     """What is wrong with a translation (both as the code has them)."""
     out = []
+    if text.startswith("=") and not en.startswith("="):  # not a mark for "the same as in English": people would see it
+        out.append("begins with =")
     args = arguments(en)
     found = specs(CHOICE.sub(lambda m: m.group(2), text))
     other = specs(CHOICE.sub(lambda m: m.group(3), text))

@@ -175,6 +175,8 @@ bool write_report(bool interactive)
     bool ok = f && dm_report_write(f, &m, list, n);
     if (f && fclose(f) != 0)
         ok = false;
+    if (f && !ok)
+        remove(path); // cut off: the card is full
     if (ok)
     {
         dm_strlcpy(A.report_path, path, sizeof(A.report_path));

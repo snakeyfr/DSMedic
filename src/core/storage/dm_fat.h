@@ -254,6 +254,7 @@ typedef struct
     bool lost_checked;        // bitmap fit in memory
     bool truncated;           // hit limits
     bool cancelled;
+    bool no_memory;           // nothing was checked
     char first_problem[96];
 } dm_chk_result;
 

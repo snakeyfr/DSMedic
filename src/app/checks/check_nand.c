@@ -46,7 +46,7 @@ bool run_nand(bool thorough)
         A.nand = calloc(1, sizeof(dm_nand));
     if (!A.nand)
     {
-        sec_skip(h, "Not enough memory for the NAND check");
+        sec_skip(h, "Not enough memory");
         sec_end(h);
         return true;
     }
@@ -66,9 +66,10 @@ bool run_nand(bool thorough)
     work_end();
     if (!ok)
     {
-        sec_skip(h, "Cancelled");
+        const bool no_memory = A.nand->no_memory;
+        sec_skip(h, no_memory ? "Not enough memory" : "Cancelled");
         sec_end(h);
-        return false;
+        return no_memory; // false ends the other checks, too
     }
     dm_nand_report(A.nand, h, NULL, A.privacy);
     sec_head(h, "Safety");

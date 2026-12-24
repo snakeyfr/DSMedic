@@ -145,7 +145,12 @@ static post_rc send_queue(sending *s)
     app_device_token(token, old_id);
     post_rc rc = POST_OK;
     char *file = malloc(DIAG_FILE_MAX);
-    for (int i = 0; i < nl && file && rc != POST_FAILED; i++)
+    if (!file)
+    {
+        phrase(s->why, sizeof(s->why), "Not enough memory");
+        rc = POST_FAILED;
+    }
+    for (int i = 0; i < nl && rc != POST_FAILED; i++)
     {
         char msg[48];
         phrase(msg, sizeof(msg), "Sending report %d of %d...", i + 1, nl);

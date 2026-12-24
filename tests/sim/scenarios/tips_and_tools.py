@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT
 import os
 import re
 
-from cards import card_pico, card_twl, card_twl_damaged, nds_image
+from cards import card_pico, card_twl, card_twl_damaged, nds_image, put
 from config import HERE, ROOT
 from harness import check, scenario, second_start
 from images import nand_backup
@@ -292,6 +292,29 @@ def _(c):
     c.file("DSMedic/Downloads/dsitool.nds", present=False)
     c.ok(card_bytes(c, "GodMode9i.nds") == server_file(c, "godmode9i/GodMode9i.nds"), "GodMode9i.nds is the server's file")
     check_tool_gets(c, ["tools.txt", "tools/godmode9i/GodMode9i.nds"])
+
+
+def card_all_damaged(root):
+    card_twl(root)
+    for name in ("_nds/TWiLightMenu/main.srldr", "BOOT.NDS", "_nds/nds-bootstrap-release.nds",
+                 "_nds/nds-bootstrap-nightly.nds"):
+        put(root, name, bytes(0x400))
+
+
+@scenario("twl_repair_many_files", "twl", "dsi", card_all_damaged, settings=SETTINGS_SERVER,
+          desc="More damaged files than Repair Mode has room for: it names some, and says how many more there are")
+def _(s):
+    s.boot()
+    repair_from_menu(s).press("A").until("repair detail").shot("detail").press("B")
+    s.until("repair list").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("detail", r"The Setup Check found 4 file problems: TWiLight main menu is damaged")
+    c.shot_text("detail", r"; and \d more")
 
 
 @scenario("twl_repair_files", "twl", "dsi", card_twl_damaged, settings=SETTINGS_SERVER, prep=tools_server,

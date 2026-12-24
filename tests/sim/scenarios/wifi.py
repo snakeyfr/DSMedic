@@ -69,9 +69,10 @@ def _(c):
 
 
 @scenario("twl_dsi_no_wfc", "twl", "dsi", card_twl, args=["--no-wfc"],
-          desc="No saved Wi-Fi connection")
+          desc="No saved Wi-Fi connection: the test says so, and Repair Mode what to do about it")
 def _(s):
     s.boot().network()
+    s.menu("repair").until("msg Repair Mode").press("A").until("repair list").shot("tip").press("B")
     return s.exit()
 
 
@@ -80,6 +81,7 @@ def _(c):
     c.exit_ok()
     c.status("network", "FAIL", "WARN", "INFO", "SKIP")
     c.text(r"No saved Wi-Fi connection|System Settings > Internet")
+    c.shot_text("tip", r"No saved Wi-Fi connection was found\. Set up a connection in System Settings")
 
 
 @scenario("twl_signal_meter", "twl", "dsi", card_twl, args=["--wifi-walk"], settings=settings_with("signal"),

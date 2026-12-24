@@ -62,7 +62,7 @@ bool run_storage(bool chkdsk)
         A.stor = calloc(1, sizeof(dm_storage));
     if (!A.stor)
     {
-        sec_skip(s, "Not enough memory for the storage check");
+        sec_skip(s, "Not enough memory");
         sec_end(s);
         return true;
     }

@@ -195,7 +195,9 @@ void photos_save(void)
     int found = -1;
     if (nand && j.nand && j.a && j.b && dm_photos_mount(j.nand, nand) == DM_FAT_OK)
         found = dm_photos_each(j.nand, count_one, &j);
-    if (found < 0)
+    if (!j.nand || !j.a || !j.b)
+        msg_box(k_title, "Not enough memory.");
+    else if (found < 0)
         msg_box(k_title, "The part of the internal memory with the photos cannot be read.\n\nThe details are in the "
                          "NAND check. A NAND backup made earlier may still have the photos.");
     else if (!found)

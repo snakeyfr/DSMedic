@@ -21,7 +21,7 @@ def _(s):
     s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
     s.until("msg What goes online").shot("goes_online").press("A")
     s.until("DS Medic").menu("changelog")
-    s.until("changelog").shot("changelog")
+    s.until("changelog").shot("changelog").press("RIGHT").shot("next_page")
     for _ in range(24):  # to the last page (paging stops there)
         s.press("RIGHT")
     s.shot("changelog_2").press("B")
@@ -38,7 +38,7 @@ def _(c):
     c.shot_text("goes_online", r"unlocked", present=False)     # opted out of diagnostics: it does not look for any
     c.shot_text("changelog", r"Version " + re.escape(RELEASED_AS) + r", this one")
     c.ok("theme=mint" in settings_of(c), "the light look takes the place of the one that everybody started with")
-    c.shot_text("changelog", r"the scores out of 100")
+    c.shot_text("next_page", r"the scores out of 100")         # the version before this one
     c.shot_text("changelog_2", r"Version 1\.0\.0 \(December 2026\)")
     st = settings_of(c)
     c.ok("last_version=" + VERSION in st, f"settings.ini: last_version={VERSION}")

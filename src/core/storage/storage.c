@@ -63,7 +63,8 @@ bool dm_storage_analyze(dm_storage *st, const dm_blockdev *bd, const dm_storage_
         co.cb = o->cb;
         co.ctx = o->ctx;
         st->chk_ran = true;
-        if (!dm_fat_check(&st->v, &co, &st->chk))
+        dm_fat_check(&st->v, &co, &st->chk);
+        if (st->chk.cancelled)
             return false;
     }
     return true;

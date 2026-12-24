@@ -104,6 +104,7 @@ typedef struct
     // partitions
     dm_fat main, photo;
     int main_rc, photo_rc;
+    bool no_memory; // too little for the check: it stopped
     dm_fat_usage main_usage, photo_usage;
     bool main_usage_ok, photo_usage_ok;
     dm_chk_result main_chk, photo_chk;

@@ -170,7 +170,7 @@ bool fixes_online(void)
             free(tmp);
         }
         if (!n)
-            dm_strlcpy(why, "The server's answer is not a fixes list", sizeof(why));
+            dm_strlcpy(why, tmp ? "The server's answer is not a fixes list" : "Not enough memory", sizeof(why));
     }
     if (!n)
     {

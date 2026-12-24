@@ -2,6 +2,7 @@
 """Somebody who presses and taps at random.
 
     python3 tests/sim/run_random.py BINDIR OUTDIR [--runs N] [--steps N] [--first N] [--jobs N] [--lang LANG]
+                                    [--trouble="--card-locked"]
 
 Each run starts DS Medic on another made-up console, with other settings and something else that does not work, and
 does whatever comes along: buttons, taps, strokes, the lid, the charger. DS Medic must not crash, get stuck or touch
@@ -42,10 +43,15 @@ TROUBLES = [["--rtc-reset"], ["--rtc-stopped"], ["--rtc-invalid"], ["--rtc-write
             ["--net-trouble", "refused,ok,cut,ok,silent"], ["--tools-bad", "GodMode9i.nds"], ["--mic-dead"],
             ["--cam-dead"], ["--speaker-dead", "left"], ["--touch-noise", "5"],
             ["--fail-write", "3"], ["--fail-write", "2:6"], ["--corrupt-write", "2"], ["--card-free-mb", "1"],
-            ["--card-lost-mb", "3"], ["--card-repeat-mb", "4"], ["--slot1", "none"], ["--temp", "480"]]
+            ["--card-lost-mb", "3"], ["--card-repeat-mb", "4"], ["--slot1", "none"], ["--temp", "480"],
+            ["--card-locked"], ["--card-full", "N"], ["--fail-read", "N:3"], ["--no-memory", "N"], ["--no-memory", "N:4"],
+            ["--no-memory", "N:9999"]]  # N: any number up to 400
 
 
-def add_run(number, steps, pictures):
+WITH_N = ("--card-full", "--fail-read", "--no-memory")
+
+
+def add_run(number, steps, pictures, always):
     """The console, the card, the settings and the troubles of a run, as a scenario of its own."""
     r = random.Random(number)
     build = r.choice(["twl", "twl", "pico", "flash"])
@@ -55,8 +61,8 @@ def add_run(number, steps, pictures):
     faults = r.sample(["lost", "fatdiff", "dirty", "fsinfo", "backup"], r.choice([0, 0, 1, 3]))
     backup = dsi and r.random() < 0.4
     args = list(BUILTIN)
-    for t in r.sample(TROUBLES, r.choice([0, 1, 1, 2, 3])):
-        args += t
+    for t in r.sample(TROUBLES, r.choice([0, 1, 1, 2, 3])) + ([always] if always else []):
+        args += [a.replace("N", str(r.randint(1, 400))) if t[0] in WITH_N else a for a in t]
     online = "--tools-bad" in args or r.random() < 0.5
     if online:
         args += TOOLS_ARGS
@@ -98,10 +104,11 @@ def main():
     ap.add_argument("--first", type=int, default=1, help="the number of the first run")
     ap.add_argument("--jobs", type=int, default=max(1, min(8, os.cpu_count() or 1)))
     ap.add_argument("--lang", default="en", choices=list(LANGUAGES))
+    ap.add_argument("--trouble", default="", help="something that goes wrong in every run, like --trouble='--no-memory N:4'")
     a = ap.parse_args()
     config.LANG = a.lang
     for n in range(a.first, a.first + a.runs):
-        add_run(n, a.steps, a.runs == 1)
+        add_run(n, a.steps, a.runs == 1, a.trouble.split())
     os.makedirs(a.outdir, exist_ok=True)
     start, bad = time.time(), 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as ex:

@@ -322,6 +322,7 @@ bool dm_fat_check(dm_fat *v, const dm_chk_opts *o, dm_chk_result *r)
     free(k.dirs);
     if (!ok)
     {
+        r->no_memory = true;
         free(k.used);
         return false;
     }

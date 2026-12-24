@@ -9,6 +9,8 @@
 //   scribble               paint the whole touch screen (450 frames)
 //   lid close|open         lid switch state
 //   charger on|off         plug the charger in or out
+//   memory N               from now on no piece of memory over N bytes can be
+//                          had; "memory all" ends it
 //   battery RAW            what the battery's gauge says from now on
 //   power                  the POWER button (ends the run, unless DS Medic is
 //                          writing something that must not be cut off)
@@ -323,6 +325,8 @@ static void next_action(void)
             sim_mic_level = n1;
         else if (strcmp(l->cmd, "charger") == 0)
             sim_charger = strcmp(l->a[0], "on") == 0;
+        else if (strcmp(l->cmd, "memory") == 0)
+            sim_memory = strcmp(l->a[0], "all") ? strtoul(l->a[0], NULL, 10) : SIZE_MAX;
         else if (strcmp(l->cmd, "battery") == 0)
             O.battery_raw = (int)strtol(l->a[0], NULL, 0);
         else if (strcmp(l->cmd, "power") == 0)

@@ -5,6 +5,7 @@
     wifi.py               the network test when something is wrong between the console and the internet
     card_tests.py         the fake card test and the Game Card Test
     stopped.py            checks and tests that are stopped with B
+    trouble.py            too little memory, a full card, a locked one: what DS Medic says then
     nand_repair.py        Repair Mode on a DSi's NAND
     nand_tools.py         the tools that only read the NAND: Check a NAND backup, Save your photos
     card_repair.py        Repair Mode on the memory card
@@ -20,6 +21,6 @@
 
 SPDX-License-Identifier: MIT
 """
-from . import (consoles, hardware_tests, wifi, card_tests, stopped, nand_repair, nand_tools, card_repair,  # noqa: F401
-               other_repairs, diagnostics, public_server, tips_and_tools, updates, feedback, unlocked_features,
-               views, builds)
+from . import (consoles, hardware_tests, wifi, card_tests, stopped, trouble, nand_repair, nand_tools,  # noqa: F401
+               card_repair, other_repairs, diagnostics, public_server, tips_and_tools, updates, feedback,
+               unlocked_features, views, builds)

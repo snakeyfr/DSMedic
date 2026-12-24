@@ -29,14 +29,28 @@ typedef struct
 static vrow *g_rows;
 static int g_nrows, g_caprows;
 
-static void push_row(uint8_t kind, uint8_t status, bool first, uint8_t col, const char *text, int keylen, int bar)
+// There is no memory for another row: the page ends here, and says why.
+static void end_rows(void)
+{
+    if (!g_nrows)
+        return;
+    vrow *last = &g_rows[g_nrows - 1];
+    *last = (vrow){ .kind = LN_TEXT, .status = ST_WARN, .first = true, .col = 2 };
+    dm_strlcpy(last->text, tr("Not enough memory"), sizeof(last->text));
+}
+
+// Returns the new row, or NULL when there is no memory for it.
+static vrow *push_row(uint8_t kind, uint8_t status, bool first, uint8_t col, const char *text, int keylen, int bar)
 {
     if (g_nrows == g_caprows)
     {
         int nc = g_caprows ? g_caprows * 2 : 64;
         vrow *n = realloc(g_rows, (size_t)nc * sizeof(vrow));
         if (!n)
-            return;
+        {
+            end_rows();
+            return NULL;
+        }
         g_rows = n;
         g_caprows = nc;
     }
@@ -48,6 +62,7 @@ static void push_row(uint8_t kind, uint8_t status, bool first, uint8_t col, cons
     r->keylen = (uint8_t)keylen;
     r->bar = (uint8_t)bar;
     dm_strlcpy(r->text, text, sizeof(r->text));
+    return r;
 }
 
 static void wrap_into(uint8_t kind, uint8_t status, uint8_t col, uint8_t cont_col, const char *text)
@@ -135,8 +150,9 @@ static void layout(const dm_section *s)
                 int nl = ui_wrap(val, VCOLS - vcol, lines, 16);
                 char first[64];
                 snprintf(first, sizeof(first), "%.*s", 47, key);
-                push_row(LN_KV, l->status, true, (uint8_t)c0, first, n, 0);
-                vrow *r = &g_rows[g_nrows - 1];
+                vrow *r = push_row(LN_KV, l->status, true, (uint8_t)c0, first, n, 0);
+                if (!r)
+                    break;
                 r->bar = (uint8_t)vcol; // value column for KV rows
                 // value rows: first value row shares the key row
                 if (nl > 0)

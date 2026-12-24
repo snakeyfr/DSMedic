@@ -42,6 +42,7 @@ typedef struct
     dm_status status; // the worst of its lines (after sec_finish)
     bool ran;
     bool skipped; // it ran, but checked nothing: stopped, or not possible here (after sec_finish)
+    bool lost;    // there was no memory for some of its lines
     uint32_t run_ms;
     int n_pass, n_warn, n_fail;
     dm_line *lines;
@@ -69,6 +70,7 @@ void sec_pass(dm_section *s, const char *fmt, ...) DM_PRINTF(2, 3);
 void sec_info(dm_section *s, const char *fmt, ...) DM_PRINTF(2, 3);
 void sec_warn(dm_section *s, const char *fmt, ...) DM_PRINTF(2, 3);
 void sec_fail(dm_section *s, const char *fmt, ...) DM_PRINTF(2, 3);
+void sec_no_memory(dm_section *s); // the check could not do everything: its result must not look fine
 void sec_skip(dm_section *s, const char *fmt, ...) DM_PRINTF(2, 3);
 // A test of several parts was stopped by the user. What it found wrong so far
 // stays. Without that it has no result: the good parts say nothing about the

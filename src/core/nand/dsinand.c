@@ -45,7 +45,7 @@ static bool check_folders(dm_fat *v, const dm_nand_opts *o, int lo, int hi, dm_c
     co.cb = part_cb;
     co.ctx = &p;
     *ran = dm_fat_check(v, &co, r);
-    return !r->cancelled;
+    return *ran;
 }
 
 bool dm_nand_analyze(dm_nand *n, const dm_blockdev *bd, const uint8_t *raw0, const dm_nand_opts *o)
@@ -105,7 +105,10 @@ bool dm_nand_analyze(dm_nand *n, const dm_blockdev *bd, const uint8_t *raw0, con
             if (!nand_progress(o, 90, "Checking system partition"))
                 return false;
             if (!check_folders(&n->main, o, 90, 96, &n->main_chk, &n->main_chk_ran))
+            {
+                n->no_memory = n->main_chk.no_memory;
                 return false;
+            }
         }
     }
     if (n->photo_rc == DM_FAT_OK)
@@ -118,7 +121,10 @@ bool dm_nand_analyze(dm_nand *n, const dm_blockdev *bd, const uint8_t *raw0, con
             if (!nand_progress(o, 96, "Checking photo partition"))
                 return false;
             if (!check_folders(&n->photo, o, 96, 100, &n->photo_chk, &n->photo_chk_ran))
+            {
+                n->no_memory = n->photo_chk.no_memory;
                 return false;
+            }
         }
     }
     nand_progress(o, 100, "Done");

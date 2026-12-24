@@ -174,8 +174,17 @@ msgid "DS Medic could not access the card it was started from."
 msgstr "DS Medic n'a pas pu accéder à la carte d'où il a été lancé."
 
 #: src/app/checks/check_card.c
-msgid "Not enough memory for the storage check"
-msgstr "Pas assez de mémoire pour contrôler la carte"
+#: src/app/checks/check_nand.c
+#: src/app/checks/checks.c
+#: src/app/online/diag_send.c
+#: src/app/online/help_list.c
+#: src/app/online/install.c
+#: src/app/online/server.c
+#: src/app/tests/file_check.c
+#: src/app/ui/view.c
+#: src/core/results/report.c
+msgid "Not enough memory"
+msgstr "Pas assez de mémoire"
 
 #: src/app/checks/check_card.c
 #: src/app/checks/junk_files.c
@@ -239,10 +248,6 @@ msgstr "La NAND (eMMC) n'a pas pu être ouverte"
 #: src/app/checks/check_nand.c
 msgid "The internal storage did not answer. This can mean a failing eMMC."
 msgstr "La mémoire interne n'a pas répondu. Il se peut que la puce eMMC lâche."
-
-#: src/app/checks/check_nand.c
-msgid "Not enough memory for the NAND check"
-msgstr "Pas assez de mémoire pour contrôler la NAND"
 
 #: src/app/checks/check_nand.c
 #: src/app/checks/identify.c
@@ -610,6 +615,7 @@ msgid "%s: %s (it was: %s)"
 msgstr "%s : %s (avant : %s)"
 
 #: src/app/checks/health_history.c
+#: src/app/repair/repair_list.c
 msgid "and %d more"
 msgstr "et %d de plus"
 
@@ -1617,6 +1623,18 @@ msgstr "Nouvelles icônes : verte pour la version TWiLight Menu++, comme DS Medi
 #: src/app/menus/changelog.c
 msgid "If the DS Medic server has blocked this console, DS Medic says so. The checks and repairs work as before."
 msgstr "Si le serveur DS Medic a bloqué cette console, DS Medic le dit. Les tests et les réparations marchent comme avant."
+
+#: src/app/menus/changelog.c
+msgid "Fixed: in French, German, Italian and Spanish, Updates said \"=Main\" and \"=Beta\" instead of Main and Beta."
+msgstr "Corrigé : en français, allemand, italien et espagnol, les mises à jour affichaient \"=Main\" et \"=Beta\" au lieu de Main et Beta."
+
+#: src/app/menus/changelog.c
+msgid "Fixed: with too little memory left, DS Medic could crash, and a check could look better than it was."
+msgstr "Corrigé : quand la mémoire manquait, DS Medic pouvait planter, et une vérification pouvait paraître meilleure qu'elle ne l'était."
+
+#: src/app/menus/changelog.c
+msgid "Fixed: a power failure right before an EXPERIMENTAL NAND repair could cost TWiLight Menu++'s settings."
+msgstr "Corrigé : une coupure de courant juste avant une réparation EXPÉRIMENTALE de la NAND pouvait faire perdre les réglages de TWiLight Menu++."
 
 #: src/app/menus/changelog.c
 msgid "A new start screen with seven big buttons. Every test on its own is behind All Tests, and everything to save, send or share is behind Reports."
@@ -3513,11 +3531,6 @@ msgid "There is no server to use"
 msgstr "Il n'y a pas de serveur à utiliser"
 
 #: src/app/online/server.c
-#: src/app/tests/file_check.c
-msgid "Not enough memory"
-msgstr "Pas assez de mémoire"
-
-#: src/app/online/server.c
 msgid "The server's address or key cannot be used"
 msgstr "L'adresse ou la clé du serveur est inutilisable"
 
@@ -4770,6 +4783,14 @@ msgid "Save your photos"
 msgstr "Sauvegarder vos photos"
 
 #: src/app/repair/photo_save.c
+#: src/app/tests/card_space.c
+#: src/app/tests/file_check.c
+#: src/app/tests/signal_meter.c
+#: src/core/storage/capacity.c
+msgid "Not enough memory."
+msgstr "Pas assez de mémoire."
+
+#: src/app/repair/photo_save.c
 msgid ""
 "The part of the internal memory with the photos cannot be read.\n\n"
 "The details are in the NAND check. A NAND backup made earlier may still have the photos."
@@ -5945,16 +5966,16 @@ msgid "Move them into the folder DSMedic/Junk on the card, with a list (list.txt
 msgstr "Les déplacer dans le dossier DSMedic/Junk de la carte, avec une liste (list.txt) de leur place d'origine. Rien n'est effacé : supprimez le dossier depuis un PC quand vous êtes sûr, ou remettez un fichier à sa place."
 
 #: src/app/repair/repair_list.c
+msgid "The Setup Check found %d file {1?problem|problems}:"
+msgstr "Le contrôle de l'installation a trouvé %d {1?problème de fichier|problèmes de fichiers} :"
+
+#: src/app/repair/repair_list.c
 msgid "SD card: missing or damaged files"
 msgstr "Carte SD : fichiers absents ou abîmés"
 
 #: src/app/repair/repair_list.c
 msgid "Card: missing or damaged files"
 msgstr "Carte : fichiers absents ou abîmés"
-
-#: src/app/repair/repair_list.c
-msgid "The Setup Check found %d file {1?problem|problems}:"
-msgstr "Le contrôle de l'installation a trouvé %d {1?problème de fichier|problèmes de fichiers} :"
 
 #: src/app/repair/repair_list.c
 msgid "Get new copies from the DS Medic server: its tools list says which file fixes which problem. Each download is checked (size and SHA-1) before it goes on the card, an old copy is kept as .bak, and the new file is read back."
@@ -6870,13 +6891,6 @@ msgstr "A : ouvrir  B : dossier parent  ▲▼ : choix"
 #: src/app/tests/card_space.c
 msgid "A: open  B: back  ▲▼: choose"
 msgstr "A : ouvrir  B : retour  ▲▼ : choix"
-
-#: src/app/tests/card_space.c
-#: src/app/tests/file_check.c
-#: src/app/tests/signal_meter.c
-#: src/core/storage/capacity.c
-msgid "Not enough memory."
-msgstr "Pas assez de mémoire."
 
 #: src/app/tests/card_space.c
 msgid "This folder is too deep inside the others."
@@ -10375,7 +10389,7 @@ msgstr "Connexion à un point d'accès impossible"
 
 #: src/core/online/net.c
 msgid "Set up a connection in System Settings (DSi) or a WFC-compatible game; DS mode needs open/WEP."
-msgstr "Créez une connexion dans les paramètres de la console (DSi) ou un jeu compatible WFC ; le mode DS demande un réseau ouvert ou WEP."
+msgstr "Créez une connexion dans les paramètres (DSi) ou un jeu compatible WFC ; le mode DS demande un réseau ouvert ou WEP."
 
 #: src/core/online/net.c
 #: src/core/results/plain.c
@@ -10621,15 +10635,15 @@ msgstr "Tests > Wi-Fi"
 
 #: src/core/online/update.c
 msgid "Main"
-msgstr "=Main"
+msgstr "Main"
 
 #: src/core/online/update.c
 msgid "Beta"
-msgstr "=Beta"
+msgstr "Beta"
 
 #: src/core/online/update.c
 msgid "Tester"
-msgstr "=Tester"
+msgstr "Tester"
 
 #: src/core/online/update.c
 msgid "its version is not a version number"

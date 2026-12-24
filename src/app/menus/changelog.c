@@ -17,6 +17,9 @@ typedef struct
 static const char *const k_v141[] = {
     "New icons: green for the TWiLight Menu++ build, like DS Medic itself, and pink for the DSpico build.",
     "If the DS Medic server has blocked this console, DS Medic says so. The checks and repairs work as before.",
+    "Fixed: in French, German, Italian and Spanish, Updates said \"=Main\" and \"=Beta\" instead of Main and Beta.",
+    "Fixed: with too little memory left, DS Medic could crash, and a check could look better than it was.",
+    "Fixed: a power failure right before an EXPERIMENTAL NAND repair could cost TWiLight Menu++'s settings.",
     NULL,
 };
 

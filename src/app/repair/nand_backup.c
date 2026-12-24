@@ -356,7 +356,9 @@ static void save_sha1(const char *path, const uint8_t sha1[20])
     for (int i = 0; i < 20; i++)
         fprintf(f, "%02X", sha1[i]);
     fprintf(f, " *%s\n", name_of(path));
-    fclose(f);
+    bool ok = !ferror(f);
+    if (fclose(f) != 0 || !ok)
+        remove(p); // cut off: the card is full
 }
 
 // A name that is still free: DSMedic/nand_backup.bin, DSMedic/nand_backup_2.bin...

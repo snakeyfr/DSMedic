@@ -11,6 +11,8 @@ version = 1.4.1.1
 date    = 2026-12-24
 notes   = New icons: green for the TWiLight Menu++ build, like DS Medic itself, and pink for the DSpico build
 notes   = If the DS Medic server has blocked your console, DS Medic says so. Checks and repairs still work
+notes   = Fixed: in French, German, Italian and Spanish, Updates said "=Main" and "=Beta"
+notes   = Fixed: with too little memory left, DS Medic could crash, or a check could look too good
 notes   = Since 1.4.0: guesses are gone, and Battery Test measures from full to empty
 notes   = Since 1.4.0: Unlaunch is not taken for damage any more, and DSi motherboards get the right name
 notes   = Since 1.4.0: updates from Main or Beta, and French, German, Italian and Spanish
@@ -18,21 +20,21 @@ notes   = Since 1.4.0: EXPERIMENTAL repairs (NAND, card file system, firmware) a
 [file]
 edition = twl
 file    = 1.4.1.1/DSMedic_TWL.nds
-size    = 1034240
-sha1    = 27dc87cb8d42a5f33099e8c050928ad8f65d85ab
-sha256  = a2da539a8d5ba4e7ab00da135bbe2185362f82975fb35f59b2e3dd59f6211e10
+size    = 1035264
+sha1    = a8aa1c8412d1f745da97ef3003646d271e268bb5
+sha256  = 6903e9a347412cdc576ae48a99d142630393d5acd79668480c03a81b46267f5f
 [file]
 edition = dspico
 file    = 1.4.1.1/DSMedic_DSpico.nds
-size    = 1034240
-sha1    = c489bb45037a5eb4ca58a4d4e803b26cfc0554aa
-sha256  = 8df2f2908d6cacb5f58d37bdf14a068b7c99e4eb1fa5c2a9cd276eea9d321561
+size    = 1035264
+sha1    = 6a365aa29ad813a3fe7d300758038d2f89f5df69
+sha256  = 6aa1510cc06c9a70df4343e7e9f79cbe436fc269d725c3ac90c2bd7d171387e8
 [file]
 edition = flashcart
 file    = 1.4.1.1/DSMedic_Flashcart.nds
-size    = 1017344
-sha1    = edb0e320568ecb20a079bb1d2eafbff578f6941d
-sha256  = d3e34b3563d93986828fdfd7d9b7c1534e5cb8a71f5ab6d5097f2478adb4c17c
+size    = 1019392
+sha1    = 4ed1172461a9c5075c864b24f91572a22b8cc13e
+sha256  = 09dd6d4ac94ebaf8e42ce216c41cc890481ad36e2a4fc683dd3c1ed354866f68
 
 [update]
 version = 1.4.0.2

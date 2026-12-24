@@ -50,7 +50,7 @@ static void usage(void)
         "[--self fat:/PATH] "
         "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--main-chip N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--temp TENTHS] [--io-us N] [--cpu-us N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
         "[--corrupt-write N[:K]] [--cut-power N] [--power-at N] [--save-nand FILE] [--fail-restore] [--rtc-reset] [--rtc-invalid] [--rtc-write-fail] "
-        "[--fw-bad-copy] [--fw-bad-copies] [--fw-chip HEX] [--fw-write-fail] [--card-free-mb N] [--card-lost-mb N] [--card-repeat-mb N] [--slot1 WHAT] [--fault NAME]");
+        "[--fw-bad-copy] [--fw-bad-copies] [--fw-chip HEX] [--fw-write-fail] [--card-free-mb N] [--card-locked] [--card-full KB] [--fail-read N[:K]] [--no-memory N[:K]] [--card-lost-mb N] [--card-repeat-mb N] [--slot1 WHAT] [--fault NAME]");
 }
 
 // "N" or "N:K" (K writes from the Nth on)
@@ -250,6 +250,14 @@ void plat_init(int argc, char **argv)
             dm_strlcpy(O.self, NEXT(), sizeof(O.self));
         else if (strcmp(a, "--card-free-mb") == 0)
             O.card_free_mb = atol(NEXT());
+        else if (strcmp(a, "--card-locked") == 0)
+            O.card_locked = true;
+        else if (strcmp(a, "--card-full") == 0)
+            O.card_full = atol(NEXT());
+        else if (strcmp(a, "--fail-read") == 0)
+            range_arg(NEXT(), &O.fail_read, &O.fail_read_n);
+        else if (strcmp(a, "--no-memory") == 0)
+            range_arg(NEXT(), &O.no_memory, &O.no_memory_n);
         else if (!strcmp(a, "--slot1"))
             dm_strlcpy(O.slot1, NEXT(), sizeof(O.slot1));
         else if (!strcmp(a, "--card-lost-mb"))

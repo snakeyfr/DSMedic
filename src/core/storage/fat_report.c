@@ -28,6 +28,11 @@ void dm_fat_describe(dm_fat *v, dm_section *s)
 
 void dm_chk_report(const dm_chk_result *r, dm_section *s)
 {
+    if (r->no_memory)
+    {
+        sec_no_memory(s);
+        return;
+    }
     sec_kv(s, ST_NONE, "Scanned", "%lu files, %lu folders (depth %lu)", (unsigned long)r->files, (unsigned long)r->dirs,
            (unsigned long)r->max_depth);
     if (r->cancelled)
@@ -86,6 +91,6 @@ void dm_chk_report(const dm_chk_result *r, dm_section *s)
         sec_info(s, "Lost-cluster scan skipped (volume too large)");
     if (r->first_problem[0])
         sec_note(s, "First: %s", r->first_problem);
-    if (!any)
+    if (!any && !r->truncated)
         sec_pass(s, "File system structure is consistent");
 }

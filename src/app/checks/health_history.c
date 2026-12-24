@@ -93,6 +93,14 @@ static const char *check_name(const dm_hist_entry *e)
                                         : "Quick Health Check";
 }
 
+// "Battery: Good (it was: Problem)". What it was is left out if the line gets too long: A shows all of it.
+static void change_line(char *t, size_t len, const char *id, dm_status now, dm_status before)
+{
+    phrase(t, len, "%s: %s (it was: %s)", part_name(id), dm_plain_word(now), dm_plain_word(before));
+    if (ui_text_width(&font_small, t) > SCR_W - 20) // from 12 to the edge of the panel
+        phrase(t, len, "%s: %s", part_name(id), dm_plain_word(now));
+}
+
 // The top screen for the check that is highlighted: how it ended, and what
 // changed since the one before. The list has the newest check first.
 static void draw_changes(int idx)
@@ -120,8 +128,7 @@ static void draw_changes(int idx)
             left++;
             continue;
         }
-        phrase(t, sizeof(t), "%s: %s (it was: %s)", part_name(e->part[i].id), dm_plain_word(now),
-               dm_plain_word(before));
+        change_line(t, sizeof(t), e->part[i].id, now, before);
         ui_text(SCR_TOP, &font_small, 12, y, ui_status_color(now), t);
         y += 11;
     }

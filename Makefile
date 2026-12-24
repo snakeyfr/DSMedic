@@ -249,9 +249,12 @@ SIM_SRC := $(CORE_SRC) $(LANG_SRC) $(THIRD_SRC) $(APP_SRC) $(sort $(wildcard src
 define SIMULATOR
 SIM_$(1)_OBJ := $$(patsubst %.c,build/host/sim_$(1)/%.o,$$(SIM_SRC))
 
-build/host/sim_$(1)/%.o: %.c
+build/host/sim_$(1)/%.o: %.c Makefile
 	@mkdir -p $$(dir $$@)
-	$$(HOSTCC) $$(HOST_CFLAGS) -DDM_SIM $(2) $$(CORE_INC) -Isrc/app -Isrc/plat $$(THIRD_INC) -MMD -MP -c $$< -o $$@
+	$$(HOSTCC) $$(HOST_CFLAGS) $$(TROUBLE) -DDM_SIM $(2) $$(CORE_INC) -Isrc/app -Isrc/plat $$(THIRD_INC) -MMD -MP -c $$< -o $$@
+
+# memory and files that can fail
+$$(filter build/host/sim_$(1)/src/app/% build/host/sim_$(1)/src/core/%,$$(SIM_$(1)_OBJ)): TROUBLE := -include src/plat/sim/trouble.h
 
 # a NAND backup hashes 240 MB, three times (the unit tests check this file with the sanitizers)
 build/host/sim_$(1)/src/core/common/hash.o: HOST_CFLAGS += -O2 -fno-sanitize=all

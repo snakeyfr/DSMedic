@@ -68,16 +68,32 @@ static bool write_verified(const char *path, const char *data, size_t len)
     return ok;
 }
 
+// The backup gets its name when it is complete: one that a power failure cut off must never be put back.
+static bool save_backup(const char *data, size_t len)
+{
+    char tmp[DM_PATH_MAX], bk[DM_PATH_MAX];
+    if (!repair_path(BACKUP_NAME ".tmp", tmp, sizeof(tmp)) || !repair_path(BACKUP_NAME, bk, sizeof(bk)))
+        return false;
+    if (write_verified(tmp, data, len) && rename(tmp, bk) == 0)
+        return true;
+    remove(tmp);
+    return false;
+}
+
+static bool file_there(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (f)
+        fclose(f);
+    return f != NULL;
+}
+
 // TWiLight Menu++'s autorun can be used for this start.
 static bool autorun_possible(void)
 {
     char p[DM_PATH_MAX];
     twlm_path(p, sizeof(p));
-    FILE *f;
-    if (!app_dsi() || !app_on_dsi_sd() || !dm_twlm_path_ok(A.hw.argv0) || !(f = fopen(p, "rb")))
-        return false;
-    fclose(f);
-    return true;
+    return app_dsi() && app_on_dsi_sd() && dm_twlm_path_ok(A.hw.argv0) && file_there(p);
 }
 
 // Puts the saved settings back. true when nothing is left to do.
@@ -89,7 +105,7 @@ static bool restore(void)
     size_t len = 0;
     char *saved = read_all(bk, &len);
     if (!saved)
-        return true; // no backup: nothing was changed
+        return !file_there(bk); // no backup: nothing was changed
     twlm_path(p, sizeof(p));
     bool ok = write_verified(p, saved, len);
     free(saved);
@@ -115,13 +131,13 @@ bool bootguard_begin(void)
     g_on = false;
     if (!autorun_possible())
         return true;
-    char p[DM_PATH_MAX], bk[DM_PATH_MAX];
+    char p[DM_PATH_MAX];
     twlm_path(p, sizeof(p));
     size_t len = 0;
     char *ini = read_all(p, &len);
     char *out = malloc(TWLM_MAX + 512);
     size_t n = (ini && out && strlen(ini) == len) ? dm_twlm_autorun(ini, A.hw.argv0, out, TWLM_MAX + 512) : 0;
-    bool ok = n > 0 && repair_path(BACKUP_NAME, bk, sizeof(bk)) && write_verified(bk, ini, len);
+    bool ok = n > 0 && save_backup(ini, len);
     if (ok)
     {
         ok = write_verified(p, out, n);
@@ -169,10 +185,8 @@ void bootguard_tell(void)
 void bootguard_startup(void)
 {
     char bk[DM_PATH_MAX];
-    FILE *f;
-    if (!plat_root()[0] || !repair_path(BACKUP_NAME, bk, sizeof(bk)) || !(f = fopen(bk, "rb")))
+    if (!plat_root()[0] || !repair_path(BACKUP_NAME, bk, sizeof(bk)) || !file_there(bk))
         return;
-    fclose(f);
     top_header(); // not the repair screen any more
     top_identity(56);
     if (restore())

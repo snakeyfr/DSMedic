@@ -115,7 +115,7 @@ enum
 };
 
 // TWLFontTable.dat: a list of fonts with a SHA-1 of the list, and one of each
-// font. false = stopped by the user.
+// font. false = stopped by the user, or not enough memory.
 static bool font_check(dm_nand *n, const dm_fat_dirent *e, const uint8_t *start, const dm_nand_opts *o, bool *good)
 {
     *good = false;
@@ -126,8 +126,9 @@ static bool font_check(dm_nand *n, const dm_fat_dirent *e, const uint8_t *start,
     if (!o || !o->verify_hashes)
         return true;
     uint8_t *buf = (uint8_t *)malloc(BLOCK_SIZE);
+    n->no_memory = !buf;
     if (!buf)
-        return true;
+        return false;
     bool go_on = true;
     for (int i = 0; i < fonts && *good && go_on; i++)
     {
@@ -238,8 +239,9 @@ static void read_factory_log(dm_fat *v, char made[11])
 bool nand_check_files(dm_nand *n, const dm_nand_opts *o)
 {
     uint8_t *buf = (uint8_t *)malloc(START_SIZE);
+    n->no_memory = !buf;
     if (!buf)
-        return true;
+        return false;
     bool go_on = true;
     for (size_t i = 0; i < DM_ARRAY_LEN(k_files) && go_on; i++)
     {

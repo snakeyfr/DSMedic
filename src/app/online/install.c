@@ -193,7 +193,9 @@ bool fetch_list(char *why, size_t wl)
             tool_list = malloc(sizeof(dm_tools));
         if (!tool_list || dm_tools_parse(tool_list, text, len) <= 0)
         {
-            if (tool_list && tool_list->first_error[0])
+            if (!tool_list)
+                phrase(why, wl, "Not enough memory");
+            else if (tool_list->first_error[0])
                 phrase(why, wl, "The server's tools list has no tool DS Medic can use (%s)", tool_list->first_error);
             else
                 phrase(why, wl, "The server's answer is not a tools list");

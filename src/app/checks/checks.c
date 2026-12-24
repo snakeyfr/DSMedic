@@ -52,7 +52,9 @@ void sec_again(sec_id id, void (*lines)(dm_section *s))
 void run_firmware(void)
 {
     dm_section *s = sec_begin(SEC_FIRMWARE);
-    if (!A.fw_read_ok)
+    if (!A.fw)
+        sec_skip(s, "Not enough memory");
+    else if (!A.fw_read_ok)
     {
         sec_fail(s, "Could not read the firmware flash");
         sec_note(s, "Its chip did not answer.");
