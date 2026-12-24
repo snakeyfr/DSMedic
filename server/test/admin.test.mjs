@@ -20,7 +20,7 @@ after(() => s?.stop());
 
 test('nobody gets in without the password', async () => {
   const b = browser(s, '203.0.113.1');
-  for (const p of ['/admin', '/admin/reports', '/admin/feedback', '/admin/testers', '/admin/updates', '/admin/updates/1.3.2', '/admin/website', '/admin/website/files',
+  for (const p of ['/admin', '/admin/reports', '/admin/feedback', '/admin/testers', '/admin/blocked', '/admin/updates', '/admin/updates/1.3.2', '/admin/website', '/admin/website/files',
     '/admin/website/tips', '/admin/data', '/admin/settings', '/admin/reports/DM-2222-2222', '/admin/anything']) {
     const r = await b.get(p);
     assert.deepEqual([r.status, r.where], [303, '/admin/login'], p);

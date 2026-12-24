@@ -6,12 +6,12 @@ import { counterRow } from './counter.js';
 import { html, page } from './html.js';
 import { LIMITS } from './limits.js';
 import { BUTTONS } from './lists.js';
-import { FOOT, NAV, PICTURE, preview, PROJECT } from './pages.js';
+import { FOOT, NAV, PICTURE, PICTURES, preview, PROJECT } from './pages.js';
 
 const ABOUT =
   'Free homebrew app that checks a Nintendo DSi, DSi XL, DS or DS Lite and says in plain words what it found. For TWiLight Menu++, the DSpico and flashcarts.';
 
-const shot = (name) => `/screenshots/${name}.png`;
+const shot = (name) => `/screenshots/${name}.png?v=${PICTURES}`;
 
 const FEATURES = [
   ['01_main_menu', 'The start screen with seven buttons. The biggest one is Quick Health Check', 'Quick Health Check',

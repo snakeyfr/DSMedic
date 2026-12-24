@@ -9,14 +9,16 @@
 // SPDX-License-Identifier: MIT
 import { DurableObject } from 'cloudflare:workers';
 import { admin } from './admin.js';
+import { forgetTries, refuseBlocked } from './blocked.js';
 import { concat, digest, fromUtf8, hex, unhex, utf8 } from './bytes.js';
 import { Refused, checkFeedback, checkReport, checkSiteFeedback, problemsOf } from './check.js';
+import { codeOf, deviceOf } from './consoles.js';
 import { fixesFor, ownFile, ownTool, siteFiles, siteNews, someTools, toolsFor } from './extras.js';
 import { DAY, LIMITS, MINUTE, RateLimiter, addressKey, day } from './limits.js';
 import { BUTTONS, allIn, filesOnPage, getFile, newestTags, readReleases, readTotal, toolFile, tools, updateFile, updates } from './lists.js';
 import { BRANCHES, NOWHERE, PRERELEASE, RELEASE, pushedVersions, updateText } from './pushed.js';
 import { keysFromSeed, openBox, sealAnswer } from './seal.js';
-import { deviceOf, forgetSeen, getsTests, hello, mayUse, newLink, testerAt } from './testers.js';
+import { forgetSeen, getsTests, hello, mayUse, newLink, testerAt } from './testers.js';
 import { TESTED, TESTS } from './tests.js';
 import { compareVersions, isBeta, notesFrom, sortTags, tagOf, withoutBuild } from './text.js';
 
@@ -70,6 +72,8 @@ CREATE TABLE IF NOT EXISTS testers (who TEXT PRIMARY KEY, name TEXT NOT NULL, ge
   seen INTEGER, version TEXT, edition TEXT, device TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS codes (code TEXT NOT NULL, who TEXT NOT NULL, exact INTEGER NOT NULL,
   PRIMARY KEY (code, who)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS blocked (who TEXT PRIMARY KEY, why TEXT NOT NULL, at INTEGER NOT NULL,
+  tried INTEGER, version TEXT, device TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS links (code TEXT PRIMARY KEY, who TEXT NOT NULL UNIQUE) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS versions (version TEXT PRIMARY KEY, at INTEGER NOT NULL, date TEXT NOT NULL, notes TEXT NOT NULL,
   who TEXT NOT NULL, given INTEGER NOT NULL, secret TEXT NOT NULL, github INTEGER NOT NULL, files TEXT NOT NULL) WITHOUT ROWID;
@@ -289,13 +293,13 @@ export class Store extends DurableObject {
         return this.toolsList(now);
       case 'get update.txt': // Main. The first 1.4.0 knows no branches: a tester's says who it is, and gets test versions here
         this.countLater('get.update', now);
-        return this.updateList(now, (await getsTests(this, fromUtf8(body))) ? 'tester' : 'main');
+        return this.updateList(now, (await getsTests(this, fromUtf8(body), now)) ? 'tester' : 'main');
       case 'get beta.txt':
         this.countLater('get.update', now);
         return this.updateList(now, 'beta');
       case 'get tester.txt':
         this.countLater('get.update', now);
-        if (!(await getsTests(this, fromUtf8(body)))) throw new Refused(403, "This console is not on the testers' list.");
+        if (!(await getsTests(this, fromUtf8(body), now))) throw new Refused(403, "This console is not on the testers' list.");
         return this.updateList(now, 'tester');
       case 'updated':
         return this.updated(fromUtf8(body), e, address, now);
@@ -319,12 +323,14 @@ export class Store extends DurableObject {
     const body = JSON.stringify(report);
     if (body.length > LIMITS.report) throw new Refused(413, 'The report is too large.');
     const sum = hex(await digest('SHA-256', utf8(body)));
+    const { device: d, app } = report;
+    const code = d.serial && (await codeOf(d.serial));
     // no waiting from here on, so that nothing comes in between
+    refuseBlocked(this, { code, device: d.id, version: app.version }, now);
     const had = this.one('SELECT id FROM reports WHERE digest = ?', sum);
     if (had) return { ok: true, id: had.id }; // sent again after a lost answer
     this.room('reports', LIMITS.reportsDay, now);
     this.room('bytes', LIMITS.bytesDay, now);
-    const { device: d, app } = report;
     const recent = this.one('SELECT count(*) AS n FROM reports WHERE device = ? AND at > ?', d.id, now - DAY).n;
     if (recent >= LIMITS.perConsoleDay) throw new Refused(429, 'Enough reports from this console for today.');
     const problems = problemsOf(report);
@@ -371,6 +377,7 @@ export class Store extends DurableObject {
     if (!this.firstTime(e, now)) return { ok: true, deleted: 0 };
     const deleted = this.deleteReports('device = ?', device);
     forgetSeen(this, device);
+    forgetTries(this, device);
     this.count('forget', now);
     return { ok: true, deleted };
   }

@@ -87,7 +87,7 @@ Medic never uses anything else from an answer that is not encrypted.
 |---|---|
 | 200 | Done |
 | 400 | The body is not what it should be |
-| 403 | `get tester.txt` from a console that is not on the testers' list |
+| 403 | `get tester.txt` from a console that is not on the testers' list, or anything from a [blocked](#unlocked-features) one |
 | 404 | There is no such list, or no such operation |
 | 413 | The report is too large (48 KB) |
 | 429 | Enough from this console or address for now |
@@ -222,6 +222,18 @@ build, and its device ID. `forget` deletes these.
 The answer replaces what DS Medic knew before. So a feature that was taken away is gone after the next
 answer, and stays until then. DS Medic ignores features that it does not know. The message is optional.
 DS Medic shows each one once, going by its `id`.
+
+A console that was blocked on the admin page gets this, and nothing else:
+
+```
+[unlocked]
+tester = no
+blocked = yes
+```
+
+From 1.4.1 on, DS Medic remembers that. Before its next request it says `hello` again, and stops there
+while the answer is the same. Only `forget` goes through. The server also refuses `upload`,
+`get tester.txt` and `get update.txt` from a blocked console with 403, when they say who asks.
 
 `get tester.txt` and `get update.txt` take the same lines as `hello`. A server that does not know `hello` answers it with
 404, and then DS Medic keeps what it had.

@@ -325,7 +325,7 @@ test('every page is put together right, in every state', async () => {
     if (r.status !== 200) return;
     assert.deepEqual(wrongTags(r.text), [], path);
     assert.ok(!/undefined|\[object|NaN|null</.test(r.text), path);
-    for (const [, to] of r.text.matchAll(/href="(\/[^"#]*)"/g)) if (!/^\/(get|update|files|style|icon)/.test(to)) await look(to.replaceAll('&amp;', '&'));
+    for (const [, to] of r.text.matchAll(/href="(\/[^"#]*)"/g)) if (!/^\/(get|update|files|style|look|icon)/.test(to)) await look(to.replaceAll('&amp;', '&'));
   };
   for (const path of ['/', '/admin', '/admin/nothing', `/admin/reports/${sent}`, ...['9.0.0', '9.5.0', '9.6.0', '9.7.0'].map((v) => '/admin/updates/' + v), `/admin/testers/${id}`]) {
     if (path === '/admin/nothing') assert.deepEqual(wrongTags((await b.get(path)).text), []);

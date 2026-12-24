@@ -6,18 +6,20 @@
 // needs a POST with the form's token, from this site itself. What consoles
 // will install needs the password once more.
 // SPDX-License-Identifier: MIT
+import { block, blockedLine, unblock } from './blocked.js';
 import { concat, digest, hex, readBytes, same, utf8 } from './bytes.js';
 import { Refused, passwordProblem } from './check.js';
+import { whoIs } from './consoles.js';
 import { copyOf } from './copies.js';
 import { addFile, removeFile, removeNews, removeTip, saveNews, saveTip } from './extras.js';
-import { fields, fromHere } from './forms.js';
+import { fields, fromHere, pageBefore } from './forms.js';
 import { html } from './html.js';
 import { DAY, HOUR, LIMITS, SWITCHES, addressKey } from './limits.js';
 import * as pages from './panel.js';
 import { WHO, addFiles, addFromGitHub, giveTo, newOnGitHub, removeVersion, setNotes } from './pushed.js';
 import { updates } from './lists.js';
 import { buildNames, missingFrom } from './rom.js';
-import { FEATURES, STATES, changeTester, newLink, putTester, removeTester, whoIs } from './testers.js';
+import { FEATURES, STATES, changeTester, newLink, putTester, removeTester } from './testers.js';
 
 const COOKIE = '__Host-dsmedic';
 const SESSION = 12 * HOUR;
@@ -85,12 +87,12 @@ const tooBig = (c) => show('Too big', html`<h1>Too big</h1><p>That is more than 
 // The page that a form was on, when the browser says it: only ever one of the
 // private pages of this site.
 function backTo(request, url, or) {
-  const from = URL.canParse(request.headers.get('Referer')) ? new URL(request.headers.get('Referer')) : null;
-  return from?.origin === url.origin && /^\/admin(\/|$)/.test(from.pathname) && from.pathname !== '/admin/login' ? from.pathname + from.search : or;
+  const from = pageBefore(request, url);
+  return from && /^\/admin(\/|$)/.test(from.pathname) && from.pathname !== '/admin/login' ? from.pathname + from.search : or;
 }
 
 const PAGES = {
-  '': pages.overview, '/reports': pages.reportList, '/feedback': pages.feedbackPage, '/testers': pages.testersPage, '/updates': pages.updatesPage,
+  '': pages.overview, '/reports': pages.reportList, '/feedback': pages.feedbackPage, '/testers': pages.testersPage, '/blocked': pages.blockedPage, '/updates': pages.updatesPage,
   '/website': pages.newsPage, '/website/files': pages.filesPage, '/website/tips': pages.tipsPage, '/data': pages.dataPage, '/settings': pages.settingsPage,
 };
 const ONE = { reports: pages.reportPage, testers: pages.testerPage, updates: pages.versionPage };
@@ -169,13 +171,14 @@ async function act(store, form, { address, now, back }) {
   const refuse = (why) => {
     throw new Refused(400, why);
   };
+  // the console that was typed or chosen
+  const whichConsole = () => whoIs(store, get('who')) || refuse(`${get('who') ? `"${get('who')}" is not` : 'Type'} a serial number like TW1234567890, a DS Medic ID like 1A2B-3C4D-5E6F-7081, or the ID of a report that is still here.`);
   switch (get('act')) {
     // ---- testers
     case 'tester-add': {
-      const given = get('who');
-      const who = whoIs(store, given);
-      if (!who) refuse(`${given ? `"${given}" is not` : 'Type'} a serial number like TW1234567890, a DS Medic ID like 1A2B-3C4D-5E6F-7081, or the ID of a report that is still here.`);
+      const who = whichConsole();
       const name = get('name').slice(0, 60);
+      if (blockedLine(store, who)) refuse(`${who} is blocked. Unblock it first, under Blocked.`);
       if (store.one('SELECT 1 AS x FROM testers WHERE who = ?', who)) return { to: '/admin/testers/' + who, text: `${who} is on the list already.` };
       await putTester(store, who, name, now);
       store.did(`Added the tester ${name || who}`, now);
@@ -204,6 +207,21 @@ async function act(store, form, { address, now, back }) {
       removeTester(store, who);
       store.did(`Took the tester ${t.name || who} off the list`, now);
       return { to: '/admin/testers', text: `${t.name || who} is off the list. The console loses its features the next time it goes online.` };
+    }
+    // ---- blocked consoles
+    case 'block': {
+      const who = whichConsole();
+      if (blockedLine(store, who)) return { to: '/admin/blocked', text: `${who} is blocked already.` };
+      await block(store, who, get('why').slice(0, 200), now);
+      store.did(`Blocked ${who}`, now);
+      return { to: '/admin/blocked', text: `${who} is blocked from now on.` };
+    }
+    case 'unblock': {
+      const who = get('who');
+      if (!blockedLine(store, who)) refuse(`${who} is not blocked any more.`);
+      unblock(store, who);
+      store.did(`Unblocked ${who}`, now);
+      return { to: back('/admin/blocked'), text: `${who} can use the server again.` };
     }
     case 'feature': {
       const to = get('to');
@@ -322,7 +340,7 @@ async function act(store, form, { address, now, back }) {
     }
     case 'export': {
       const copy = copyOf(store, get('what'), get('as'), now);
-      if (copy) store.did(`Downloaded a copy of ${get('what') === 'testers' ? 'the testers' : 'the ' + get('what')}`, now);
+      if (copy) store.did(`Downloaded a copy of the ${get('what') === 'blocked' ? 'blocked consoles' : get('what')}`, now);
       return copy && attachment(...copy);
     }
     case 'switch':

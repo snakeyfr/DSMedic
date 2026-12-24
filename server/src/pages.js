@@ -4,11 +4,14 @@
 // SPDX-License-Identifier: MIT
 import { html, page } from './html.js';
 import { LIMITS } from './limits.js';
-import { STYLE } from './style.js';
+import { ICON, STYLE } from './style.js';
 
 export const PROJECT = 'https://github.com/snakeyfr/DSMedic';
 // what social.png shows, for people who cannot see it
 export const PICTURE = 'DS Medic on a DSi: the results of a Quick Health Check';
+// Goes into the address of every picture, so that no browser shows old ones: the first
+// digits of a checksum over all of them. test/server.test.mjs says what it has to be.
+export const PICTURES = '0eda6f95';
 export const PUBLIC = { 'Cache-Control': 'public, max-age=300' };
 
 // At the top and the bottom of every page for visitors.
@@ -47,6 +50,8 @@ a DSi, a code made from the serial number. Looking for updates on the Tester bra
 <li>If your console is not on the list, the server answers and keeps nothing of this.</li>
 <li>If it is, the list has its serial number or device ID and the name that the people who run DS Medic gave it. The server also notes when it was
 last online and with which DS Medic version. <b>Delete my data</b> deletes that. To get off the list, <a href="${PROJECT}/issues">open an issue</a>.</li>
+<li>The same answer tells a console that it was blocked. The list of blocked consoles has the serial number or device ID, and a reason. The server also
+notes when a blocked console last tried, and with which DS Medic version. <b>Delete my data</b> deletes that too, but not the block.</li>
 <li>Each console on the list also has a private download page. The server counts how often a version is downloaded there, but not by whom.</li>
 </ul>
 <h2>What DS Medic never sends</h2>
@@ -64,6 +69,9 @@ forgets them after about an hour.</li>
 <li>This server runs on the computers of a company called Cloudflare. They handle the connection and hold the server's
 storage (<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>).</li>
 </ul>
+<h2>Cookies</h2>
+<p>If you press <b>Dark mode</b> or <b>Light mode</b>, your browser keeps that one word in a cookie, for up to a year. This website has no
+other cookie for visitors.</p>
 <h2>The download counter</h2>
 <p>This server counts how often DS Medic and the other files here were downloaded: on GitHub, with the buttons of this website, and by consoles that
 updated themselves. After an update, a console sends its new version and edition for this, and nothing about itself. These
@@ -85,7 +93,7 @@ export const preview = (origin, path, title, about, picture) => html`<meta name=
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${about}">
 <meta property="og:url" content="${origin}${path}">
-<meta property="og:image" content="${origin}/social.png">
+<meta property="og:image" content="${origin}/social.png?v=${PICTURES}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="${picture}">
@@ -132,10 +140,6 @@ const file = (type, body) => () =>
 
 export const robots = file('text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /get/\nDisallow: /tools/\nDisallow: /update/\nDisallow: /files/\nDisallow: /test/\n');
 
-export const icon = file('image/svg+xml', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-<rect x="1" y="1" width="30" height="30" rx="7" fill="#088656"/>
-<path d="M13 5h6v7h7v6h-7v7h-6v-7H6v-6h7z" fill="#fff"/>
-<path d="M4 26h8l2-4 3 6 2-2h9" fill="none" stroke="#bfe6d4" stroke-width="2" stroke-linejoin="round"/></svg>
-`);
+export const icon = file('image/svg+xml', ICON);
 
 export const style = file('text/css; charset=utf-8', STYLE);

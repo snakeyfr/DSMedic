@@ -7,6 +7,7 @@
 //   GET  /, /privacy, /ai  pages for people. Their pictures never get here:
 //                          Cloudflare hands out docs/ by itself (wrangler.jsonc)
 //        /feedback         the website's feedback form (feedback.js)
+//        /look.css         light or dark, and POST /look/dark to choose (look.js)
 //   GET  /get/<file>       the website's download buttons: counted, then GitHub
 //        /get/beta/<file>  gives the file
 //        /beta             the page with the newest beta (testpage.js)
@@ -25,6 +26,7 @@ import { feedbackPage, sendFeedback } from './feedback.js';
 import { home } from './home.js';
 import { LIMITS } from './limits.js';
 import { BUTTONS, latest } from './lists.js';
+import { chooseLook, lookStyle, LOOK_URL } from './look.js';
 import { ai, icon, notFound, privacy, robots, style } from './pages.js';
 import { looksSealed } from './seal.js';
 import { Store } from './store.js';
@@ -139,6 +141,9 @@ export default {
       if (path === '/feedback' && get) return feedbackPage(url, await soon(ask(() => theStore(env), (store) => store.takesFeedback())));
       if (path === '/feedback' && request.method === 'POST')
         return await sendFeedback(request, url, (typed) => ask(() => theStore(env), (store) => store.siteFeedback(typed, request.headers.get('CF-Connecting-IP'))));
+      if (get && path === LOOK_URL) return lookStyle(request);
+      const [, look] = /^\/look\/(dark|light)$/.exec(path) || [];
+      if (look && request.method === 'POST') return chooseLook(request, url, look);
       if (get && path === '/') return home(url.origin, await front(env));
       if (get && path === '/downloads.svg') return counterPicture((await front(env)).downloads);
       if (get && path === '/beta') return betaPage((await front(env)).beta);

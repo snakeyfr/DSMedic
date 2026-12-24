@@ -90,6 +90,7 @@ Open `https://<the server>/admin` in a browser.
 | **Reports** | Every report, with its serial number. Search for an ID (`DM-7K3F-9QXC`), a serial number, a device ID or a word. One click makes a console a tester |
 | **Feedback** | What people wrote, in the app and with the form on the website |
 | **Testers** | The consoles that get features before everybody else, and who gets which feature |
+| **Blocked** | The consoles that you have shut out of the server |
 | **Updates** | Push a new version to Tester, Beta or Main, and take it back |
 | **Website** | News for the home page and the app, files to download, and tips for Repair Mode |
 | **Data** | Download copies, delete old data, and see what was done on the admin page |
@@ -115,6 +116,19 @@ good, everyone can have it without a new version.
 
 A DS Medic ID belongs to a console and its card. With another card, or without the `DSMedic` folder, it
 is a different one, and you have to add the console again.
+
+### Block a console
+
+1. Open one of its reports and choose **Block**. Or open **Blocked** and type its serial number or DS
+   Medic ID.
+2. From then on the server takes no reports from it and unlocks nothing. DS Medic 1.4.1 and newer also
+   stops asking for updates, tips and tools and sends no feedback, once it knows. It asks again each time
+   somebody wants to go online, so **Unblock** works at once.
+
+DS Medic 1.4.0 and older does not say which console asks for updates, tips and tools or sends feedback,
+so the server cannot refuse that. A DS or DS Lite goes by an ID that belongs to its memory card, and
+gets a new one with another card. DS Medic is open source: a block keeps out people who use the released
+files, not somebody who changes and builds their own.
 
 ### Push an update
 
@@ -282,13 +296,16 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `src/counter.js` | The download counter, as a row of numbers and as a picture |
 | `src/tests.js` | Downloads that were tests, for the counter to leave out |
 | `src/admin.js`, `src/panel.js` | The admin page: signing in and what its buttons do, and its pages |
+| `src/consoles.js` | Which console it is: serial numbers, DS Medic IDs and what a console says about itself |
 | `src/testers.js` | Which console gets which feature |
+| `src/blocked.js` | The consoles that may not use the server |
 | `src/testpage.js` | The download pages for Beta and for each tester |
 | `src/pushed.js`, `src/rom.js` | The three branches, versions pushed on the admin page, and the look into a file whether it is DS Medic |
 | `src/extras.js` | News, files and tips from the admin page |
 | `src/copies.js` | Copies of the data to download |
 | `src/text.js` | Text that a DS can show, and version numbers |
 | `src/style.js`, `src/html.js` | What all pages look like, and how they are put together |
+| `src/look.js` | The dark colours, and the button for light and dark |
 | `src/limits.js`, `src/lists.js` | The limits, and the lists consoles get, with where each file comes from |
 | `content/` | The tools and updates |
 | `vendor/` | One cipher that Cloudflare does not have built in (unchanged from npm) |

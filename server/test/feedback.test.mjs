@@ -159,7 +159,7 @@ test('it can be turned off, and cleared', async () => {
   assert.match((await admin.get('/admin')).text, /Take feedback from the website\./);
   const visitor = browser(s, '198.51.107.3');
   const page = await visitor.get('/feedback');
-  assert.ok(page.text.includes('turned off right now') && !page.text.includes('<form'));
+  assert.ok(page.text.includes('turned off right now') && !page.text.includes('<textarea'));
   assert.deepEqual(wrongTags(page.text), []);
   assert.equal((await visitor.post('/feedback', { once: 'a'.repeat(32), kind: 'idea', text: 'x' })).status, 503);
   assert.equal((await s.ask('feedback', feedback('Consoles are not affected'), { ip: '198.51.100.34' })).status, 200);

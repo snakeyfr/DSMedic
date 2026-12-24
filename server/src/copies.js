@@ -1,5 +1,5 @@
 // DS Medic server - copies of the data for whoever runs the server: one line
-// for each report, message or tester. As CSV for a spreadsheet, with what the
+// for each report, message, tester or blocked console. As CSV for a spreadsheet, with what the
 // lists show, or as JSON with everything.
 // SPDX-License-Identifier: MIT
 import { utf8 } from './bytes.js';
@@ -15,11 +15,13 @@ const CSV = {
   feedback: [['Feedback', 'id'], ['Received', (r) => time(r.at)], ['From', (r) => JSON.parse(r.body).from || 'console'], ['Kind', 'kind'], ['Stars', 'rating'], ['Text', 'text'], ['Console', 'model'], ['DS Medic', 'version']],
   testers: [['Serial number or DS Medic ID', 'who'], ['Name', 'name'], ['Gets', (t) => t.gets ?? 'everything'], ['Added', (t) => time(t.at)],
     ['Last online', (t) => time(t.seen)], ['DS Medic', 'version'], ['Edition', 'edition']],
+  blocked: [['Serial number or DS Medic ID', 'who'], ['Why', 'why'], ['Blocked', (t) => time(t.at)], ['Last tried', (t) => time(t.tried)], ['DS Medic', 'version']],
 };
 const JSONL = {
   reports: (r) => `{"id":${JSON.stringify(r.id)},"received":"${time(r.at)}",${r.body.slice(1)}`,
   feedback: (r) => JSONL.reports(r),
   testers: (t) => JSON.stringify({ ...t, gets: t.gets?.split(' ') ?? null, at: time(t.at), seen: time(t.seen) }),
+  blocked: (t) => JSON.stringify({ ...t, at: time(t.at), tried: time(t.tried) }),
 };
 
 // A cell. Text from a console must not become a formula in the spreadsheet of
@@ -36,7 +38,7 @@ export function copyOf(store, what, as, now) {
   const csv = as === 'csv';
   const line = csv ? (r) => CSV[what].map(([, from]) => cell(typeof from === 'string' ? r[from] : from(r))).join(',') + '\r\n' : (r) => JSONL[what](r) + '\n';
   // bit by bit: there can be a lot
-  const next = what === 'testers' ? (at) => (at ? [] : store.all('SELECT * FROM testers ORDER BY at'))
+  const next = ['testers', 'blocked'].includes(what) ? (at) => (at ? [] : store.all(`SELECT * FROM ${what} ORDER BY at`))
     : (at) => store.all(`SELECT * FROM ${what} WHERE n > ? ORDER BY n LIMIT 100`, at);
   let at = 0;
   const body = new ReadableStream({

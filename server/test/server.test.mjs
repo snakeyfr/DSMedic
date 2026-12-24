@@ -1,11 +1,13 @@
 // Messages from consoles, the limits, and the pages for people.
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { LIMITS, DAY } from '../src/limits.js';
-import { DOWNLOAD, FILES, RELEASES, ROOT, deviceId, feedback, releases, report, start, token, updateBlock } from './harness.mjs';
+import { PICTURES } from '../src/pages.js';
+import { DOWNLOAD, FILES, RELEASES, ROOT, browser, deviceId, feedback, releases, report, start, token, updateBlock } from './harness.mjs';
 
 const HEX = (b) => Buffer.from(b).toString('hex');
 let s;
@@ -179,6 +181,35 @@ test('pages are for people: over https, without scripts, and honest about the da
   assert.match(await (await s.get('/style.css')).text(), /--bg/);
 });
 
+test('light or dark: as the device is set, until somebody chooses', async () => {
+  const b = browser(s);
+  const css = async () => (await b.get('/look.css')).text;
+  assert.match(await css(), /^@media \(prefers-color-scheme: dark\) \{\s*:root \{ color-scheme: dark; --bg: #/);
+  const press = (look, headers) => b.post('/look/' + look, {}, headers);
+  const dark = await press('dark', { Referer: 'https://ds.example/feedback?sent=DM-2345-6789' });
+  assert.deepEqual([dark.status, dark.where], [303, 'https://ds.example/feedback?sent=DM-2345-6789'], 'back to the same page');
+  assert.match(dark.set, /^look=dark; Path=\/; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax$/);
+  assert.match(await css(), /^\s*:root \{ color-scheme: dark; --bg: #/);
+  assert.equal((await press('light')).where, 'https://ds.example/');
+  assert.equal(await css(), '', 'light is what style.css has');
+  const r = await b.get('/look.css');
+  assert.deepEqual([r.headers.get('Cache-Control'), r.headers.get('Content-Type')], ['no-store', 'text/css; charset=utf-8']);
+  // only from a page of this site, and only to one
+  assert.equal((await press('dark', { Referer: 'https://evil.example/x' })).where, 'https://ds.example/');
+  assert.equal((await press('dark', { Referer: 'https://ds.example//evil.example/' })).where, 'https://ds.example//evil.example/');
+  assert.equal((await press('dark', { Origin: 'https://evil.example', 'Sec-Fetch-Site': 'cross-site' })).set, null);
+  assert.equal((await b.get('/look/dark')).status, 404);
+  assert.equal((await press('pink')).status, 404);
+  // every colour of the light look has a dark one, or is named here
+  const names = (text) => new Set([...text.matchAll(/(--[\w-]+): #/g)].map((m) => m[1]));
+  const light = names(await (await s.get('/style.css')).text());
+  b.cookie = 'look=dark';
+  const both = names(await css());
+  assert.deepEqual([...light].filter((x) => !both.has(x)), ['--pass', '--warn', '--fail'], 'the same in both: white text is on them');
+  for (const page of ['/', '/privacy', '/ai', '/beta', '/feedback', '/nothing', '/admin/login'])
+    assert.match((await b.get(page)).text, /<link rel="stylesheet" href="\/look\.css">[^]*formaction="\/look\/dark"[^]*formaction="\/look\/light"/, page);
+});
+
 // The values of an attribute in a page, each once.
 const values = (page, name) => [...new Set([...page.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'g'))].map((m) => m[1]))];
 const PROJECT = 'https://github.com/snakeyfr/DSMedic';
@@ -269,7 +300,8 @@ test('everything the home page points to is there', async () => {
   const page = await (await s.get('/')).text();
   const pictures = values(page, 'src');
   assert.ok(pictures.length >= 8, pictures.join(' '));
-  for (const path of [...pictures, '/social.png']) {
+  const social = values(page, 'content').find((x) => x.includes('/social.png'))?.slice('https://ds.example'.length);
+  for (const path of [...pictures, social]) {
     const r = await s.get(path);
     assert.equal(r.status, 200, path);
     assert.match(r.headers.get('Content-Type'), /^image\//, path);
@@ -277,9 +309,8 @@ test('everything the home page points to is there', async () => {
     assert.match(r.headers.get('Cache-Control'), /^public, max-age=3600$/, path);
     const bytes = Buffer.from(await r.arrayBuffer());
     if (path.startsWith('/screenshots/')) assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [512, 780], path);
-    if (path === '/social.png') assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [1200, 630]);
+    if (path === social) assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [1200, 630]);
   }
-  assert.ok(values(page, 'content').includes('https://ds.example/social.png'), 'chats need the whole address');
   assert.equal(page.match(/<img /g).length, page.match(/<img [^>]*alt="/g).length, 'every picture is described');
   const ids = values(page, 'id');
   for (const to of values(page, 'href')) {
@@ -290,7 +321,11 @@ test('everything the home page points to is there', async () => {
   assert.match(page, /<h2 id="made">How it is made<\/h2>\s*<ul class="news">\s*<li>Claude, an AI assistant, helped write the code, the tests, and the website\./);
   // the browser would refuse these, because of the page's own rules
   assert.ok(!/<script|<style|\sstyle=|\son\w+=/i.test(page));
-  // a new look has a new address
+  // what changes gets a new address, or browsers would show the old one for a while
+  const all = readdirSync(join(ROOT, 'docs/screenshots')).sort().map((f) => 'docs/screenshots/' + f).concat('docs/social.png');
+  const sum = createHash('sha256').update(Buffer.concat(all.map((f) => readFileSync(join(ROOT, f))))).digest('hex').slice(0, 8);
+  assert.equal(PICTURES, sum, `the pictures have changed: PICTURES in src/pages.js has to be '${sum}'`);
+  for (const path of pictures) assert.match(path, path.startsWith('/icon') ? /^\/icon\.svg\?v=[0-9a-f]{6,8}$/ : new RegExp(`^/screenshots/\\w+\\.png\\?v=${sum}$`));
   const style = values(page, 'href').find((x) => x.startsWith('/style.css'));
   assert.match(style, /^\/style\.css\?v=[0-9a-f]{6,8}$/);
   assert.match(await (await s.get(style)).text(), /\.hero/);

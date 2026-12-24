@@ -248,7 +248,7 @@ needs it.
 * **Unlocked features.** While DS Medic is online for something that you chose, it asks whether your console is on the
   testers' list. For that it sends its version, build and update branch, the secret number behind the device ID and, on a
   DSi, a code made from the serial number. If the console is not on the list, the server keeps nothing of it.
-  Settings > Unlocked features turns this off.
+  Settings > Unlocked features turns this off. The answer also says when a console was blocked from the server.
 * **It is open.** The code is in [`server/`](server/README.md), with a description of [how the two talk](server/PROTOCOL.md).
 
 Its [privacy page](https://dsmedic.excellent-lavender.workers.dev/privacy) has all of it.

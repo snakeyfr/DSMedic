@@ -8,6 +8,7 @@
 // the last action has to say, with what was typed when it did not work.
 // SPDX-License-Identifier: MIT
 import { DEVICE_ID, KINDS, SERIAL } from './check.js';
+import { isSerial } from './consoles.js';
 import { APP, CONSOLES, MESSAGE, SECTIONS, fixesFor, readTips, tipFor, wordsOf } from './extras.js';
 import { html, page } from './html.js';
 import { DAY, HOUR, LIMITS, MINUTE, SWITCHES, day } from './limits.js';
@@ -15,7 +16,7 @@ import { updates } from './lists.js';
 import { PROJECT } from './pages.js';
 import { WHO, newOnGitHub, pushedVersion, pushedVersions } from './pushed.js';
 import { EDITIONS, missingFrom } from './rom.js';
-import { FEATURES, STATES, isSerial, linkOf, stateOf } from './testers.js';
+import { FEATURES, STATES, linkOf, stateOf } from './testers.js';
 import { NOTE, NOTES, compareVersions, isBeta } from './text.js';
 
 const PER_PAGE = 50;
@@ -47,7 +48,7 @@ const batteryOf = (d) => {
   return !d.charging || level?.includes('charging') ? level : level ? `${level}, charging` : 'charging';
 };
 
-const NAV = [['', 'Overview'], ['/reports', 'Reports'], ['/feedback', 'Feedback'], ['/testers', 'Testers'], ['/updates', 'Updates'],
+const NAV = [['', 'Overview'], ['/reports', 'Reports'], ['/feedback', 'Feedback'], ['/testers', 'Testers'], ['/blocked', 'Blocked'], ['/updates', 'Updates'],
   ['/website', 'Website'], ['/data', 'Data'], ['/settings', 'Settings']];
 
 export function show(title, body, { token, said, status = 200, here } = {}) {
@@ -122,8 +123,9 @@ const testersByWho = (store) => new Map(store.all('SELECT who, name FROM testers
 const whoOf = (r) => r.serial || r.device;
 
 const testerLink = (t) => html`<a class="tester" href="/admin/testers/${t.who}">${t.name || 'Tester'}</a>`;
-const testerCell = (c, r, testers) => {
+const testerCell = (c, r, testers, blocked) => {
   const t = testers.get(r.serial) || testers.get(r.device);
+  if (blocked.has(r.serial) || blocked.has(r.device)) return html`<a href="/admin/blocked">Blocked</a>`;
   return t ? testerLink(t) : button(c, 'tester-add', 'Make tester', { who: whoOf(r) }, 'small plain');
 };
 
@@ -131,10 +133,11 @@ const REPORT_HEAD = ['Console', 'Serial number', 'Found', 'DS Medic', 'Sent', 'T
 const REPORT_COLUMNS = 'n, id, at, device, serial, model, board, sysver, mode, version, edition, fails, warns';
 function reportRows(c, rows) {
   const testers = testersByWho(c.store);
+  const blocked = new Set(c.store.all('SELECT who FROM blocked').map((b) => b.who));
   return rows.map((r) => [
     html`<a href="/admin/reports/${r.id}"><b>${r.model}</b></a> <span class="quiet more">${[r.board, r.sysver].filter(Boolean).join(', ') || r.mode || r.id}</span>`,
     html`<a href="/admin/reports?q=${whoOf(r)}"><code>${whoOf(r)}</code></a>${!r.serial && html` <span class="quiet more">DS Medic ID</span>`}`,
-    found(r), r.version, ago(r.at, c.now), testerCell(c, r, testers)]);
+    found(r), r.version, ago(r.at, c.now), testerCell(c, r, testers, blocked)]);
 }
 
 export function reportList(c) {
@@ -197,6 +200,7 @@ export function reportPage(c, id) {
   const d = b.device;
   const others = store.one('SELECT count(*) AS n FROM reports WHERE device = ?', r.device).n;
   const tester = store.one('SELECT * FROM testers WHERE who = ? OR who = ?', r.serial, r.device);
+  const blocked = store.one('SELECT * FROM blocked WHERE who = ? OR who = ?', r.serial, r.device);
   const facts = [
     ['Console', [d.model, d.model_no && `(${d.model_no})`].filter(Boolean).join(' ')],
     ['Serial number', d.serial && html`<code>${d.serial}</code>`],
@@ -211,9 +215,12 @@ export function reportPage(c, id) {
   ].filter(([, v]) => v);
   return show(id, html`<h1>${d.model} ${found(r)}</h1>
 <p class="quiet">Report ${id}</p>
-<div class="card acts">${tester
-    ? html`This console is a tester: ${testerLink(tester)}`
-    : html`Let this console try features before everybody else: ${button(c, 'tester-add', 'Make tester', { who: whoOf(r) }, 'small')}`}</div>
+<div class="card acts">${blocked
+    ? html`This console is blocked. ${button(c, 'unblock', 'Unblock', { who: blocked.who }, 'small')}`
+    : html`<div>${tester
+      ? html`This console is a tester: ${testerLink(tester)}`
+      : html`Let this console try features before everybody else: ${button(c, 'tester-add', 'Make tester', { who: whoOf(r) }, 'small')}`}</div>
+<div>Shut this console out of the server: ${button(c, 'block', 'Block', { who: whoOf(r) }, 'small bad')}</div>`}</div>
 <div class="card"><table class="facts">${facts.map(([k, v]) => html`<tr><th>${k}</th><td>${v}</td></tr>`)}</table></div>
 ${b.errors.length ? html`<h2>Errors</h2><div class="card">${b.errors.map((x) => html`<p>${x}</p>`)}</div>` : ''}
 ${b.repairs.length ? html`<h2>Repairs</h2><div class="card"><table class="lines">${b.repairs.map(([s, t]) => html`<tr><td>${badge(s)}</td><td>${t}</td></tr>`)}</table></div>` : ''}
@@ -362,6 +369,32 @@ need it once, because they cannot get test versions by themselves. It is also fo
 <div class="acts">The console loses its features the next time it goes online, and the download page stops working at once.
 ${button(c, 'tester-remove', 'Take it off the list', { who }, 'bad')}</div>
 <p><a href="/admin/testers">All testers</a></p>`, { ...c, here: '/testers' });
+}
+
+// ---- blocked consoles --------------------------------------------------------------------------
+
+export function blockedPage(c) {
+  const rows = c.store.all('SELECT * FROM blocked ORDER BY at DESC, who').map((x) => [
+    html`<a href="/admin/reports?q=${x.who}"><code>${x.who}</code></a>`, html`<span class="said">${x.why || '-'}</span>`, ago(x.at, c.now),
+    x.tried ? html`${ago(x.tried, c.now)} <span class="quiet more">${x.version}</span>` : html`<span class="quiet">not yet</span>`,
+    button(c, 'unblock', 'Unblock', { who: x.who }, 'small plain')]);
+  return show('Blocked', html`<h1>Blocked consoles</h1>
+<p>A console on this list cannot use the server. It takes no reports from it, and unlocks no features and test versions.</p>
+<ul>
+<li><b>DS Medic 1.4.1 and newer</b> also stops asking the server for updates, tips and tools, and sends no feedback. It learns that it is
+blocked the first time it goes online, if <b>Unlocked features</b> is on in its settings.</li>
+<li><b>DS Medic 1.4.0 and older</b> does not say which console asks for those, so they still work there.</li>
+<li>The checks and repairs work without the server, and nobody can block them.</li>
+</ul>
+<h2>Block a console</h2>
+${form(c, 'block', html`
+${field(c, 'who', 'Serial number, DS Medic ID or report ID', { maxlength: 40, required: true, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'TW1234567890' })}
+${field(c, 'why', 'Why', { maxlength: 200, autocomplete: 'off', hint: 'Only you see it.' })}
+<button class="bad">Block</button>
+<p class="quiet"><b>DSi and DSi XL:</b> the serial number on the label. <b>DS and DS Lite:</b> the DS Medic ID, which is in their reports. It belongs
+to a console and its memory card, so with another card the same console is a new one. Each report has a <b>Block</b> button, too.</p>`, 'card form')}
+<h2>On the list</h2>
+${table(['Console', 'Why', 'Blocked', 'Last tried', ''], rows, 'Nobody is blocked.')}`, { ...c, here: '/blocked' });
 }
 
 // ---- updates -----------------------------------------------------------------------------------
@@ -650,7 +683,7 @@ export function dataPage(c) {
   };
   return show('Data', html`<h1>Data</h1>
 <h2>What is stored</h2>
-${table(['What', 'How many', 'From', 'Download a copy'], [row('Reports', 'reports', 'at'), row('Feedback', 'feedback', 'at'), row('Testers', 'testers', 'at')], '')}
+${table(['What', 'How many', 'From', 'Download a copy'], [row('Reports', 'reports', 'at'), row('Feedback', 'feedback', 'at'), row('Testers', 'testers', 'at'), row('Blocked consoles', 'blocked', 'at')], '')}
 <p class="quiet">${size(store.sql.databaseSize)} of ${size(LIMITS.storage)} used. Copies hold serial numbers: keep them private.</p>
 <h2>Delete</h2>
 <div class="card"><p>Reports and feedback are deleted by themselves after ${LIMITS.keepDays} days. To delete single ones, choose them in
