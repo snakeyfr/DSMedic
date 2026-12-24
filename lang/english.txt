@@ -304,3 +304,36 @@ a [file] block has no edition
 a [file] block has no file
 a [file] block has no size
 a [file] block has no sha1
+DLDI
+Français
+Deutsch
+Italiano
+Español
+(null)
+BlocksDS
+Date
+%s\n%lu bytes\nCRC32: %08lx\nSHA-1: %s\nSHA-256: %s
+Root
+Root-CA00000001
+,FINAL,OK,
+HNA
+HNC
+HNL
+HNI
+HNB
+HNF
+HND
+HNE
+HNK
+HNH
+HNJ
+HNG
+mrc p15, 0, %0, c0, c0, 0
+mrc p15, 0, %0, c0, c0, 1
+mrc p15, 0, %0, c0, c0, 2
+mrc p15, 0, %0, c1, c0, 0
+mrc p15, 0, %0, c9, c1, 1
+mrc p15, 0, %0, c9, c1, 0
+DSWiFi %d.%d.%d
+%d with a problem, %d to check, %d fine\n
+DMSNAP:

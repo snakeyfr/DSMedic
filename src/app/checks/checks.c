@@ -139,6 +139,7 @@ bool app_rtc_time(dm_rtc_sample *o)
 bool run_clock(void)
 {
     dm_section *s = sec_begin(SEC_CLOCK);
+    A.rtc_done = false; // the result of an earlier check goes now, also when this one is stopped
     work_begin("Clock (RTC)", "Checking that the real-time clock is ticking...");
     app_rtc_sample(&A.rtc_a);
     uint64_t t0 = dm_time_us();

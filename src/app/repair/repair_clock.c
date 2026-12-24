@@ -129,8 +129,8 @@ static bool clock_editor(int v[5], const char *note)
             ui_text(SCR_BOT, &font_bold, 76, 64, C_DIM, "-");
             ui_text(SCR_BOT, &font_bold, 124, 64, C_DIM, "-");
             ui_text(SCR_BOT, &font_bold, 214, 64, C_DIM, ":");
-            bot_button(14, 146, 108, 28, "A: OK", true);
-            bot_button(134, 146, 108, 28, "B: Cancel", false);
+            btn_draw(BTN_LEFT, "A: OK", true);
+            btn_draw(BTN_RIGHT, "B: Cancel", false);
             bot_footer(G_UP G_DOWN ": change  " G_LEFT G_RIGHT ": move  A: OK  B: cancel");
             plat_snapshot("clock editor");
             redraw = false;
@@ -179,12 +179,12 @@ static bool clock_editor(int v[5], const char *note)
                 v[f] = top;
             redraw = true;
         }
-        if ((in->down & K_A) || hit(14, 146, 108, 28))
+        if ((in->down & K_A) || btn_hit(BTN_LEFT))
         {
             wait_release();
             return true;
         }
-        if ((in->down & K_B) || hit(134, 146, 108, 28))
+        if ((in->down & K_B) || btn_hit(BTN_RIGHT))
         {
             wait_release();
             return false;

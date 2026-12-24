@@ -98,7 +98,7 @@ that presses the buttons. So the tests run the same app that runs on your consol
 * **A screen:** a function in `src/app`. `plat_snapshot()` gives it the name that the tests wait for, and a scenario in
   [`tests/sim/scenarios`](../tests/sim/scenarios) goes there and looks at it.
 * **A tip in Repair Mode:** [tools/fixes.txt](../tools/fixes.txt), then `make fixes`.
-* **A text:** whole sentences, in English. Then run `make lang`, which adds it to the files in [`lang/`](../lang).
+* **A text:** whole sentences, in English. Then run `make lang`, which adds it to the files in [`lang/`](../lang/README.md).
 
 [tests/README.md](../tests/README.md) says how the tests work and how to run one of them.
 [CONTRIBUTING.md](../CONTRIBUTING.md) says what a change should come with.

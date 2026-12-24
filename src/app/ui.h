@@ -156,6 +156,8 @@ int ui_textn(int scr, const ui_font *f, int x, int y, uint16_t c, const char *s,
 int ui_textf(int scr, const ui_font *f, int x, int y, uint16_t c, const char *fmt, ...) DM_PRINTF(6, 7);
 int ui_text_width(const ui_font *f, const char *s);
 void ui_text_center(int scr, const ui_font *f, int cx, int y, uint16_t c, const char *s);
+// The same between x and x + w, for a button. The simulator reports text that is wider than that.
+void ui_text_inside(int scr, const ui_font *f, int x, int w, int y, uint16_t c, const char *s);
 void ui_text_right(int scr, const ui_font *f, int rx, int y, uint16_t c, const char *s);
 
 // All of these draw the text in the console's language (lang.h), except

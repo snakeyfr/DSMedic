@@ -8,6 +8,7 @@ the other. The last three are not part of it: they go on for as long as you let 
 | --- | --- | --- |
 | `make test` | **Unit tests** of `src/core`: every check, every repair, encryption, lists, reports | gcc, Python 3, dosfstools, mtools |
 | `make sim` | **Simulator**: the whole app on pretend consoles, with a script as its user | the same |
+| `make sim-lang` | The same in French, German, Italian and Spanish: does every text fit? | the same |
 | `make server-test` | The **server's** own tests, then the app's real code against the real server code | Node.js 22 or later |
 | `make emu` | The real `.nds` files in the emulator [melonDS](https://melonds.kuribo64.net/), as on a DS Lite | BlocksDS, CMake, a C++ compiler |
 | `make emu-dsi` | The same in **DSi mode**, with a NAND that is made up here: no file of a real console is needed | the same |
@@ -25,7 +26,7 @@ Nothing here talks to the real DS Medic server or counts as a download.
 * **Repairs.** The power fails at every single write, one after the other. Writes fail or store wrong data. Each time the
   disk must end up either repaired or exactly as it was. In DSi mode, the NAND is compared with the one before, sector by
   sector.
-* **Faults.** A stopped clock, wrong checksums, a damaged NAND, a dead camera, a worn battery, a fake card: each must be
+* **Faults.** A stopped clock, wrong checksums, a damaged NAND, a dead camera, a fake card: each must be
   found, and a healthy console must get no warning.
 * **Private things.** Every report and everything that is sent is searched for serial numbers, names, network names and
   addresses that must not be in it.

@@ -218,6 +218,18 @@ void bot_title(const char *title, const char *right);
 void bot_footer(const char *hint);
 void bot_button(int x, int y, int w, int h, const char *label, bool hot);
 bool hit(int x, int y, int w, int h); // touch began inside the rectangle
+// The buttons under a question: two, three or one of them beside each other.
+typedef enum
+{
+    BTN_LEFT,
+    BTN_RIGHT,
+    BTN_FIRST,
+    BTN_SECOND,
+    BTN_THIRD,
+    BTN_MIDDLE,
+} btn_place;
+void btn_draw(btn_place p, const char *label, bool hot);
+bool btn_hit(btn_place p);
 void wait_release(void);
 // "Hold B to stop": call it once per frame. Returns how much of the two seconds is over, in percent.
 int held_percent(uint64_t *since, bool held);

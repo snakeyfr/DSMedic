@@ -297,26 +297,26 @@ static void draw_detail(const fix_item *it, bool action, bool search)
     const char *go = it->kind == FIX_PIXELS ? "A: Start" : (it->kind == FIX_CARD_JUNK ? "A: Move them" : "A: Repair");
     if (action && search)
     {
-        bot_button(6, 146, 78, 28, go, true);
-        bot_button(89, 146, 78, 28, "Y: Search", false);
-        bot_button(172, 146, 78, 28, "B: Back", false);
+        btn_draw(BTN_FIRST, go, true);
+        btn_draw(BTN_SECOND, "Y: Search", false);
+        btn_draw(BTN_THIRD, "B: Back", false);
         bot_footer("A: go ahead  Y: search online  B: back");
     }
     else if (action)
     {
-        bot_button(14, 146, 108, 28, go, true);
-        bot_button(134, 146, 108, 28, "B: Back", false);
+        btn_draw(BTN_LEFT, go, true);
+        btn_draw(BTN_RIGHT, "B: Back", false);
         bot_footer("A: go ahead  B: back");
     }
     else if (search)
     {
-        bot_button(14, 146, 108, 28, "Y: Search online", false);
-        bot_button(134, 146, 108, 28, "B: Back", true);
+        btn_draw(BTN_LEFT, "Y: Search online", false);
+        btn_draw(BTN_RIGHT, "B: Back", true);
         bot_footer("Y: search online  A/B: back");
     }
     else
     {
-        bot_button(88, 146, 80, 28, "B: Back", true);
+        btn_draw(BTN_MIDDLE, "B: Back", true);
         bot_footer("A/B: back");
     }
     plat_snapshot("repair detail");
@@ -327,6 +327,9 @@ bool fix_detail(const fix_item *it)
     bool action = it->kind < FIX_REPAIR_END;
     // problems (repairs and tips) can be searched for on the web
     bool search = it->kind < FIX_DONE;
+    btn_place go_at = search ? BTN_FIRST : BTN_LEFT; // as draw_detail() draws them
+    btn_place search_at = action ? BTN_SECOND : BTN_LEFT;
+    btn_place back_at = action ? (search ? BTN_THIRD : BTN_RIGHT) : (search ? BTN_RIGHT : BTN_MIDDLE);
     draw_detail(it, action, search);
     wait_release();
     for (;;)
@@ -334,23 +337,19 @@ bool fix_detail(const fix_item *it)
         top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
-        bool go = action && ((in->down & K_A) || (search ? hit(6, 146, 78, 28) : hit(14, 146, 108, 28)));
-        if (go)
+        if (action && ((in->down & K_A) || btn_hit(go_at)))
         {
             wait_release();
             return true;
         }
-        if (search && ((in->down & K_Y) || (action ? hit(89, 146, 78, 28) : hit(14, 146, 108, 28))))
+        if (search && ((in->down & K_Y) || btn_hit(search_at)))
         {
             wait_release();
             search_online(it);
             draw_detail(it, action, search);
             continue;
         }
-        bool back = (in->down & K_B) || (!action && (in->down & K_A)) || plat_quit_requested() ||
-                    (action ? hit(search ? 172 : 134, 146, search ? 78 : 108, 28)
-                            : (search ? hit(134, 146, 108, 28) : hit(88, 146, 80, 28)));
-        if (back)
+        if ((in->down & K_B) || (!action && (in->down & K_A)) || btn_hit(back_at) || plat_quit_requested())
         {
             wait_release();
             return false;

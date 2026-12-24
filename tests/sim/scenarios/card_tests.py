@@ -35,6 +35,8 @@ for _name, _more, _headline, _text, _line in [
         c.image_unchanged("sd")
         c.shot_text("result", text)
         c.sec_text("Storage / SD Card", line)
+        # a line of its own: Repair Mode shows a note as part of the problem above it
+        c.sec_text("Storage / SD Card", r"\[INFO\] Not looked for: lost and cross-linked files")
 
 
 @scenario("twl_fake_card_stopped", "twl", "dsi", card_twl, writable=True, args=["--io-us", "2000"],

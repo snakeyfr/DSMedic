@@ -271,7 +271,7 @@ static void test_shown_lines(void)
     sec_init(&s, "x", "X");
     sec_warn(&s, "%s", "a text");
     sec_kv(&s, ST_NONE, "a key", "%s %d", "a text", 7);
-    sec_kv(&s, ST_NONE, "name", "%-s", "a text");
+    sec_kv(&s, ST_NONE, "xyz", "%-s", "a text");
     sec_finish(&s);
     int kl;
     CHECK_STR(s.lines[0].text, "a text");
@@ -280,8 +280,8 @@ static void test_shown_lines(void)
     CHECK_EQ(s.lines[1].keylen, 5);
     CHECK_STR(dm_line_shown(&s.lines[1], &kl), "ein Schl\xFCssel: ein Text 7");
     CHECK_EQ(kl, 13);
-    CHECK_STR(dm_line_shown(&s.lines[2], &kl), "name: a text");
-    CHECK_EQ(kl, 4);
+    CHECK_STR(dm_line_shown(&s.lines[2], &kl), "xyz: a text");
+    CHECK_EQ(kl, 3);
     // a value that changes keeps both
     sec_set_kv(&s, "a key", "%s %d", "a text", 8);
     CHECK_STR(s.lines[1].text, "a key: a text 8");

@@ -74,12 +74,12 @@ static bool agreed(bool strong)
         plat_frame();
         const plat_input *in = plat_in();
         bool lr = (in->held & (K_L | K_R)) == (K_L | K_R);
-        if ((in->down & K_B) || hit(134, 146, 108, 28) || plat_quit_requested())
+        if ((in->down & K_B) || btn_hit(BTN_RIGHT) || plat_quit_requested())
         {
             wait_release();
             return false;
         }
-        if (!((in->down & K_A) || hit(14, 146, 108, 28)))
+        if (!((in->down & K_A) || btn_hit(BTN_LEFT)))
             continue;
         if (!strong || ((in->down & K_A) && lr))
         {
@@ -95,9 +95,9 @@ bool app_strong_yes(const char *yes, const char *no)
 {
     char b[32];
     phrase(b, sizeof(b), "L+R+A: %s", yes);
-    bot_button(14, 146, 108, 28, b, false);
+    btn_draw(BTN_LEFT, b, false);
     phrase(b, sizeof(b), "B: %s", no);
-    bot_button(134, 146, 108, 28, b, true);
+    btn_draw(BTN_RIGHT, b, true);
     bot_footer("To agree, hold L and R and press A");
     return agreed(true);
 }
@@ -123,8 +123,8 @@ bool app_warning(bool strong, const char *title, const char *risk, const char *t
         return app_strong_yes(go, "Cancel");
     char b[32];
     phrase(b, sizeof(b), "A: %s", go);
-    bot_button(14, 146, 108, 28, b, true);
-    bot_button(134, 146, 108, 28, "B: Cancel", false);
+    btn_draw(BTN_LEFT, b, true);
+    btn_draw(BTN_RIGHT, "B: Cancel", false);
     bot_footer("A: go ahead  B: cancel");
     return agreed(false);
 }
@@ -196,8 +196,8 @@ bool ask_yes_no(const char *title, const char *text, const char *yes, const char
     char a[32], b[32];
     phrase(a, sizeof(a), "A: %s", yes);
     phrase(b, sizeof(b), "B: %s", no);
-    bot_button(14, 146, 108, 28, a, true);
-    bot_button(134, 146, 108, 28, b, false);
+    btn_draw(BTN_LEFT, a, true);
+    btn_draw(BTN_RIGHT, b, false);
     bot_footer("A: Yes  B: No");
     snap_named("ask", title);
     wait_release();
@@ -209,12 +209,12 @@ bool ask_yes_no(const char *title, const char *text, const char *yes, const char
         const plat_input *in = plat_in();
         if (in->down)
             app_entropy(in, sizeof(*in));
-        if ((in->down & K_A) || hit(14, 146, 108, 28))
+        if ((in->down & K_A) || btn_hit(BTN_LEFT))
         {
             wait_release();
             return true;
         }
-        if ((in->down & K_B) || hit(134, 146, 108, 28))
+        if ((in->down & K_B) || btn_hit(BTN_RIGHT))
         {
             wait_release();
             return false;
@@ -231,9 +231,9 @@ int ask_choice3(const char *title, const char *text, const char *a, const char *
     phrase(la, sizeof(la), "A: %s", a);
     phrase(ly, sizeof(ly), "Y: %s", y);
     phrase(lb, sizeof(lb), "B: %s", b);
-    bot_button(14, 116, 228, 20, la, true);
-    bot_button(14, 138, 228, 20, ly, false);
-    bot_button(14, 160, 228, 18, lb, false);
+    bot_button(6, 116, 244, 20, la, true);
+    bot_button(6, 138, 244, 20, ly, false);
+    bot_button(6, 160, 244, 18, lb, false);
     snap_named("ask3", title);
     wait_release();
     for (;;)
@@ -244,17 +244,17 @@ int ask_choice3(const char *title, const char *text, const char *a, const char *
         const plat_input *in = plat_in();
         if (in->down)
             app_entropy(in, sizeof(*in));
-        if ((in->down & K_A) || hit(14, 116, 228, 20))
+        if ((in->down & K_A) || hit(6, 116, 244, 20))
         {
             wait_release();
             return 0;
         }
-        if ((in->down & K_Y) || hit(14, 138, 228, 20))
+        if ((in->down & K_Y) || hit(6, 138, 244, 20))
         {
             wait_release();
             return 1;
         }
-        if ((in->down & K_B) || hit(14, 160, 228, 18))
+        if ((in->down & K_B) || hit(6, 160, 244, 18))
         {
             wait_release();
             return -1;

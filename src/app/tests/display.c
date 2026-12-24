@@ -126,8 +126,8 @@ static bool show_patterns(void)
             k_patterns[i].fn(SCR_BOT);
             if (label)
             {
-                char b[48], look[2][64];
-                int nl = ui_wrap(k_patterns[i].look, 38, look, 2);
+                char b[48], look[3][64];
+                int nl = ui_wrap(k_patterns[i].look, 38, look, 3);
                 int y = 161 - nl * 11;
                 ui_round_rect(SCR_BOT, 8, y, 240, 184 - y, C_PANEL);
                 phrase(b, sizeof(b), "%d/%d  %s", i + 1, NPAT, k_patterns[i].name);
@@ -237,6 +237,7 @@ static void display_run(void)
     bool completed = show_patterns();
     wait_release();
     dm_section *s = sec_begin(SEC_DISPLAY);
+    A.dots = DOTS_NONE;
     if (!completed)
     {
         sec_skip(s, "Pattern test stopped early");

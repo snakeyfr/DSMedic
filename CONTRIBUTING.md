@@ -15,6 +15,11 @@ you need no account. What people find on their own consoles gets fixed first. Pl
 The report that DS Medic saves on your card (`DSMedic/DSMedic_Report.txt`) has most of this. Serial
 numbers and network names are hidden in it, unless you chose Show IDs. Please do not post those.
 
+## A translation sounds wrong
+
+The French, German, Italian and Spanish texts were made with the help of AI, so people who speak these languages will
+find things to improve. [lang/README.md](lang/README.md) says how, also without building anything.
+
 ## "This was made with AI"
 
 Yes, with its help, and DS Medic says so itself.

@@ -149,7 +149,7 @@ void bot_button(int x, int y, int w, int h, const char *label, bool hot)
 {
     ui_round_rect(SCR_BOT, x, y, w, h, hot ? C_ACC : C_PANEL2);
     ui_frame(SCR_BOT, x + 1, y + 1, w - 2, h - 2, hot ? C_ACC_L : C_LINE);
-    ui_text_center(SCR_BOT, &font_small, x + w / 2, y + (h - 10) / 2, hot ? C_BLACK : C_TEXT, label);
+    ui_text_inside(SCR_BOT, &font_small, x, w, y + (h - 10) / 2, hot ? C_BLACK : C_TEXT, label);
 }
 
 bool hit(int x, int y, int w, int h)
@@ -158,6 +158,26 @@ bool hit(int x, int y, int w, int h)
     if (!(in->down & K_TOUCH))
         return false;
     return in->px >= x && in->px < x + w && in->py >= y && in->py < y + h;
+}
+
+static const struct
+{
+    uint8_t x, w;
+} k_btn[] = {
+    [BTN_LEFT] = { 6, 118 },   [BTN_RIGHT] = { 132, 118 }, [BTN_FIRST] = { 4, 81 },
+    [BTN_SECOND] = { 87, 81 }, [BTN_THIRD] = { 170, 81 },  [BTN_MIDDLE] = { 88, 80 },
+};
+#define PLACE_Y 146
+#define PLACE_H 28
+
+void btn_draw(btn_place p, const char *label, bool hot)
+{
+    bot_button(k_btn[p].x, PLACE_Y, k_btn[p].w, PLACE_H, label, hot);
+}
+
+bool btn_hit(btn_place p)
+{
+    return hit(k_btn[p].x, PLACE_Y, k_btn[p].w, PLACE_H);
 }
 
 void wait_release(void)

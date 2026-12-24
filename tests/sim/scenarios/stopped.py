@@ -4,6 +4,7 @@ SPDX-License-Identifier: MIT
 """
 from cards import card_twl
 from harness import check, scenario
+from steps import enter_from_offer
 
 
 @scenario("twl_nand_check_stopped", "twl", "dsi", card_twl, nand="dsinand_unl.img", args=["--io-us", "2000"],
@@ -59,6 +60,24 @@ def _(c):
     c.sec_text("CPU & Memory", r"Last RAM test", present=False)
     c.shot_text("sysinfo_storage", r"All Tests > SD Card > Check the card\s+adds partition")
     c.file("DSMedic/speedtest.tmp", present=False)
+
+
+@scenario("twl_clock_stopped", "twl", "dsi", card_twl, args=["--rtc-reset"],
+          desc="A second clock check stopped with B: Repair Mode does not go by the first one any more")
+def _(s):
+    s.boot().menu("clock").until("clock").shot("clock_first").press("X").until("work").press("B")
+    s.until("clock").shot("clock_stopped").press("B")
+    s.menu("repair")
+    enter_from_offer(s).shot("repair").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("clock_first", r"The clock was reset")
+    c.shot_text("clock_stopped", r"SKIP - Cancelled .* Not run")
+    c.shot_text("repair", r"Clock: wrong or reset", present=False)
 
 
 @scenario("twl_quick_stopped", "twl", "dsi", card_twl,

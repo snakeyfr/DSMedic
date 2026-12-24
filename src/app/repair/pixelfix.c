@@ -53,8 +53,8 @@ static bool pf_warning(void)
     draw_wrapped(SCR_BOT, 8, 24, 40, 10, C_TEXT,
                  "This flashes quickly changing colours over a dot that is stuck in one colour. Some people say that it "
                  "freed theirs, but there is no proof that it helps.\n\nNothing on the console is changed.");
-    bot_button(14, 146, 108, 28, "A: I understand", true);
-    bot_button(134, 146, 108, 28, "B: Back", false);
+    btn_draw(BTN_LEFT, "A: I understand", true);
+    btn_draw(BTN_RIGHT, "B: Back", false);
     bot_footer("A: continue  B: back");
     plat_snapshot("pixel warning");
     wait_release();
@@ -62,12 +62,12 @@ static bool pf_warning(void)
     {
         plat_frame();
         const plat_input *in = plat_in();
-        if ((in->down & K_A) || hit(14, 146, 108, 28))
+        if ((in->down & K_A) || btn_hit(BTN_LEFT))
         {
             wait_release();
             return true;
         }
-        if ((in->down & K_B) || hit(134, 146, 108, 28))
+        if ((in->down & K_B) || btn_hit(BTN_RIGHT))
         {
             wait_release();
             return false;
@@ -116,8 +116,8 @@ static void pf_settings_draw(const pf_opts *o, int row)
         ui_text_center(SCR_BOT, &font_small, 170, y + 2, on ? C_WHITE : C_TEXT, v);
         ui_text(SCR_BOT, &font_small, 238, y + 2, on ? C_ACC_L : C_DIM, G_RIGHT);
     }
-    bot_button(14, 146, 108, 28, "A: Start", true);
-    bot_button(134, 146, 108, 28, "B: Back", false);
+    btn_draw(BTN_LEFT, "A: Start", true);
+    btn_draw(BTN_RIGHT, "B: Back", false);
     bot_footer(G_UP G_DOWN ": choose  " G_LEFT G_RIGHT ": change  A: start");
     plat_snapshot("pixel settings");
 }
@@ -169,12 +169,12 @@ static bool pf_settings(pf_opts *o)
             row = r;
             redraw = true;
         }
-        if ((in->down & K_A) || hit(14, 146, 108, 28))
+        if ((in->down & K_A) || btn_hit(BTN_LEFT))
         {
             wait_release();
             return true;
         }
-        if ((in->down & K_B) || hit(134, 146, 108, 28))
+        if ((in->down & K_B) || btn_hit(BTN_RIGHT))
         {
             wait_release();
             return false;
@@ -220,8 +220,8 @@ static bool pf_place(pf_opts *o)
                        "better.",
                        k_find_names[bg]);
                 draw_wrapped(SCR_BOT, 8, 24, 40, 8, C_TEXT, b);
-                bot_button(14, 146, 108, 28, "A: Start", true);
-                bot_button(134, 146, 108, 28, "B: Back", false);
+                btn_draw(BTN_LEFT, "A: Start", true);
+                btn_draw(BTN_RIGHT, "B: Back", false);
                 bot_footer("D-pad/touch: move  X: colour  A: start");
             }
             redraw = false;
@@ -254,12 +254,12 @@ static bool pf_place(pf_opts *o)
             o->sx = in->px - SQ / 2;
             o->sy = in->py - SQ / 2;
         }
-        if ((in->down & K_A) || (other == SCR_BOT && hit(14, 146, 108, 28)))
+        if ((in->down & K_A) || (other == SCR_BOT && btn_hit(BTN_LEFT)))
         {
             wait_release();
             return true;
         }
-        if ((in->down & K_B) || (other == SCR_BOT && hit(134, 146, 108, 28)))
+        if ((in->down & K_B) || (other == SCR_BOT && btn_hit(BTN_RIGHT)))
         {
             wait_release();
             return false;

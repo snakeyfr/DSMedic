@@ -96,7 +96,7 @@ ROM_TWL   := build/DSMedic_TWL.nds
 ROM_PICO  := build/DSMedic_DSpico.nds
 ROM_FLASH := build/DSMedic_Flashcart.nds
 
-.PHONY: all twl pico flash test sim server-test emu emu-dsi emu-online armtest random emu-random fuzz check check-all dist clean assets testimg fixes lang
+.PHONY: all twl pico flash test sim sim-lang server-test emu emu-dsi emu-online armtest random emu-random fuzz check check-all dist clean assets testimg fixes lang
 
 all: twl pico flash
 
@@ -221,6 +221,7 @@ test: build/host/unittest testimg
 		cat build/host/unittest.txt; exit $$rc
 	@$(PYTHON) tests/tools/check_texts.py
 	@$(PYTHON) tests/tools/check_docs.py
+	@$(PYTHON) tools/lang.py check
 
 # Tests with broken data (tests/fuzz/fuzz.h): needs clang with its libFuzzer. FUZZ_SECONDS: how long each part runs.
 FUZZ_CC      ?= clang
@@ -267,6 +268,10 @@ SIMS := $(foreach b,twl pico flash,build/host/dsmedic_sim_$(b))
 
 sim: $(SIMS) testimg
 	$(PYTHON) tests/sim/run_scenarios.py build/host build/sim
+
+# The same screens in the other languages: does every text fit where it is shown?
+sim-lang: $(SIMS) testimg
+	for l in fr de it es; do $(PYTHON) tests/sim/run_scenarios.py build/host build/sim_$$l --lang $$l || exit 1; done
 
 # Pretend users who press and tap at random. RANDOM_RUNS: how many.
 RANDOM_RUNS ?= 200
@@ -362,7 +367,7 @@ armtest: build/emu/emu_harness build/armtest.nds
 
 check: test sim all
 
-check-all: check server-test emu emu-dsi emu-online armtest
+check-all: check sim-lang server-test emu emu-dsi emu-online armtest
 
 # ---- release ----------------------------------------------------------------------------
 dist: all

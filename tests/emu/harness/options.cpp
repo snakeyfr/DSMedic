@@ -12,7 +12,7 @@ static void usage()
             "                   [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]\n"
             "                   [--fw-bad-copy] [--rtc-reset | --rtc-low] [--net PORT | --net6 PORT]\n"
             "                   [--dsi | --nand FILE] [--dsi-files DIR] [--sd-slot] [--cut-nand-write N]\n"
-            "                   [--boot-nand] [--fw-bad-copies] [--save-firmware FILE]\n");
+            "                   [--boot-nand] [--fw-language N] [--fw-bad-copies] [--save-firmware FILE]\n");
     exit(2);
 }
 
@@ -42,6 +42,8 @@ Options parse_args(int argc, char **argv)
             o.jit = false;
         else if (a == "--log-all")
             g.log_all = true;
+        else if (a == "--fw-language")
+            o.fw_language = std::stoi(next());
         else if (a == "--fw-bad-copy")
             o.fw_bad_copy = true;
         else if (a == "--fw-bad-copies")

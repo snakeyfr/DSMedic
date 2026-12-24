@@ -115,12 +115,12 @@ static void buttons_draw(const dm_btn_test *t, int hold)
         ui_text(SCR_BOT, &font_small, x + 9, y, s->down ? C_ACC : C_TEXT, dm_btn_name(i));
         char v[24];
         if (s->chatter)
-            phrase(v, sizeof(v), "%u (%u bounce)", s->presses, s->chatter);
+            snprintf(v, sizeof(v), "%u (%u)", s->presses, s->chatter);
         else
             snprintf(v, sizeof(v), "%u", s->presses);
         ui_text_right(SCR_BOT, &font_small, x + 118, y, c, v);
     }
-    ui_text(SCR_BOT, &font_small, 6, 142, C_DIMMER, "Count = presses seen");
+    ui_text(SCR_BOT, &font_small, 6, 142, C_DIMMER, "Presses (and bounces)");
     ui_text(SCR_BOT, &font_small, 6, 153, C_DIMMER, "Sampled ~1000x per frame");
     bot_button(DONE_X, DONE_Y, DONE_W, DONE_H, "Done", true);
     if (hold > 0)

@@ -42,9 +42,9 @@ static void tile_draw(const app_tile *t, tile_rect r, bool wide, bool on)
         ico = ui_status_color(A.sec[sec].status);
     if (r.w < 90) // three columns: the icon above the label
     {
-        int mid = r.x + r.w / 2, y = r.y + (r.h - UI_ICON - font_bold.h) / 2;
-        ui_icon(SCR_BOT, t->icon, mid - UI_ICON / 2, y, ico, bg);
-        ui_text_center(SCR_BOT, &font_bold, mid, y + UI_ICON, text, t->label);
+        int y = r.y + (r.h - UI_ICON - font_bold.h) / 2;
+        ui_icon(SCR_BOT, t->icon, r.x + (r.w - UI_ICON) / 2, y, ico, bg);
+        ui_text_inside(SCR_BOT, &font_bold, r.x, r.w, y + UI_ICON, text, t->label);
         return;
     }
     ui_icon(SCR_BOT, t->icon, r.x + 6, r.y + (r.h - UI_ICON) / 2, ico, bg);

@@ -92,6 +92,20 @@ def _(c):
              f"screenshot sysinfo_{page[2:]}")
 
 
+@scenario("flash_dslite_german", "DSMedic_Flashcart.nds", card_r4, args=["--fw-language", "3"],
+          desc="A DS Lite set to German: DS Medic is in German, its report in English")
+def _(s):
+    s.boot().quick_check().save_report()
+    s.press("B").exit()
+
+
+@check
+def _(c):
+    common_basic(c, "Flashcart build")
+    c.text(r"Language \.+ German")  # the console's
+    c.text(r"Language \.+ de$")     # DS Medic's
+
+
 @scenario("pico_dslite_basic_interp", "DSMedic_DSpico.nds", card_pico, jit=False,
           desc="the same on melonDS's interpreter (no JIT): slower, closer timing")
 def _(s):

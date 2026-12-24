@@ -477,6 +477,15 @@ void ui_text_center(int scr, const ui_font *f, int cx, int y, uint16_t c, const 
     ui_textn(scr, f, cx - (int)strlen(s) * f->w / 2, y, c, s, -1);
 }
 
+void ui_text_inside(int scr, const ui_font *f, int x, int w, int y, uint16_t c, const char *s)
+{
+#ifdef DM_SIM
+    if (ui_text_width(f, s) > w - 2)
+        plat_text_issue("wider than its button", scr, x, y, tr(s));
+#endif
+    ui_text_center(scr, f, x + w / 2, y, c, s);
+}
+
 void ui_text_right(int scr, const ui_font *f, int rx, int y, uint16_t c, const char *s)
 {
     s = tr(s);

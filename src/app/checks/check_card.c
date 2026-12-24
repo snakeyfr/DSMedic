@@ -30,7 +30,7 @@ static void storage_lines(dm_section *s)
         dm_sdcard_describe(&A.hw, s, A.privacy);
     }
     if (!A.stor->chk_ran)
-        sec_note(s, "Tip: the Full Report (thorough) also walks every folder to find lost or cross-linked files.");
+        sec_info(s, "Not looked for: lost and cross-linked files. The Full Report (thorough) does that.");
     junk_scan(s, A.stor->rc == DM_FAT_OK && A.stor->v.cluster_bytes ? A.stor->v.cluster_bytes : 32768);
 }
 

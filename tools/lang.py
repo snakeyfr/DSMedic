@@ -217,7 +217,7 @@ repair_log""".split())
 NOT_SHOWN = set("""strcmp strncmp strcasecmp strncasecmp strstr strchr strrchr strspn strcspn strpbrk memcmp memcpy fopen fprintf fputs
 printf puts remove rename mkdir sscanf __attribute__ asm _Static_assert __asm__ __asm __declspec dm_json_str dm_json_int dm_json_bool dm_json_raw
 dm_json_obj dm_json_arr dm_json_key dm_json_num dm_ini_get dm_ini_set dm_ini_bool plat_snapshot fs_exists fs_dir fs_read app_error diag_log
-install_log_line install_log tput repair_path crypto_blake2b dm_seal_open is_dir has_file starts ends_with has get put_line""".split())
+install_log_line install_log tput repair_path crypto_blake2b dm_seal_open cover is_dir has_file starts ends_with has get put_line""".split())
 
 
 def literal(tok):
@@ -299,7 +299,7 @@ TITLE, ITEM, ABOUT = 37, 38, (39, 6)
 ROOM = {
     ("msg_box", 0): TITLE, ("msg_box", 1): (40, 11), ("ask_yes_no", 0): TITLE, ("ask_yes_no", 1): (40, 10),
     ("ask_yes_no", 2): 15, ("ask_yes_no", 3): 15, ("ask_choice3", 0): TITLE, ("ask_choice3", 1): (40, 8),
-    ("ask_choice3", 2): 35, ("ask_choice3", 3): 35, ("ask_choice3", 4): 35, ("bot_title", 0): TITLE, ("bot_footer", 0): 42,
+    ("ask_choice3", 2): 36, ("ask_choice3", 3): 36, ("ask_choice3", 4): 36, ("bot_title", 0): TITLE, ("bot_footer", 0): 42,
     ("menu_pick", 0): TITLE, ("menu_pick_ex", 0): TITLE, ("tiles_pick", 0): TITLE, ("qr_screen", 0): TITLE, ("qr_screen", 2): (40, 12),
     ("app_warning", 1): TITLE, ("app_warning", 2): (38, 10), ("work_begin", 0): TITLE, ("work_begin", 1): (40, 3),
     ("work_begin_net", 0): TITLE, ("work_begin_net", 1): (40, 3), ("work_begin_repair", 0): TITLE, ("work_begin_repair", 1): (40, 3),
@@ -322,7 +322,7 @@ def too_long(text, places):
 
 
 def looks_like_text(s):
-    if "\r" in s or re.fullmatch(r"[A-Z][a-z]{2} [ \d]\d \d{4}", s):  # for files and for the server; the day of the build
+    if "\r" in s or s.startswith("# ") or re.fullmatch(r"[A-Z][a-z]{2} [ \d]\d \d{4}", s):  # for files and for the server; the day of the build
         return False
     if re.fullmatch(r"[ABXYLR+]+: %s", s):  # what a button does: some languages put a space before the colon
         return True

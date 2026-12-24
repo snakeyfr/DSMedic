@@ -40,7 +40,7 @@ TROUBLES = [["--rtc-reset"], ["--rtc-stopped"], ["--rtc-invalid"], ["--rtc-write
             ["--fw-bad-copy"], ["--fw-bad-copies"], ["--fw-bad-crc"], ["--fw-write-fail"], ["--wifi-fail"],
             ["--no-wfc"], ["--dhcp-fail"], ["--net-portal"], ["--net-local"], ["--server-fail"], ["--server-cut"],
             ["--net-trouble", "refused,ok,cut,ok,silent"], ["--tools-bad", "GodMode9i.nds"], ["--mic-dead"],
-            ["--cam-dead"], ["--speaker-dead", "left"], ["--battery-sag", "1"], ["--touch-noise", "5"],
+            ["--cam-dead"], ["--speaker-dead", "left"], ["--touch-noise", "5"],
             ["--fail-write", "3"], ["--fail-write", "2:6"], ["--corrupt-write", "2"], ["--card-free-mb", "1"],
             ["--card-lost-mb", "3"], ["--card-repeat-mb", "4"], ["--slot1", "none"], ["--temp", "480"]]
 

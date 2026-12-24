@@ -242,9 +242,9 @@ text = a swollen battery.
 section = power
 contains = Battery: low | nearly empty | of 4 bars | critically low | level: LOW | level 0
 title = Charge the console
-text = The power light turns red when about 30% is left, says Nintendo. Charge
-text = the console until the charge light goes out. That takes about 3 hours on
-text = a DS Lite and 4 on a DS.
+text = The power light turns red at about 30%, says Nintendo. Charge the
+text = console until the charge light goes out. That takes about 3 hours on a
+text = DS Lite and 4 on a DS.
 
 ; Nintendo 4645
 [fix]

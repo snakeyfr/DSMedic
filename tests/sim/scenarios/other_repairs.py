@@ -188,6 +188,11 @@ def _(s):
     s.until("ask Stuck Pixel Fixer").shot("pixel_ask").press("A")
     s.until("msg The dot is gone").press("A")
     s.until("repair list").shot("pixel_done").press("B")
+    # the display test again, stopped at once: nothing from the first run is left
+    s.display(answers=("A", "B", "B"))
+    s.menu("display").until("msg Display test").press("A").until("Red").press("B")
+    s.until("display").shot("display_stopped").press("B")
+    s.menu("repair").until("repair list").shot("pixel_none").press("B")
     return s.exit()
 
 
@@ -200,6 +205,8 @@ def _(c):
     c.shot_text("pixel_list", r"Display: stuck or dark dots")
     c.shot_text("pixel_place", r"Move the frame on the top screen over the stuck pixel")
     c.shot_text("pixel_done", r"Display: stuck or dark dots . Done")
+    c.shot_text("display_stopped", r"Pattern test stopped early")
+    c.shot_text("pixel_none", r"Nothing left to repair")
 
 
 @scenario("pico_dslite_repair", "pico", "dslite", card_pico, basic=True,

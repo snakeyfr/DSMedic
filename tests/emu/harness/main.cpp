@@ -86,6 +86,12 @@ int main(int argc, char **argv)
             st.StatusReg1 |= 0x40; // low-voltage flag
             nds->RTC.SetState(st);
         }
+        if (o.fw_language >= 0)
+            for (auto &copy : nds->GetFirmware().GetUserData())
+            {
+                copy.Bytes[0x64] = (copy.Bytes[0x64] & ~7) | o.fw_language;
+                copy.UpdateChecksum();
+            }
         // faults go in after Reset(), which recomputes the firmware checksums
         if (o.fw_bad_copy)
             nds->GetFirmware().GetUserData()[1].Bytes[0x02] ^= 0x01; // only in memory

@@ -493,7 +493,7 @@ def _(c):
     c.shot_text("setup", r"Flashcart not used \(DS Medic runs from the console's own SD card\)")
     c.shot_text("setup", r"took|No card driver", present=False)
     c.shot_text("again", r"checked again at 10:0\d:\d\d")
-    later = [re.search(r"checked again at ([\d:]+)", c.shot_body(n)[1]) for n in ("again", "later")]
+    later = [re.search(r"\b(10:0\d:\d\d)\b", c.shot_body(n)[1]) for n in ("again", "later")]
     c.ok(all(later) and later[0].group(1) != later[1].group(1), "the time changes each time")
     c.sec_text("Storage", r"Flashcart \.+ not used")
     c.sec_text("Storage", r"DLDI driver \.+ Acekard AK2")

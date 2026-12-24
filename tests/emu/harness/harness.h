@@ -89,6 +89,7 @@ struct Options
     u64 sd_mb = 64;
     long max_frames = 400000;
     bool jit = true;
+    int fw_language = -1;       // the console's language (GBATEK: 0 Japanese ... 5 Spanish)
     bool fw_bad_copy = false;   // settings copy B damaged (its CRC no longer matches)
     bool fw_bad_copies = false; // both settings copies damaged
     std::string save_fw;        // the firmware chip's contents at the end go to this file
