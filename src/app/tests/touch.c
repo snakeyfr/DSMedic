@@ -88,7 +88,7 @@ static bool touch_accuracy(void)
         for (int k = 0; k < i; k++)
         {
             ui_circle(SCR_BOT, tg.tx[k], tg.ty[k], 3, C_PASS, true);
-            ui_pixel(SCR_BOT, (int)(tg.mx[k] / 16), (int)(tg.my[k] / 16), C_WHITE);
+            ui_pixel(SCR_BOT, (int)(tg.mx[k] / 16), (int)(tg.my[k] / 16), C_TEXT);
         }
         crosshair(tg.tx[i], tg.ty[i], C_ACC);
         char b[48];

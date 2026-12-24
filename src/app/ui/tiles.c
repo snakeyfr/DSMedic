@@ -33,13 +33,15 @@ static void tile_draw(const app_tile *t, tile_rect r, bool wide, bool on)
 {
     // the wide one is what to do first: it is in the accent colour
     uint16_t bg = wide ? (on ? C_ACC : C_ACC_D) : on ? C_SEL : C_PANEL;
-    uint16_t text = wide ? (on ? C_BLACK : C_WHITE) : t->why ? C_DIMMER : on ? C_WHITE : C_TEXT;
-    ui_round_rect(SCR_BOT, r.x, r.y, r.w, r.h, on ? C_ACC_L : wide ? C_ACC : C_LINE);
-    ui_round_rect(SCR_BOT, r.x + 1, r.y + 1, r.w - 2, r.h - 2, bg);
+    uint16_t text = wide ? (on ? C_ON_ACC : C_WHITE) : t->why ? C_DIMMER : on ? C_ON_SEL : C_TEXT;
+    ui_box(SCR_BOT, r.x, r.y, r.w, r.h, on ? C_ACC_L : wide ? C_ACC : C_LINE, bg);
     uint16_t ico = wide || t->why ? text : C_ACC_L;
     int sec = app_worst(t->secs);
-    if (!t->why && sec >= 0)
+    if (!t->why && sec >= 0) // how it went: the colour, and a sign for whoever can't tell the colours apart
+    {
         ico = ui_status_color(A.sec[sec].status);
+        ui_text(SCR_BOT, &font_small, r.x + r.w - 10, r.y + 3, ico, ui_status_glyph(A.sec[sec].status));
+    }
     if (r.w < 90) // three columns: the icon above the label
     {
         int y = r.y + (r.h - UI_ICON - font_bold.h) / 2;

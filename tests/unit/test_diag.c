@@ -16,7 +16,7 @@ static void test_settings_file(void)
     dm_settings_defaults(&s);
     CHECK_EQ(s.diag_consent, DM_CONSENT_UNSET);
     CHECK(s.ask_after_tests);
-    CHECK_STR(s.theme, "console");
+    CHECK_STR(s.theme, "mint");
     CHECK_STR(s.language, "console");
     CHECK_EQ(s.unlock, DM_CONSENT_UNSET);
     CHECK(!s.tester && !s.features && !s.last_message);
@@ -26,7 +26,7 @@ static void test_settings_file(void)
     char first[800];
     CHECK(dm_settings_format(&s, first, sizeof(first)) > 0 && !strstr(first, "dsi_mode_notice"));
     CHECK(!strstr(first, "experimental")); // hidden tools are not named in the file
-    dm_settings_parse(&s, "; comment\r\ndiagnostics = on\r\nask_after_tests=off\ntheme=mint\r\nresults=scores\r\n"
+    dm_settings_parse(&s, "; comment\r\ndiagnostics = on\r\nask_after_tests=off\ntheme=teal\r\nresults=scores\r\n"
                           "device_secret=00112233445566778899aabbccddeeff\r\nuploads=7\r\nreports=12\r\n"
                           "server=http://example.com/dsm/\r\nlast_version=1.2.0\r\nbogus line\r\nunknown=1\r\n"
                           "language=de\r\ntold_server=yes\r\nunlocked_features=on\r\ntester=yes\r\nlast_message=12\r\n"
@@ -35,7 +35,7 @@ static void test_settings_file(void)
                           "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d\r\n");
     CHECK_EQ(s.diag_consent, DM_CONSENT_IN);
     CHECK(!s.ask_after_tests);
-    CHECK_STR(s.theme, "mint");
+    CHECK_STR(s.theme, "teal");
     CHECK_STR(s.language, "de");
     CHECK(s.have_secret);
     CHECK_EQ(s.secret[0], 0x00);
@@ -69,7 +69,7 @@ static void test_settings_file(void)
     CHECK(!t.experimental); // only a clear "on" turns them on
     CHECK_EQ(t.diag_consent, DM_CONSENT_OUT);
     CHECK(!t.have_secret);
-    CHECK_STR(t.theme, "console");
+    CHECK_STR(t.theme, "mint");
     CHECK(!t.told_server && !t.server_key[0]);
     CHECK_EQ(t.unlock, DM_CONSENT_UNSET);
     dm_settings_parse(&t, "unlocked_features=off\nunlocked=\nupdates=nightly\n");

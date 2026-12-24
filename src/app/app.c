@@ -16,11 +16,11 @@ static void splash_draw(const char *status, int beat)
     ui_image_draw(SCR_TOP, &img_badge_big, (SCR_W - img_badge_big.w) / 2, 26);
     ui_image_draw(SCR_TOP, &img_logo, (SCR_W - img_logo.w) / 2, 92);
     int w = ui_text_width(&font_bold, DM_EDITION_NAME) + 16;
-    ui_round_rect(SCR_TOP, (SCR_W - w) / 2, 140, w, 17, C_PANEL);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 142, DM_EDITION_COLOR, DM_EDITION_NAME);
+    ui_round_rect(SCR_TOP, (SCR_W - w) / 2, 140, w, 17, DM_EDITION_COLOR);
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 142, C_BLACK, DM_EDITION_NAME);
     char version[40];
     phrase(version, sizeof(version), "Version %s", DM_VERSION_STR);
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 160, C_DIMMER, version);
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 160, C_DIM, version);
 
     ui_clear(SCR_BOT, C_BG);
     // heartbeat line
@@ -31,7 +31,7 @@ static void splash_draw(const char *status, int beat)
     for (unsigned i = 1; i < sizeof(wave); i++)
         ui_line(SCR_BOT, x + (int)(i - 1) * 4, y0 + wave[i - 1], x + (int)i * 4, y0 + wave[i], C_ACC);
     ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 112, C_TEXT, status);
-    ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 170, C_DIMMER, "Checks only read " G_BULLET " repairs ask first");
+    ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 170, C_DIM, "Checks only read " G_BULLET " repairs ask first");
 }
 
 // The Basic Health Check: at the first start with this card, or whenever a

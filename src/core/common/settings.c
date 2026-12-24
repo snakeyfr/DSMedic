@@ -16,7 +16,7 @@ void dm_settings_defaults(dm_settings *s)
     s->diag_consent = DM_CONSENT_UNSET;
     s->ask_after_tests = true;
     s->unlock = DM_CONSENT_UNSET;
-    dm_strlcpy(s->theme, "console", sizeof(s->theme));
+    dm_strlcpy(s->theme, "mint", sizeof(s->theme));
     dm_strlcpy(s->language, "console", sizeof(s->language));
 }
 

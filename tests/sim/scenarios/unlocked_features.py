@@ -124,11 +124,11 @@ def _(c):
         c.shot_text("gone", what, run=first)
     c.shot_text("card_after", r"File Check \(beta\)", present=False, run=first)
     c.shot_text("reports_after", r"Health History", present=False, run=first)
-    c.accent("home_after", 218, run=first)
+    c.accent("home_after", 157, run=first)
     c.wifi(["on", "get update.txt", "hello", "off"], run=first)
     hellos(c, 1, run=first)
     c.shot_text("card_later", r"File Check \(beta\)", present=False)
-    c.accent("main_menu", 218)
+    c.accent("main_menu", 157)
     st = settings_of(c)
     c.ok("tester=no" in st and re.search(r"^unlocked=\s*$", st, re.M), "settings.ini: no tester, nothing unlocked")
 
@@ -393,6 +393,6 @@ def _(c):
     c.accent("last", 28, run=c.r.first)
     c.accent("aurora", 318, run=c.r.first)
     c.shot_text("chosen", r"Colours: Aurora", run=c.r.first)
-    c.accent("splash", 318)
+    c.accent("splash", 318, tol=40)     # the build's name has a colour of its own
     c.accent("main_menu", 318)
     c.ok("theme=aurora" in settings_of(c), "settings.ini: theme=aurora")

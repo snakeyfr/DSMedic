@@ -166,7 +166,7 @@ static void draw_list(const int *ids, int n, int sel, const char *title, res_lis
         int y = ROW_Y0 + row * ROW_H;
         if (i == sel)
             ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, fit * ROW_H, C_SEL);
-        ui_text(SCR_BOT, &font_small, 8, y + 1, i == sel ? C_WHITE : C_TEXT, dm_plain_name(s->id, s->title));
+        ui_text(SCR_BOT, &font_small, 8, y + 1, i == sel ? C_ON_SEL : C_TEXT, dm_plain_name(s->id, s->title));
         dm_status st = s->ran && !s->skipped ? s->status : ST_SKIP;
         char w[24];
         phrase(w, sizeof(w), "%s %s", ui_status_glyph(st), dm_plain_word(st));

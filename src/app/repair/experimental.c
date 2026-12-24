@@ -39,13 +39,12 @@ static void warning_draw(void)
 {
     const char *title = "Experimental tools";
     ui_clear(SCR_TOP, C_BG);
-    ui_round_rect(SCR_TOP, 4, 4, SCR_W - 8, SCR_H - 8, C_PANEL);
-    ui_frame(SCR_TOP, 4, 4, SCR_W - 8, SCR_H - 8, C_WARN);
+    ui_box(SCR_TOP, 4, 4, SCR_W - 8, SCR_H - 8, C_WARN, C_PANEL);
     ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 14, C_WARN, title);
     char big[3][64];
     int n = ui_wrap(k_untested, 25, big, 3);
     for (int i = 0; i < n; i++)
-        ui_text_center(SCR_TOP, &font_big, SCR_W / 2, 38 + i * 24, C_WHITE, big[i]);
+        ui_text_center(SCR_TOP, &font_big, SCR_W / 2, 38 + i * 24, C_TEXT, big[i]);
     draw_wrapped(SCR_TOP, 14, 118, 38, 6, C_TEXT,
                  nand_here() ? "These tools write straight to the NAND, the DSi's internal storage, or to the card's file "
                                "system. So far they have only run on simulated consoles and in an emulator."

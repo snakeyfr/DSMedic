@@ -40,19 +40,19 @@ static void btn_colors(const dm_btn_stat *b, uint16_t *fill, uint16_t *edge, uin
     {
         *fill = C_ACC;
         *edge = C_ACC_L;
-        *txt = C_BLACK;
+        *txt = C_ON_ACC;
     }
     else if (b->chatter)
     {
         *fill = ui_mix(C_WARN, C_BG, 150);
         *edge = C_WARN;
-        *txt = C_WHITE;
+        *txt = C_TEXT;
     }
     else if (b->seen)
     {
         *fill = ui_mix(C_PASS, C_BG, 160);
         *edge = C_PASS;
-        *txt = C_WHITE;
+        *txt = C_TEXT;
     }
     else
     {
@@ -88,8 +88,8 @@ static void buttons_draw(const dm_btn_test *t, int hold)
     // lid switch
     uint16_t lf = t->lid_closed ? C_ACC : (t->lid_closes ? ui_mix(C_PASS, C_BG, 160) : C_PANEL2);
     ui_round_rect(SCR_TOP, 98, 84, 60, 38, lf);
-    ui_text_center(SCR_TOP, &font_bold, 128, 87, t->lid_closed ? C_BLACK : C_TEXT, "LID");
-    ui_text_center(SCR_TOP, &font_small, 128, 106, t->lid_closed ? C_BLACK : C_DIM,
+    ui_text_center(SCR_TOP, &font_bold, 128, 87, t->lid_closed ? C_ON_ACC : C_TEXT, "LID");
+    ui_text_center(SCR_TOP, &font_small, 128, 106, t->lid_closed ? C_ON_ACC : C_DIM,
                    t->lid_closed ? "closed" : (t->lid_closes ? "works " G_CHECK : "open"));
     char b[40];
     phrase(b, sizeof(b), "Tested %d/%d", dm_btn_tested(t), DM_BTN_COUNT);

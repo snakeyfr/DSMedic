@@ -49,7 +49,7 @@ static void menu_draw(const char *title, const menu_item *items, int n, int sel,
             ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, MENU_ROW_H - 1, C_SEL);
             ui_text(SCR_BOT, &font_small, 6, y + 2, C_ACC, G_CURSOR);
         }
-        uint16_t col = it->disabled ? C_DIMMER : (on ? C_WHITE : C_TEXT);
+        uint16_t col = it->disabled ? C_DIMMER : (on ? C_ON_SEL : C_TEXT);
         ui_text(SCR_BOT, &font_small, 16, y + 2, col, it->label);
         if (it->sec >= 0 && it->sec < SEC_COUNT && A.sec[it->sec].ran)
             ui_status_tag(SCR_BOT, SCR_W - 38, y + 2, A.sec[it->sec].status);

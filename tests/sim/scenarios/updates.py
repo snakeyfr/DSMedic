@@ -37,6 +37,7 @@ def _(c):
     c.shot_text("goes_online", r"An installed update is counted")
     c.shot_text("goes_online", r"unlocked", present=False)     # opted out of diagnostics: it does not look for any
     c.shot_text("changelog", r"Version " + re.escape(RELEASED_AS) + r", this one")
+    c.ok("theme=mint" in settings_of(c), "the light look takes the place of the one that everybody started with")
     c.shot_text("changelog", r"the scores out of 100")
     c.shot_text("changelog_2", r"Version 1\.0\.0 \(December 2026\)")
     st = settings_of(c)

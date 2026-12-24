@@ -9,10 +9,10 @@
 #                          others' (each has its own colour, to tell them apart)
 #   assets/logo_preview.png  preview of the logo for the README
 #
-# The artwork is drawn pink (BASE_HUE), the colour the palette in
+# The artwork is drawn pink (BASE_HUE), the colour the dark palette in
 # src/app/ui/ui.c starts from; the app recolours both for the chosen theme at
-# run time (ui_theme). Since 1.2.0 the ROM icon and the README preview show
-# the default blue (ICON_HUE), turned the same way.
+# run time (ui_theme). The light look has its own logo, drawn in its own green.
+# The ROM icons are turned to the colours in ICONS the same way.
 #
 # Usage: python3 tools/gen_assets.py <repo root>
 # SPDX-License-Identifier: MIT
@@ -38,6 +38,10 @@ PINK_DARK = (0xB8, 0x1E, 0x6E)
 WHITE = (0xFF, 0xF4, 0xFA)
 BASE_HUE = 331  # UI_BASE_HUE in src/app/ui.h
 ICON_HUE = 212  # the blue of the "Blue" theme in src/app/ui/theme.c
+# What the logo is drawn in: its accent, "DS", the line below it, the shadow's strength, and the two backgrounds.
+DARK = dict(accent=PINK, first=PINK_LIGHT, line=PINK_LIGHT + (200,), shadow=120, header=HEADER, bg=BG)
+LIGHT = dict(accent=(0x08, 0x86, 0x56), first=(0x05, 0x5E, 0x3D), line=(0x44, 0x5C, 0x52, 255), shadow=0,
+             header=(0xCF, 0xEB, 0xDE), bg=(0xE8, 0xF4, 0xEE))  # k_light_pal in src/app/ui/ui.c
 # file: its hue, and how bright it is next to the pink
 ICONS = {"icon.png": (ICON_HUE, 1.0), "icon_dspico.png": (152, 0.72), "icon_flashcart.png": (22, 0.94)}
 
@@ -172,12 +176,12 @@ def rounded_box(draw, box, r, fill):
     draw.rounded_rectangle(box, radius=r, fill=fill)
 
 
-def make_badge(size):
-    """Pink rounded square with a white medical cross (RGBA)."""
+def make_badge(size, look=DARK):
+    """Rounded square in the accent colour with a white medical cross (RGBA)."""
     S = size * SS
     im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    rounded_box(d, (0, 0, S - 1, S - 1), int(S * 0.24), PINK + (255,))
+    rounded_box(d, (0, 0, S - 1, S - 1), int(S * 0.24), look["accent"] + (255,))
     # soft top highlight
     hi = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     hd = ImageDraw.Draw(hi)
@@ -193,10 +197,10 @@ def make_badge(size):
     return im.resize((size, size), Image.LANCZOS)
 
 
-def make_logo():
+def make_logo(look=DARK):
     """Returns an RGBA image of the full logo: badge + 'DS Medic' + tagline."""
     H = 44
-    badge = make_badge(40)
+    badge = make_badge(40, look)
     big = ImageFont.truetype(TTF_BOLD, 30 * SS)
     small = ImageFont.truetype(TTF_REG, 10 * SS)
     t1, t2 = "DS ", "Medic"
@@ -209,10 +213,10 @@ def make_logo():
     x0 = 48 * SS
     y0 = -3 * SS
     # subtle shadow
-    d.text((x0 + 2 * SS, y0 + 2 * SS), t1 + t2, font=big, fill=(0, 0, 0, 120))
-    d.text((x0, y0), t1, font=big, fill=PINK_LIGHT + (255,))
-    d.text((x0 + w1, y0), t2, font=big, fill=PINK + (255,))
-    d.text((x0 + 2 * SS, 31 * SS), "SYSTEM  DIAGNOSTIC", font=small, fill=PINK_LIGHT + (200,))
+    d.text((x0 + 2 * SS, y0 + 2 * SS), t1 + t2, font=big, fill=(0, 0, 0, look["shadow"]))
+    d.text((x0, y0), t1, font=big, fill=look["first"] + (255,))
+    d.text((x0 + w1, y0), t2, font=big, fill=look["accent"] + (255,))
+    d.text((x0 + 2 * SS, 31 * SS), "SYSTEM  DIAGNOSTIC", font=small, fill=look["line"])
     im = im.resize((W, H), Image.LANCZOS)
     im.alpha_composite(badge, (0, 2))
     return im
@@ -317,18 +321,16 @@ def main():
     extra_bold = {k: ["......"] * 3 + v for k, v in EXTRA_6x10.items()}
     emit_font(out, "font_bold", "6x13B.pcf.gz", 6, 13, extra_bold)
     emit_font(out, "font_big", "10x20.pcf.gz", 10, 20)
-    logo = make_logo()
-    emit_image(out, "img_logo", logo, HEADER)
-    emit_image(out, "img_badge", make_badge(16), HEADER)
-    emit_image(out, "img_badge_big", make_badge(56), BG)
+    for end, look in (("", DARK), ("_light", LIGHT)):
+        logo = make_logo(look)
+        emit_image(out, "img_logo" + end, logo, look["header"])
+        emit_image(out, "img_badge" + end, make_badge(16, look), look["header"])
+        emit_image(out, "img_badge_big" + end, make_badge(56, look), look["bg"])
     with open(out_c, "w") as f:
         f.write("\n".join(out) + "\n")
-    # previews
-    prev = Image.new("RGB", (logo.size[0] + 16, logo.size[1] + 16), HEADER)
+    # preview, in the light look
+    prev = Image.new("RGB", (logo.size[0] + 16, logo.size[1] + 16), LIGHT["header"])
     prev.paste(logo, (8, 8), logo)
-    for y in range(prev.size[1]):
-        for x in range(prev.size[0]):
-            prev.putpixel((x, y), hue_shift(prev.getpixel((x, y)), ICON_HUE - BASE_HUE))
     prev = prev.resize((prev.size[0] * 3, prev.size[1] * 3), Image.NEAREST)
     prev.save(os.path.join(ROOT, "assets", "logo_preview.png"))
     for name, look in ICONS.items():

@@ -176,7 +176,7 @@ static void big_number(int scr, const char *title, int n, const char *sub)
     ui_text_center(scr, &font_bold, SCR_W / 2, 60, C_ACC_L, title);
     char b[8];
     snprintf(b, sizeof(b), "%d", n);
-    ui_text_center(scr, &font_big, SCR_W / 2, 84, C_WHITE, b);
+    ui_text_center(scr, &font_big, SCR_W / 2, 84, C_TEXT, b);
     ui_text_center(scr, &font_small, SCR_W / 2, 120, C_DIM, sub);
 }
 

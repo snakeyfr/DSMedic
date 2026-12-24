@@ -147,9 +147,8 @@ void bot_footer(const char *hint)
 
 void bot_button(int x, int y, int w, int h, const char *label, bool hot)
 {
-    ui_round_rect(SCR_BOT, x, y, w, h, hot ? C_ACC : C_PANEL2);
-    ui_frame(SCR_BOT, x + 1, y + 1, w - 2, h - 2, hot ? C_ACC_L : C_LINE);
-    ui_text_inside(SCR_BOT, &font_small, x, w, y + (h - 10) / 2, hot ? C_BLACK : C_TEXT, label);
+    ui_box(SCR_BOT, x, y, w, h, hot ? C_ACC_L : C_LINE, hot ? C_ACC : C_PANEL2);
+    ui_text_inside(SCR_BOT, &font_small, x, w, y + (h - 10) / 2, hot ? C_ON_ACC : C_TEXT, label);
 }
 
 bool hit(int x, int y, int w, int h)

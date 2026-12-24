@@ -12,23 +12,23 @@ from steps import settings_of
 
 @scenario("twl_themes", "twl", "dsi", card_twl, args=("--snap-all",),
           args2=["--snap-all"],
-          desc="Colours: the console's favourite colour (blue) from the first frame, then Settings > Colours: each "
-               "one is shown as the cursor goes over it, B goes back to the one before, A takes it; the next start "
-               "is green from the first frame")
+          desc="Colours: the light look at the first start, then Settings > Colours: each one is shown as the cursor "
+               "goes over it, B goes back to the one before, A takes it; the next start has the console's favourite "
+               "colour (blue) from the first frame")
 def _(s):
     s.boot()
-    s.setting("theme", open_it=False).shot("colours_console").press("A").until("Colours").shot("list")
-    s.press("DOWN").until("Colours").shot("colours_pink").press("B").until("Settings").shot("colours_kept")
-    s.press("A").until("Colours")
-    for _ in range(5):
-        s.press("DOWN")
-    s.press("A").until("Settings").shot("colours_green").press("B")
+    s.setting("theme", open_it=False).shot("colours_mint").press("A").until("Colours").shot("list")
+    s.press("DOWN").press("DOWN").until("Colours").shot("colours_pink").press("B").until("Settings").shot("colours_kept")
+    s.press("A").until("Colours").press("DOWN").press("A").until("Settings").shot("colours_console").press("B")
     return s.exit()
 
 
 @second_start
 def _(s):
-    s.boot()
+    s.boot().setting("theme").until("Colours")
+    for _ in range(5):
+        s.press("DOWN")
+    s.press("A").until("Settings").shot("colours_green").press("B")
     return s.exit()
 
 
@@ -38,19 +38,21 @@ def _(c):
     first = c.r.first
     # --snap-all keeps every new screen: "splash" is the first frame, before the console is identified
     c.shot_text("splash", r"Identifying your console", run=first)
-    c.accent("splash", 218, run=first)
-    c.accent("main_menu", 218, run=first)
-    c.shot_text("colours_console", r"Colours: Console colour \(Blue\)", run=first)
+    c.accent("splash", 157, run=first)
+    c.accent("main_menu", 157, run=first)
+    c.shot_text("colours_mint", r"Colours: Mint \(light\)", run=first)
     c.shot_text("list", r"Aurora|Sunset", present=False, run=first)      # for testers
     c.accent("colours_pink", 331, run=first)
-    c.accent("colours_kept", 218, run=first)
-    c.shot_text("colours_kept", r"Colours: Console colour \(Blue\)", run=first)
-    c.accent("colours_green", 135, run=first)
-    c.shot_text("colours_green", r"Colours: Green", run=first)
-    c.ok("theme=green" in settings_of(c), "settings.ini: theme=green")
+    c.accent("colours_kept", 157, run=first)
+    c.shot_text("colours_kept", r"Colours: Mint \(light\)", run=first)
+    c.accent("colours_console", 218, run=first)
+    c.shot_text("colours_console", r"Colours: Console colour \(Blue\)", run=first)
     c.shot_text("splash", r"Identifying your console")
-    c.accent("splash", 135)
-    c.accent("main_menu", 135)
+    c.accent("splash", 218)
+    c.accent("main_menu", 218)
+    c.accent("colours_green", 135)
+    c.shot_text("colours_green", r"Colours: Green")
+    c.ok("theme=green" in settings_of(c), "settings.ini: theme=green")
 
 
 @scenario("twl_results_view", "twl", "dsi", card_twl,

@@ -218,13 +218,14 @@ static bool used_before(void)
 // The full list is in the changelog above.
 #define FULL_LIST "\n\nThe full list: More > About > What's New / Changelog."
 static const char k_version_news[] =
-    G_BULLET " A simpler start screen, and results in plain words.\n"
+    G_BULLET " A lighter look, a simpler start screen, and results in plain words.\n"
     G_BULLET " Guesses are gone, such as the quick battery test and the scores.\n"
     G_BULLET " Fixed: Unlaunch was taken for damage, and Setup Check stayed at 55.\n"
     G_BULLET " Updates: finished versions from Main, or the next one early from Beta."
     FULL_LIST;
 // for whoever has an earlier build of this version
 static const char k_build_news[] =
+    G_BULLET " A lighter look. The colours from before are in Settings > Colours.\n"
     G_BULLET " Updates: finished versions from Main, or the next one early from Beta.\n"
     G_BULLET " Setup Check finds a DSpico's hidden menu files and names the menu they belong to."
     FULL_LIST;

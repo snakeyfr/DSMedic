@@ -272,9 +272,8 @@ static void draw_tabs(dm_section *const *secs, int n, int idx)
     for (int i = 0; i < n; i++)
     {
         bool on = i == idx;
-        ui_round_rect(SCR_BOT, TAB_X(i), TAB_Y(i), TAB_W, TAB_H, on ? C_ACC_L : C_LINE);
-        ui_round_rect(SCR_BOT, TAB_X(i) + 1, TAB_Y(i) + 1, TAB_W - 2, TAB_H - 2, on ? C_SEL : C_PANEL);
-        ui_text_inside(SCR_BOT, &font_small, TAB_X(i), TAB_W, TAB_Y(i) + 5, on ? C_WHITE : C_TEXT,
+        ui_box(SCR_BOT, TAB_X(i), TAB_Y(i), TAB_W, TAB_H, on ? C_ACC_L : C_LINE, on ? C_SEL : C_PANEL);
+        ui_text_inside(SCR_BOT, &font_small, TAB_X(i), TAB_W, TAB_Y(i) + 5, on ? C_ON_SEL : C_TEXT,
                        secs[i]->title);
     }
 }

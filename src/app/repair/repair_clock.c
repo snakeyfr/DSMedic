@@ -119,7 +119,7 @@ static bool clock_editor(int v[5], const char *note)
                 ui_round_rect(SCR_BOT, fx[i], 58, fw[i], 26, on ? C_ACC : C_PANEL2);
                 char n[8];
                 snprintf(n, sizeof(n), i == 0 ? "%04d" : "%02d", v[i]);
-                ui_text_center(SCR_BOT, &font_bold, fx[i] + fw[i] / 2, 64, on ? C_BLACK : C_TEXT, n);
+                ui_text_center(SCR_BOT, &font_bold, fx[i] + fw[i] / 2, 64, on ? C_ON_ACC : C_TEXT, n);
                 if (on)
                 {
                     bot_button(fx[i], 38, fw[i], 18, "+", false);

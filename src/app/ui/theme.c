@@ -1,5 +1,6 @@
-// DS Medic - colour themes. The default, "console", follows the favourite
-// colour chosen in the console's own settings; the others are fixed.
+// DS Medic - how the app looks. The first one is light and is the default. The
+// others are dark: "console" follows the favourite colour chosen in the
+// console's own settings, the rest have a fixed colour.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
@@ -10,13 +11,21 @@
 typedef struct
 {
     const char *id, *name;
-    int hue, sat; // hue in degrees, saturation in percent; hue -1 = the console's colour
+    int hue, sat; // hue in degrees, or one of these two; saturation in percent
     int accent;   // the hue of the accent colours, 0 = the same
     bool tester;  // only while DM_FEAT_THEME is unlocked
 } theme_def;
 
+enum
+{
+    HUE_LIGHT = -2,   // the light look
+    HUE_CONSOLE = -1, // the console's favourite colour
+};
+
 static const theme_def k_themes[] = {
-    { "console", "Console colour", -1, 100, 0, false }, { "pink", "Pink (classic)", 331, 100, 0, false },
+    { "mint", "Mint (light)", HUE_LIGHT, 100, 0, false },
+    { "console", "Console colour", HUE_CONSOLE, 100, 0, false },
+    { "pink", "Pink (classic)", 331, 100, 0, false },
     { "red", "Red", 355, 100, 0, false },               { "orange", "Orange", 28, 100, 0, false },
     { "gold", "Gold", 47, 100, 0, false },              { "green", "Green", 135, 90, 0, false },
     { "teal", "Teal", 175, 100, 0, false },             { "blue", "Blue", 212, 100, 0, false },
@@ -84,6 +93,11 @@ static int early_color(void)
 void theme_apply(void)
 {
     const theme_def *t = &k_themes[theme_index()];
+    if (t->hue == HUE_LIGHT)
+    {
+        ui_theme_light();
+        return;
+    }
     if (t->hue >= 0)
     {
         ui_theme(t->hue, t->sat, t->accent ? t->accent : t->hue);
@@ -100,7 +114,7 @@ void theme_label(char *out, size_t len)
 {
     const theme_def *t = &k_themes[theme_index()];
     int c = fav_color();
-    if (t->hue < 0 && c >= 0)
+    if (t->hue == HUE_CONSOLE && c >= 0)
         phrase(out, len, "%s (%s)", t->name, dm_color_name((uint8_t)c));
     else
         snprintf(out, len, "%s", t->name);
@@ -109,7 +123,7 @@ void theme_label(char *out, size_t len)
 // ---------------------------------------------------------------------------
 // Settings > Colours
 
-static char g_name0[40]; // "Console colour (Blue)"
+static char g_console[40]; // "Console colour (Blue)"
 static menu_item g_items[DM_ARRAY_LEN(k_themes)];
 
 // The theme under the cursor is in use while the list is open.
@@ -138,10 +152,12 @@ void theme_menu(void)
     dm_strlcpy(old, A.set.theme, sizeof(old));
     int sel = theme_index(), n = 0;
     int c = fav_color();
-    phrase(g_name0, sizeof(g_name0), c >= 0 ? "%s (%s)" : "%s", k_themes[0].name, c >= 0 ? dm_color_name((uint8_t)c) : "");
+    phrase(g_console, sizeof(g_console), c >= 0 ? "%s (%s)" : "%s", "Console colour",
+           c >= 0 ? dm_color_name((uint8_t)c) : "");
     for (int i = 0; i < NTHEMES; i++) // the tester colours are the last ones
         if (!k_themes[i].tester || unlocked(DM_FEAT_THEME))
-            g_items[n++] = (menu_item){ i ? k_themes[i].name : g_name0, NULL, -1, false, NULL };
+            g_items[n++] = (menu_item){ k_themes[i].hue == HUE_CONSOLE ? g_console : k_themes[i].name, NULL, -1, false,
+                                        NULL };
     if (menu_pick("Colours", g_items, n, &sel, show_theme) >= 0)
         app_settings_save();
     else

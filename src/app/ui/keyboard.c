@@ -128,12 +128,11 @@ static void draw_key(const kb_key *k, bool hot, int layer, bool shift)
     bool special = k->act != KA_CHAR;
     bool on = (k->act == KA_SHIFT && shift);
     uint16_t bg = hot ? C_ACC : on ? C_ACC_D : special ? C_PANEL : C_PANEL2;
-    ui_round_rect(SCR_BOT, k->x, k->y, k->w - 1, k->h - 1, bg);
-    ui_frame(SCR_BOT, k->x + 1, k->y + 1, k->w - 3, k->h - 3, hot ? C_ACC_L : C_LINE);
+    ui_box(SCR_BOT, k->x, k->y, k->w - 1, k->h - 1, hot ? C_ACC_L : C_LINE, bg);
     char l[8];
     kb_label(k, layer, shift, l, sizeof(l));
     ui_text_center(SCR_BOT, special ? &font_small : &font_bold, k->x + (k->w - 1) / 2, k->y + (k->h - 12) / 2,
-                   hot ? C_BLACK : C_TEXT, l);
+                   hot ? C_ON_ACC : on ? C_WHITE : C_TEXT, l);
 }
 
 // What changed since the last drawing: only that is drawn again, so typing

@@ -143,7 +143,7 @@ static void list_draw(int n, int sel, int first)
         uint16_t gc, wc;
         mark(it, &g, &gc);
         ui_text(SCR_BOT, &font_small, 7, y + 7, gc, g);
-        ui_text_fit(SCR_BOT, &font_bold, 18, y, on ? C_WHITE : C_TEXT, it->title, 37);
+        ui_text_fit(SCR_BOT, &font_bold, 18, y, on ? C_ON_SEL : C_TEXT, it->title, 37);
         const char *words = kind_words(it, &wc);
         ui_text(SCR_BOT, &font_small, 18, y + 13, wc, words);
     }

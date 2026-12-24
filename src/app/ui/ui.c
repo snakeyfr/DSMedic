@@ -52,27 +52,42 @@ static void own_pixel(int scr, int x, int y)
 // ---------------------------------------------------------------------------
 // theme
 
-static const uint16_t k_base_pal[P_COUNT] = {
-    [P_BG] = RGB15C(0x16, 0x0C, 0x13),     [P_PANEL] = RGB15C(0x26, 0x16, 0x21),
-    [P_PANEL2] = RGB15C(0x33, 0x1D, 0x2C), [P_HEADER] = RGB15C(0x2A, 0x14, 0x24),
-    [P_LINE] = RGB15C(0x55, 0x2E, 0x47),   [P_TEXT] = RGB15C(0xF4, 0xE8, 0xF0),
-    [P_DIM] = RGB15C(0xA8, 0x8C, 0x9E),    [P_DIMMER] = RGB15C(0x70, 0x58, 0x68),
-    [P_ACC] = RGB15C(0xFF, 0x4F, 0xA3),    [P_ACC_L] = RGB15C(0xFF, 0xB3, 0xD9),
-    [P_ACC_D] = RGB15C(0xB8, 0x1E, 0x6E),  [P_SEL] = RGB15C(0x5A, 0x1F, 0x45),
+#define DARK_PAL                                                                                          \
+    {                                                                                                     \
+        [P_BG] = RGB15C(0x16, 0x0C, 0x13),     [P_PANEL] = RGB15C(0x26, 0x16, 0x21),                       \
+        [P_PANEL2] = RGB15C(0x33, 0x1D, 0x2C), [P_HEADER] = RGB15C(0x2A, 0x14, 0x24),                      \
+        [P_LINE] = RGB15C(0x55, 0x2E, 0x47),   [P_TEXT] = RGB15C(0xF4, 0xE8, 0xF0),                        \
+        [P_DIM] = RGB15C(0xA8, 0x8C, 0x9E),    [P_DIMMER] = RGB15C(0x70, 0x58, 0x68),                      \
+        [P_ACC] = RGB15C(0xFF, 0x4F, 0xA3),    [P_ACC_L] = RGB15C(0xFF, 0xB3, 0xD9),                       \
+        [P_ACC_D] = RGB15C(0xB8, 0x1E, 0x6E),  [P_SEL] = RGB15C(0x5A, 0x1F, 0x45),                         \
+        [P_ON_SEL] = RGB15C(0xFF, 0xFF, 0xFF), [P_ON_ACC] = RGB15C(0x00, 0x00, 0x00),                      \
+        [P_PASS] = RGB15C(0x4C, 0xE0, 0x7A),   [P_WARN] = RGB15C(0xFF, 0xC2, 0x3D),                        \
+        [P_FAIL] = RGB15C(0xFF, 0x4D, 0x4D),   [P_INFO] = RGB15C(0x6E, 0xC6, 0xFF),                        \
+        [P_SKIP] = RGB15C(0x8A, 0x8A, 0x8A),                                                              \
+    }
+static const uint16_t k_dark_pal[P_COUNT] = DARK_PAL;
+// Every text has a contrast of 4.5 to 1 or more with the background and the panels, as WCAG 2.2
+// asks for (https://www.w3.org/TR/WCAG22/#contrast-minimum).
+static const uint16_t k_light_pal[P_COUNT] = {
+    [P_BG] = RGB15C(0xE8, 0xF4, 0xEE),     [P_PANEL] = RGB15C(0xFF, 0xFF, 0xFF),
+    [P_PANEL2] = RGB15C(0xD6, 0xEA, 0xE0), [P_HEADER] = RGB15C(0xCF, 0xEB, 0xDE),
+    [P_LINE] = RGB15C(0xA8, 0xCC, 0xBC),   [P_TEXT] = RGB15C(0x18, 0x2B, 0x24),
+    [P_DIM] = RGB15C(0x3C, 0x54, 0x4A),    [P_DIMMER] = RGB15C(0x5E, 0x74, 0x6A),
+    [P_ACC] = RGB15C(0x08, 0x86, 0x56),    [P_ACC_L] = RGB15C(0x07, 0x6B, 0x46),
+    [P_ACC_D] = RGB15C(0x05, 0x5E, 0x3D),  [P_SEL] = RGB15C(0xBF, 0xE6, 0xD4),
+    [P_ON_SEL] = RGB15C(0x18, 0x2B, 0x24), [P_ON_ACC] = RGB15C(0xFF, 0xFF, 0xFF),
+    [P_PASS] = RGB15C(0x0C, 0x74, 0x2C),   [P_WARN] = RGB15C(0x92, 0x52, 0x00),
+    [P_FAIL] = RGB15C(0xBC, 0x20, 0x18),   [P_INFO] = RGB15C(0x18, 0x5C, 0xAC),
+    [P_SKIP] = RGB15C(0x5C, 0x6A, 0x64),
 };
-uint16_t ui_pal[P_COUNT] = {
-    [P_BG] = RGB15C(0x16, 0x0C, 0x13),     [P_PANEL] = RGB15C(0x26, 0x16, 0x21),
-    [P_PANEL2] = RGB15C(0x33, 0x1D, 0x2C), [P_HEADER] = RGB15C(0x2A, 0x14, 0x24),
-    [P_LINE] = RGB15C(0x55, 0x2E, 0x47),   [P_TEXT] = RGB15C(0xF4, 0xE8, 0xF0),
-    [P_DIM] = RGB15C(0xA8, 0x8C, 0x9E),    [P_DIMMER] = RGB15C(0x70, 0x58, 0x68),
-    [P_ACC] = RGB15C(0xFF, 0x4F, 0xA3),    [P_ACC_L] = RGB15C(0xFF, 0xB3, 0xD9),
-    [P_ACC_D] = RGB15C(0xB8, 0x1E, 0x6E),  [P_SEL] = RGB15C(0x5A, 0x1F, 0x45),
-};
+uint16_t ui_pal[P_COUNT] = DARK_PAL;
 
-// The images drawn in the theme colour, recoloured copies (NULL = as built).
+// The images drawn in the theme's colour: as built, in the light look, and
+// recoloured copies (NULL = not made yet).
 static const ui_image *const k_themed_imgs[] = { &img_logo, &img_badge, &img_badge_big };
+static const ui_image *const k_light_imgs[] = { &img_logo_light, &img_badge_light, &img_badge_big_light };
 static uint16_t *g_themed_px[3];
-static bool g_themed;
+static bool g_themed, g_light;
 
 // Hue in 1/256ths of a 60 degree sector (0..1535), integer HSV.
 static uint16_t recolor(uint16_t c, int dh, int sat_pct)
@@ -131,8 +146,9 @@ void ui_theme(int hue_deg, int sat_pct, int accent_deg)
     for (int i = 0; i < P_COUNT; i++)
     {
         bool accent = i == P_ACC || i == P_ACC_L || i == P_ACC_D;
-        ui_pal[i] = same ? k_base_pal[i] : recolor(k_base_pal[i], accent ? da : dh, sat_pct);
+        ui_pal[i] = same || i >= P_HUES ? k_dark_pal[i] : recolor(k_dark_pal[i], accent ? da : dh, sat_pct);
     }
+    g_light = false;
     g_themed = !same;
     if (same)
         return;
@@ -152,12 +168,24 @@ void ui_theme(int hue_deg, int sat_pct, int accent_deg)
     }
 }
 
+void ui_theme_light(void)
+{
+    memcpy(ui_pal, k_light_pal, sizeof(ui_pal));
+    g_light = true;
+    g_themed = false;
+}
+
 static const uint16_t *image_px(const ui_image *im)
 {
-    if (g_themed)
-        for (int k = 0; k < 3; k++)
-            if (im == k_themed_imgs[k] && g_themed_px[k])
-                return g_themed_px[k];
+    for (int k = 0; k < 3; k++)
+    {
+        if (im != k_themed_imgs[k])
+            continue;
+        if (g_light)
+            return k_light_imgs[k]->px;
+        if (g_themed && g_themed_px[k])
+            return g_themed_px[k];
+    }
     return im->px;
 }
 
@@ -257,16 +285,25 @@ void ui_frame(int scr, int x, int y, int w, int h, uint16_t c)
 
 void ui_round_rect(int scr, int x, int y, int w, int h, uint16_t c)
 {
+    // how far the first rows from the edge are cut in: more on something big
+    static const uint8_t k_small[] = { 2, 1 }, k_big[] = { 4, 2, 1, 1 };
+    bool big = w >= 24 && h >= 24;
+    const uint8_t *cut = big ? k_big : k_small;
+    int rows = big ? DM_ARRAY_LEN(k_big) : DM_ARRAY_LEN(k_small);
     if (w < 4 || h < 4)
+        rows = 0;
+    for (int i = 0; i < rows; i++)
     {
-        ui_rect(scr, x, y, w, h, c);
-        return;
+        ui_rect(scr, x + cut[i], y + i, w - 2 * cut[i], 1, c);
+        ui_rect(scr, x + cut[i], y + h - 1 - i, w - 2 * cut[i], 1, c);
     }
-    ui_rect(scr, x + 2, y, w - 4, 1, c);
-    ui_rect(scr, x + 1, y + 1, w - 2, 1, c);
-    ui_rect(scr, x, y + 2, w, h - 4, c);
-    ui_rect(scr, x + 1, y + h - 2, w - 2, 1, c);
-    ui_rect(scr, x + 2, y + h - 1, w - 4, 1, c);
+    ui_rect(scr, x, y + rows, w, h - 2 * rows, c);
+}
+
+void ui_box(int scr, int x, int y, int w, int h, uint16_t edge, uint16_t fill)
+{
+    ui_round_rect(scr, x, y, w, h, edge);
+    ui_round_rect(scr, x + 1, y + 1, w - 2, h - 2, fill);
 }
 
 void ui_line(int scr, int x0, int y0, int x1, int y1, uint16_t c)
@@ -634,7 +671,7 @@ int ui_status_tag(int scr, int x, int y, dm_status st)
     const char *t = dm_status_tag(st);
     uint16_t c = ui_status_color(st);
     int w = 26;
-    ui_round_rect(scr, x, y, w, 10, ui_mix(C_BG, c, 70));
+    ui_round_rect(scr, x, y, w, 10, ui_mix(C_BG, c, g_light ? 24 : 70)); // the dark letters need a light tag
     ui_text_center(scr, &font_small, x + w / 2, y, c, t);
     return w;
 }

@@ -104,7 +104,7 @@ static void pf_settings_draw(const pf_opts *o, int row)
         bool on = r == row;
         if (on)
             ui_round_rect(SCR_BOT, 4, y - 3, SCR_W - 8, 20, C_SEL);
-        ui_text(SCR_BOT, &font_bold, 12, y, on ? C_WHITE : C_TEXT, labels[r]);
+        ui_text(SCR_BOT, &font_bold, 12, y, on ? C_ON_SEL : C_TEXT, labels[r]);
         char v[32];
         if (r == 0)
             snprintf(v, sizeof(v), "%s", k_screen_names[o->screen]);
@@ -113,7 +113,7 @@ static void pf_settings_draw(const pf_opts *o, int row)
         else
             phrase(v, sizeof(v), "%d minutes", k_minutes[o->time]);
         ui_text(SCR_BOT, &font_small, 96, y + 2, on ? C_ACC_L : C_DIM, G_LEFT);
-        ui_text_center(SCR_BOT, &font_small, 170, y + 2, on ? C_WHITE : C_TEXT, v);
+        ui_text_center(SCR_BOT, &font_small, 170, y + 2, on ? C_ON_SEL : C_TEXT, v);
         ui_text(SCR_BOT, &font_small, 238, y + 2, on ? C_ACC_L : C_DIM, G_RIGHT);
     }
     btn_draw(BTN_LEFT, "A: Start", true);

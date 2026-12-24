@@ -78,7 +78,7 @@ static void run_draw(uint32_t s, const dm_battery *b, bool saved, int hold)
     char t[40];
     snprintf(t, sizeof(t), "%lu:%02lu:%02lu", (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60),
              (unsigned long)(s % 60));
-    ui_text_center(SCR_TOP, &font_big, SCR_W / 2, 90, C_WHITE, t);
+    ui_text_center(SCR_TOP, &font_big, SCR_W / 2, 90, C_TEXT, t);
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 114, C_DIM, "hours, minutes and seconds on the battery");
 
     ui_clear(SCR_BOT, C_BG);

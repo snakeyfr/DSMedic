@@ -24,7 +24,7 @@ typedef struct
     bool have_secret;
     uint32_t uploads;      // diagnostics sent so far
     uint32_t reports;      // diagnostics reports made (names the files waiting to be sent)
-    char theme[16];        // colour theme name ("console", "pink", ...)
+    char theme[16];        // colour theme name ("mint", "console", "pink", ...)
     char language[8];      // "console" (its own), or one from lang.h ("en", "fr", ...)
     char last_version[16]; // version whose "What's new" was shown
     bool no_build_notice;  // Flashcart build: "DSi mode detected" is not shown any more
