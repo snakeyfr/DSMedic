@@ -17,6 +17,24 @@ notes   = EXPERIMENTAL repairs (NAND, card file system, firmware) are off until 
 notes   = A lighter look, a simpler start screen, and results in plain words
 notes   = French, German, Italian and Spanish
 notes   = A build for the DSpico, which knows other menus and hidden files, and tests for fake cards
+[file]
+edition = twl
+file    = 1.4.0.2/DSMedic_TWL.nds
+size    = 1032192
+sha1    = 924df5bbf0e479f451fe78e0d077ae177de9fdcf
+sha256  = 80aa83b2405925fd02f74270558d923884c3824783879639fda1aef6f3a0abee
+[file]
+edition = dspico
+file    = 1.4.0.2/DSMedic_DSpico.nds
+size    = 1032192
+sha1    = 5953c6feec8895d4b05119d76a769f6a94a74a04
+sha256  = 0e85860bbbc8cfdd70396cdfcaa6c9a9e1c08fdadb869920fc447dc5e58d147c
+[file]
+edition = flashcart
+file    = 1.4.0.2/DSMedic_Flashcart.nds
+size    = 1015296
+sha1    = 377c2f993725aa651bd17453e6d453ff8bec597a
+sha256  = 5d22e717b8cad43259b48d4cf28d773ae853f10ea39105d6d3aab23395abd3ba
 
 [update]
 version = 1.3.2

@@ -49,6 +49,11 @@ static void draw_top(const opened *o)
     dm_fmt_size(size, sizeof(size), s->bytes);
     phrase(t, sizeof(t), "%s in %lu {2?file|files}", size, (unsigned long)s->files);
     ui_text(SCR_TOP, &font_small, 14, 82, C_TEXT, t);
+    if (s->more)
+    {
+        phrase(t, sizeof(t), "%lu smaller {1?one is|ones are} not listed.", (unsigned long)s->more);
+        ui_text(SCR_TOP, &font_small, 14, 92, C_DIM, t);
+    }
     if (s->n)
     {
         const dm_space_item *it = &s->item[o->sel[o->depth]];
@@ -56,12 +61,12 @@ static void draw_top(const opened *o)
         plain_name(it->name, name, sizeof(name));
         int n = ui_wrap_clip(name, 38, lines, 3);
         for (int i = 0; i < n; i++)
-            ui_text(SCR_TOP, &font_small, 14, 102 + i * 11, C_DIM, lines[i]);
+            ui_text(SCR_TOP, &font_small, 14, 106 + i * 11, C_DIM, lines[i]);
         if (it->dir)
-            ui_text(SCR_TOP, &font_small, 14, 140, C_ACC_L, "A: open this folder");
+            ui_text(SCR_TOP, &font_small, 14, 142, C_ACC_L, "A: open this folder");
     }
     if (s->incomplete)
-        ui_text(SCR_TOP, &font_small, 14, 154, C_WARN, "Some folders could not be read.");
+        ui_text(SCR_TOP, &font_small, 14, 156, C_WARN, "Some folders could not be read.");
 }
 
 static void draw_row(const dm_space_item *it, int y, uint64_t biggest, bool on)

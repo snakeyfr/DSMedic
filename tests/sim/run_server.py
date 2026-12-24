@@ -575,7 +575,7 @@ def _(c):
     c.ok(ctx["list"] == [dict(who=SERIAL, name="Sam")], f"the list has the report's serial number ({ctx['list']})")
     c.ok(ctx["said"][0].startswith("Sam is a tester now. The console gets its features the next time it goes online."),
          f"the admin page says so ({ctx['said']})")
-    c.shot_text("come", r"Tester branch, .* Health History, .* File Check, ")
+    c.shot_text("come", r"Tester branch, Health History, File Check, .*Card Space\. +Not everybody has them yet")
     c.shot_text("come", r"Tester colours", present=False)      # switched off for everybody
     c.shot_text("message", r"Thank you\. Have fun\.")
     c.shot_text("changed", r"The answer did not come from the DS Medic server, so it was not used")

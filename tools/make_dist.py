@@ -131,7 +131,7 @@ RESULTS = [
     ("host/unittest.txt", "unit_tests.txt"),
     ("sim/summary.txt", "simulator_scenarios.txt"),
     ("emu/out/summary.txt", "emulator_scenarios.txt"),
-    ("emu_dsi/summary.txt", "emulator_dsi_mode_scenarios.txt"),
+    ("emu/dsi/summary.txt", "emulator_dsi_mode_scenarios.txt"),
     ("emu/online/summary.txt", "emulator_online_scenarios.txt"),
     ("server_test/summary.txt", "app_with_its_server.txt"),
 ]

@@ -109,7 +109,7 @@ def main():
     run("mkfs.fat", "-F", "16", "-s", "4", "-n", "DSMTEST16", "-i", "16161616", "--offset=2048", img, str(nsec // 2))
     man = []
     files = [("/README.TXT", b"FAT16 test volume\n")]
-    for i in range(40):
+    for i in range(80): # more than Card Space has room for
         files.append((f"/many/file number {i:03d}.bin", payload(rng, rng.randint(0, 9000))))
     files.append(("/big/chunky file.dat", payload(rng, 300000)))
     files.append(("/a/b/c/d/e/deep.txt", b"deep\n" * 100))

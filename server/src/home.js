@@ -25,7 +25,7 @@ const FEATURES = [
   ['03_repair_mode', 'Repair Mode with three experimental repairs and one tip', 'Repair Mode',
     'A repair or a tip for each problem. You see every change before it is made. Repairs of the NAND, the card and the firmware are experimental, and off until you turn them on.'],
   ['08_ds_lite_basic_check_melonDS', 'The Basic Health Check on a DS Lite: nothing wrong was found', 'DS and DS Lite too',
-    "They get the Basic Health Check, with every test that works on them. DS Medic takes on the colour and the language of the console."],
+    "They get the Basic Health Check, with every test that works on them. DS Medic follows the language of the console, and its colour if you choose that."],
 ];
 
 const CHECKS = [

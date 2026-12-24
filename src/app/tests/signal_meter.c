@@ -91,8 +91,7 @@ static void draw_top(void)
     dm_signal(now, sizeof(now), net->ap.rssi, g->dsi_mode);
     dm_signal(best, sizeof(best), net->m.best, g->dsi_mode);
     dm_signal(worst, sizeof(worst), net->m.worst, g->dsi_mode);
-    phrase(t, sizeof(t), "%-s", name_of(net));
-    ui_textn(SCR_TOP, &font_small, GRAPH_X, 63, C_DIM, t, 36);
+    ui_textn(SCR_TOP, &font_small, GRAPH_X, 63, C_DIM, name_of(net), 36);
     ui_text(SCR_TOP, &font_big, GRAPH_X, 76, net->here ? C_ACC_L : C_DIMMER, net->here ? now : "Out of range");
     ui_bar(SCR_TOP, GRAPH_X, 98, DM_METER_READINGS * 2, 10,
            net->here ? dm_signal_bar(net->ap.rssi, g->dsi_mode) : 0, C_ACC, C_PANEL2);

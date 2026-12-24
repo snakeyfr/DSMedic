@@ -32,24 +32,25 @@ SHOTS = [
     ("sim/twl_nand_tools_switch/*_switch.png", "10_experimental_tools.png"),
     ("sim/twl_server_first_start/*_where.png", "11_where_your_data_goes.png"),
     ("sim/twl_server_first_start/*_delete_ask.png", "12_delete_my_data.png"),
+    ("sim/twl_updates_beta/run1/*_about_beta.png", "13_updates.png"),
 ]
 
 
 def social(screenshot, icon, out):
     """1200 x 630: the name and what it is on the left, the results of a check on the right."""
-    img = Image.new("RGB", (1200, 630), "#0b1220")
+    img = Image.new("RGB", (1200, 630), "#f2f9f5")
     draw = ImageDraw.Draw(img)
-    draw.rectangle((622, 0, 1200, 630), fill="#182541")
+    draw.rectangle((622, 0, 1200, 630), fill="#d6eae0")
     shot = Image.open(screenshot).convert("RGB")
-    draw.rectangle((641, 41, 641 + shot.width + 17, 630), fill="#0a0f1b")
+    draw.rectangle((641, 41, 641 + shot.width + 17, 630), fill="#20342c")
     img.paste(shot, (650, 50))  # its lower end is cut off
     sign = Image.open(icon).convert("RGBA")
     sign = sign.resize((sign.width * 4, sign.height * 4), Image.NEAREST)
     img.paste(sign, (56, 84), sign)
-    draw.text((54, 226), "DS Medic", "#e8eefb", ImageFont.load_default(112), stroke_width=2, stroke_fill="#e8eefb")
+    draw.text((54, 226), "DS Medic", "#182b24", ImageFont.load_default(112), stroke_width=2, stroke_fill="#182b24")
     for i, line in enumerate(("A health check for", "the DSi, DSi XL, DS and DS Lite")):
-        draw.text((58, 384 + 48 * i), line, "#c4d2ec", ImageFont.load_default(35))
-    draw.text((58, 520), "Free and open source", "#6db3ff", ImageFont.load_default(31))
+        draw.text((58, 384 + 48 * i), line, "#465e54", ImageFont.load_default(35))
+    draw.text((58, 520), "Free and open source", "#076b46", ImageFont.load_default(31))
     img.save(out, optimize=True)
 
 
@@ -72,7 +73,7 @@ def main():
     if missing:
         return 1
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-    social(os.path.join(out, "02_quick_health_check.png"), os.path.join(root, "assets", "icon.png"),
+    social(os.path.join(out, "02_quick_health_check.png"), os.path.join(root, "assets", "icon_dspico.png"),
            os.path.join(out, "..", "social.png"))
     print("../social.png")
     return 0

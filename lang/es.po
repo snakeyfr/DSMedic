@@ -6820,6 +6820,10 @@ msgid "%s in %lu {2?file|files}"
 msgstr "%s en %lu {2?archivo|archivos}"
 
 #: src/app/tests/card_space.c
+msgid "%lu smaller {1?one is|ones are} not listed."
+msgstr "%lu más {1?pequeño no aparece|pequeños no aparecen}."
+
+#: src/app/tests/card_space.c
 #: src/app/tests/file_check.c
 msgid "A: open this folder"
 msgstr "A: abrir esta carpeta"

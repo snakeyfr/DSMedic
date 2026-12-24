@@ -195,3 +195,18 @@ def _(c):
     c.shot_text("inside", r"picoLoader9\.bin .*A: open B: one folder up")
     c.shot_text("inside", r"TWiLightMenu", present=False)
     c.shot_text("back", r"The whole card")
+
+
+@scenario("twl_card_space_many", "twl", "dsi", card_twl, sd="fat16.img", settings=settings_with("space"),
+          unlocked="space", desc="Card Space: a folder with more files than the list has room for says so")
+def _(s):
+    s.boot().menu("space").until("card_space", 60000).shot("card").press("A").wait(20).shot("inside")
+    s.press("B").wait(10).press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("card", r"not listed", present=False)
+    c.shot_text("inside", r"many .* in 80 files 16 smaller ones are not listed\.")

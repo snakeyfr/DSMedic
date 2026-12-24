@@ -218,6 +218,8 @@ server can't be reached, a QR code opens it as an issue on this page, or it is s
 [feedback form](https://dsmedic.excellent-lavender.workers.dev/feedback) too. What you write there lands in the same list, and
 you need no account.
 
+<img src="docs/screenshots/13_updates.png" width="200" align="right" alt="More > Updates: Main, Beta and all versions">
+
 **Updates.** Versions come out on three branches. You choose one under More > Updates, and can go back to Main at any time:
 
 | Branch | What you get |
@@ -244,8 +246,9 @@ needs it.
 * **It keeps little.** Reports and feedback, for 180 days. It does not store internet addresses. For the download counter it
   keeps numbers, and nothing about who downloads.
 * **Unlocked features.** While DS Medic is online for something that you chose, it asks whether your console is on the
-  testers' list. For that it sends its version, the secret number behind the device ID and, on a DSi, a code made from the
-  serial number. If the console is not on the list, the server keeps nothing of it. Settings > Unlocked features turns this off.
+  testers' list. For that it sends its version, build and update branch, the secret number behind the device ID and, on a
+  DSi, a code made from the serial number. If the console is not on the list, the server keeps nothing of it.
+  Settings > Unlocked features turns this off.
 * **It is open.** The code is in [`server/`](server/README.md), with a description of [how the two talk](server/PROTOCOL.md).
 
 Its [privacy page](https://dsmedic.excellent-lavender.workers.dev/privacy) has all of it.
