@@ -168,53 +168,162 @@ static int kb_vertical(const kb_key *keys, int nk, int sel, int dir)
     return best;
 }
 
+// The keyboard on the screen, and the text typed with it.
+typedef struct
+{
+    const char *title, *prompt;
+    char *buf;
+    size_t len, max;
+    kb_key keys[KB_MAX];
+    int nk, layer;
+    bool shift;
+    int sel, drawn_sel; // the chosen key, and the one that is drawn as chosen
+    int dirty;          // KD_...: what has to be drawn again
+} keyboard;
+
+static void draw_keys(const keyboard *k)
+{
+    for (int i = 0; i < k->nk; i++)
+        draw_key(&k->keys[i], i == k->sel, k->layer, k->shift);
+}
+
+static void draw_changes(keyboard *k)
+{
+    if (!k->dirty)
+        return;
+    if (k->dirty & KD_ALL)
+    {
+        top_header();
+        draw_text(k->prompt, k->buf);
+        ui_clear(SCR_BOT, C_BG);
+        draw_count(k->title, k->len, k->max);
+        draw_keys(k);
+        bot_footer("B:del L/R:shift X:#+= START:done SEL:exit");
+    }
+    else
+    {
+        if (k->dirty & KD_TEXT)
+        {
+            draw_text(k->prompt, k->buf);
+            draw_count(k->title, k->len, k->max);
+        }
+        if (k->dirty & KD_KEYS)
+            draw_keys(k);
+        else if (k->drawn_sel != k->sel)
+        {
+            draw_key(&k->keys[k->drawn_sel], false, k->layer, k->shift);
+            draw_key(&k->keys[k->sel], true, k->layer, k->shift);
+        }
+    }
+    k->drawn_sel = k->sel;
+    plat_snapshot("keyboard");
+    k->dirty = 0;
+}
+
+// The key under the stylus, or -1.
+static int touched_key(const keyboard *k, const plat_input *in)
+{
+    for (int i = 0; i < k->nk; i++)
+    {
+        const kb_key *q = &k->keys[i];
+        if (in->px >= q->x && in->px < q->x + q->w && in->py >= q->y && in->py < q->y + q->h)
+            return i;
+    }
+    return -1;
+}
+
+// Buttons that stand for a key on the screen: its KA_ action, or -1.
+static int button_action(const plat_input *in)
+{
+    if (in->repeat & K_B)
+        return KA_DEL;
+    if (in->repeat & K_Y)
+        return KA_SPACE;
+    if (in->down & (K_L | K_R))
+        return KA_SHIFT;
+    if (in->down & K_X)
+        return KA_LAYER;
+    if (in->down & K_START)
+        return KA_DONE;
+    return -1;
+}
+
+// The D-pad chooses a key.
+static void move_choice(keyboard *k, const plat_input *in)
+{
+    if (in->repeat & K_LEFT)
+        k->sel = k->sel > 0 ? k->sel - 1 : k->nk - 1;
+    else if (in->repeat & K_RIGHT)
+        k->sel = k->sel < k->nk - 1 ? k->sel + 1 : 0;
+    else if (in->repeat & (K_UP | K_DOWN))
+        k->sel = kb_vertical(k->keys, k->nk, k->sel, (in->repeat & K_UP) ? -1 : 1);
+    else
+        return;
+    k->dirty |= KD_SEL;
+}
+
+static void type_char(keyboard *k, char ch)
+{
+    if (k->len < k->max)
+    {
+        k->buf[k->len++] = shifted(ch, k->shift);
+        k->buf[k->len] = 0;
+        k->dirty |= KD_TEXT;
+    }
+    if (k->shift && ch >= 'a' && ch <= 'z')
+    {
+        k->shift = false; // one capital letter for each Shift
+        k->dirty |= KD_KEYS;
+    }
+}
+
+static void press_key(keyboard *k, int act, char ch)
+{
+    k->dirty |= KD_SEL;
+    switch (act)
+    {
+        case KA_CHAR:
+        case KA_SPACE:
+            type_char(k, ch);
+            break;
+        case KA_DEL:
+            if (k->len)
+            {
+                k->buf[--k->len] = 0;
+                k->dirty |= KD_TEXT;
+            }
+            break;
+        case KA_SHIFT:
+            k->shift = !k->shift;
+            k->dirty |= KD_KEYS;
+            break;
+        case KA_LAYER:
+            k->layer = !k->layer;
+            k->nk = kb_build(k->layer, k->keys);
+            if (k->sel >= k->nk)
+                k->sel = k->nk - 1;
+            k->dirty |= KD_KEYS;
+            break;
+        default:
+            break;
+    }
+}
+
 bool kbd_edit(const char *title, const char *prompt, char *buf, size_t cap)
 {
     if (!cap)
         return false;
-    kb_key keys[KB_MAX];
-    int layer = 0, nk = kb_build(layer, keys), sel = 10, drawn_sel = sel; // 'q'
-    bool shift = false;
-    int dirty = KD_ALL;
-    size_t max = cap - 1 < KB_TEXT_MAX ? cap - 1 : KB_TEXT_MAX, len = 0;
-    while (len < max && buf[len])
-        len++;
-    buf[len] = 0;
+    keyboard k = { .title = title, .prompt = prompt, .buf = buf, .sel = 10, .dirty = KD_ALL }; // 10: 'q'
+    k.max = cap - 1 < KB_TEXT_MAX ? cap - 1 : KB_TEXT_MAX;
+    while (k.len < k.max && buf[k.len])
+        k.len++;
+    buf[k.len] = 0;
+    k.nk = kb_build(k.layer, k.keys);
+    k.drawn_sel = k.sel;
     wait_release();
     for (;;)
     {
-        if (dirty)
-        {
-            if (dirty & KD_ALL)
-            {
-                top_header();
-                draw_text(prompt, buf);
-                ui_clear(SCR_BOT, C_BG);
-                draw_count(title, len, max);
-                for (int i = 0; i < nk; i++)
-                    draw_key(&keys[i], i == sel, layer, shift);
-                bot_footer("B:del L/R:shift X:#+= START:done SEL:exit");
-            }
-            else
-            {
-                if (dirty & KD_TEXT)
-                {
-                    draw_text(prompt, buf);
-                    draw_count(title, len, max);
-                }
-                if (dirty & KD_KEYS)
-                    for (int i = 0; i < nk; i++)
-                        draw_key(&keys[i], i == sel, layer, shift);
-                else if (drawn_sel != sel)
-                {
-                    draw_key(&keys[drawn_sel], false, layer, shift);
-                    draw_key(&keys[sel], true, layer, shift);
-                }
-            }
-            drawn_sel = sel;
-            plat_snapshot("keyboard");
-            dirty = 0;
-        }
+        draw_changes(&k);
         top_refresh();
         plat_frame();
         if (plat_quit_requested())
@@ -223,98 +332,33 @@ bool kbd_edit(const char *title, const char *prompt, char *buf, size_t cap)
         if (in->down)
             app_entropy(in, sizeof(*in));
 
-        int press = -1; // a key's index, or one of the KA_ actions as -(act+2)
-        if (in->down & K_TOUCH)
+        int act;
+        char ch = ' '; // Y: space
+        if (in->down & (K_TOUCH | K_A))
         {
-            for (int i = 0; i < nk; i++)
-                if (in->px >= keys[i].x && in->px < keys[i].x + keys[i].w && in->py >= keys[i].y &&
-                    in->py < keys[i].y + keys[i].h)
-                {
-                    press = i;
-                    sel = i;
-                    break;
-                }
+            int key = (in->down & K_TOUCH) ? touched_key(&k, in) : k.sel;
+            if (key < 0)
+                continue;
+            k.sel = key;
+            act = k.keys[key].act;
+            ch = k.keys[key].ch;
         }
-        else if (in->down & K_A)
-            press = sel;
-        else if (in->down & K_SELECT)
+        else if ((in->down & K_SELECT) || ((in->repeat & K_B) && !k.len))
         {
             wait_release();
             return false;
         }
-        else if (in->repeat & K_B)
-        {
-            if (!len)
-            {
-                wait_release();
-                return false;
-            }
-            press = -(KA_DEL + 2);
-        }
-        else if (in->repeat & K_Y)
-            press = -(KA_SPACE + 2);
-        else if (in->down & (K_L | K_R))
-            press = -(KA_SHIFT + 2);
-        else if (in->down & K_X)
-            press = -(KA_LAYER + 2);
-        else if (in->down & K_START)
-            press = -(KA_DONE + 2);
-        else if (in->repeat & (K_LEFT | K_RIGHT | K_UP | K_DOWN))
-        {
-            if (in->repeat & K_LEFT)
-                sel = sel > 0 ? sel - 1 : nk - 1;
-            else if (in->repeat & K_RIGHT)
-                sel = sel < nk - 1 ? sel + 1 : 0;
-            else
-                sel = kb_vertical(keys, nk, sel, (in->repeat & K_UP) ? -1 : 1);
-            dirty |= KD_SEL;
-            continue;
-        }
-        if (press == -1)
-            continue;
+        else
+            act = button_action(in);
 
-        int act = press >= 0 ? keys[press].act : -press - 2;
-        char ch = press >= 0 ? keys[press].ch : (act == KA_SPACE ? ' ' : 0);
-        dirty |= KD_SEL;
-        switch (act)
+        if (act == KA_DONE)
         {
-            case KA_CHAR:
-            case KA_SPACE:
-                if (len < max)
-                {
-                    buf[len++] = shifted(ch, shift);
-                    buf[len] = 0;
-                    dirty |= KD_TEXT;
-                }
-                if (shift && ch >= 'a' && ch <= 'z')
-                {
-                    shift = false;
-                    dirty |= KD_KEYS;
-                }
-                break;
-            case KA_DEL:
-                if (len)
-                {
-                    buf[--len] = 0;
-                    dirty |= KD_TEXT;
-                }
-                break;
-            case KA_SHIFT:
-                shift = !shift;
-                dirty |= KD_KEYS;
-                break;
-            case KA_LAYER:
-                layer = !layer;
-                nk = kb_build(layer, keys);
-                if (sel >= nk)
-                    sel = nk - 1;
-                dirty |= KD_KEYS;
-                break;
-            case KA_DONE:
-                wait_release();
-                return true;
-            default:
-                break;
+            wait_release();
+            return true;
         }
+        if (act >= 0)
+            press_key(&k, act, ch);
+        else
+            move_choice(&k, in);
     }
 }

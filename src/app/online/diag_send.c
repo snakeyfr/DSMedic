@@ -64,8 +64,6 @@ static post_rc post_report(const char *body, size_t n, char *id, size_t idlen, c
     return st >= 200 && st <= 299 ? POST_OK : st == 400 || st == 413 ? POST_REFUSED : POST_FAILED;
 }
 
-// Builds a report and sends it with the reports waiting on the card (once:
-// only this report, nothing is queued). Returns true when it arrived.
 // One "Send": the report, where its copy is, and what came of it.
 typedef struct
 {
@@ -254,6 +252,8 @@ static void say_not_sent(sending *s)
     msg_box(s->cr == -2 ? "Cancelled" : "Not sent", t);
 }
 
+// Builds a report and sends it with the reports waiting on the card (once:
+// only this report, nothing is queued). Returns true when it arrived.
 static bool diag_send(const char *trigger, bool once)
 {
     sending s = { .once = once, .cr = -1 };
