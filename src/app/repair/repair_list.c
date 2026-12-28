@@ -160,7 +160,7 @@ static void build_nand_files(const dm_nand *n, bool rw)
         const dm_sysfile *f = &n->sys[i];
         if (f->need == DM_NEED_SETTINGS && ns < 2)
             settings[ns++] = f;
-        if (f->need == DM_NEED_NONE || f->state == DM_FILE_GOOD)
+        if (!dm_sysfile_bad(f))
             continue;
         static const char *const k_line[] = { "", "Missing: ", "Blank/erased: ", "Damaged: " };
         static const char *const k_state[] = { "", "missing", "blank", "damaged" };

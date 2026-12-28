@@ -3,7 +3,7 @@
 SPDX-License-Identifier: MIT
 """
 from cards import card_pico, card_twl
-from harness import check, scenario, settings_with
+from harness import check, scenario
 
 
 @scenario("twl_dsi_net_faults", "twl", "dsi", card_twl, args=["--net-portal"],
@@ -84,8 +84,7 @@ def _(c):
     c.shot_text("tip", r"No saved Wi-Fi connection was found\. Set up a connection in System Settings")
 
 
-@scenario("twl_signal_meter", "twl", "dsi", card_twl, args=["--wifi-walk"], settings=settings_with("signal"),
-          unlocked="signal",
+@scenario("twl_signal_meter", "twl", "dsi", card_twl, args=["--wifi-walk"], tester="signal",
           desc="Wi-Fi > Signal Meter while walking away from the router and back: the value, the graph and the best and "
                "weakest follow, and a network that is out of range says so")
 def _(s):
@@ -106,7 +105,7 @@ def _(c):
 
 
 @scenario("pico_signal_meter", "pico", "dslite", card_pico, basic=True, args=["--wifi-walk"],
-          settings=settings_with("signal"), unlocked="signal", desc="Signal Meter in DS mode, where the hardware counts from 0 to 255")
+          tester="signal", desc="Signal Meter in DS mode, where the hardware counts from 0 to 255")
 def _(s):
     s.boot().menu("signal").until("signal_meter", 2000).wait(400).shot("meter").press("B")
     return s.exit()

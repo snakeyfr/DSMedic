@@ -148,7 +148,7 @@ static dm_tx_result undo_now(const fix_target *t, dm_tx_report *r)
 void fix_look_again(const fix_item *it)
 {
     if (fix_is_nand(it->kind))
-        run_nand(false);
+        run_nand_after_repair();
     else if (fix_is_card(it->kind))
     {
         bool chk = A.stor && A.stor->chk_ran;

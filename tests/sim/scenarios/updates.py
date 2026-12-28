@@ -8,9 +8,10 @@ from cards import card_pico, card_r4, card_twl, put
 from config import RELEASED_AS, VERSION
 from harness import check, scenario, second_start
 from pictures import decode_qr
-from pretend_server import (BUILTIN, OLD_SELF, SELF_DS, SELF_DSI, SETTINGS_SERVER, SETTINGS_TESTER, SERIAL, TOOLS_ARGS,
-                            check_tool_gets, check_update, check_update_list, hellos, sealed, serial_code, update_files,
-                            update_server, uploads)
+from pretend_server import (BUILTIN, OLD_SELF, SELF_DS, SELF_DSI, SETTINGS_ASKS, SETTINGS_SERVER, TOOLS_ARGS,
+                            check_tool_gets, check_update, check_update_list, hellos, sealed, update_files, update_server,
+                            uploads)
+from signing import ALL_UNLOCKED, SERIAL, serial_code
 from steps import card_bytes, install_log, settings_of
 
 
@@ -21,7 +22,7 @@ def _(s):
     s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
     s.until("msg What goes online").shot("goes_online").press("A")
     s.until("DS Medic").menu("changelog")
-    s.until("changelog").shot("changelog").press("RIGHT").shot("next_page")
+    s.until("changelog").shot("changelog").press("RIGHT").press("RIGHT").shot("third_page")
     for _ in range(24):  # to the last page (paging stops there)
         s.press("RIGHT")
     s.shot("changelog_2").press("B")
@@ -38,7 +39,7 @@ def _(c):
     c.shot_text("goes_online", r"unlocked", present=False)     # opted out of diagnostics: it does not look for any
     c.shot_text("changelog", r"Version " + re.escape(RELEASED_AS) + r", this one")
     c.ok("theme=mint" in settings_of(c), "the light look takes the place of the one that everybody started with")
-    c.shot_text("next_page", r"the scores out of 100")         # the version before this one
+    c.shot_text("third_page", r"New icons: green for the TWiLight Menu\+\+")  # the version before this one
     c.shot_text("changelog_2", r"Version 1\.0\.0 \(December 2026\)")
     st = settings_of(c)
     c.ok("last_version=" + VERSION in st, f"settings.ini: last_version={VERSION}")
@@ -78,10 +79,36 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"New icons: green for the TWiLight Menu\+\+ build")
-    c.shot_text("whats_new", r"has blocked this console, DS Medic says so")
+    c.shot_text("whats_new", r"New icons: green for the TWiLight Menu\+\+ build", present=False)
+    c.shot_text("whats_new", r"reads every block of a DSi's NAND and says how many are bad")
     c.shot_text("whats_new", r"Guesses are gone", present=False)
     c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
+
+
+@scenario("twl_whats_new_tester", "twl", "dsi", card_twl,
+          settings="diagnostics=on\r\nask_after_tests=off\r\nunlocked_features=on\r\nlast_version=1.4.1.1\r\n"
+                   "tester=yes\r\nunlocked=updates files\r\n",
+          desc="Updated from 1.4.1 on a tester's console: what that version wrote into the settings unlocks nothing any "
+               "more, and DS Medic says once how the features come back")
+def _(s):
+    s.until("msg What's new in " + RELEASED_AS).press("A")
+    s.until("msg Unlocked features").shot("testers").press("A").until("DS Medic")
+    s.menu("card").until("Memory Card").shot("card").press("B")
+    return s.exit()
+
+
+@second_start
+def _(s):
+    return s.boot().exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("testers", r"To get your features back, go online once: *Settings > Unlocked features > Check now",
+                run=c.r.first)
+    c.shot_text("card", r"\(beta\)", present=False, run=c.r.first)
+    c.ok("unlocked=" not in settings_of(c), "settings.ini has no unlocked features any more")
 
 
 @scenario("pico_whats_new_from_131", "pico", "dslite", card_pico, basic=True,
@@ -446,12 +473,12 @@ def _(c):
     c.ok("updates=main" in settings_of(c), "settings.ini: updates=main")
 
 
-FOLLOWS_TESTER = SETTINGS_TESTER + "updates=tester\r\n"
+FOLLOWS_TESTER = SETTINGS_ASKS + "updates=tester\r\n"
 
 
-@scenario("twl_updates_tester", "twl", "dsi", card_twl, settings=SETTINGS_TESTER,
+@scenario("twl_updates_tester", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, tester=ALL_UNLOCKED,
           prep=update_server(SELF_DSI, version=BETA, branch="tester"),
-          args=BUILTIN + ["--unlock", "updates", "--tools", "{out}/server"], unlocked="files",
+          args=BUILTIN + ["--unlock", "updates", "--tools", "{out}/server"],
           desc="A tester has a third branch. DS Medic says which console it is, installs the test version, and tells the "
                "server the build and version, as for every update")
 def _(s):
@@ -477,8 +504,8 @@ def _(c):
     c.ok(len(req) == 3 and req[2][1] == b"9.9.1.1 twl", "the download counter is told the version and the build")
 
 
-@scenario("twl_updates_not_tester", "twl", "dsi", card_twl, settings=FOLLOWS_TESTER, prep=two_branches,
-          args=BUILTIN + ["--unlock", "none", "--tools", "{out}/server"], unlocked="files",
+@scenario("twl_updates_not_tester", "twl", "dsi", card_twl, settings=FOLLOWS_TESTER, tester=ALL_UNLOCKED,
+          prep=two_branches, args=BUILTIN + ["--unlock", "none", "--tools", "{out}/server"],
           desc="Taken off the list of testers: the server says so, the Tester branch is gone, and updates come from Main "
                "again")
 def _(s):

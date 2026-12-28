@@ -21,13 +21,34 @@ static uint32_t fake_card(const img_t *im, uint32_t sector)
     return O.card_lost_mb && sector >= (uint32_t)O.card_lost_mb * 2048 ? UINT32_MAX : sector;
 }
 
+static bool in_range(uint32_t sector, uint32_t count, long bad, long bad_n)
+{
+    return sector < bad + bad_n && sector + count > bad;
+}
+
+static bool nand_fails(uint32_t sector, uint32_t count)
+{
+    for (int i = 0; i < O.nand_bads; i++)
+        if (in_range(sector, count, O.nand_bad[i], O.nand_bad_n[i]))
+            return true;
+    const bool shaky = O.nand_shaky && in_range(sector, count, O.nand_shaky, 1);
+    if (shaky)
+        O.nand_shaky = 0;
+    return shaky;
+}
+
 bool img_read(void *ctx, uint32_t sector, uint32_t count, void *buf)
 {
     img_t *im = ctx;
     if (!im->f || sector + count > im->sectors)
         return false;
     sim_us += (uint64_t)O.io_us * count;
-    if (im == &img_card && sector < O.card_bad + O.card_bad_n && sector + count > O.card_bad)
+    if (im == &img_nand && nand_fails(sector, count))
+    {
+        sim_us += 1000000; // so long the driver waits for the chip
+        return false;
+    }
+    if (im == &img_card && in_range(sector, count, O.card_bad, O.card_bad_n))
         return false;
     if (im == &img_card && (O.card_lost_mb || O.card_repeat_mb))
     {

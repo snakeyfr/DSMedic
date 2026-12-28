@@ -316,6 +316,54 @@ static void test_fat_corruption(void)
     tt_img_close(&img);
 }
 
+// A file with a sector that cannot be read: what comes before it is returned, and an error from then on.
+static void test_file_with_bad_sector(void)
+{
+    enum
+    {
+        PIECE = 7 * 512 + 100 // so that some reads start in the middle of a sector
+    };
+    tt_img img;
+    if (!tt_img_open(&img, tt_path("fat16.img"), true))
+        return;
+    dm_blockdev bd;
+    tt_img_bd(&img, &bd);
+    dm_fat *v = (dm_fat *)malloc(sizeof(dm_fat));
+    dm_fat_dirent big;
+    dm_fat_file f;
+    CHECK_EQ(dm_fat_mount_auto(v, &bd, NULL), DM_FAT_OK);
+    CHECK(dm_fat_lookup(v, "/BIG/CHUNKY~1.DAT", &big) || dm_fat_lookup(v, "/big/chunky file.dat", &big));
+    const uint32_t clusters[] = { big.cluster, dm_fat_next(v, big.cluster, 0) };
+    const uint32_t per = v->sec_per_clus, two = 2 * per * 512;
+    CHECK(big.size > two);
+    uint8_t *want = malloc(two), *got = malloc(two + PIECE);
+    dm_fat_fopen(v, &big, &f);
+    CHECK_EQ(dm_fat_fread(&f, want, two), (int32_t)two);
+
+    for (uint32_t bad = 0; bad < 2 * per; bad++)
+        for (uint32_t piece = PIECE; piece <= two; piece += two - PIECE)
+        {
+            img.bad_lo = dm_fat_clus_lba(v, clusters[bad / per]) + bad % per;
+            img.bad_hi = img.bad_lo + 1;
+            v->io_errors = 0;
+            memset(got, 0, two);
+            dm_fat_fopen(v, &big, &f);
+            uint32_t have = 0;
+            int32_t n;
+            while (have < two && (n = dm_fat_fread(&f, got + have, piece)) > 0)
+                have += (uint32_t)n;
+            CHECK_EQ(have, bad * 512);
+            CHECK(memcmp(got, want, have) == 0);
+            CHECK_EQ(dm_fat_fread(&f, got, piece), -1);
+            CHECK_EQ(v->io_errors, 1);
+        }
+    img.bad_lo = img.bad_hi = 0;
+    free(want);
+    free(got);
+    free(v);
+    tt_img_close(&img);
+}
+
 static bool cancel_cb(void *ctx, int pct, const char *what)
 {
     (void)pct;
@@ -352,5 +400,6 @@ static void test_fat_cancel(void)
 
 const tt_case fat_tests[] = {
     TT_CASE(test_mbr), TT_CASE(test_fat12), TT_CASE(test_fat16), TT_CASE(test_fat32),
-    TT_CASE(test_exfat), TT_CASE(test_fat_corruption), TT_CASE(test_fat_cancel), { NULL, NULL },
+    TT_CASE(test_exfat), TT_CASE(test_fat_corruption), TT_CASE(test_fat_cancel),
+    TT_CASE(test_file_with_bad_sector), { NULL, NULL },
 };

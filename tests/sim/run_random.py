@@ -26,8 +26,9 @@ from cards import card_empty, card_pico, card_pico_broken, card_r4, card_twl, ca
 from config import LANGUAGES
 from harness import SCENARIOS, SETTINGS_OFF, scenario
 from images import card_faults, fsck_fat, nand_backup
-from pretend_server import BUILTIN, SETTINGS_ON, SETTINGS_TESTER, TOOLS_ARGS, tools_server
+from pretend_server import BUILTIN, SETTINGS_ASKS, SETTINGS_ON, TOOLS_ARGS, tools_server
 from runner import run_one
+from signing import ALL_UNLOCKED
 
 CARDS = {"twl": [card_twl, card_twl, card_twl_bare, card_twl_damaged, card_empty],
          "pico": [card_pico, card_pico, card_pico_broken, card_empty],
@@ -35,8 +36,10 @@ CARDS = {"twl": [card_twl, card_twl, card_twl_bare, card_twl_damaged, card_empty
 CONSOLES = {"twl": ["dsi", "dsi", "dsi", "3ds", "dsi-dsmode", "dslite"],
             "pico": ["dsi", "3ds", "dsi-dsmode", "dslite", "ds"],
             "flash": ["dslite", "ds", "dsi", "3ds"]}
-SETTINGS = [None, SETTINGS_OFF, SETTINGS_ON, SETTINGS_TESTER, SETTINGS_TESTER + "experimental=on\r\n",
-            SETTINGS_OFF + "experimental=on\r\n", SETTINGS_OFF + "thorough=on\r\n"]
+# settings.ini, and what the server has unlocked before
+SETTINGS = [(None, ""), (SETTINGS_OFF, ""), (SETTINGS_ON, ""), (SETTINGS_ASKS, ALL_UNLOCKED),
+            (SETTINGS_ASKS + "experimental=on\r\n", ALL_UNLOCKED), (SETTINGS_OFF + "experimental=on\r\n", ""),
+            (SETTINGS_OFF + "thorough=on\r\n", "")]
 TROUBLES = [["--rtc-reset"], ["--rtc-stopped"], ["--rtc-invalid"], ["--rtc-write-fail"], ["--rtc-drift", "900"],
             ["--fw-bad-copy"], ["--fw-bad-copies"], ["--fw-bad-crc"], ["--fw-write-fail"], ["--wifi-fail"],
             ["--no-wfc"], ["--dhcp-fail"], ["--net-portal"], ["--net-local"], ["--server-fail"], ["--server-cut"],
@@ -75,7 +78,9 @@ def add_run(number, steps, pictures, always):
         if backup:
             nand_backup(ctx)
 
-    @scenario(f"random_{number}", build, console, r.choice(CARDS[build]), nand=nand, settings=r.choice(SETTINGS),
+    card, (settings, tester) = r.choice(CARDS[build]), r.choice(SETTINGS)
+
+    @scenario(f"random_{number}", build, console, card, nand=nand, settings=settings, tester=tester,
               args=args + (["--snap-all"] if pictures else []), writable=True, prep=prep,
               desc=f"{build} on a {console}, card {'+'.join(faults) or 'fine'}{', NAND backup' if backup else ''}: "
                    + " ".join(args[len(BUILTIN):]))

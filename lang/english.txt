@@ -266,6 +266,8 @@ DSMedic box v1
 DSMedic owner v1
 DSMedic device v2
 DSMedic serial v1
+DSMedic sign v1
+sign = 
 version = 1.4.0\nedition = %s\ntoken = %s\n%s%s%s
 serial = 
 get fixes.txt
@@ -337,3 +339,4 @@ mrc p15, 0, %0, c9, c1, 0
 DSWiFi %d.%d.%d
 %d with a problem, %d to check, %d fine\n
 DMSNAP:
+ badblocks=%d

@@ -67,132 +67,144 @@ void dm_fat_short_name(const uint8_t *e, char *out)
     out[o] = '\0';
 }
 
-int dm_fat_readdir(dm_fat_dir *d, dm_fat_dirent *e)
+static int at_end(dm_fat_dir *d)
+{
+    d->done = true;
+    return 0;
+}
+
+static int failed(dm_fat_dir *d)
+{
+    d->error = true;
+    return -1;
+}
+
+// Goes on in the next cluster of the folder. 1, or 0 at its end, or -1.
+static int next_cluster(dm_fat_dir *d)
 {
     dm_fat *v = d->v;
-    for (;;)
-    {
-        if (d->done)
-            return 0;
-        if (d->error)
-            return -1;
-        if (d->index == 16)
-        {
-            d->index = 0;
-            d->sector++;
-        }
-        if (d->fixed_root)
-        {
-            if (d->sector >= v->root_sectors)
-            {
-                d->done = true;
-                return 0;
-            }
-        }
-        else if (d->sector == v->sec_per_clus)
-        {
-            uint32_t n = dm_fat_next(v, d->cluster, v->active_copy);
-            if (n == DM_FAT_ERR)
-            {
-                d->error = true;
-                return -1;
-            }
-            if (dm_fat_is_eoc(n))
-            {
-                d->done = true;
-                return 0;
-            }
-            // A directory holds at most 65536 entries (2 MB).
-            if (!dm_fat_clus_ok(v, n) || ++d->visited > (2u * 1024 * 1024) / v->cluster_bytes + 1)
-            {
-                d->error = true;
-                return -1;
-            }
-            d->cluster = n;
-            d->sector = 0;
-        }
-        uint32_t lba = d->fixed_root ? v->root_lba + d->sector : dm_fat_clus_lba(v, d->cluster) + d->sector;
-        if (!d->buf_valid || d->buf_lba != lba)
-        {
-            if (!dm_bd_read(v->bd, lba, 1, d->buf))
-            {
-                v->io_errors++;
-                d->error = true;
-                return -1;
-            }
-            d->buf_lba = lba;
-            d->buf_valid = true;
-        }
-        const uint8_t *ent = d->buf + d->index * 32;
-        uint16_t ent_off = (uint16_t)(d->index * 32);
-        d->index++;
+    const uint32_t n = dm_fat_next(v, d->cluster, v->active_copy);
+    if (dm_fat_is_eoc(n))
+        return at_end(d);
+    // A folder holds at most 65536 entries (2 MB).
+    if (!dm_fat_clus_ok(v, n) || ++d->visited > (2u * 1024 * 1024) / v->cluster_bytes + 1)
+        return failed(d);
+    d->cluster = n;
+    d->sector = 0;
+    return 1;
+}
 
-        if (ent[0] == 0x00)
-        {
-            d->done = true;
-            return 0;
-        }
-        if (ent[0] == 0xE5)
-        {
-            d->lfn_count = 0;
-            continue;
-        }
-        uint8_t attr = ent[11];
-        if ((attr & 0x3F) == DM_ATTR_LFN)
-        {
-            int seq = ent[0] & 0x1F;
-            if (ent[0] & 0x40)
-            {
-                d->lfn_count = seq;
-                d->lfn_csum = ent[13];
-                for (size_t i = 0; i < DM_ARRAY_LEN(d->lfn); i++)
-                    d->lfn[i] = 0;
-            }
-            if (seq < 1 || seq > 20 || d->lfn_count == 0 || ent[13] != d->lfn_csum)
-            {
-                d->lfn_count = 0;
-                continue;
-            }
-            static const uint8_t offs[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
-            int base = (seq - 1) * 13;
-            for (int k = 0; k < 13; k++)
-                if (base + k < 259)
-                    d->lfn[base + k] = dm_rd16le(ent + offs[k]);
-            continue;
-        }
-        if (attr & DM_ATTR_VOLUME)
-        {
-            d->lfn_count = 0;
-            continue;
-        }
-        memset(e, 0, sizeof(*e));
-        dm_fat_short_name(ent, e->short_name);
-        e->attr = attr;
-        e->cluster = dm_rd16le(ent + 26);
-        if (v->type == DM_FS_FAT32)
-            e->cluster |= (uint32_t)dm_rd16le(ent + 20) << 16;
-        e->size = dm_rd32le(ent + 28);
-        e->wtime = dm_rd16le(ent + 22);
-        e->wdate = dm_rd16le(ent + 24);
-        e->ent_lba = lba;
-        e->ent_off = ent_off;
-        if (d->lfn_count > 0 && lfn_checksum(ent) == d->lfn_csum)
-        {
-            size_t o = 0;
-            for (int i = 0; i < 259 && o + 1 < sizeof(e->name); i++)
-            {
-                uint16_t ch = d->lfn[i];
-                if (ch == 0x0000 || ch == 0xFFFF)
-                    break;
-                e->name[o++] = (ch >= 0x20 && ch < 0x7F) ? (char)ch : '?';
-            }
-            e->name[o] = '\0';
-        }
-        if (e->name[0] == '\0')
-            dm_strlcpy(e->name, e->short_name, sizeof(e->name));
-        d->lfn_count = 0;
-        return 1;
+// The next 32 bytes of the folder, whatever they are. 1, or 0 at its end, or -1.
+static int next_entry(dm_fat_dir *d, const uint8_t **ent)
+{
+    dm_fat *v = d->v;
+    if (d->done || d->error)
+        return d->done ? 0 : -1;
+    if (d->index == 16)
+    {
+        d->index = 0;
+        d->sector++;
     }
+    if (d->fixed_root && d->sector >= v->root_sectors)
+        return at_end(d);
+    if (!d->fixed_root && d->sector == v->sec_per_clus)
+    {
+        const int more = next_cluster(d);
+        if (more != 1)
+            return more;
+    }
+    const uint32_t lba = (d->fixed_root ? v->root_lba : dm_fat_clus_lba(v, d->cluster)) + d->sector;
+    if (!d->buf_valid || d->buf_lba != lba)
+    {
+        if (!dm_bd_read(v->bd, lba, 1, d->buf))
+        {
+            v->io_errors++;
+            return failed(d);
+        }
+        d->buf_lba = lba;
+        d->buf_valid = true;
+    }
+    *ent = d->buf + d->index * 32;
+    d->index++;
+    return (*ent)[0] == 0x00 ? at_end(d) : 1; // from a zero on, nothing was ever used
+}
+
+// A long name comes in parts of 13 letters in front of its file, the last part first.
+static void long_name_part(dm_fat_dir *d, const uint8_t *ent)
+{
+    static const uint8_t offs[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
+    const int seq = ent[0] & 0x1F;
+    if (ent[0] & 0x40)
+    {
+        d->lfn_count = seq;
+        d->lfn_csum = ent[13];
+        memset(d->lfn, 0, sizeof(d->lfn));
+    }
+    if (seq < 1 || seq > 20 || d->lfn_count == 0 || ent[13] != d->lfn_csum)
+    {
+        d->lfn_count = 0;
+        return;
+    }
+    const int base = (seq - 1) * 13;
+    for (int k = 0; k < 13; k++)
+        if (base + k < 259)
+            d->lfn[base + k] = dm_rd16le(ent + offs[k]);
+}
+
+static void long_name(const dm_fat_dir *d, char *out, size_t cap)
+{
+    size_t o = 0;
+    for (int i = 0; i < 259 && o + 1 < cap; i++)
+    {
+        const uint16_t ch = d->lfn[i];
+        if (ch == 0x0000 || ch == 0xFFFF)
+            break;
+        out[o++] = (ch >= 0x20 && ch < 0x7F) ? (char)ch : '?';
+    }
+    out[o] = '\0';
+}
+
+// What the folder says about a file. ent is in d->buf.
+static void read_entry(const dm_fat_dir *d, const uint8_t *ent, dm_fat_dirent *e)
+{
+    memset(e, 0, sizeof(*e));
+    dm_fat_short_name(ent, e->short_name);
+    e->attr = ent[11];
+    e->cluster = dm_rd16le(ent + 26);
+    if (d->v->type == DM_FS_FAT32)
+        e->cluster |= (uint32_t)dm_rd16le(ent + 20) << 16;
+    e->size = dm_rd32le(ent + 28);
+    e->wtime = dm_rd16le(ent + 22);
+    e->wdate = dm_rd16le(ent + 24);
+    e->ent_lba = d->buf_lba;
+    e->ent_off = (uint16_t)(ent - d->buf);
+    if (d->lfn_count > 0 && lfn_checksum(ent) == d->lfn_csum)
+        long_name(d, e->name, sizeof(e->name));
+    if (e->name[0] == '\0')
+        dm_strlcpy(e->name, e->short_name, sizeof(e->name));
+}
+
+int dm_fat_readdir(dm_fat_dir *d, dm_fat_dirent *e)
+{
+    const uint8_t *ent;
+    int got;
+    while ((got = next_entry(d, &ent)) == 1)
+    {
+        const bool deleted = ent[0] == 0xE5;
+        const uint8_t attr = ent[11];
+        if (!deleted && (attr & 0x3F) == DM_ATTR_LFN)
+        {
+            long_name_part(d, ent);
+            continue;
+        }
+        const bool file = !deleted && !(attr & DM_ATTR_VOLUME);
+        if (file)
+            read_entry(d, ent, e);
+        d->lfn_count = 0; // a long name only counts for what comes right behind it
+        if (file)
+            return 1;
+    }
+    return got;
 }
 
 static bool name_eq(const char *a, const char *b, size_t blen)

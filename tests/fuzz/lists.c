@@ -204,9 +204,8 @@ void fuzz_answers(const uint8_t *data, size_t n)
     ENDS(k.msg_title);
     ENDS(k.msg);
     MUST(plain(k.msg_title, false) && plain(k.msg, true));
-    char names[80];
-    dm_features_text(k.features, names, sizeof(names));
-    MUST(dm_features_read(names) == k.features);
+    static const uint8_t key[32] = { 1 };
+    MUST(dm_unlock_signed(text, len, key, "1A2B-3C4D-5E6F-7081", "TW1234567890") == 0); // the server did not sign this
 
     char id[33], error[100];
     if (dm_diag_answer_id(text, id, sizeof(id)))

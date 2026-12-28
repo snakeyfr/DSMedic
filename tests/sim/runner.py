@@ -18,6 +18,10 @@ from harness import SCENARIOS, Checker, Run
 from images import nand_image, sparse_copy
 from pictures import recompress_png
 from screens import Script, start_notice
+from signing import SERIAL, device_id, make_tester, public_key
+
+SIGN_KEY = public_key()  # of the pretend server
+CONSOLE_TYPE = {"dslite": 0x20, "ds": 0xFF}  # byte 1D of the firmware; 0x57 for the others
 
 
 def run_one(sc, bindir, outroot):
@@ -28,8 +32,13 @@ def run_one(sc, bindir, outroot):
     os.makedirs(card)
     sc["card"](card)
     seed_card(card, sc["seed"])
-    if sc.get("settings") is not None:
-        put(card, "DSMedic/settings.ini", sc["settings"].encode())
+    settings = sc.get("settings")
+    if sc.get("tester"):
+        console = CONSOLE_TYPE.get(sc["profile"], 0x57)
+        settings = make_tester(card, settings, sc["tester"], device_id("00:09:BF:12:34:56", console),
+                               SERIAL if console == 0x57 else None)
+    if settings is not None:
+        put(card, "DSMedic/settings.ini", settings.encode())
     imgs = {}
     sd = os.path.join(IMG, sc["sd"]) if sc["sd"] else None
     nand = nand_image(sc["nand"]) if sc["nand"] and sc["profile"] in ("dsi", "3ds") else None
@@ -61,7 +70,8 @@ def run_one(sc, bindir, outroot):
         with open(os.path.join(run_out, "script.txt"), "w") as f:
             f.write(script.text())
         cmd = [exe, "--profile", sc["profile"], "--out", run_out, "--root", card, "--script",
-               os.path.join(run_out, "script.txt"), "--language", str(LANGUAGES[config.LANG])]
+               os.path.join(run_out, "script.txt"), "--language", str(LANGUAGES[config.LANG]),
+               "--builtin-sign-key", SIGN_KEY]
         if sd:
             cmd += ["--sd", sd]
         if nand:

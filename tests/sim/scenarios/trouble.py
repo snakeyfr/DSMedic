@@ -94,3 +94,29 @@ def _(s):
 def _(c):
     c.exit_ok()
     check_twlm_settings_kept(c)
+
+
+OLD_REPORT = b"an earlier report\r\n"
+
+
+def many_reports(ctx):
+    for i in range(1, 121):
+        put(ctx["card"], "DSMedic/DSMedic_Report%s.txt" % (f"_{i}" if i > 1 else ""), OLD_REPORT)
+
+
+@scenario("twl_many_reports", "twl", "dsi", card_twl, prep=many_reports,
+          desc="120 reports are on the card already: the new one gets the next number, and none of them is lost")
+def _(s):
+    s.boot().quick_check().press("START").until("ask3 Report already exists").press("Y")
+    s.until("msg Report saved").shot("saved").press("A").until("results").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("saved", r"DSMedic_Report_121\.txt")
+    kept = [n for n in os.listdir(os.path.join(c.r.card, "DSMedic")) if n.startswith("DSMedic_Report")
+            and open(os.path.join(c.r.card, "DSMedic", n), "rb").read() == OLD_REPORT]
+    c.ok(len(kept) == 120, f"the 120 old reports are as they were ({len(kept)})")
+    c.card_text("DSMedic/DSMedic_Report_121.txt", r"^RESULT: ")

@@ -26,7 +26,7 @@ SHOTS = [
     ("sim/twl_dsi_battery/*_page.png", "04_battery_test.png"),
     ("sim/twl_dsi_quick/*_sysinfo_console.png", "05_system_info.png"),
     ("sim/twl_dsi_interactive/*_buttons_report.png", "06_buttons_test.png"),
-    ("sim/twl_feedback_send/*_keyboard_typed.png", "07_send_feedback.png"),
+    ("sim/twl_nand_few_bad/*_result.png", "07_nand_health.png"),
     ("emu/out/flash_dslite_basic/*_quick_results.png", "08_ds_lite_basic_check_melonDS.png"),
     ("sim/twl_server_first_start/*_consent.png", "09_diagnostics_choice.png"),
     ("sim/twl_nand_tools_switch/*_switch.png", "10_experimental_tools.png"),

@@ -68,6 +68,13 @@ bool plat_nand_raw_read(uint32_t sector, uint32_t count, void *buf)
     return true;
 }
 
+bool plat_nand_chip_read(uint32_t sector, uint32_t count, void *buf, uint32_t *status)
+{
+    const bool ok = plat_nand_raw_read(sector, count, buf);
+    *status = 0xB00 | (ok ? 0 : 1u << 21); // in its "data" state, and "ECC failed"
+    return ok;
+}
+
 bool plat_nand_raw(uint32_t sector, void *buf512)
 {
     uint8_t *b = buf512;

@@ -267,6 +267,12 @@ static void draw_top_title(const dm_section *s, int idx, int n)
 static const view_opts *g_opts; // extra action of the open view (NULL: none)
 static char g_again[12];        // when "Run again" was last used on the open page, "" = not yet
 
+// The text of the extra button, NULL when there is none.
+static const char *extra_label(void)
+{
+    return g_opts ? g_opts->y_label() : NULL;
+}
+
 // Without "Run again", "Back" takes its place too.
 #define BACK_X(can_rerun) ((can_rerun) ? 190 : 126)
 #define BTN_Y 138
@@ -331,7 +337,7 @@ static void draw_verdict(const dm_section *s)
     }
     if (!s->ran)
         return;
-    if (g_opts && g_opts->y_label)
+    if (extra_label())
         return; // its button stands there
     // the same result as before is a result too: say that it is a new one
     if (g_again[0])
@@ -359,14 +365,15 @@ static void draw_bottom(dm_section *const *secs, int n, int idx, bool can_rerun)
         draw_tabs(secs, n, idx);
     else
         draw_verdict(s);
-    if (g_opts && g_opts->y_label)
-        bot_button(EXTRA_X, EXTRA_Y, EXTRA_W, EXTRA_H, g_opts->y_label(), false);
+    const char *extra = extra_label();
+    if (extra)
+        bot_button(EXTRA_X, EXTRA_Y, EXTRA_W, EXTRA_H, extra, false);
     bot_button(6, BTN_Y, 56, BTN_H, G_UP " Up", false);
     bot_button(66, BTN_Y, 56, BTN_H, G_DOWN " Down", false);
     if (can_rerun)
         bot_button(126, BTN_Y, 60, BTN_H, s->ran ? "Run again" : "Run", !s->ran);
     bot_button(BACK_X(can_rerun), BTN_Y, SCR_W - 6 - BACK_X(can_rerun), BTN_H, "Back", false);
-    if (g_opts && g_opts->y_label)
+    if (extra)
     {
         char f[64];
         phrase(f, sizeof(f), "%s%sY: %s  B: back", n > 1 ? "L/R: page  " : "", can_rerun ? "X: run  " : "",
@@ -470,7 +477,7 @@ void view_sections(dm_section *const *secs, int n, int start, void (*rerun)(int 
             wait_release();
             continue;
         }
-        if (g_opts && g_opts->on_y && ((in->down & K_Y) || hit(EXTRA_X, EXTRA_Y, EXTRA_W, EXTRA_H)))
+        if (extra_label() && ((in->down & K_Y) || hit(EXTRA_X, EXTRA_Y, EXTRA_W, EXTRA_H)))
         {
             wait_release();
             if (g_opts->on_y(idx))

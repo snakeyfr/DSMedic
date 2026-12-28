@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 #include "monocypher-ed25519.h"
+#include "seal.h"
 #include "textlist.h"
 
 static const struct
@@ -36,35 +37,12 @@ const char *dm_feature_where(dm_feature f)
 }
 
 // The bit of the feature with this name; 0: this DS Medic does not have it.
-static uint32_t feature_bit(const char *id, size_t n)
+static uint32_t feature_bit(const char *id)
 {
     for (int i = 0; i < DM_FEAT_COUNT; i++)
-        if (strlen(k_features[i].id) == n && !memcmp(k_features[i].id, id, n))
+        if (!strcmp(k_features[i].id, id))
             return 1u << i;
     return 0;
-}
-
-void dm_features_text(uint32_t features, char *out, size_t len)
-{
-    size_t w = 0;
-    if (len)
-        out[0] = 0;
-    for (int i = 0; i < DM_FEAT_COUNT; i++)
-        if (features >> i & 1 && w < len)
-            w += (size_t)snprintf(out + w, len - w, "%s%s", w ? " " : "", k_features[i].id);
-}
-
-uint32_t dm_features_read(const char *text)
-{
-    uint32_t got = 0;
-    while (*text)
-    {
-        size_t n = strcspn(text, " ");
-        got |= feature_bit(text, n);
-        text += n;
-        text += strspn(text, " ");
-    }
-    return got;
 }
 
 // ---------------------------------------------------------------------------
@@ -120,7 +98,7 @@ bool dm_unlock_parse(dm_unlock *u, const char *text, size_t len)
         else if (in == UNLOCKED && !strcmp(key, "blocked"))
             u->blocked = !strcmp(v, "yes");
         else if (in == UNLOCKED && !strcmp(key, "feature"))
-            u->features |= feature_bit(v, strlen(v));
+            u->features |= feature_bit(v);
         else if (in == MESSAGE && !strcmp(key, "id"))
             u->msg_id = (uint32_t)strtoul(v, NULL, 10);
         else if (in == MESSAGE && !strcmp(key, "title"))
@@ -133,4 +111,90 @@ bool dm_unlock_parse(dm_unlock *u, const char *text, size_t len)
     else if (!u->msg_title[0] || !u->msg[0])
         u->msg_id = 0; // nothing to show
     return found;
+}
+
+// ---------------------------------------------------------------------------
+// the signature
+
+#define BLOCK "[unlocked]\n"
+#define SIGN "sign = "
+#define DIGITS 128 // of a signature
+
+static bool starts(const char *text, size_t len, const char *with)
+{
+    return len >= strlen(with) && !memcmp(text, with, strlen(with));
+}
+
+// The 64 bytes of a signature that is written as hex digits.
+static bool read_sign(const char *text, size_t len, uint8_t sign[64])
+{
+    if (len < DIGITS)
+        return false;
+    for (int i = 0; i < 2; i++) // each half is as long as a key
+    {
+        char half[65];
+        memcpy(half, text + 64 * i, 64);
+        half[64] = 0;
+        if (!dm_key_from_hex(half, sign + 32 * i))
+            return false;
+    }
+    return true;
+}
+
+// Whether the signed lines name this console.
+static bool names(const char *text, size_t len, const char *device, const char *serial)
+{
+    char code[33];
+    bool found = false;
+    dm_textlist l;
+    dm_serial_code(serial, code);
+    dm_textlist_open(&l, text, len);
+    while (dm_textlist_next(&l))
+    {
+        if (l.value && !strcmp(l.key, "device"))
+            found = !strcmp(l.value, device);
+        else if (l.value && !strcmp(l.key, "serial") && serial[0] && strcmp(l.value, code))
+            return false;
+    }
+    return found;
+}
+
+size_t dm_unlock_signed(const char *text, size_t len, const uint8_t key[32], const char *device, const char *serial)
+{
+    size_t at = 0; // where the line with the signature starts
+    while (at < len && !starts(text + at, len - at, SIGN))
+    {
+        const char *end = memchr(text + at, '\n', len - at);
+        at = end ? (size_t)(end - text) + 1 : len;
+    }
+    uint8_t sign[64];
+    const size_t digits = at + strlen(SIGN);
+    if (at == len || !starts(text, len, BLOCK) || !read_sign(text + digits, len - digits, sign) ||
+        crypto_ed25519_check(sign, key, (const uint8_t *)text, at) != 0)
+        return 0;
+    return names(text, at, device, serial) ? digits + DIGITS : 0;
+}
+
+void dm_unlock_keys(const uint8_t seed[32], uint8_t secret[64], uint8_t key[32])
+{
+    static const char tag[] = "DSMedic sign v1";
+    uint8_t h[64];
+    crypto_sha512_ctx c;
+    crypto_sha512_init(&c);
+    crypto_sha512_update(&c, (const uint8_t *)tag, sizeof(tag) - 1);
+    crypto_sha512_update(&c, seed, 32);
+    crypto_sha512_final(&c, h);
+    crypto_ed25519_key_pair(secret, key, h); // takes the first 32 bytes and wipes them
+}
+
+size_t dm_unlock_sign(const uint8_t secret[64], const char *text, size_t len, char *out, size_t cap)
+{
+    uint8_t sign[64];
+    if (cap < strlen(SIGN) + DIGITS + 2)
+        return 0;
+    crypto_ed25519_sign(sign, secret, (const uint8_t *)text, len);
+    size_t w = (size_t)sprintf(out, SIGN);
+    for (int i = 0; i < 64; i++)
+        w += (size_t)sprintf(out + w, "%02x", sign[i]);
+    return w + (size_t)sprintf(out + w, "\n");
 }

@@ -7,6 +7,36 @@
 # v1.4.0 for 1.4.0.2, and v1.5.0-beta.2 for the beta 1.5.0.2.
 
 [update]
+version = 1.5.0.1
+date    = 2026-12-28
+notes   = NAND Health reads every block of a DSi's NAND and says how many are bad. Y shows a map of them all
+notes   = One or two bad blocks are normal, and the block health stays at 98% or more
+notes   = Fixed: NAND Health said "Damaged: /sys/cert.sys" on DSi consoles that work well
+notes   = Make a NAND backup goes on when a part of the NAND cannot be read, and saves everything else
+notes   = Unlocked features only work on the console that got them. Testers go online once to get them back
+notes   = The QR code with the summary has no serial number any more, unless you chose Show IDs
+notes   = Fixed: Save your photos left out a whole photo when a part of it could not be read
+notes   = Fixed: with 99 reports on the card, the next one replaced the last of them
+[file]
+edition = twl
+file    = 1.5.0.1/DSMedic_TWL.nds
+size    = 1061888
+sha1    = 72eb5295b5f6b9173b680c02416c588414667dab
+sha256  = 775766cb16c7ae0e7457ab4296978a3efe82ea461f3859af7b72383e17b4e770
+[file]
+edition = dspico
+file    = 1.5.0.1/DSMedic_DSpico.nds
+size    = 1061888
+sha1    = 92001a7974ef3d89bf796bbaef8abe3f2e86c483
+sha256  = c09c58174b8a499357cb30061555988ee6d05af7ef3c3e4f9be724cddc4af905
+[file]
+edition = flashcart
+file    = 1.5.0.1/DSMedic_Flashcart.nds
+size    = 1039872
+sha1    = 3d6835f13c5696b131702c44c9f1abc8fef8debb
+sha256  = 741eedcfa834383829a4318a02e9550d882a35b004070e768db086171467a4b0
+
+[update]
 version = 1.4.1.1
 date    = 2026-12-24
 notes   = New icons: green for the TWiLight Menu++ build, like DS Medic itself, and pink for the DSpico build

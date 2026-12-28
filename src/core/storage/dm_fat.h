@@ -192,7 +192,8 @@ bool dm_fat_lookup(dm_fat *v, const char *path, dm_fat_dirent *out);
 // Reads up to len bytes at offset; returns bytes read or -1 on error.
 int32_t dm_fat_read(dm_fat *v, const dm_fat_dirent *f, uint32_t offset, void *buf, uint32_t len);
 
-// Sequential reader (keeps its place in the cluster chain).
+// Sequential reader (keeps its place in the cluster chain). Where a sector cannot be read, it returns what comes
+// before it, and -1 from then on.
 typedef struct
 {
     dm_fat *v;

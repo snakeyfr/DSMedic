@@ -3,10 +3,12 @@
 // features.
 //
 // The server is asked when DS Medic is online anyway, once in each connection,
-// right after it answered what the user wanted from it. Its answer is kept in
-// DSMedic/settings.ini, so a feature stays unlocked without a connection, and
-// is gone after the first answer that does not name it any more. With the
-// setting off nothing is asked, and nothing that was unlocked is shown.
+// right after it answered what the user wanted from it. Its answer is kept on
+// the card, in DSMedic/unlocked_<DS Medic ID>.txt, so a feature stays unlocked
+// without a connection, and is gone after the first answer that does not name it
+// any more. The server has signed it for this one console (core/online/unlock.h):
+// a file that was made up, changed or copied from another console does nothing.
+// With the setting off nothing is asked, and nothing that was unlocked is shown.
 // SPDX-License-Identifier: MIT
 #include "install.h"
 #include "lang.h"
@@ -17,8 +19,11 @@
 #include <string.h>
 
 #define ANSWER_MAX 4096
+#define KEPT_MAX 2048 // of it on the card: what the server signed, now about 400 bytes
 #define ASKING "Looking for unlocked features..."
 
+static uint32_t g_features; // what this console may use: one bit for each dm_feature
+static bool g_tester;       // it is on the server's list
 static uint32_t g_asked;    // the connection that needs no question (any more)
 static uint32_t g_shown;    // the features that the user knows of
 static dm_unlock g_message; // from the server, not shown yet (msg_id 0: none)
@@ -26,12 +31,79 @@ static bool g_tell_block;   // this console was blocked, and the user does not k
 
 static uint32_t usable(void)
 {
-    return A.set.unlock == DM_CONSENT_IN ? A.set.features : 0;
+    return A.set.unlock == DM_CONSENT_IN ? g_features : 0;
 }
 
 bool unlocked(dm_feature f)
 {
     return usable() >> f & 1;
+}
+
+// ---------------------------------------------------------------------------
+// what is kept on the card
+
+static void own_id(char id[20])
+{
+    uint8_t token[32];
+    app_device_token(token, NULL);
+    dm_device_id(token, id);
+}
+
+// Each console has a file of its own, because some people use one card in two of them.
+static bool kept_path(char *path, size_t len)
+{
+    char id[20], name[40];
+    own_id(id);
+    snprintf(name, sizeof(name), "unlocked_%s.txt", id);
+    return repair_path(name, path, len);
+}
+
+// How much of text the server signed for this console, 0 if nothing.
+static size_t signed_part(const char *text, size_t len)
+{
+    uint8_t key[32];
+    char id[20];
+    if (!app_server_sign_key(key))
+        return 0;
+    app_identity();
+    own_id(id);
+    return dm_unlock_signed(text, len, key, id, A.ident_serial);
+}
+
+// Takes what is unlocked from the signed part, and from nothing else.
+static void take(const char *text, size_t n)
+{
+    static dm_unlock u;
+    const bool any = n && dm_unlock_parse(&u, text, n);
+    g_features = any ? u.features : 0;
+    g_tester = any && u.tester;
+}
+
+void unlock_load(void)
+{
+    static char text[KEPT_MAX];
+    char path[DM_PATH_MAX];
+    // without the random number in the settings file there is no ID yet, and so nothing was unlocked
+    if (!A.set.have_secret || !kept_path(path, sizeof(path)) || !app_read_text(path, text, sizeof(text)))
+        return;
+    take(text, signed_part(text, strlen(text)));
+}
+
+// Puts what the server signed on the card, in place of what was there. An answer that unlocks nothing is not kept.
+static void keep(const char *text, size_t n)
+{
+    static char was[KEPT_MAX];
+    char path[DM_PATH_MAX];
+    if (!kept_path(path, sizeof(path)))
+        return;
+    bool there = app_read_text(path, was, sizeof(was));
+    if (!g_tester && !g_features)
+    {
+        if (there)
+            remove(path);
+    }
+    else if (!(there && strlen(was) == n && !memcmp(was, text, n)) && !app_write_file(path, text, n))
+        app_error("What is unlocked could not be saved on the card");
 }
 
 void unlock_startup(void)
@@ -52,9 +124,9 @@ size_t unlock_hello(char *out, size_t len)
 {
     app_server_info s;
     char why[200];
-    if (A.set.unlock != DM_CONSENT_IN || !app_server(&s, why, sizeof(why)) || !s.sealed)
-        return 0; // who this is only ever goes out encrypted
-    uint8_t token[32];
+    uint8_t token[32], key[32];
+    if (A.set.unlock != DM_CONSENT_IN || !app_server(&s, why, sizeof(why)) || !s.sealed || !app_server_sign_key(key))
+        return 0; // who this is only goes to the DS Medic server, and only encrypted
     app_identity();
     app_device_token(token, NULL);
     return dm_hello(out, len, DM_EDITION_KEY, update_branch(), token, A.ident_serial);
@@ -75,6 +147,13 @@ static bool ask(app_again tries, char *why, size_t wl)
     char *text = app_server_ask("hello", body, n, ANSWER_MAX, tries, &len, &st, why, wl);
     static dm_unlock u;
     bool ok = st == 200 && dm_unlock_parse(&u, text, len);
+    n = ok && !u.blocked ? signed_part(text, len) : 0;
+    ok = ok && (n || u.blocked); // a blocked console gets nothing, so there is nothing to sign
+    if (ok)
+    {
+        take(text, n);
+        keep(text, n);
+    }
     free(text);
     if (st == 404)
         phrase(why, wl, "This server does not unlock features");
@@ -82,13 +161,10 @@ static bool ask(app_again tries, char *why, size_t wl)
         phrase(why, wl, "The server's answer could not be read");
     if (!ok)
         return false;
-    if (A.set.features != u.features || A.set.tester != u.tester || A.set.blocked != u.blocked)
+    if (A.set.blocked != u.blocked)
     {
-        if (A.set.blocked != u.blocked)
-            g_tell_block = u.blocked;
+        g_tell_block = u.blocked;
         A.set.blocked = u.blocked;
-        A.set.features = u.features;
-        A.set.tester = u.tester;
         app_settings_save();
     }
     if (u.msg_id > A.set.last_message)
@@ -154,7 +230,7 @@ static int top_unlocked(const char *title)
         ui_text(SCR_TOP, &font_small, 14, y, C_DIM,
                 A.set.blocked                   ? "Blocked from the DS Medic server."
                 : A.set.unlock != DM_CONSENT_IN ? "Off: nothing is asked or shown."
-                : A.set.tester                  ? "Nothing new at the moment."
+                : g_tester                      ? "Nothing new at the moment."
                                                 : "Nothing at the moment.");
     return top + h;
 }
@@ -234,12 +310,12 @@ static void check_now(void)
 {
     char why[200] = "", t[480];
     app_server_info s;
-    if (!app_server(&s, why, sizeof(why)) || !s.sealed)
+    if (!app_server(&s, why, sizeof(why)) || s.own)
     {
         phrase(t, sizeof(t), "%s\n\nSo there is nobody to ask what is unlocked for this console.",
                why[0] ? why
-                      : "Your own server in DSMedic/settings.ini has no server_key, and DS Medic only says encrypted "
-                        "which console it is.");
+                      : "Features are only unlocked by the DS Medic server, and DSMedic/settings.ini names another "
+                        "one.");
         msg_box("Unlocked features", t);
         return;
     }
@@ -263,11 +339,11 @@ static void check_now(void)
             return;
         top_unlocked("Unlocked on this console");
         msg_box("Checked", usable() ? "Nothing has changed since the last time."
-                           : A.set.tester
+                           : g_tester
                                ? "This console is on the list of testers. There is nothing new to try at the moment."
                                : "Nothing is unlocked for this console at the moment.\n\nWhoever runs the DS Medic "
                                  "server can unlock features for it. They need the number under \"Serial number and "
-                                 "ID\".");
+                                 "ID\".\n\nA tester's other or newly formatted memory card needs that, too.");
         return;
     }
     top_unlocked("Unlocked on this console");
@@ -293,8 +369,8 @@ static void who_screen(void)
     {
         snprintf(qr, sizeof(qr), "DS Medic\nSerial number: %s\nDS Medic ID: %s", A.ident_serial, id);
         phrase(t, sizeof(t),
-               "Serial number: %s\nDS Medic ID: %s\n\nFeatures are unlocked for this serial number. DS Medic only "
-               "sends a code made from it.\n\nThe QR code holds both, to copy them on your phone.",
+               "Serial number: %s\nDS Medic ID: %s\n\nFeatures are unlocked for this serial number and ID, so only "
+               "on this console and card. DS Medic only sends a code made from the number.\n\nThe QR code holds both.",
                A.ident_serial, id);
     }
     else

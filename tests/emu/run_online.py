@@ -25,7 +25,7 @@ import sys
 import threading
 import urllib.parse
 
-from emulator import ROOT, SERVER, card_dsi, check, main, scenario  # first: it knows where the others are
+from emulator import ROOT, SERVER, another_server, card_dsi, check, main, scenario  # first: it knows where the others are
 from cards import card_pico, card_r4, card_twl
 from pretend_server import SERIAL, SETTINGS_ON, check_update, update_files
 from real_server import CONTENT, WORDS, release, serve, test_tools, test_updates
@@ -161,7 +161,7 @@ def half(net, conn, request):
 
 def online(trouble=(), home=False, **server):
     """prep: the internet with the DS Medic server in it (server: what serve takes). On this PC the server has
-    a key of its own, which settings.ini on the card names. home: behind a router like many at home, with IPv6,
+    keys of its own, so the ROM gets them in place of the real ones. home: behind a router like many at home, with IPv6,
     and slower to give the DS an address than the DS is to ask for something."""
     def prep(ctx):
         if LIVE:
@@ -176,10 +176,7 @@ def online(trouble=(), home=False, **server):
                 net.stop()
                 srv.stop()
             ctx["stop"] = stop
-            ini = os.path.join(ctx["sd"], "DSMedic", "settings.ini")
-            os.makedirs(os.path.dirname(ini), exist_ok=True)
-            with open(ini, "a", newline="") as f:
-                f.write(f"server=http://dsmedic.test/\r\nserver_key={srv.key}\r\n")
+            another_server(ctx, "http://dsmedic.test/", srv.key, srv.sign_key)
         ctx["net"] = net
         ctx["args"] = ["--net6" if home else "--net", str(net.port)]
     return prep
@@ -289,8 +286,9 @@ if not LIVE:
         c.nand_unchanged()
         got = c.r.ctx["server"].reports()
         c.ok(len(got) == 1 and got[0][1]["device"]["serial"] == SERIAL, "the report arrived, with the serial number")
-        c.ok("unlocked=" in (c.r.settings or "") and "files" in c.r.settings, f"the features are unlocked ({c.r.settings})")
-        c.ok(SERIAL not in (c.r.settings or ""), "the serial number is not written to the card")
+        kept = [on_card(c, "DSMedic/" + x).decode() for x in os.listdir(os.path.join(c.r.sd, "DSMedic")) if x.startswith("unlocked")]
+        c.ok(len(kept) == 1 and "feature = files\n" in kept[0] and "\nsign = " in kept[0], f"what is unlocked is on the card, signed ({kept})")
+        c.ok(SERIAL not in (c.r.settings or "") + "".join(kept), "the serial number is not written to the card")
         c.ok(on_card(c, TWL[0]) == update_files()["twl"], "DS Medic 9.9.0 took this copy's place")
         rows = c.r.ctx["server"].sql("SELECT * FROM downloads WHERE place = 'console'")
         c.ok(rows == [], f"the download counter has no update on a DS from an emulator ({rows})")

@@ -70,8 +70,8 @@ static void more_menu(void)
 // the start screen
 
 static app_tile g_home[] = {
-    { .label = "Quick Health Check", .note = "Start here: about a minute", .icon = ICO_HEART, .open = quick_check,
-      .key = "quick", .desc = "Checks everything that needs no help from you, in about a minute." },
+    { .label = "Quick Health Check", .note = "Start here: a few minutes", .icon = ICO_HEART, .open = quick_check,
+      .key = "quick", .desc = "Checks everything that needs no help from you, in a few minutes." },
     { .label = "Battery Test", .note = "full to empty", .icon = ICO_BATTERY, .secs = SEC_BIT(SEC_POWER),
       .open = battery_test, .key = "battery",
       .desc = "Measures how long a full battery lasts and compares it with Nintendo's hours." },
@@ -152,8 +152,8 @@ void home_menu(void)
     if (A.basic)
     {
         g_home[0].label = "Basic Health Check";
-        g_home[0].desc = "Checks everything that needs no help from you, in under a minute.";
-        g_home[0].note = "Start here: under a minute";
+        g_home[0].desc = "Checks everything that needs no help from you.";
+        g_home[0].note = "Start here";
     }
     unlock_tell();
     while (!A.leave)

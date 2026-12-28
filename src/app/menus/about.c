@@ -80,7 +80,7 @@ static const char *ai_label(void)
 
 static const char *ai_short(void)
 {
-    return "phone";
+    return N_("phone");
 }
 
 static bool ai_open(int idx)

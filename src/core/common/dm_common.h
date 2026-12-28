@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define DM_VERSION_STR "1.4.1"
+#define DM_VERSION_STR "1.5.0"
 // Goes up whenever this version is built again for others to use, also as a beta. DS Medic compares the full number,
 // so 1.4.0.2 is an update for a copy of 1.4.0 that was built before it.
 #define DM_BUILD "1"

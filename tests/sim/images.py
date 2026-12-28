@@ -47,6 +47,15 @@ def photo_fs(img):
     return fats, size, photo
 
 
+def photo_sector(img, cluster):
+    """The first sector of a cluster of the photo partition, counted from the start of the NAND."""
+    with open(img, "rb") as f:
+        f.seek(PHOTO_PART)
+        b = f.read(512)
+    res, nfats, root, fatsz = (int.from_bytes(b[a:a + n], "little") for a, n in ((14, 2), (16, 1), (17, 2), (22, 2)))
+    return PHOTO_PART // 512 + res + nfats * fatsz + root // 16 + (cluster - 2) * b[13]
+
+
 def patch_bytes(path, old, new):
     """Replaces every copy of `old` in a disk image with `new` (same length)."""
     assert len(old) == len(new)
@@ -221,6 +230,13 @@ class FatImage:
                 return None
             _, attr, cl, size = hit[0]
         return self._read_chain(cl, size) if size else b""
+
+    def first_sector(self, path):
+        """Where a file starts in the image."""
+        cl = 0
+        for part in [p for p in path.upper().split("/") if p]:
+            cl = [e for e in self._dir_entries(cl) if e[0] == part][0][2]
+        return self.data_lba + (cl - 2) * self.spc
 
     def write_over(self, path, data):
         """New contents of the same size for a file: written into the clusters it has."""

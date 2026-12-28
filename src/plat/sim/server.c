@@ -4,6 +4,7 @@
 #define _GNU_SOURCE // memmem
 #include "sim.h"
 #include "seal.h"
+#include "unlock.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -28,7 +29,7 @@ static int g_nreq;   // requests so far
 static int g_nhello; // and questions about unlocked features, which come along with them
 static bool g_hello; // it is one now
 
-// The pretend server's secret; its public key is in tests/sim/pretend_server.py.
+// The pretend server's secret; its public keys are in tests/sim/pretend_server.py.
 static const uint8_t *server_seed(void)
 {
     static uint8_t seed[32];
@@ -36,9 +37,9 @@ static const uint8_t *server_seed(void)
     return seed;
 }
 
-const char *plat_sim_server(bool key)
+const char *plat_sim_server(plat_server_part part)
 {
-    return key ? O.builtin_key : O.builtin_server;
+    return part == PLAT_SERVER_URL ? O.builtin_server : part == PLAT_SERVER_KEY ? O.builtin_key : O.builtin_sign_key;
 }
 
 static void save_request(const char *ext, const char *head, const void *body, size_t n)
@@ -77,10 +78,10 @@ static uint8_t *server_file(const char *rel, size_t *n)
     return b;
 }
 
-// What this console may use, as server/src/testers.js says it.
-static uint8_t *hello_answer(size_t *n)
+// What this console may use, as server/src/testers.js says it. me: what it said about itself.
+static uint8_t *hello_answer(const char *me, size_t *n)
 {
-    static char t[1000];
+    static char t[1400];
     char list[sizeof(O.unlock)];
     bool none = !strcmp(O.unlock, "none");
     if (!strcmp(O.unlock, "blocked"))
@@ -92,6 +93,21 @@ static uint8_t *hello_answer(size_t *n)
     strcpy(list, none ? "" : O.unlock);
     for (char *f = strtok(list, " "); f; f = strtok(NULL, " "))
         w += (size_t)sprintf(t + w, "feature = %s\n", f);
+    char token[65] = "", serial[33], device[20];
+    uint8_t raw[32] = { 0 }, secret[64], key[32];
+    const char *at = strstr(me, "token = ");
+    if (at)
+        sscanf(at, "token = %64s", token);
+    dm_key_from_hex(token, raw);
+    dm_device_id(raw, device);
+    w += (size_t)sprintf(t + w, "device = %s\n", device);
+    at = strstr(me, "serial = ");
+    if (at && sscanf(at, "serial = %32s", serial) == 1)
+        w += (size_t)sprintf(t + w, "serial = %s\n", serial);
+    dm_unlock_keys(server_seed(), secret, key);
+    w += dm_unlock_sign(secret, t, w, t + w, sizeof(t) - w);
+    if (O.unlock_unsigned) // it stands behind the signature
+        w += (size_t)sprintf(t + w, "\n[unlocked]\ntester = yes\nfeature = %.20s\n", O.unlock_unsigned);
     char id[12], title[40], text[340];
     if (sscanf(O.says, "%11[^|]|%39[^|]|%339[^\n]", id, title, text) == 3)
         w += (size_t)sprintf(t + w, "\n[message]\nid = %s\ntitle = %s\ntext = %s\n", id, title, text);
@@ -104,7 +120,7 @@ static int server_answer(const char *op, const char *text, uint8_t **out, size_t
 {
     if (!strcmp(op, "hello") && O.unlock[0])
     {
-        *out = hello_answer(n);
+        *out = hello_answer(text ? text : "", n);
         return 200;
     }
     if (!strcmp(op, "hello"))

@@ -17,7 +17,8 @@ from config import ROOT
 from pretend_server import update_files
 
 CONTENT = os.path.join(ROOT, "server", "content")
-REAL = ["--net-real", "--builtin-server", "http://127.0.0.1:{port}/", "--builtin-key", "{key}"]
+REAL = ["--net-real", "--builtin-server", "http://127.0.0.1:{port}/", "--builtin-key", "{key}", "--builtin-sign-key",
+        "{sign_key}"]
 
 
 class Server:
@@ -33,8 +34,9 @@ class Server:
         first = self.p.stdout.readline()
         if not first:
             raise RuntimeError("the server did not start: " + open(log, errors="replace").read()[-600:])
-        self.key = json.loads(first)["key"]
-        self.port = int(re.search(r":(\d+)/", json.loads(first)["base"]).group(1))
+        said = json.loads(first)
+        self.key, self.sign_key = said["key"], said["sign_key"]
+        self.port = int(re.search(r":(\d+)/", said["base"]).group(1))
         self.lock = threading.Lock()  # the wire's thread asks too
 
     def ask(self, **what):
@@ -140,7 +142,7 @@ def real(files=None, tools=None, updates=None, more=None, made_up=False):
     def prep(ctx):
         ctx["server"] = serve(ctx["out"], files, tools, updates, made_up)
         ctx["wire"] = Wire(ctx["server"].port)
-        ctx["key"], ctx["port"] = ctx["server"].key, ctx["wire"].port
+        ctx["key"], ctx["sign_key"], ctx["port"] = ctx["server"].key, ctx["server"].sign_key, ctx["wire"].port
 
         def stop():
             ctx["wire"].stop()

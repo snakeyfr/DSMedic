@@ -1,5 +1,7 @@
 SUITE(fat_tests)
 SUITE(nand_tests)
+SUITE(certs_tests)
+SUITE(blocks_tests)
 SUITE(nandbackup_tests)
 SUITE(photo_tests)
 SUITE(capacity_tests)

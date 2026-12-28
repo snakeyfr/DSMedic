@@ -12,6 +12,7 @@ static dm_hist_entry entry(const char *when, const char *check)
     memset(&e, 0, sizeof(e));
     dm_strlcpy(e.when, when, sizeof(e.when));
     dm_strlcpy(e.check, check, sizeof(e.check));
+    e.bad_blocks = -1;
     return e;
 }
 
@@ -54,6 +55,28 @@ static void test_history_file(void)
     CHECK_STR(line, "(clock not set),Full,clock=WARN\r\n");
     CHECK_EQ(dm_hist_parse(line, strlen(line), got, 5), 1);
     CHECK_STR(got[0].when, "(clock not set)");
+
+    // the number of bad blocks comes last
+    CHECK_EQ(got[0].bad_blocks, -1);
+    b.bad_blocks = 12;
+    n = dm_hist_line(&b, line, sizeof(line));
+    CHECK_STR(line, "(clock not set),Full,clock=WARN badblocks=12\r\n");
+    CHECK_EQ(n, strlen(line));
+    CHECK_EQ(dm_hist_line(&b, line, n), 0);
+    static const struct
+    {
+        const char *text;
+        int bad;
+    } k_counts[] = { { "a,Quick,nand=PASS badblocks=0", 0 },   { "a,Quick,nand=PASS badblocks=1920\r\n", 1920 },
+                     { "a,Quick,nand=PASS badblocks=", -1 },   { "a,Quick,nand=PASS badblocks=x", -1 },
+                     { "a,Quick,nand=PASS badblocks=-3", -1 }, { "a,Quick,nand=PASS badblocks=99999999999999", -1 },
+                     { "a,Quick,nand=PASS badblocks=2x", -1 } };
+    for (unsigned i = 0; i < DM_ARRAY_LEN(k_counts); i++)
+    {
+        CHECK_EQ(dm_hist_parse(k_counts[i].text, strlen(k_counts[i].text), got, 5), 1);
+        CHECK_EQ(got[0].bad_blocks, k_counts[i].bad);
+        CHECK_EQ(got[0].n, 1);
+    }
 
     // the newest ones are kept, oldest first
     size_t w = 0;

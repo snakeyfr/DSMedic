@@ -23,10 +23,13 @@
 #include "lang.h"
 
 #ifndef DM_SERVER_URL
-#define DM_SERVER_URL "" // make SERVER=http://.../ SERVER_KEY=<64 hex digits>
+#define DM_SERVER_URL "" // make SERVER=http://.../ SERVER_KEY=<64 hex digits> SERVER_SIGN_KEY=<64 more>
 #endif
 #ifndef DM_SERVER_KEY
 #define DM_SERVER_KEY ""
+#endif
+#ifndef DM_SERVER_SIGN_KEY
+#define DM_SERVER_SIGN_KEY ""
 #endif
 
 // ---------------------------------------------------------------------------
@@ -74,14 +77,20 @@ void app_random(void *out, size_t n)
 
 static const char *builtin_url(void)
 {
-    const char *sim = plat_sim_server(false);
+    const char *sim = plat_sim_server(PLAT_SERVER_URL);
     return sim ? sim : DM_SERVER_URL;
 }
 
 static const char *builtin_key(void)
 {
-    const char *sim = plat_sim_server(true);
+    const char *sim = plat_sim_server(PLAT_SERVER_KEY);
     return sim ? sim : DM_SERVER_KEY;
+}
+
+bool app_server_sign_key(uint8_t key[32])
+{
+    const char *sim = plat_sim_server(PLAT_SERVER_SIGN_KEY);
+    return !A.set.server[0] && dm_key_from_hex(sim ? sim : DM_SERVER_SIGN_KEY, key);
 }
 
 static const char *server_base(void)

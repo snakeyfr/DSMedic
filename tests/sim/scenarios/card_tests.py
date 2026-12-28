@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 import struct
 
 from cards import card_twl
-from harness import check, scenario, settings_with
+from harness import check, scenario
 
 
 # name, the card (options of the simulator), headline, text, the line in the card's section
@@ -64,7 +64,7 @@ for _name, _slot, _headline, _text, _line in [
         ("dead", "silent", "The card cannot be read", r"Nothing came back from the card\.\s+Take the card out and clean",
          r"\[WARN\] Game card test: the card could not be read\s+Nothing came back from it")]:
     @scenario("twl_gamecard_" + _name, "twl", "dsi", card_twl, args=["--slot1", _slot],
-              settings=settings_with("gamecard"), unlocked="gamecard", desc="All Tests > System > Game Card Test (beta) with a " + {
+              tester="gamecard", desc="All Tests > System > Game Card Test (beta) with a " + {
                   "clean": "clean card", "dirty": "card that is read wrong now and then", "dead": "card that does not answer"}[_name])
     def _(s, headline=_headline):
         s.boot().menu("gamecard").until("ask Game Card Test").shot("ask").press("A")
@@ -84,7 +84,7 @@ for _name, _slot, _msg, _text in [
         ("empty", "empty", "msg Game Card Test", r"There is no game card in the slot"),
         ("locked", "locked", "msg Game Card Test", r"The program that started DS Medic does not let it use the game card slot")]:
     @scenario("twl_gamecard_" + _name, "twl", "dsi", card_twl, args=["--slot1", _slot],
-              settings=settings_with("gamecard"), unlocked="gamecard", desc="Game Card Test (beta) with " + {"empty": "an empty slot", "locked": "a slot that the loader keeps to itself"}[_name])
+              tester="gamecard", desc="Game Card Test (beta) with " + {"empty": "an empty slot", "locked": "a slot that the loader keeps to itself"}[_name])
     def _(s, locked=_name == "locked", msg=_msg):
         s.boot().menu("gamecard")
         if not locked:
@@ -125,8 +125,8 @@ def first_file_sector(ctx):
         ctx["bad"] = f"{data + (file - 2) * per_cluster + 1}:3"
 
 
-@scenario("twl_read_test", "twl", "dsi", card_twl, sd="fat32.img", settings=settings_with("readtest"),
-          unlocked="readtest", desc="Memory Card > Read Test on a good card: its files, and then all of it")
+@scenario("twl_read_test", "twl", "dsi", card_twl, sd="fat32.img", tester="readtest",
+          desc="Memory Card > Read Test on a good card: its files, and then all of it")
 def _(s):
     s.boot().menu("readtest").until("ask3 Read Test").shot("ask").press("A")
     s.until("msg All your files can be read", 60000).shot("files").press("A")
@@ -145,8 +145,8 @@ def _(c):
     c.sec_text("Storage / SD Card", r"\[PASS\] Every sector of the card could be read")
 
 
-@scenario("twl_read_test_bad", "twl", "dsi", card_twl, sd="fat32.img", settings=settings_with("readtest"),
-          unlocked="readtest", prep=first_file_sector, args=["--card-bad", "{bad}"],
+@scenario("twl_read_test_bad", "twl", "dsi", card_twl, sd="fat32.img", tester="readtest", prep=first_file_sector,
+          args=["--card-bad", "{bad}"],
           desc="Read Test on a card with three sectors of a file that cannot be read")
 def _(s):
     s.boot().menu("readtest").until("ask3 Read Test").press("A")
@@ -162,8 +162,8 @@ def _(c):
     c.sec_text("Storage / SD Card", r"\[FAIL\] 3 sectors cannot be read")
 
 
-@scenario("twl_read_test_stopped", "twl", "dsi", card_twl, sd="fat32.img", settings=settings_with("readtest"),
-          unlocked="readtest", args=["--io-us", "300"], desc="Read Test, stopped with B: it says how far it got")
+@scenario("twl_read_test_stopped", "twl", "dsi", card_twl, sd="fat32.img", tester="readtest", args=["--io-us", "300"],
+          desc="Read Test, stopped with B: it says how far it got")
 def _(s):
     s.boot().menu("readtest").until("ask3 Read Test").press("Y").until("work").wait(60).press("B")
     s.until("msg Stopped before the end", 60000).shot("stopped").press("A")
@@ -177,7 +177,7 @@ def _(c):
     c.text(r"Every sector of the card could be read", present=False)
 
 
-@scenario("twl_card_space", "twl", "dsi", card_twl, sd="fat32.img", settings=settings_with("space"), unlocked="space",
+@scenario("twl_card_space", "twl", "dsi", card_twl, sd="fat32.img", tester="space",
           desc="Memory Card > Card Space: the biggest folder first, into it and back")
 def _(s):
     s.boot().menu("space").until("card_space", 60000).shot("card")
@@ -197,8 +197,8 @@ def _(c):
     c.shot_text("back", r"The whole card")
 
 
-@scenario("twl_card_space_many", "twl", "dsi", card_twl, sd="fat16.img", settings=settings_with("space"),
-          unlocked="space", desc="Card Space: a folder with more files than the list has room for says so")
+@scenario("twl_card_space_many", "twl", "dsi", card_twl, sd="fat16.img", tester="space",
+          desc="Card Space: a folder with more files than the list has room for says so")
 def _(s):
     s.boot().menu("space").until("card_space", 60000).shot("card").press("A").wait(20).shot("inside")
     s.press("B").wait(10).press("B")

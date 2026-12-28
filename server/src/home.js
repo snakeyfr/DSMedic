@@ -15,7 +15,9 @@ const shot = (name) => `/screenshots/${name}.png?v=${PICTURES}`;
 
 const FEATURES = [
   ['01_main_menu', 'The start screen with seven buttons. The biggest one is Quick Health Check', 'Quick Health Check',
-    'Checks the firmware, battery, clock, memory, card and, on a DSi, the NAND in about a minute. It says what is fine, what is not, and what you can do about it.'],
+    'Checks the firmware, battery, clock, memory, card and, on a DSi, every block of the NAND. It says what is fine, what is not, and what you can do about it.'],
+  ['07_nand_health', 'NAND Health: 2 of 1920 blocks are bad. That is normal, and the block health is 98%', 'NAND Health',
+    "Reads every block of a DSi's NAND, says how many are bad and which files they hit, and checks the system files and titles. One or two bad blocks are normal."],
   ['06_buttons_test', 'The buttons test. Button A made a double contact, all others are fine', 'Tests you do yourself',
     'The touch screen, both screens, every button, the lid, the sound, the cameras and Wi-Fi.'],
   ['04_battery_test', 'The Battery Test. Last test: 5 h 45 min until the battery was low, 7 h until the console was off. A new battery: 6 to 9 hours, says Nintendo', 'Battery Test',
@@ -30,12 +32,10 @@ const FEATURES = [
     'More > Updates gets new versions over Wi-Fi, from the Main or the Beta branch, and checks each file first. You can go back to Main at any time.'],
   ['10_experimental_tools', 'The switch for the experimental tools. It says that they were not tested on real hardware as of December 23, 2026', 'Risky tools stay hidden',
     "Every repair that writes to the NAND, to a card's file system or to the firmware is behind one switch. It is off, and it says why."],
-  ['07_send_feedback', 'Send Feedback: a message typed on the keyboard on the touch screen', 'Feedback from the console',
-    'Something is wrong or missing? Write it right there. It goes to the same list as the feedback from this website.'],
 ];
 
 const CHECKS = [
-  ['NAND', "the DSi's internal memory: file systems, system files, titles, and Unlaunch"],
+  ['NAND', "the DSi's internal memory: bad blocks, file systems, system files, titles, and Unlaunch"],
   ['SD card or flashcart', 'file system, free space, real speed, and whether the card is a fake'],
   ['Battery and power', 'the level as the console reports it, and the charger'],
   ['Memory', 'main and video memory'],
@@ -59,6 +59,7 @@ const TOOLS = [
   ['Install Tools', 'gets nds-bootstrap, GodMode9i and others, and checks them byte for byte'],
   ['Reports', 'saved on the card, or a short one as a QR code for your phone'],
   ['Search online', 'opens a search for the problem on your phone'],
+  ['Feedback', 'typed on the console. It goes to the same list as the feedback from this website'],
 ];
 const list = (all) => html`<ul class="checks">
 ${all.map(([what, about]) => html`<li><b>${what}</b> <span class="quiet">${about}</span></li>
@@ -148,8 +149,8 @@ NAND could not be read, or the System Menu is damaged. "An error has occurred. P
   ['What are Main, Beta and Tester?', html`The three branches that versions come out on. <b>Main</b> has the finished ones and is right for most people. <b>Beta</b> has
 what comes next, for everybody who wants to try it. <b>Tester</b> is for the few consoles on the testers' list, and only they see it in the app. You can
 go back to Main at any time.`],
-  ['What are unlocked features?', html`New things that a few testers try before everybody gets them. The people who run DS Medic unlock them for a console, and from
-version 1.4.0 on the app looks for them when it goes online. If you want to help testing, send a report from the app and write its ID (it looks like
+  ['What are unlocked features?', html`New things that a few testers try before everybody gets them. The people who run DS Medic unlock them for one console, and they
+work only there. The app looks for them when it goes online. If you want to help testing, send a report from the app and write its ID (it looks like
 DM-7K3F-9QXC) in the <a href="/feedback">feedback form</a>.`],
   ['It found a problem. Who can help?', html`Repair Mode has a repair or a tip for most problems, and <b>Search online</b> opens a search on your phone. You can also
 <a href="${PROJECT}/issues">ask on GitHub</a> with the report that DS Medic saved on your card.`],

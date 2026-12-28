@@ -3,6 +3,7 @@
 #include "history.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 size_t dm_hist_line(const dm_hist_entry *e, char *out, size_t len)
 {
@@ -18,10 +19,11 @@ size_t dm_hist_line(const dm_hist_entry *e, char *out, size_t len)
             return 0;
         w += (size_t)n;
     }
-    if (w + 3 > len)
-        return 0;
-    memcpy(out + w, "\r\n", 3);
-    return w + 2;
+    char bad[24] = "";
+    if (e->bad_blocks >= 0)
+        snprintf(bad, sizeof(bad), " badblocks=%d", e->bad_blocks);
+    n = snprintf(out + w, len - w, "%s\r\n", bad);
+    return n < 0 || (size_t)n >= len - w ? 0 : w + (size_t)n;
 }
 
 // Copies what stands before stop. False when that is nothing, too long, or
@@ -50,9 +52,18 @@ static dm_status read_status(const char *s)
     return ST_NONE;
 }
 
+// The number at s, -1 when there is none.
+static int read_count(const char *s)
+{
+    char *end;
+    const long v = strtol(s, &end, 10);
+    return end != s && !*end && v >= 0 && v <= 9999 ? (int)v : -1;
+}
+
 static bool read_line(const char *s, dm_hist_entry *e)
 {
     memset(e, 0, sizeof(*e));
+    e->bad_blocks = -1;
     if (!read_field(&s, ',', e->when, sizeof(e->when)) || !read_field(&s, ',', e->check, sizeof(e->check)))
         return false;
     while (e->n < DM_HIST_PARTS)
@@ -60,6 +71,11 @@ static bool read_line(const char *s, dm_hist_entry *e)
         s += strspn(s, " ");
         if (!read_field(&s, '=', e->part[e->n].id, sizeof(e->part[0].id)))
             break;
+        if (!strcmp(e->part[e->n].id, "badblocks"))
+        {
+            e->bad_blocks = read_count(s);
+            break;
+        }
         dm_status st = read_status(s);
         if (st == ST_NONE)
             break;

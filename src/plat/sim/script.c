@@ -498,6 +498,11 @@ uint32_t plat_frames(void)
     return sim_frames;
 }
 
+bool plat_b_held(void)
+{
+    return sim_in.held & K_B;
+}
+
 int plat_keys_burst(uint16_t *state, uint32_t *t_us, int max)
 {
     // A key that was just pressed goes off again after 1 ms, and on 15 ms

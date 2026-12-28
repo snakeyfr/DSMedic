@@ -10,17 +10,23 @@
 #include <stdlib.h>
 #include <string.h>
 
+static void sample_from(const dm_arm7_info *a7, dm_rtc_sample *o)
+{
+    memset(o, 0, sizeof(*o));
+    o->ok = a7->rtc_ok;
+    o->stat1 = a7->rtc_stat1;
+    o->stat2 = a7->rtc_stat2;
+    memcpy(o->dt, a7->rtc_dt, 7);
+    o->t_us = dm_time_us();
+}
+
 static bool rtc_read(dm_rtc_sample *o)
 {
     dm_arm7_info a7;
     memset(o, 0, sizeof(*o));
     if (!plat_arm7(DM_CMD_RTC, 0, &a7))
         return false;
-    o->ok = a7.rtc_ok;
-    o->stat1 = a7.rtc_stat1;
-    o->stat2 = a7.rtc_stat2;
-    memcpy(o->dt, a7.rtc_dt, 7);
-    o->t_us = dm_time_us();
+    sample_from(&a7, o);
     return o->ok;
 }
 
@@ -57,11 +63,7 @@ static bool rtc_restore(const dm_rtc_sample *cur)
     if (!valid)
         return memcmp(out.rtc_dt, old + 2, 7) == 0;
     dm_rtc_sample s;
-    memset(&s, 0, sizeof(s));
-    s.ok = true;
-    s.stat1 = out.rtc_stat1;
-    s.stat2 = out.rtc_stat2;
-    memcpy(s.dt, out.rtc_dt, 7);
+    sample_from(&out, &s);
     dm_datetime sd;
     return dm_rtc_to_datetime(&s, &sd) && sd.unix_time >= want - 1 && sd.unix_time <= want + 2;
 }
@@ -78,249 +80,265 @@ static void build_date(int *y, int *m, int *d)
     *y = atoi(s + 7);
 }
 
-// Date/time editor. Returns false when cancelled.
-static bool clock_editor(int v[5], const char *note)
+// ---------------------------------------------------------------------------
+// the editor: year, month, day, hour, minute
+
+#define FIELDS 5
+static const int k_x[FIELDS] = { 22, 84, 134, 184, 220 }, k_w[FIELDS] = { 52, 32, 32, 32, 32 };
+static const char *const k_names[FIELDS] = { "Year", "Month", "Day", "Hour", "Minute" };
+
+static void draw_top(const char *note)
 {
-    static const int lo[5] = { 2000, 1, 1, 0, 0 }, hi[5] = { 2099, 12, 31, 23, 59 };
-    static const int fx[5] = { 22, 84, 134, 184, 220 }, fw[5] = { 52, 32, 32, 32, 32 };
-    static const char *const names[5] = { "Year", "Month", "Day", "Hour", "Minute" };
-    int f = 0;
-    bool redraw = true;
+    top_header();
+    ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
+    ui_text(SCR_TOP, &font_bold, 12, 61, C_ACC_L, "Set the clock");
+    dm_rtc_sample now;
+    char b[64];
+    dm_datetime dn;
+    if (rtc_read(&now) && dm_rtc_to_datetime(&now, &dn))
+        phrase(b, sizeof(b), "The clock shows: %04d-%02d-%02d %02d:%02d", dn.year, dn.mon, dn.day, dn.hour, dn.min);
+    else
+        phrase(b, sizeof(b), "The clock shows: an invalid date");
+    ui_text(SCR_TOP, &font_small, 12, 80, C_DIM, b);
+    draw_wrapped(SCR_TOP, 12, 98, 38, 4, C_TEXT, note);
+    draw_wrapped(SCR_TOP, 12, 150, 38, 3, C_DIM, "Use local time. Seconds start from 0 when you press A.");
+}
+
+static void draw_fields(const int v[FIELDS], int chosen)
+{
+    ui_clear(SCR_BOT, C_BG);
+    bot_title("Set the clock", k_names[chosen]);
+    for (int i = 0; i < FIELDS; i++)
+    {
+        const bool on = i == chosen;
+        ui_text_center(SCR_BOT, &font_small, k_x[i] + k_w[i] / 2, 26, C_DIM, i == 4 ? "Min" : k_names[i]);
+        ui_round_rect(SCR_BOT, k_x[i], 58, k_w[i], 26, on ? C_ACC : C_PANEL2);
+        char n[8];
+        snprintf(n, sizeof(n), i == 0 ? "%04d" : "%02d", v[i]);
+        ui_text_center(SCR_BOT, &font_bold, k_x[i] + k_w[i] / 2, 64, on ? C_ON_ACC : C_TEXT, n);
+        if (on)
+        {
+            bot_button(k_x[i], 38, k_w[i], 18, "+", false);
+            bot_button(k_x[i], 86, k_w[i], 18, "-", false);
+        }
+    }
+    ui_text(SCR_BOT, &font_bold, 76, 64, C_DIM, "-");
+    ui_text(SCR_BOT, &font_bold, 124, 64, C_DIM, "-");
+    ui_text(SCR_BOT, &font_bold, 214, 64, C_DIM, ":");
+    btn_draw(BTN_LEFT, "A: OK", true);
+    btn_draw(BTN_RIGHT, "B: Cancel", false);
+    bot_footer(G_UP G_DOWN ": change  " G_LEFT G_RIGHT ": move  A: OK  B: cancel");
+}
+
+// What the user does to the fields: a touch on one chooses it, + and - change it.
+static int edit_step(const plat_input *in, int *chosen)
+{
+    if (in->repeat & K_UP)
+        return 1;
+    if (in->repeat & K_DOWN)
+        return -1;
+    if (in->repeat & K_RIGHT)
+        *chosen = (*chosen + 1) % FIELDS;
+    if (in->repeat & K_LEFT)
+        *chosen = (*chosen + FIELDS - 1) % FIELDS;
+    if (!(in->down & K_TOUCH))
+        return 0;
+    for (int i = 0; i < FIELDS; i++)
+    {
+        if (in->px < k_x[i] || in->px >= k_x[i] + k_w[i])
+            continue;
+        if (i == *chosen && in->py >= 38 && in->py < 56)
+            return 1;
+        if (i == *chosen && in->py >= 86 && in->py < 104)
+            return -1;
+        if (in->py >= 58 && in->py < 84)
+            *chosen = i;
+    }
+    return 0;
+}
+
+static void change(int v[FIELDS], int i, int by)
+{
+    static const int lo[FIELDS] = { 2000, 1, 1, 0, 0 }, hi[FIELDS] = { 2099, 12, 31, 23, 59 };
+    const int top = i == 2 ? dm_days_in_month(v[0], v[1]) : hi[i];
+    v[i] += by;
+    if (v[i] > top)
+        v[i] = lo[i];
+    if (v[i] < lo[i])
+        v[i] = top;
+    v[2] = DM_MIN(v[2], dm_days_in_month(v[0], v[1])); // the 31st in a month that has 30 days
+}
+
+// Returns false when cancelled.
+static bool clock_editor(int v[FIELDS], const char *note)
+{
+    int chosen = 0, drawn = -1;
+    v[2] = DM_MIN(v[2], dm_days_in_month(v[0], v[1]));
     wait_release();
     for (;;)
     {
-        int dmax = dm_days_in_month(v[0], v[1]);
-        if (v[2] > dmax)
-            v[2] = dmax;
-        if (redraw)
+        if (drawn != chosen)
         {
-            top_header();
-            ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-            ui_text(SCR_TOP, &font_bold, 12, 61, C_ACC_L, "Set the clock");
-            dm_rtc_sample now;
-            char b[64];
-            dm_datetime dn;
-            if (rtc_read(&now) && dm_rtc_to_datetime(&now, &dn))
-                phrase(b, sizeof(b), "The clock shows: %04d-%02d-%02d %02d:%02d", dn.year, dn.mon, dn.day, dn.hour,
-                       dn.min);
-            else
-                phrase(b, sizeof(b), "The clock shows: an invalid date");
-            ui_text(SCR_TOP, &font_small, 12, 80, C_DIM, b);
-            draw_wrapped(SCR_TOP, 12, 98, 38, 4, C_TEXT, note);
-            draw_wrapped(SCR_TOP, 12, 150, 38, 3, C_DIM,
-                         "Use local time. Seconds start from 0 when you press A.");
-
-            ui_clear(SCR_BOT, C_BG);
-            bot_title("Set the clock", names[f]);
-            for (int i = 0; i < 5; i++)
-            {
-                bool on = i == f;
-                ui_text_center(SCR_BOT, &font_small, fx[i] + fw[i] / 2, 26, C_DIM, i == 4 ? "Min" : names[i]);
-                ui_round_rect(SCR_BOT, fx[i], 58, fw[i], 26, on ? C_ACC : C_PANEL2);
-                char n[8];
-                snprintf(n, sizeof(n), i == 0 ? "%04d" : "%02d", v[i]);
-                ui_text_center(SCR_BOT, &font_bold, fx[i] + fw[i] / 2, 64, on ? C_ON_ACC : C_TEXT, n);
-                if (on)
-                {
-                    bot_button(fx[i], 38, fw[i], 18, "+", false);
-                    bot_button(fx[i], 86, fw[i], 18, "-", false);
-                }
-            }
-            ui_text(SCR_BOT, &font_bold, 76, 64, C_DIM, "-");
-            ui_text(SCR_BOT, &font_bold, 124, 64, C_DIM, "-");
-            ui_text(SCR_BOT, &font_bold, 214, 64, C_DIM, ":");
-            btn_draw(BTN_LEFT, "A: OK", true);
-            btn_draw(BTN_RIGHT, "B: Cancel", false);
-            bot_footer(G_UP G_DOWN ": change  " G_LEFT G_RIGHT ": move  A: OK  B: cancel");
+            draw_top(note);
+            draw_fields(v, chosen);
             plat_snapshot("clock editor");
-            redraw = false;
+            drawn = chosen;
         }
         top_refresh();
         plat_frame();
         const plat_input *in = plat_in();
-        int delta = 0;
-        if (in->repeat & K_UP)
-            delta = 1;
-        if (in->repeat & K_DOWN)
-            delta = -1;
-        if (in->repeat & K_RIGHT)
+        const int by = edit_step(in, &chosen);
+        if (by)
         {
-            f = (f + 1) % 5;
-            redraw = true;
+            change(v, chosen, by);
+            drawn = -1;
         }
-        if (in->repeat & K_LEFT)
-        {
-            f = (f + 4) % 5;
-            redraw = true;
-        }
-        if (in->down & K_TOUCH)
-        {
-            for (int i = 0; i < 5; i++)
-                if (in->px >= fx[i] && in->px < fx[i] + fw[i])
-                {
-                    if (in->py >= 58 && in->py < 84 && f != i)
-                    {
-                        f = i;
-                        redraw = true;
-                    }
-                    else if (i == f && in->py >= 38 && in->py < 56)
-                        delta = 1;
-                    else if (i == f && in->py >= 86 && in->py < 104)
-                        delta = -1;
-                }
-        }
-        if (delta)
-        {
-            int top = f == 2 ? dm_days_in_month(v[0], v[1]) : hi[f];
-            v[f] += delta;
-            if (v[f] > top)
-                v[f] = lo[f];
-            if (v[f] < lo[f])
-                v[f] = top;
-            redraw = true;
-        }
-        if ((in->down & K_A) || btn_hit(BTN_LEFT))
+        const bool ok = (in->down & K_A) || btn_hit(BTN_LEFT);
+        if (ok || (in->down & K_B) || btn_hit(BTN_RIGHT))
         {
             wait_release();
-            return true;
-        }
-        if ((in->down & K_B) || btn_hit(BTN_RIGHT))
-        {
-            wait_release();
-            return false;
+            return ok;
         }
     }
 }
 
+// Where the editor starts: at the time that the clock shows, or at internet
+// time, or at the day DS Medic was built. Returns what the user has to know.
+static const char *start_value(const dm_rtc_sample *cur, int v[FIELDS])
+{
+    int year, month, day, sec;
+    build_date(&year, &month, &day);
+    dm_datetime dt;
+    if (dm_rtc_to_datetime(cur, &dt) && dt.year >= year - 1)
+    {
+        v[0] = DM_CLAMP(dt.year, 2000, 2099);
+        v[1] = dt.mon, v[2] = dt.day, v[3] = dt.hour, v[4] = dt.min;
+        return "Starts from the time the clock shows now.";
+    }
+    if (A.net_unix > 0)
+    {
+        const int64_t t = A.net_unix + (int64_t)((dm_time_us() - A.net_unix_at_us) / 1000000);
+        dm_civil_from_unix(t, &v[0], &v[1], &v[2], &v[3], &v[4], &sec);
+        v[0] = DM_CLAMP(v[0], 2000, 2099);
+        return "Starts from internet time, which is UTC: add or take away the hours of your time zone.";
+    }
+    v[0] = year, v[1] = month, v[2] = day, v[3] = 12, v[4] = 0;
+    return "Starts from the date DS Medic was built: change it to today's date and time.";
+}
+
+static bool ask_for_time(const dm_rtc_sample *cur, int v[FIELDS])
+{
+    const char *note = start_value(cur, v);
+    if (clock_editor(v, note))
+    {
+        char t[420];
+        phrase(t, sizeof(t),
+               "Set the clock to %04d-%02d-%02d %02d:%02d?\n\nThe current clock settings are kept and put back if the "
+               "clock does not read back correctly afterwards.",
+               v[0], v[1], v[2], v[3], v[4]);
+        if (ask_yes_no("Set the clock", t, "Set clock", "Cancel"))
+            return true;
+    }
+    msg_box("Clock not changed", "Nothing was changed.");
+    return false;
+}
+
+// ---------------------------------------------------------------------------
+// setting it
+
+// Writes the time and reads it back. NULL, or what went wrong.
+static const char *write_time(const dm_rtc_sample *old, const int v[FIELDS], dm_rtc_sample *now)
+{
+    uint8_t data[9];
+    data[0] = (uint8_t)(0x02 | (old->stat1 & 0x0C)); // 24-hour mode, keep the general purpose bits
+    data[1] = (uint8_t)(old->stat2 & 0x7F);          // test mode off
+    dm_rtc_encode(v[0], v[1], v[2], v[3], v[4], 0, data + 2);
+    const bool reset = (old->stat1 & 0xC0) != 0; // power-loss flags: the chip needs a reset
+    dm_arm7_info out;
+    if (!plat_rtc_write(data, reset, &out) || !out.rtc_ok)
+        return "The clock chip did not answer.";
+    sample_from(&out, now);
+    dm_datetime t;
+    const int64_t want = dm_unix_from_civil(v[0], v[1], v[2], v[3], v[4], 0);
+    if (!dm_rtc_to_datetime(now, &t))
+        return "The clock reads back an invalid date.";
+    if (t.unix_time < want || t.unix_time > want + 2)
+        return "The clock reads back a different date or time.";
+    if (!(now->stat1 & 0x02) || (now->stat2 & 0x80))
+        return "The clock's settings did not read back correctly.";
+    return NULL;
+}
+
+static bool keeps_counting(const dm_rtc_sample *since)
+{
+    const uint64_t start = dm_time_us(), wait = 1600000;
+    while (dm_time_us() - start < wait)
+        work_tick((int)((dm_time_us() - start) * 100 / wait), "Checking that the clock keeps counting...");
+    dm_rtc_sample now;
+    dm_datetime a, b;
+    if (!rtc_read(&now) || !dm_rtc_to_datetime(since, &a) || !dm_rtc_to_datetime(&now, &b))
+        return false;
+    return b.unix_time - a.unix_time >= 1 && b.unix_time - a.unix_time <= 3;
+}
+
+static void tell_set(const fix_item *it, const int v[FIELDS], bool low_power)
+{
+    fix_list_done(it, "The clock was set, read back and checked that it keeps counting.");
+    char t[420];
+    phrase(t, sizeof(t), "The clock now shows %04d-%02d-%02d %02d:%02d and keeps counting (checked).%s", v[0], v[1], v[2],
+           v[3], v[4], low_power ? "\n\nThe chip reports low power again (BLD flag)." : "");
+    result_box(ST_PASS, "Clock set", t);
+    fix_look_again(it);
+}
+
+static void tell_not_set(const char *error, bool restored)
+{
+    char t[420];
+    if (restored)
+        phrase(t, sizeof(t),
+               "%s\n\nDS Medic put the old clock settings back (checked). A clock that does not keep a new time "
+               "has a hardware fault.",
+               error);
+    else
+        phrase(t, sizeof(t),
+               "%s\n\nThe old settings could not be put back either. Set the date and time in System Settings.", error);
+    result_box(restored ? ST_WARN : ST_FAIL, restored ? "Failed - put back" : "Clock not set", t);
+}
+
 void fix_run_clock(const fix_item *it)
 {
-    dm_rtc_sample cur;
-    if (!rtc_read(&cur))
+    dm_rtc_sample old, now;
+    int v[FIELDS];
+    if (!rtc_read(&old))
     {
         fix_refused(it, "The clock chip does not answer.");
         return;
     }
-    int v[5], by, bm, bd, ss = 0;
-    build_date(&by, &bm, &bd);
-    const char *note;
-    dm_datetime dt;
-    if (dm_rtc_to_datetime(&cur, &dt) && dt.year >= by - 1)
-    {
-        v[0] = dt.year, v[1] = dt.mon, v[2] = dt.day, v[3] = dt.hour, v[4] = dt.min;
-        note = "Starts from the time the clock shows now.";
-    }
-    else if (A.net_unix > 0)
-    {
-        int64_t t = A.net_unix + (int64_t)((dm_time_us() - A.net_unix_at_us) / 1000000);
-        dm_civil_from_unix(t, &v[0], &v[1], &v[2], &v[3], &v[4], &ss);
-        note = "Starts from internet time, which is UTC: add or take away the hours of your time zone.";
-    }
-    else
-    {
-        v[0] = by, v[1] = bm, v[2] = bd, v[3] = 12, v[4] = 0;
-        note = "Starts from the date DS Medic was built: change it to today's date and time.";
-    }
-    v[0] = DM_CLAMP(v[0], 2000, 2099);
-    if (!clock_editor(v, note))
-    {
-        msg_box("Clock not changed", "Nothing was changed.");
+    if (!ask_for_time(&old, v))
         return;
-    }
-    char t[420];
-    phrase(t, sizeof(t),
-           "Set the clock to %04d-%02d-%02d %02d:%02d?\n\nThe current clock settings are kept and put back if the "
-           "clock does not read back correctly afterwards.",
-           v[0], v[1], v[2], v[3], v[4]);
-    if (!ask_yes_no("Set the clock", t, "Set clock", "Cancel"))
-    {
-        msg_box("Clock not changed", "Nothing was changed.");
-        return;
-    }
-    rtc_read(&cur); // as fresh as possible, for putting it back
-    uint8_t data[9];
-    data[0] = (uint8_t)(0x02 | (cur.stat1 & 0x0C)); // 24-hour mode, keep the general purpose bits
-    data[1] = (uint8_t)(cur.stat2 & 0x7F);           // test mode off
-    dm_rtc_encode(v[0], v[1], v[2], v[3], v[4], 0, data + 2);
-    bool reset = (cur.stat1 & 0xC0) != 0; // power-loss flags: the chip needs a reset
-    int64_t want = dm_unix_from_civil(v[0], v[1], v[2], v[3], v[4], 0);
+    rtc_read(&old); // as fresh as possible, for putting it back
 
-    char err[120] = "";
-    dm_arm7_info out;
+    bool restored = false;
     plat_critical(true);
     work_begin_repair("Setting the clock", "Writing the new date and time...");
-    bool ok = plat_rtc_write(data, reset, &out) && out.rtc_ok;
-    if (!ok)
-        dm_strlcpy(err, "The clock chip did not answer.", sizeof(err));
-    dm_rtc_sample a, b;
-    memset(&a, 0, sizeof(a));
-    dm_datetime da, db;
-    if (ok)
-    {
-        a.ok = true;
-        a.stat1 = out.rtc_stat1;
-        a.stat2 = out.rtc_stat2;
-        memcpy(a.dt, out.rtc_dt, 7);
-        a.t_us = dm_time_us();
-        if (!dm_rtc_to_datetime(&a, &da))
-            dm_strlcpy(err, "The clock reads back an invalid date.", sizeof(err));
-        else if (da.unix_time < want || da.unix_time > want + 2)
-            dm_strlcpy(err, "The clock reads back a different date or time.", sizeof(err));
-        else if (!(a.stat1 & 0x02) || (a.stat2 & 0x80))
-            dm_strlcpy(err, "The clock's settings did not read back correctly.", sizeof(err));
-        ok = !err[0];
-    }
-    if (ok)
-    {
-        // It has to keep counting.
-        uint64_t t0 = dm_time_us();
-        while (dm_time_us() - t0 < 1600000)
-            work_tick((int)((dm_time_us() - t0) * 100 / 1600000), "Checking that the clock keeps counting...");
-        if (!rtc_read(&b) || !dm_rtc_to_datetime(&b, &db) || db.unix_time - da.unix_time < 1 ||
-            db.unix_time - da.unix_time > 3)
-        {
-            dm_strlcpy(err, "The clock does not keep counting after it was set.", sizeof(err));
-            ok = false;
-        }
-    }
-    bool restored = false;
-    if (!ok)
+    const char *error = write_time(&old, v, &now);
+    if (!error && !keeps_counting(&now))
+        error = "The clock does not keep counting after it was set.";
+    if (error)
     {
         work_tick(-1, "Putting the old clock settings back...");
-        restored = rtc_restore(&cur);
+        restored = rtc_restore(&old);
     }
     work_end();
-    if (ok)
-        repair_log(ST_PASS, "%s: clock set to %04d-%02d-%02d %02d:%02d and checked", it->title, v[0], v[1], v[2],
-                   v[3], v[4]);
+    if (!error)
+        repair_log(ST_PASS, "%s: clock set to %04d-%02d-%02d %02d:%02d and checked", it->title, v[0], v[1], v[2], v[3], v[4]);
     else if (restored)
-        repair_log(ST_WARN, "%s: setting the clock failed (%s); old settings put back", it->title, err);
+        repair_log(ST_WARN, "%s: setting the clock failed (%s); old settings put back", it->title, error);
     else
-        repair_log(ST_FAIL, "%s: setting the clock failed (%s) and the old settings could not be put back",
-                   it->title, err);
+        repair_log(ST_FAIL, "%s: setting the clock failed (%s) and the old settings could not be put back", it->title, error);
     plat_critical(false);
-    if (ok)
-    {
-        fix_list_done(it, "The clock was set, read back and checked that it keeps counting.");
-        phrase(t, sizeof(t),
-               "The clock now shows %04d-%02d-%02d %02d:%02d and keeps counting (checked).%s", v[0], v[1], v[2],
-               v[3], v[4],
-               (a.stat1 & 0x40) ? "\n\nThe chip reports low power again (BLD flag)." : "");
-        result_box(ST_PASS, "Clock set", t);
-        fix_look_again(it);
-    }
-    else if (restored)
-    {
-        phrase(t, sizeof(t),
-               "%s\n\nDS Medic put the old clock settings back (checked). A clock that does not keep a new time "
-               "has a hardware fault.",
-               err);
-        result_box(ST_WARN, "Failed - put back", t);
-    }
+    if (error)
+        tell_not_set(error, restored);
     else
-    {
-        phrase(t, sizeof(t),
-               "%s\n\nThe old settings could not be put back either. Set the date and time in System Settings.",
-               err);
-        result_box(ST_FAIL, "Clock not set", t);
-    }
+        tell_set(it, v, (now.stat1 & 0x40) != 0);
 }

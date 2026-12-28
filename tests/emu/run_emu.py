@@ -23,7 +23,6 @@ import urllib.parse
 from emulator import FW_NICK, SERVER, check, hidden_pico, main, scenario  # first: it knows where the others are
 from cards import card_pico, card_r4, card_twl
 from config import VERSION
-from harness import settings_with
 from images import card_faults
 from pictures import decode_qr
 from screens import INFO_PAGES
@@ -111,7 +110,7 @@ def _(c):
 
 
 @scenario("pico_dslite_new_tools", "DSMedic_DSpico.nds", sd_image="fat16.img",
-          settings=settings_with("signal", "readtest", "space"),
+          tester="signal readtest space",
           desc="The Signal Meter with the emulator's access point, the Read Test of a whole card, and Card Space")
 def _(s):
     s.boot()

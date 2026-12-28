@@ -14,6 +14,28 @@ typedef struct
     const char *const *items;
 } cl_version;
 
+static const char *const k_v150[] = {
+    "NAND Health reads every block of the DSi's NAND, says how many are bad, and names the files they hit. Y shows a map "
+    "of all blocks.",
+    "One or two bad blocks are normal: with two, the health of the blocks is 98%. From three on there is a small "
+    "warning.",
+    "The chip of a DSi replaces worn blocks by itself, and does not say how many. So DS Medic counts the blocks that "
+    "cannot be read any more.",
+    "Make a NAND backup goes on when a part of the NAND cannot be read. It saves everything else and says how much is "
+    "missing. It used to stop there.",
+    "Fixed: NAND Health said \"Damaged: /sys/cert.sys\" on DSi consoles that work well. It looks at every certificate in "
+    "this file now, and at which ones the DSi's own menu needs.",
+    "Checks with a progress screen take less time, because the screen is drawn less often.",
+    "The DS Medic server signs what it unlocks now, for one console only. Writing it into a file on the card does nothing "
+    "any more. Testers go online once after this update, with Settings > Unlocked features > Check now.",
+    "People post the QR code with the summary, so it has no serial number any more, unless you chose Show IDs.",
+    "Health History, an unlocked feature, keeps the number of bad blocks, so you see if it grows.",
+    "Fixed: when 99 reports were on the card, the next one replaced the last of them.",
+    "Fixed: when a part of a photo could not be read, Save your photos left out the whole photo. Now it saves what comes "
+    "before that part.",
+    NULL,
+};
+
 static const char *const k_v141[] = {
     "New icons: green for the TWiLight Menu++ build, like DS Medic itself, and pink for the DSpico build.",
     "If the DS Medic server has blocked this console, DS Medic says so. The checks and repairs work as before.",
@@ -182,6 +204,7 @@ static const char *const k_v100[] = {
 };
 
 static const cl_version k_versions[] = {
+    { "1.5.0", "December 2026", k_v150 },
     { "1.4.1", "December 2026", k_v141 },
     { "1.4.0", "December 2026", k_v140 },
     { "1.3.2", "December 2026", k_v132 },
@@ -237,13 +260,23 @@ static const char k_news_140[] =
     G_BULLET " A lighter look, a simpler start screen, and results in plain words.\n"
     G_BULLET " Guesses are gone, such as the quick battery test and the scores.\n"
     G_BULLET " Fixed: Unlaunch was taken for damage, and Setup Check stayed at 55.\n"
-    G_BULLET " Updates: finished versions from Main, or the next one early from Beta."
+    G_BULLET " NAND Health counts the bad blocks of a DSi."
     FULL_LIST;
-// and for whoever had 1.4.0
-static const char k_news_141[] =
-    G_BULLET " New icons: green for the TWiLight Menu++ build, pink for the DSpico build.\n"
-    G_BULLET " If the DS Medic server has blocked this console, DS Medic says so."
+// and for whoever had 1.4
+static const char k_news_150[] =
+    G_BULLET " NAND Health reads every block of a DSi's NAND and says how many are bad. One or two are normal.\n"
+    G_BULLET " Fixed: it called cert.sys damaged on consoles that work well.\n"
+    G_BULLET " A NAND backup saves what can still be read of a failing NAND."
     FULL_LIST;
+
+// DS Medic 1.4 kept what was unlocked in the settings file, where anybody could write it.
+static void tell_testers(void)
+{
+    if (A.set.had_unlocked)
+        msg_box("Unlocked features", "What is unlocked for this console is signed by the DS Medic server now, so that "
+                                     "nobody can make it up.\n\nTo get your features back, go online once:\n"
+                                     "Settings > Unlocked features > Check now.");
+}
 
 // What goes online that did not in the version from.
 static void tell_online(const char *from)
@@ -277,6 +310,7 @@ void whats_new_startup(void)
         return;
     char title[40];
     phrase(title, sizeof(title), "What's new in %s", DM_VERSION_STR);
-    msg_box(title, dm_version_cmp(from, "1.4.0") < 0 ? k_news_140 : k_news_141);
+    msg_box(title, dm_version_cmp(from, "1.4.0") < 0 ? k_news_140 : k_news_150);
     tell_online(from);
+    tell_testers();
 }

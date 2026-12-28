@@ -2,28 +2,20 @@
 // SPDX-License-Identifier: MIT
 #include "tt.h"
 
+#include "monocypher-ed25519.h"
 #include "unlock.h"
 
 static void test_feature_names(void)
 {
-    char t[80];
-    dm_features_text(0, t, sizeof(t));
-    CHECK_STR(t, "");
-    dm_features_text(1u << DM_FEAT_HISTORY, t, sizeof(t));
-    CHECK_STR(t, "history");
-    dm_features_text(0xFFFF, t, sizeof(t)); // bits without a feature change nothing
-    CHECK_STR(t, "updates history files theme gamecard signal readtest space");
-    CHECK_EQ(dm_features_read(t), (1u << DM_FEAT_COUNT) - 1);
-    CHECK_EQ(dm_features_read(""), 0);
-    CHECK_EQ(dm_features_read("theme"), 1u << DM_FEAT_THEME);
-    CHECK_EQ(dm_features_read("  files   nothing filesystem file updates "),
-             1u << DM_FEAT_FILES | 1u << DM_FEAT_UPDATES);
-    char small[10];
-    memset(small, 'x', sizeof(small));
-    dm_features_text(0xFF, small, sizeof(small)); // cut, never written past the end
-    CHECK(strlen(small) < sizeof(small));
     for (int i = 0; i < DM_FEAT_COUNT; i++)
+    {
         CHECK(dm_feature_id(i)[0] && dm_feature_name(i)[0] && dm_feature_where(i)[0]);
+        char t[60];
+        dm_unlock u;
+        snprintf(t, sizeof(t), "[unlocked]\nfeature = %s\nfeature = %sx\n", dm_feature_id(i), dm_feature_id(i));
+        CHECK(dm_unlock_parse(&u, t, strlen(t)));
+        CHECK_EQ(u.features, 1u << i);
+    }
 }
 
 static void test_hello(void)
@@ -120,9 +112,104 @@ static void test_unlock_answer(void)
     CHECK(strlen(u.msg) < sizeof(u.msg) && !strcmp(u.msg + strlen(u.msg) - 3, "..."));
 }
 
+// ---- what is kept on the card ------------------------------------------------------------------
+
+#define ME "1A2B-3C4D-5E6F-7081"
+#define SERIAL "TW1234567890"
+#define UNLOCKED "[unlocked]\ntester = yes\nfeature = history\ndevice = " ME "\n"
+
+static uint8_t g_secret[64], g_key[32];
+
+// The text with the server's signature below it, and more after that. Returns the length up to the end of the signature.
+static size_t signed_text(char *out, size_t cap, const char *text, const char *more)
+{
+    uint8_t seed[32];
+    memset(seed, 7, sizeof(seed));
+    dm_unlock_keys(seed, g_secret, g_key);
+    size_t n = (size_t)snprintf(out, cap, "%s", text);
+    n += dm_unlock_sign(g_secret, text, n, out + n, cap - n) - 1; // without the line break
+    snprintf(out + n, cap - n, "\n%s", more);
+    return n;
+}
+
+static size_t check(const char *text, const char *device, const char *serial)
+{
+    return dm_unlock_signed(text, strlen(text), g_key, device, serial);
+}
+
+static void test_signature(void)
+{
+    // RFC 8032, 7.1, test 2
+    static const char want[] = "sign = 92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+                               "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00\n";
+    uint8_t raw[32] = { 0x4c, 0xcd, 0x08, 0x9b, 0x28, 0xff, 0x96, 0xda, 0x9d, 0xb6, 0xc3, 0x46, 0xec, 0x11, 0x4e, 0x0f,
+                        0x5b, 0x8a, 0x31, 0x9f, 0x35, 0xab, 0xa6, 0x24, 0xda, 0x8c, 0xf6, 0xed, 0x4f, 0xb8, 0xa6, 0xfb };
+    uint8_t secret[64], key[32];
+    char line[160];
+    crypto_ed25519_key_pair(secret, key, raw);
+    CHECK_EQ(dm_unlock_sign(secret, "\x72", 1, line, sizeof(line)), strlen(want));
+    CHECK_STR(line, want);
+    CHECK_EQ(dm_unlock_sign(secret, "\x72", 1, line, strlen(want)), 0); // no room for the end
+
+    // the values in server/PROTOCOL.md, which Node.js worked out
+    char t[600], hex[65];
+    signed_text(t, sizeof(t), UNLOCKED, "");
+    for (int i = 0; i < 32; i++)
+        snprintf(hex + 2 * i, 3, "%02x", g_key[i]);
+    CHECK_STR(hex, "6ca3746a7163a1e7a9b44c8c3478042e30f7bdcfa7c5500a8c74bfbc8cbce53c");
+    CHECK_STR(strstr(t, "sign = "), "sign = 4ce5c895aa356a0ebb4abd0d5450e06b635dcd1e7382e5b081f646a5d59aa439"
+                                    "c4f36f3d799a36c11f07765be308183a9ba1703cebb0690f09432f01472a7e02\n");
+}
+
+static void test_signed_answer(void)
+{
+    char t[600], code[33], text[300];
+    dm_serial_code(SERIAL, code);
+    snprintf(text, sizeof(text), UNLOCKED "serial = %s\n", code);
+    size_t n = signed_text(t, sizeof(t), text, "");
+    CHECK_EQ(check(t, ME, SERIAL), n);
+    CHECK_EQ(check(t, ME, ""), n);                   // in DS mode, where no program can read the number
+    CHECK_EQ(check(t, ME, "TW1234567891"), 0);       // another console's number
+    CHECK_EQ(check(t, "1A2B-3C4D-5E6F-7082", SERIAL), 0); // another console or memory card
+    n = signed_text(t, sizeof(t), text, "\n[message]\nid = 1\n");
+    CHECK_EQ(check(t, ME, SERIAL), n); // only what is signed counts
+    n = signed_text(t, sizeof(t), text, "feature = files\n");
+    CHECK_EQ(check(t, ME, SERIAL), n);
+    n = signed_text(t, sizeof(t), UNLOCKED, "");
+    CHECK_EQ(check(t, ME, SERIAL), n); // a DS is known by its DS Medic ID alone
+    signed_text(t, sizeof(t), "[unlocked]\ntester = yes\n", "");
+    CHECK_EQ(check(t, ME, SERIAL), 0); // for nobody
+    signed_text(t, sizeof(t), "tester = yes\ndevice = " ME "\n", "");
+    CHECK_EQ(check(t, ME, SERIAL), 0); // another kind of text
+}
+
+static void test_changed_answer(void)
+{
+    char t[600], good[600];
+    size_t n = signed_text(good, sizeof(good), UNLOCKED, "");
+    for (size_t i = 0; i < n; i++) // any letter
+    {
+        memcpy(t, good, sizeof(t));
+        t[i] ^= 1;
+        CHECK_EQ(check(t, ME, ""), 0);
+    }
+    for (size_t i = 0; i < n; i++) // cut off
+        CHECK_EQ(dm_unlock_signed(good, i, g_key, ME, ""), 0);
+    // a feature more, by hand
+    snprintf(t, sizeof(t), "[unlocked]\nfeature = files\n%s", good + strlen("[unlocked]\n"));
+    CHECK_EQ(check(t, ME, ""), 0);
+    CHECK_EQ(check(UNLOCKED, ME, ""), 0); // no signature
+    CHECK_EQ(check("", ME, ""), 0);
+    g_key[0] ^= 1; // another server
+    CHECK_EQ(check(good, ME, ""), 0);
+}
+
 const tt_case unlock_tests[] = {
     TT_CASE(test_feature_names),
     TT_CASE(test_hello),
     TT_CASE(test_unlock_answer),
+    TT_CASE(test_signature),
+    TT_CASE(test_signed_answer),
+    TT_CASE(test_changed_answer),
     { NULL, NULL },
 };

@@ -12,7 +12,7 @@ from steps import enter_from_offer
                "not get to damaged, and the Setup Check and System Info don't use it")
 def _(s):
     s.boot().menu("nand").until("nand", 200000)
-    for _ in range(12):  # to the titles
+    for _ in range(22):  # to the titles
         s.press("DOWN")
     s.shot("nand_first").press("X").until("work").press("B")
     s.until("nand", 200000).shot("nand_stopped").press("B")
@@ -36,7 +36,7 @@ def _(c):
     c.sec_text("NAND", r"twln free|Unlaunch", present=False)
 
 
-@scenario("twl_checks_stopped", "twl", "dsi", card_twl, sd="fat32.img", args=["--io-us", "2000", "--cpu-us", "20000"],
+@scenario("twl_checks_stopped", "twl", "dsi", card_twl, sd="fat32.img", args=["--io-us", "2000", "--cpu-us", "100000"],
           desc="The SD card check, the speed test and the memory test stopped with B: they say so, without "
                "a fault, and nothing takes them for finished")
 def _(s):

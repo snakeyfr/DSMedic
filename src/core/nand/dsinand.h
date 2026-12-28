@@ -30,6 +30,7 @@
 
 #include "dm_common.h"
 #include "dm_fat.h"
+#include "dsi_certs.h"
 #include "report.h"
 
 #define DM_NAND_MAX_TITLES 64
@@ -80,6 +81,7 @@ typedef enum
     DM_FILE_MISSING,
     DM_FILE_BLANK,   // starts with nothing but 00 or FF: erased
     DM_FILE_DAMAGED, // its checksum or its layout is wrong
+    DM_FILE_PARTLY,  // the same, but nothing needs the damaged part
 } dm_file_state;
 
 typedef struct
@@ -89,6 +91,12 @@ typedef struct
     dm_file_state state;
     uint32_t size;
 } dm_sysfile;
+
+// Does something on the DSi not work because of this file?
+static inline bool dm_sysfile_bad(const dm_sysfile *f)
+{
+    return f->need != DM_NEED_NONE && f->state != DM_FILE_GOOD && f->state != DM_FILE_PARTLY;
+}
 
 typedef struct
 {
@@ -120,6 +128,7 @@ typedef struct
     // system files
     dm_sysfile sys[12];
     int nsys;
+    dm_certs certs;
     bool devkp_present;
     uint32_t devkp_size;
     char made[11]; // the day of the last test in the factory, "2009-02-13", "" = not known
@@ -213,6 +222,8 @@ bool dm_verdata_parse(const uint8_t *app, uint32_t size, char *out, size_t outle
 #define DM_DSI_P0_SIZE 0x66F89u
 #define DM_DSI_P1_LBA 0x6784Du
 #define DM_DSI_P1_SIZE 0x105B3u
+// The partition table and the program that starts the DSi end here.
+#define DM_DSI_BOOT_END 0x274u
 // The two sizes of a DSi's NAND chip: 240 MB and 245.5 MB.
 #define DM_DSI_NAND_240 0x78000u
 #define DM_DSI_NAND_245 0x7AC00u

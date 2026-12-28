@@ -49,6 +49,7 @@ uint32_t plat_frames(void);
 // until just before the next frame and records every change with its time,
 // so switch bounce shorter than a frame can be seen. Returns the count.
 int plat_keys_burst(uint16_t *state, uint32_t *t_us, int max);
+bool plat_b_held(void); // whether B is down right now, without waiting for a frame
 // Current backlight level 1..5 (libnds scale), or -1 when unknown.
 int plat_backlight_get(void);
 bool plat_quit_requested(void); // DSi power button
@@ -77,6 +78,8 @@ bool plat_self_path(char *out, size_t len);
 const dm_blockdev *plat_bd_card(void); // device holding plat_root()
 const dm_blockdev *plat_bd_nand(void); // decrypted DSi NAND or NULL
 bool plat_nand_raw(uint32_t sector, void *buf512);
+// For the check for bad blocks, see dm_chip_read_fn: up to 256 raw sectors with one command.
+bool plat_nand_chip_read(uint32_t sector, uint32_t count, void *buf, uint32_t *status);
 void plat_dldi(dm_dldi_info *d);
 
 // ---- Repair Mode (the only code that writes outside DSMedic/) -------------------
@@ -193,6 +196,12 @@ int32_t plat_net_stream(const char *host, uint16_t port, const char *head, const
                         plat_sink_fn sink, void *ctx, uint32_t idle_ms);
 
 // ---- simulator hooks -------------------------------------------------------------
+typedef enum
+{
+    PLAT_SERVER_URL,      // the server's address
+    PLAT_SERVER_KEY,      // its public key, for what is sent to it
+    PLAT_SERVER_SIGN_KEY, // and the one for what it signs
+} plat_server_part;
 // Called by the app whenever a screen is complete; the simulator can save it.
 void plat_snapshot(const char *name);
 // A named test fault is switched on (simulator option --fault NAME). Always
@@ -206,13 +215,13 @@ void plat_text_issue(const char *kind, int scr, int x, int y, const char *s);
 void plat_text_drawn(int scr, int x, int y, const char *s, int maxchars);
 void plat_screen_cleared(int scr);
 void plat_area_filled(int scr, int x, int y, int w, int h);
-// The server to act as if it were built in (options --builtin-server and
-// --builtin-key): its address, or its public key. NULL = what is built in.
-const char *plat_sim_server(bool key);
+// The server to act as if it were built in (options --builtin-server,
+// --builtin-key and --builtin-sign-key). NULL = what is built in.
+const char *plat_sim_server(plat_server_part part);
 #else
-static inline const char *plat_sim_server(bool key)
+static inline const char *plat_sim_server(plat_server_part part)
 {
-    (void)key;
+    (void)part;
     return NULL;
 }
 static inline bool plat_sim_fault(const char *name)

@@ -69,6 +69,17 @@ void dm_fat_fopen(dm_fat *v, const dm_fat_dirent *e, dm_fat_file *f)
     f->error = false;
 }
 
+// Reads n sectors. If that fails, it reads one by one, up to the first that cannot be read. Returns how many came.
+static uint32_t read_up_to(const dm_blockdev *bd, uint32_t lba, uint32_t n, uint8_t *out)
+{
+    if (dm_bd_read(bd, lba, n, out))
+        return n;
+    uint32_t i = 0;
+    while (i < n && dm_bd_read(bd, lba + i, 1, out + i * 512))
+        i++;
+    return i;
+}
+
 int32_t dm_fat_fread(dm_fat_file *f, void *buf, uint32_t len)
 {
     dm_fat *v = f->v;
@@ -102,28 +113,23 @@ int32_t dm_fat_fread(dm_fat_file *f, void *buf, uint32_t len)
         uint32_t n;
         if (soff == 0 && len - done >= 512)
         {
-            n = DM_MIN((len - done) / 512, v->sec_per_clus - sidx);
-            if (!dm_bd_read(v->bd, lba, n, out + done))
-            {
-                v->io_errors++;
-                f->error = true;
-                return -1;
-            }
-            n *= 512;
+            const uint32_t want = DM_MIN((len - done) / 512, v->sec_per_clus - sidx);
+            n = read_up_to(v->bd, lba, want, out + done) * 512;
+            f->error = n < want * 512;
         }
         else
         {
-            if (!dm_bd_read(v->bd, lba, 1, sec))
-            {
-                v->io_errors++;
-                f->error = true;
-                return -1;
-            }
-            n = DM_MIN(512 - soff, len - done);
+            f->error = !dm_bd_read(v->bd, lba, 1, sec);
+            n = f->error ? 0 : DM_MIN(512 - soff, len - done);
             memcpy(out + done, sec + soff, n);
         }
         done += n;
         f->pos += n;
+        if (f->error)
+        {
+            v->io_errors++;
+            return done ? (int32_t)done : -1;
+        }
     }
     return (int32_t)done;
 }

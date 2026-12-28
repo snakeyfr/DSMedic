@@ -25,10 +25,12 @@ from emulator import SCENARIOS, card_dsi, run_one, scenario  # first: it knows w
 from cards import card_empty, card_pico, card_pico_broken, card_r4, card_twl
 from harness import SETTINGS_OFF
 from images import fsck_fat
-from pretend_server import SETTINGS_ON, SETTINGS_TESTER
+from pretend_server import SETTINGS_ASKS, SETTINGS_ON
+from signing import ALL_UNLOCKED
 
-SETTINGS = [None, SETTINGS_OFF, SETTINGS_ON, SETTINGS_TESTER, SETTINGS_TESTER + "experimental=on\r\n",
-            SETTINGS_OFF + "thorough=on\r\n"]
+# settings.ini, and what the server has unlocked before
+SETTINGS = [(None, ""), (SETTINGS_OFF, ""), (SETTINGS_ON, ""), (SETTINGS_ASKS, ALL_UNLOCKED),
+            (SETTINGS_ASKS + "experimental=on\r\n", ALL_UNLOCKED), (SETTINGS_OFF + "thorough=on\r\n", "")]
 TROUBLES = [["--fw-bad-copy"], ["--fw-bad-copies"], ["--rtc-reset"], ["--rtc-low"]]
 ANSWERS = {"nobody": None, "silent": b"", "a web page": b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello",
            "nonsense": bytes(range(256)) * 40, "an endless page": b"HTTP/1.1 200 OK\r\n\r\n" + b"x" * 200000}
@@ -73,9 +75,9 @@ def add_run(number, steps):
         card = card_twl
     args = r.choice(TROUBLES) if r.random() < 0.4 else []
     answer = r.choice([None, *ANSWERS])
-    settings = r.choice(SETTINGS)
+    settings, tester = r.choice(SETTINGS)
 
-    @scenario(f"random_{number}", rom, card, dsi=dsi, dldi=rom != "DSMedic_TWL.nds", args=args, settings=settings,
+    @scenario(f"random_{number}", rom, card, dsi=dsi, dldi=rom != "DSMedic_TWL.nds", args=args, settings=settings, tester=tester,
               prep=(lambda ctx: internet(ctx, answer)) if answer else None,
               desc=f"{rom} on a {'DSi' if dsi else 'DS Lite'}, {card.__name__}, online: {answer} " + " ".join(args))
     def _(s):

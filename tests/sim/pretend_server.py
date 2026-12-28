@@ -13,6 +13,7 @@ import sys
 from cards import nds_image, put
 from config import HERE, ROOT, VERSION
 from harness import PRIVATE, SETTINGS_OFF
+from signing import SECRET, SERIAL
 
 SERVER = "http://diag.example/dsmedic/"
 
@@ -224,7 +225,6 @@ def no_private(c, text, what):
 BUILTIN = ["--builtin-server", "http://dsmedic.example/", "--builtin-key", SERVER_KEY]
 
 
-SECRET = "00112233445566778899aabbccddeeff"
 SETTINGS_120 = ("diagnostics=on\r\nask_after_tests=on\r\ntheme=console\r\nsimple_view=no\r\nlast_version=1.2.0\r\n"
                 f"uploads=0\r\nreports=2\r\ndevice_secret={SECRET}\r\n")
 
@@ -244,9 +244,6 @@ SETTINGS_ON = f"diagnostics=on\r\nask_after_tests=on\r\nlast_version={VERSION}\r
 
 SETTINGS_ASKS = (f"diagnostics=on\r\nask_after_tests=off\r\nlast_version={VERSION}\r\ntold_server=yes\r\n"
                  f"unlocked_features=on\r\ndevice_secret={SECRET}\r\n")
-ALL_UNLOCKED = "updates history files theme gamecard signal readtest space"
-SETTINGS_TESTER = SETTINGS_ASKS + f"tester=yes\r\nunlocked={ALL_UNLOCKED}\r\n"
-SERIAL = "TW1234567890"  # of the test NAND
 
 
 def hellos(c, n, run=None):
@@ -269,10 +266,6 @@ def hellos(c, n, run=None):
         out.append(dict(line.split(" = ", 1) for line in text.decode().splitlines() if " = " in line))
     c.ok(len(out) == n, f"{len(out)} question(s) about unlocked features == {n}")
     return out
-
-
-def serial_code(serial):
-    return hashlib.sha512(b"DSMedic serial v1" + serial.encode()).hexdigest()[:32]
 
 
 FLASH_SELF = "Apps/DSMedic_Flashcart.nds"

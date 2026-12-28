@@ -43,129 +43,111 @@ const char *dm_weekday_name(int wday)
     return (wday >= 0 && wday < 7) ? names[wday] : "???";
 }
 
-void dm_console_identify(const dm_hwinfo *hw, const dm_fw_info *fw, dm_console *c)
+// A DSi or 3DS, or one of the older consoles? Facts from GBATEK and GodMode9i:
+// register 5 of the power chip reads 0 only on the newer ones, the first DS has
+// 1440h as the ID of its Wi-Fi, and a DSi has 57h as the console byte in its
+// firmware.
+static bool is_dsi_family(const dm_hwinfo *hw, const dm_fw_info *fw)
 {
-    memset(c, 0, sizeof(*c));
-    c->dsi_mode = hw->dsi_mode;
     const dm_arm7_info *a7 = &hw->a7;
-    uint16_t wid = a7->wifi_id;
+    if (hw->dsi_mode || (fw->valid && fw->console_type == 0x57))
+        return true;
+    if (fw->valid && fw->generated_by_emulator) // melonDS has no copy of register 4 in register 5, as a DS has
+        return false;
+    const bool has_id = a7->wifi_id != 0x0000 && a7->wifi_id != 0xFFFF;
+    return hw->arm7_ok && a7->pm_ok && has_id && a7->wifi_id != 0x1440 && a7->pm[5] == 0;
+}
 
-    // DSi family test (facts: GBATEK + GodMode9i research). PM register 5
-    // reads 00h only on DSi/3DS; the original DS has W_ID 1440h. The DSi
-    // firmware's console byte is 57h.
-    bool family = hw->dsi_mode;
-    bool fw_ok = fw && fw->valid;
-    if (!family && fw_ok && fw->generated_by_emulator)
-    {
-        // Emulator-made firmware states the emulated model; emulators such
-        // as melonDS do not mirror PM register 4 at register 5.
-        family = fw->console_type == 0x57;
-    }
-    else if (!family)
-    {
-        if (hw->arm7_ok && a7->pm_ok && wid != 0x1440 && wid != 0x0000 && wid != 0xFFFF && a7->pm[5] == 0)
-            family = true;
-        if (fw_ok && fw->console_type == 0x57)
-            family = true;
-    }
-    c->dsi_family = family;
+static dm_model newer_model(const dm_hwinfo *hw, const dm_fw_info *fw, bool is_3ds)
+{
+    if (is_3ds)
+        return DM_MODEL_3DS;
+    // In DS mode its Wi-Fi board tells: a 3DS has another one.
+    const bool dsi_board = fw->valid && fw->dsi_family_fw && (fw->wifi_board == 1 || fw->wifi_board == 2);
+    return hw->dsi_mode || dsi_board ? DM_MODEL_DSI : DM_MODEL_DSI_FAMILY;
+}
 
-    if (family)
+// The firmware's console byte, for when the ARM7 did not answer.
+static dm_model model_from_firmware(const dm_fw_info *fw)
+{
+    switch (fw->console_type)
     {
-        bool is3ds = hw->nand_ncsd || (fw && dm_fw_is_3ds(fw));
-        c->is_3ds = is3ds;
-        if (is3ds)
-            c->model = DM_MODEL_3DS;
-        else if (hw->dsi_mode || (fw_ok && fw->dsi_family_fw && (fw->wifi_board == 1 || fw->wifi_board == 2)))
-            c->model = DM_MODEL_DSI; // in DS mode its Wi-Fi board tells: a 3DS has another one
-        else
-            c->model = DM_MODEL_DSI_FAMILY;
+        case 0xFF:
+        case 0x00:
+            return DM_MODEL_DS;
+        case 0x20:
+        case 0x35:
+        case 0x01:
+            return DM_MODEL_DS_LITE;
+        case 0x43:
+            return DM_MODEL_IQUE_DS;
+        case 0x63:
+            return DM_MODEL_IQUE_LITE;
+        default:
+            return DM_MODEL_UNKNOWN;
     }
-    else if (hw->arm7_ok && wid == 0x1440)
-    {
-        c->model = DM_MODEL_DS;
-        c->cpu20 = a7->pm_ok && (a7->pm[4] & 0xF0) == 0x40;
-        if (fw && fw->valid && fw->console_type == 0x43)
-            c->model = DM_MODEL_IQUE_DS;
-    }
-    else if (hw->arm7_ok && wid == 0xC340)
-    {
-        c->model = DM_MODEL_DS_LITE;
-        if (fw && fw->valid && fw->console_type == 0x63)
-            c->model = DM_MODEL_IQUE_LITE;
-    }
-    else if (fw && fw->valid)
-    {
-        // ARM7 data unavailable: fall back to the firmware console byte.
-        switch (fw->console_type)
-        {
-            case 0xFF:
-            case 0x00:
-                c->model = DM_MODEL_DS;
-                break;
-            case 0x20:
-            case 0x35:
-            case 0x01:
-                c->model = DM_MODEL_DS_LITE;
-                break;
-            case 0x43:
-                c->model = DM_MODEL_IQUE_DS;
-                break;
-            case 0x63:
-                c->model = DM_MODEL_IQUE_LITE;
-                break;
-            default:
-                c->model = DM_MODEL_UNKNOWN;
-        }
-    }
+}
 
-    dm_strlcpy(c->name, dm_model_name(c->model), sizeof(c->name));
-    if (c->model == DM_MODEL_DS && c->cpu20)
-        dm_strlcpy(c->name, "Nintendo DS (late model)", sizeof(c->name));
+static dm_model older_model(const dm_hwinfo *hw, const dm_fw_info *fw)
+{
+    if (hw->arm7_ok && hw->a7.wifi_id == 0x1440)
+        return fw->valid && fw->console_type == 0x43 ? DM_MODEL_IQUE_DS : DM_MODEL_DS;
+    if (hw->arm7_ok && hw->a7.wifi_id == 0xC340)
+        return fw->valid && fw->console_type == 0x63 ? DM_MODEL_IQUE_LITE : DM_MODEL_DS_LITE;
+    return fw->valid ? model_from_firmware(fw) : DM_MODEL_UNKNOWN;
+}
+
+static void set_names(dm_console *c)
+{
     static const char *shorts[] = { "?", "DS", "DS Lite", "iQue DS", "iQue Lite", "DSi", "3DS", "DSi/3DS" };
+    const bool late = c->model == DM_MODEL_DS && c->cpu20;
+    dm_strlcpy(c->name, late ? "Nintendo DS (late model)" : dm_model_name(c->model), sizeof(c->name));
     dm_strlcpy(c->short_name, shorts[c->model], sizeof(c->short_name));
+}
 
-    // Retail vs. development hardware (SCFG_OP bits 0-1, DSi only)
-    if (family && a7->scfg_ok)
-    {
-        c->retail = (a7->scfg_op & 3) == 0;
-        c->dev_unit = !c->retail;
-    }
-    else
-        c->retail = true;
+static void set_memory(const dm_hwinfo *hw, dm_console *c)
+{
+    // A DSi has 16 MB, a 3DS and a DSi for developers 32 MB. SCFG alone does not tell this reliably.
+    c->ram_mb = !hw->dsi_mode ? 4 : c->is_3ds || c->dev_unit ? 32 : 16;
+    if (hw->ram_bytes)
+        c->ram_mb = (int)(hw->ram_bytes >> 20);
+    c->cpu_mhz = hw->dsi_mode && (hw->scfg_clk9 & 1) ? 134 : 67;
+}
 
-    // Memory and CPU clock
-    if (hw->dsi_mode)
-    {
-        // Retail DSi: 16 MB. The 3DS and DSi development units expose 32 MB
-        // (the SCFG RAM-limit field alone is not reliable for this).
-        c->ram_mb = (c->is_3ds || c->dev_unit) ? 32 : 16;
-        if (hw->ram_bytes)
-            c->ram_mb = (int)(hw->ram_bytes >> 20);
-        c->cpu_mhz = (hw->scfg_clk9 & 1) ? 134 : 67;
-    }
-    else
-    {
-        c->ram_mb = hw->ram_bytes ? (int)(hw->ram_bytes >> 20) : 4;
-        c->cpu_mhz = 67;
-    }
-
-    // Feature matrix
+static void set_features(const dm_hwinfo *hw, dm_console *c)
+{
     c->has_nand = hw->dsi_mode && hw->nand_ok && !hw->nand_ncsd;
     c->has_sd = hw->dsi_mode;
     c->has_cameras = hw->dsi_mode && (hw->scfg_ext9 & (1u << 17)) != 0;
     c->has_bptwl = hw->dsi_mode;
     c->has_wpa = hw->dsi_mode;
     c->battery_levels = hw->dsi_mode;
-    if (family)
+    if (c->dsi_family)
         c->backlight_levels = 5;
     else if (c->model == DM_MODEL_DS_LITE || c->model == DM_MODEL_IQUE_LITE || c->cpu20)
         c->backlight_levels = 4;
     else
         c->backlight_levels = 2;
+}
 
-    // Emulators
-    if (fw && fw->generated_by_emulator)
+void dm_console_identify(const dm_hwinfo *hw, const dm_fw_info *fw, dm_console *c)
+{
+    static const dm_fw_info none;
+    if (!fw)
+        fw = &none;
+    const dm_arm7_info *a7 = &hw->a7;
+    memset(c, 0, sizeof(*c));
+    c->dsi_mode = hw->dsi_mode;
+    c->dsi_family = is_dsi_family(hw, fw);
+    c->is_3ds = c->dsi_family && (hw->nand_ncsd || dm_fw_is_3ds(fw));
+    c->model = c->dsi_family ? newer_model(hw, fw, c->is_3ds) : older_model(hw, fw);
+    c->cpu20 = !c->dsi_family && hw->arm7_ok && a7->wifi_id == 0x1440 && a7->pm_ok && (a7->pm[4] & 0xF0) == 0x40;
+    c->dev_unit = c->dsi_family && a7->scfg_ok && (a7->scfg_op & 3) != 0; // SCFG_OP, bits 0 and 1
+    c->retail = !c->dev_unit;
+    set_names(c);
+    set_memory(hw, c);
+    set_features(hw, c);
+    if (fw->generated_by_emulator)
         dm_strlcpy(c->emulator, "melonDS", sizeof(c->emulator));
     else // its name without the version
         snprintf(c->emulator, sizeof(c->emulator), "%.*s", (int)strcspn(hw->emulator_id, " "), hw->emulator_id);

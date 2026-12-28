@@ -16,7 +16,7 @@ can do about it, and saves a report that you can show when you ask for help. For
 <p align="center">
   <img src="docs/screenshots/05_system_info.png" width="200" alt="System Info: model, motherboard and factory date">
   <img src="docs/screenshots/06_buttons_test.png" width="200" alt="The buttons test found a double contact">
-  <img src="docs/screenshots/07_send_feedback.png" width="200" alt="Send Feedback keyboard">
+  <img src="docs/screenshots/07_nand_health.png" width="200" alt="NAND Health: 2 of 1920 blocks are bad, which is normal">
   <img src="docs/screenshots/08_ds_lite_basic_check_melonDS.png" width="200" alt="Basic Health Check on a DS Lite">
 </p>
 
@@ -49,11 +49,11 @@ start it.
 
 ## What works, and what is experimental
 
-This page describes version 1.4.1. This is how far it has been tested, as of December 24, 2026:
+This page describes version 1.5.0. This is how far it has been tested, as of December 28, 2026:
 
 | | |
 |---|---|
-| **Seen on a real console**, with versions up to 1.3.2 | DS Medic starts on a DSi, runs its checks and sends a report over Wi-Fi. The server has counted two installed updates. How 1.4 does on your console is what we would like to hear |
+| **Seen on a real console** | DS Medic starts on a DSi, runs its checks and sends a report over Wi-Fi, and a few consoles have installed an update. A whole health check of a DSi with version 1.4.1 came in as a bug report. The block check of 1.5.0 has not run on a real DSi yet, so we would like to hear how it does on yours |
 | **Tested in an emulator, with the released files** | The checks and the menus on a DS Lite and a DSi, Wi-Fi, updates, and the repairs of the NAND, of a card, of the firmware settings and of the clock |
 | **Tested on simulated consoles only** | Most kinds of broken parts and fake cards, game cards, the 3DS, and most of the flashcarts |
 | **EXPERIMENTAL, off until you turn it on** | Everything that writes to the DSi's NAND, to the file system of a memory card or to the firmware chip. **None of it has been tried on a real console** |
@@ -96,7 +96,7 @@ each time you start it: only a report that you save keeps the results.
 
 | In the app | What it does |
 |---|---|
-| **Quick Health Check** | Firmware, battery, clock, memory, card, card slots, your homebrew setup and, on a DSi, the NAND, in about a minute |
+| **Quick Health Check** | Firmware, battery, clock, memory, card, card slots, your homebrew setup and, on a DSi, the NAND. That takes a few minutes on a DSi |
 | **Battery Test** | Charge the battery, let the console run until it switches off, and compare the hours with Nintendo's for a new battery. This takes hours, and there is no quick way |
 | **All Tests** | Each test on its own |
 | Display | Test pictures for stuck or dark dots, colour faults and flicker, and a backlight test |
@@ -106,7 +106,7 @@ each time you start it: only a report that you save keeps the results.
 | Cameras | The live picture of both cameras of a DSi |
 | Wi-Fi | The networks around you, and a test of your connection: router, DNS, internet, login pages and speed |
 | SD Card | Partition table, FAT12/16/32, both copies of the file table, free space, real speed, and a test for fake cards that hold less than they say |
-| NAND | The DSi's internal memory, read-only: partitions, file systems, system files, installed titles and their checksums. It knows Unlaunch and homebrew titles, so a jailbreak is not taken for damage |
+| NAND | The DSi's internal memory, read-only: how many blocks are bad (one or two are normal) and which files they hit, partitions, file systems, system files, installed titles and their checksums. It knows Unlaunch and homebrew titles, so a jailbreak is not taken for damage |
 | Power | The battery's gauge as the console reports it, the charger and the power light |
 | System | The firmware chip with both copies of your settings, a full memory test, the clock and the card slots |
 | Setup Check | TWiLight Menu++ and nds-bootstrap, the DSpico's files, or which flashcart you have and what works with it |
@@ -117,8 +117,9 @@ DS Medic speaks English, French, German, Italian and Spanish, and follows the la
 were made with the help of AI. [Corrections are welcome](lang/README.md).
 
 **Unlocked features.** Some new tools are tried by a few testers before everybody gets them. Settings > Unlocked features
-says how to become one, and can turn that off. Right now these are Health History, File
-Check, the Game Card Test, a Signal Meter for Wi-Fi, a Read Test for the memory card and Card Space, which shows what fills it.
+says how to become one, and can turn that off. The server decides who gets them, and what it unlocks only works on that
+one console. Right now these are Health History, File Check, the Game Card Test, a Signal Meter for Wi-Fi, a Read Test for
+the memory card and Card Space, which shows what fills it.
 
 ## Repair Mode
 
@@ -163,8 +164,8 @@ all of them, and the DSi's own menu started from every copy afterwards. The powe
 the NAND was as before each time. [SOURCES.md](SOURCES.md#nand-dsi) has the details. It is still an emulator, so the
 warning above stays.
 
-What else is under More repair tools: make or check a **NAND backup**, **save the photos** of a DSi to the card, the
-**Stuck Pixel Fixer**, and the log of all repairs.
+What else is under More repair tools: make or check a **NAND backup** (of a failing NAND, it saves what can still be
+read), **save the photos** of a DSi to the card, the **Stuck Pixel Fixer**, and the log of all repairs.
 
 ### When a DSi does not start
 
@@ -247,8 +248,9 @@ needs it.
   keeps numbers, and nothing about who downloads.
 * **Unlocked features.** While DS Medic is online for something that you chose, it asks whether your console is on the
   testers' list. For that it sends its version, build and update branch, the secret number behind the device ID and, on a
-  DSi, a code made from the serial number. If the console is not on the list, the server keeps nothing of it.
-  Settings > Unlocked features turns this off. The answer also says when a console was blocked from the server.
+  DSi, a code made from the serial number. If that number is not on the list, the server keeps nothing of it. The answer is
+  signed for this one console and stays on its card. It also says when a console was blocked from the server.
+  Settings > Unlocked features turns all of this off.
 * **It is open.** The code is in [`server/`](server/README.md), with a description of [how the two talk](server/PROTOCOL.md).
 
 Its [privacy page](https://dsmedic.excellent-lavender.workers.dev/privacy) has all of it.

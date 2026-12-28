@@ -5,8 +5,9 @@ SPDX-License-Identifier: MIT
 from cards import card_twl, card_twl_damaged
 from harness import check, check_privacy, scenario, second_start
 from pictures import same_area
-from pretend_server import BUILTIN, SETTINGS_TESTER
+from pretend_server import BUILTIN, SETTINGS_ASKS
 from screens import MENUS, SETTINGS_LINES
+from signing import ALL_UNLOCKED
 from steps import settings_of
 
 
@@ -208,8 +209,7 @@ def _(c):
     c.sec_text("Wi-Fi", r"MAC address \.+ 00:09:BF:12:34:56")
 
 
-@scenario("twl_menus_dpad", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, args=BUILTIN,
-          unlocked="files",
+@scenario("twl_menus_dpad", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, args=BUILTIN, tester=ALL_UNLOCKED,
           desc="Every tile and every menu line once with the + Control Pad: the names and descriptions fit")
 def _(s):
     s.boot()

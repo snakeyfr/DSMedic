@@ -27,6 +27,7 @@
 #include "http.h"
 #include "iotests.h"
 #include "memtest.h"
+#include "nandblocks.h"
 #include "net.h"
 #include "plat.h"
 #include "power.h"
@@ -146,6 +147,7 @@ typedef struct
     // cached analysis results
     dm_nand *nand;
     bool nand_done;
+    dm_blocks *blocks; // the last check for bad blocks, NULL before that
     uint8_t nand_raw0[512];
     dm_storage *stor;
     bool stor_done;
@@ -241,6 +243,7 @@ void work_begin(const char *title, const char *what);
 // For a repair: warns to keep the power on, cannot be cancelled.
 void work_begin_repair(const char *title, const char *what);
 void work_begin_net(const char *title, const char *what); // a download or upload: says so on the top screen
+void work_begin_part(const char *title, const char *what); // a check that draws the top screen itself. B only skips it
 bool work_tick(int pct, const char *what); // false = cancelled with B
 const char *work_what(void);               // what it says now
 void work_cancel(void);                    // B was seen somewhere else
@@ -330,7 +333,7 @@ void view_sections(dm_section *const *secs, int n, int start, void (*rerun)(int 
 // An extra action on Y (and a button on the bottom screen), e.g. System Info's "Show IDs".
 typedef struct
 {
-    const char *(*y_label)(void); // the button text
+    const char *(*y_label)(void); // the button text, NULL while there is nothing to do
     const char *(*y_short)(void); // the footer text after "Y: "
     bool (*on_y)(int idx);        // true: the pages changed, draw them again
 } view_opts;
@@ -395,7 +398,10 @@ void sec_end(dm_section *s);      // sec_finish + run time
 void sec_again(sec_id id, void (*lines)(dm_section *s));
 void run_firmware(void);
 bool run_nand(bool thorough);
+void run_nand_after_repair(void); // the files again. The blocks only when some were bad
 void nand_page(void); // the NAND page of System Info, from the last check
+void run_blocks(void); // checks/check_blocks.c, the second part of run_nand()
+extern const view_opts blocks_button; // opens the map of the blocks from the result
 bool run_storage(bool chkdsk);
 void storage_again(void); // only writes its section again: the fake card test has a result
 dm_target card_target(void); // what the card is set up for
@@ -413,7 +419,7 @@ bool app_rtc_time(dm_rtc_sample *o);   // the date and time only: quicker (no st
 void quick_check(void);
 int quick_check_run(int *ids); // runs its checks; returns how many ran (A.quick_stopped: not all)
 void full_report(void);
-bool write_report(bool interactive);
+bool write_report(void);
 
 // ---- checks/results.c: the list of results ------------------------------------------------------
 dm_counts app_counts(void); // how the checks done so far ended
@@ -592,6 +598,9 @@ char *app_server_ask(const char *op, const void *body, size_t n, size_t max, app
 // The address of a file on it ("tools/x.nds"), which DS Medic checks against
 // a list from app_server_call().
 bool app_server_url(const char *name, dm_url *u);
+// The public key that shows what the DS Medic server has signed (core/unlock.h). False for a server of the
+// user's own, which cannot unlock anything.
+bool app_server_sign_key(uint8_t key[32]);
 // Adds something nobody can predict (key presses, delays; the time is added
 // by itself) to the pool that random numbers come from.
 void app_entropy(const void *p, size_t n);
@@ -600,6 +609,7 @@ void app_random(void *out, size_t n);
 // ---- online/unlocked_features.c: features that are unlocked for this console --------------------
 // Whether the user can use a feature that not everybody has yet.
 bool unlocked(dm_feature f);
+void unlock_load(void);    // from the card, once it is known which console this is
 void unlock_startup(void); // after the questions of the first start
 // Who this console is, for what the server answers to it alone ("hello" and
 // "get update.txt"). Returns the length, 0 when that is not to be said.

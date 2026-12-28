@@ -75,9 +75,12 @@ typedef struct
     long card_lost_mb;   // a fake card: what is written above this is lost (0 = a real card)
     long card_repeat_mb; // a fake card that starts again from the beginning after so much
     long card_bad, card_bad_n; // --card-bad SECTOR:COUNT: these cannot be read
+    long nand_bad[60], nand_bad_n[60]; // --nand-bad SECTOR:COUNT, as often as wanted: the same for the NAND
+    int nand_bads;
+    long nand_shaky;           // --nand-shaky SECTOR: this one cannot be read the first time
     bool wifi_walk;      // the user walks away from the router and comes back
     // the DS Medic server
-    const char *builtin_server, *builtin_key; // as if built into the app
+    const char *builtin_server, *builtin_key, *builtin_sign_key; // as if built into the app
     bool net_real;           // requests go to a real server on this PC
     bool server_fail;        // no answer from the server
     const char *trouble;     // what goes wrong with the first requests, one word for each
@@ -91,6 +94,7 @@ typedef struct
     const char *hello_trouble; // --hello-trouble WORD: as --net-trouble, for the questions about unlocked features
     char unlock[100];        // --unlock "history files": what this console may use, "none" = it is not on the
                              // server's list, "" = a server that does not know the question
+    const char *unlock_unsigned; // --unlock-unsigned history: this one, too, but outside what the server signs
     char says[400];          // --says "12|Title|Text": a message that comes with it
     char fixes[512];    // file served as .../fixes.txt ("" = 404)
     bool fixes_cut;     // the fixes.txt download stops halfway

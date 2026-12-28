@@ -77,39 +77,9 @@ bool dm_dsi_settings_ok(const uint8_t *f, uint32_t size)
     return size >= 0x1B0 && dm_rd32le(f + 0x84) == 0x128 && sha1_is(f, f + 0x88, 0x128);
 }
 
-// cert.sys: Nintendo's certificates, the same file on every retail DSi. It
-// is A00h bytes long, or F40h once the DSi Shop was opened. These marks are
-// in each of its sectors, so a sector that is lost gets noticed.
-static bool certs_ok(const uint8_t *f, uint32_t size)
-{
-    static const struct
-    {
-        uint16_t at;
-        uint32_t type;    // of the signature, 0 = none here
-        const char *name; // who signed, or whose key it is
-    } k_marks[] = {
-        { 0x000, 0x00010001, NULL }, { 0x140, 0, "Root-CA00000001" }, { 0x184, 0, "XS00000006" },
-        { 0x300, 0x00010000, NULL }, { 0x540, 0, "Root" },            { 0x584, 0, "CA00000001" },
-        { 0x700, 0x00010001, NULL }, { 0x840, 0, "Root-CA00000001" }, { 0x884, 0, "CP00000007" },
-        { 0xA00, 0x00010001, NULL }, { 0xB40, 0, "Root-CA00000001" }, { 0xB84, 0, "MS00000008" },
-        { 0xC40, 0x00010001, NULL }, { 0xD80, 0, "Root-CA00000001" }, { 0xDC4, 0, "XS00000003" },
-        { 0xF08, 0x00010001, NULL },
-    };
-    if (size != 0xA00 && size != 0xF40)
-        return false;
-    for (size_t i = 0; i < DM_ARRAY_LEN(k_marks) && k_marks[i].at < size; i++)
-    {
-        const uint8_t *p = f + k_marks[i].at;
-        if (k_marks[i].name ? memcmp(p, k_marks[i].name, strlen(k_marks[i].name) + 1) != 0
-                            : dm_rd32be(p) != k_marks[i].type)
-            return false;
-    }
-    return true;
-}
-
 enum
 {
-    START_SIZE = 0x1000, // so much of a file is read to judge it: all of cert.sys, all that counts in the others
+    START_SIZE = 0x3000, // so much of a file is read to judge it: all of cert.sys, all that counts in the others
     BLOCK_SIZE = 32 * 1024,
     FONT_MAX = 16,
 };
@@ -263,6 +233,7 @@ bool nand_check_files(dm_nand *n, const dm_nand_opts *o)
             continue;
         }
         const char *name = strrchr(f->path, '/') + 1;
+        bool partly = false;
         if (!strcmp(name, "HWINFO_S.dat"))
         {
             hwinfo h;
@@ -279,7 +250,11 @@ bool nand_check_files(dm_nand *n, const dm_nand_opts *o)
         else if (!strcmp(name, "HWINFO_N.dat"))
             good = good && hwinfo_n_ok(buf, e.size);
         else if (!strcmp(name, "cert.sys"))
-            good = good && certs_ok(buf, e.size);
+        {
+            dm_certs_read(buf, m, &n->certs);
+            good = good && n->certs.menu;
+            partly = !n->certs.all;
+        }
         else if (!strcmp(name, "TWLFontTable.dat"))
         {
             bool font = false;
@@ -288,7 +263,7 @@ bool nand_check_files(dm_nand *n, const dm_nand_opts *o)
         }
         else if (f->need == DM_NEED_SETTINGS)
             good = good && dm_dsi_settings_ok(buf, e.size);
-        f->state = good ? DM_FILE_GOOD : DM_FILE_DAMAGED;
+        f->state = !good ? DM_FILE_DAMAGED : partly ? DM_FILE_PARTLY : DM_FILE_GOOD;
     }
     free(buf);
     dm_fat_dirent e;

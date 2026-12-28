@@ -394,6 +394,7 @@ static const entry k_card[] = {
     { "/", "DSMedic", 0 },
     { "/DSMedic", "nand_backup.bin", 0xF000040 },
     { "/DSMedic", "nand_backup.bin.sha1", 58 },
+    { "/DSMedic", "NAND_incomplete_2.bin", 0xF000040 },
     { "/DSMedic", "undo.jnl", 1u << 20 },
     { "/DT1122334455667788", "nand.bin", 0xF580040 },
     { "/DT1122334455667788", "nand.bin.sha1", 51 },
@@ -444,6 +445,8 @@ static void test_find_files(void)
     CHECK_STR(f[4].path, "/nand.bin"); // not the right size: last
     CHECK_EQ(f[2].size, 0xF580040);
     CHECK_EQ(dm_nand_backup_files(&fs, f, 2), 2);
+    for (int i = 0; i < n; i++)
+        CHECK(!strstr(f[i].path, "ncomplete")); // DS Medic's own copy of a failing NAND is no backup
 }
 
 const tt_case nandbackup_tests[] = {

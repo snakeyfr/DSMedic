@@ -87,6 +87,6 @@ to the NAND, or what is sent to the server.
 If you publish your own builds:
 
 * Change `DM_PROJECT_URL` in `src/core/common/dm_common.h`. The QR codes for releases and feedback open that page.
-* Use a [server of your own](server/README.md), or none. Its address and public key are `SERVER` and `SERVER_KEY` at the
-  top of the `Makefile`. `make SERVER=` builds DS Medic without a server.
+* Use a [server of your own](server/README.md), or none. Its address and its two public keys are `SERVER`, `SERVER_KEY`
+  and `SERVER_SIGN_KEY` at the top of the `Makefile`. `make SERVER=` builds DS Medic without a server.
 * Give it another name, so that nobody takes it for this one.

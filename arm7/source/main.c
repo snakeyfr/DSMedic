@@ -362,6 +362,16 @@ static void probe(dm_arm7_info *o)
     read_storage_ids(o);
 }
 
+// What the NAND chip said about the last read, for the check for bad blocks.
+// When a read fails, the driver tells the chip to stop and keeps its answer.
+// After a good read of several sectors the controller does that by itself,
+// and the answer is still in its first response register.
+static void nand_status(dm_arm7_info *o, bool failed)
+{
+    if (isDSiMode())
+        o->nand_status = failed ? SDMMC_getLastR1error(SDMMC_DEV_eMMC) : getTmioRegs(0)->sd_resp[0];
+}
+
 static void handle_request(void)
 {
     dm_a7_req r = req;
@@ -407,6 +417,9 @@ static void handle_request(void)
             break;
         case DM_CMD_HOLD:
             set_hold(r.arg != 0);
+            break;
+        case DM_CMD_NAND_STATUS:
+            nand_status(o, r.arg != 0);
             break;
         default:
             fifo_errors++;

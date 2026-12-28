@@ -19,7 +19,7 @@ static void test_settings_file(void)
     CHECK_STR(s.theme, "mint");
     CHECK_STR(s.language, "console");
     CHECK_EQ(s.unlock, DM_CONSENT_UNSET);
-    CHECK(!s.tester && !s.features && !s.last_message && !s.blocked);
+    CHECK(!s.last_message && !s.blocked);
 
     CHECK(!s.no_build_notice && !s.experimental);
     CHECK_EQ(s.branch, DM_BRANCH_MAIN);
@@ -47,13 +47,15 @@ static void test_settings_file(void)
     CHECK(s.told_server);
     CHECK_STR(s.last_version, "1.2.0");
     CHECK_EQ(s.unlock, DM_CONSENT_IN);
-    CHECK(s.tester);
-    CHECK_EQ(s.features, 1u << DM_FEAT_HISTORY | 1u << DM_FEAT_FILES);
     CHECK_EQ(s.last_message, 12);
     CHECK(s.blocked);
     CHECK(s.no_build_notice);
     CHECK(s.experimental);
     CHECK_EQ(s.branch, DM_BRANCH_BETA);
+
+    // the features of DS Medic 1.4 are only remembered for a hint, and not written again
+    CHECK(s.had_unlocked);
+    s.had_unlocked = false;
 
     // round trip
     char buf[800];
@@ -63,6 +65,7 @@ static void test_settings_file(void)
     dm_settings_defaults(&t);
     dm_settings_parse(&t, buf);
     CHECK(memcmp(&s, &t, sizeof(s)) == 0);
+    CHECK(!strstr(buf, "tester=") && !strstr(buf, "unlocked="));
 
     // opted out survives; bad secret and control characters are ignored
     dm_settings_defaults(&t);
@@ -74,9 +77,9 @@ static void test_settings_file(void)
     CHECK(!t.told_server && !t.server_key[0]);
     CHECK_EQ(t.unlock, DM_CONSENT_UNSET);
     dm_settings_parse(&t, "unlocked_features=off\nunlocked=\nupdates=nightly\n");
+    CHECK(!t.had_unlocked);
     CHECK_EQ(t.branch, DM_BRANCH_MAIN); // there is no such branch
     CHECK_EQ(t.unlock, DM_CONSENT_OUT);
-    CHECK_EQ(t.features, 0);
     // a server key that cannot be right is kept, so that DS Medic says so
     // instead of sending unsealed requests
     dm_settings_parse(&t, "server_key=a\x01" "b\n");

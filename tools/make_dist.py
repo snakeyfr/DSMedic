@@ -76,6 +76,8 @@ SHOTS = [
     ("sim/twl_repair_clock/*_clock_editor_changed.png", "23_repair_mode_clock.png"),
     ("sim/twl_repair_pixels/*_pixel_settings.png", "24_stuck_pixel_fixer_settings.png"),
     ("sim/twl_repair_pixels/*_pixel_place.png", "25_stuck_pixel_fixer_place.png"),
+    ("sim/twl_nand_few_bad/*_result.png", "26_dsi_two_bad_blocks.png"),
+    ("sim/twl_nand_few_bad/*_map.png", "27_dsi_map_of_the_blocks.png"),
     ("emu/out/flash_dslite_first_start/*_basic_notice.png", "30_dslite_basic_notice_melonDS.png"),
     ("emu/out/pico_dslite_basic/*_quick_results.png", "31_dslite_basic_health_check_melonDS.png"),
     ("emu/out/pico_dslite_basic/*_sysinfo_console.png", "32_dslite_system_info_melonDS.png"),
@@ -160,8 +162,10 @@ def version_of_source():
 def put_update(version, beta):
     """Writes this build's sizes and checksums into its block of the public server's updates list."""
     server = os.path.join(B, "server.txt")
-    if not os.path.exists(server) or not open(server).read().strip():
-        print("warning: this build has no server built in, so server/content/update.txt was left alone", file=sys.stderr)
+    words = open(server).read().split() if os.path.exists(server) else []
+    if len(words) < 3:  # its address and its two public keys
+        what = "SERVER_SIGN_KEY, so nothing could be unlocked on it" if words else "a server"
+        print(f"warning: this build has no {what}. server/content/update.txt was left alone", file=sys.stderr)
         return
     files = ""
     for edition, (path, _) in ROMS.items():

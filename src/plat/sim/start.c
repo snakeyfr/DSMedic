@@ -44,13 +44,13 @@ static void usage(void)
     die("usage: dsmedic_sim --profile dsi|dsi-dsmode|dslite|ds|3ds --out DIR --root DIR [--script F] [--sd IMG] "
         "[--nand IMG] [--snap-all] [--max-frames N] [--touch-noise N] [--touch-offset DX DY] "
         "[--touch-dead X0 Y0 X1 Y1] [--rtc-stopped] [--wifi-fail] [--no-wfc] [--net-local] [--net-portal] [--dhcp-fail] "
-        "[--builtin-server URL] [--builtin-key HEX] [--net-real] [--server-fail] [--net-trouble LIST] [--server-status N] "
+        "[--builtin-server URL] [--builtin-key HEX] [--builtin-sign-key HEX] [--net-real] [--server-fail] [--net-trouble LIST] [--server-status N] "
         "[--server-says TEXT] [--server-deleted N] [--server-outer N] [--server-forged] [--server-chunked] "
         "[--server-cut] [--fixes FILE] [--fixes-cut] [--dldi NAME IO FEATURES] [--on-sd] "
         "[--self fat:/PATH] "
         "[--cam-dead] [--mic-dead] [--speaker-dead left|right|both] [--rtc-drift PPM] [--wifi-board N] [--main-chip N] [--tools DIR] [--tools-cut FILE] [--tools-bad FILE] [--temp TENTHS] [--io-us N] [--cpu-us N] [--fw-bad-crc] [--battery RAW] [--writable] [--fail-write N[:K]] "
         "[--corrupt-write N[:K]] [--cut-power N] [--power-at N] [--save-nand FILE] [--fail-restore] [--rtc-reset] [--rtc-invalid] [--rtc-write-fail] "
-        "[--fw-bad-copy] [--fw-bad-copies] [--fw-chip HEX] [--fw-write-fail] [--card-free-mb N] [--card-locked] [--card-full KB] [--fail-read N[:K]] [--no-memory N[:K]] [--card-lost-mb N] [--card-repeat-mb N] [--slot1 WHAT] [--fault NAME]");
+        "[--fw-bad-copy] [--fw-bad-copies] [--fw-chip HEX] [--fw-write-fail] [--card-free-mb N] [--card-locked] [--card-full KB] [--fail-read N[:K]] [--no-memory N[:K]] [--card-lost-mb N] [--card-repeat-mb N] [--card-bad N[:K]] [--nand-bad N[:K]] [--nand-shaky N] [--slot1 WHAT] [--fault NAME]");
 }
 
 // "N" or "N:K" (K writes from the Nth on)
@@ -218,12 +218,16 @@ void plat_init(int argc, char **argv)
             O.hello_trouble = NEXT();
         else if (strcmp(a, "--unlock") == 0)
             snprintf(O.unlock, sizeof(O.unlock), "%s", NEXT());
+        else if (strcmp(a, "--unlock-unsigned") == 0)
+            O.unlock_unsigned = NEXT();
         else if (strcmp(a, "--says") == 0)
             snprintf(O.says, sizeof(O.says), "%s", NEXT());
         else if (strcmp(a, "--builtin-server") == 0)
             O.builtin_server = NEXT();
         else if (strcmp(a, "--builtin-key") == 0)
             O.builtin_key = NEXT();
+        else if (strcmp(a, "--builtin-sign-key") == 0)
+            O.builtin_sign_key = NEXT();
         else if (strcmp(a, "--net-real") == 0)
             O.net_real = true;
         else if (strcmp(a, "--fixes") == 0 && i + 1 < argc)
@@ -266,6 +270,15 @@ void plat_init(int argc, char **argv)
             O.card_repeat_mb = atol(NEXT());
         else if (!strcmp(a, "--card-bad"))
             range_arg(NEXT(), &O.card_bad, &O.card_bad_n);
+        else if (!strcmp(a, "--nand-bad"))
+        {
+            if (O.nand_bads == DM_ARRAY_LEN(O.nand_bad))
+                usage();
+            range_arg(NEXT(), &O.nand_bad[O.nand_bads], &O.nand_bad_n[O.nand_bads]);
+            O.nand_bads++;
+        }
+        else if (!strcmp(a, "--nand-shaky"))
+            O.nand_shaky = atol(NEXT());
         else if (!strcmp(a, "--wifi-walk"))
             O.wifi_walk = true;
         else

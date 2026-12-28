@@ -10,11 +10,13 @@ Three things to know first:
 * "Tested in the simulator" means the app's own code on a PC with made-up chips and disk images
   ([tests/sim](tests/sim)). "Tested in the emulator" means the released `.nds` files in melonDS ([tests/emu](tests/emu)).
   Neither is a real console.
-* Confirmed on real consoles so far, with versions up to 1.3.2: the app starts and sends a report over Wi-Fi on a DSi, and an update was
-  installed on one console.
+* Confirmed on real consoles so far: the app starts on a DSi and sends a report over Wi-Fi, and updates were installed.
+  A whole health check of a DSi with version 1.4.1 came in as a bug report. The block check of version 1.5.0 has not run
+  on a real DSi yet.
   **The repairs that write to the NAND, to the card's file system and to the firmware chip have not been tried on a
   real console.** That is why they are off until you turn on Settings > Experimental tools.
-* A result says what was measured or read. DS Medic gives no scores.
+* A result says what was measured or read. DS Medic gives no scores. The one number in percent, the block health of a
+  DSi's NAND, is a plain count: 100% less 1% for each bad block.
 
 ## Console, motherboard, date
 
@@ -48,6 +50,8 @@ switches off, and compare the hours. They depend on the brightness and on what r
 | What it checks | Source | How it was checked |
 | --- | --- | --- |
 | Partitions, encryption, file system | GBATEK, "DSi SD/MMC Partition Table", "DSi SD/MMC Filesystem"; [DSiBrew, Bootloader](https://dsibrew.org/wiki/Stage2) | See below |
+| Bad blocks | [JESD84-A43](https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/27039/1/JESD84-A43.pdf), the MMC standard: "Block read", "Card status"; GBATEK, "DSi SD/MMC Internal NAND Layout"; Linux, [drivers/mmc/core/block.c](https://github.com/torvalds/linux/blob/master/drivers/mmc/core/block.c) | Blocks that cannot be read: in the simulator only. A NAND without any: in the emulator, too. See below |
+| `/sys/cert.sys` | GBATEK, "DSi SD/MMC Firmware dev.kp and cert.sys Certificate Files"; [WiiBrew, Certificate chain](https://wiibrew.org/wiki/Certificate_chain) | Unit tests with made-up certificates; see below |
 | System files, settings files, titles, tickets | GBATEK, "DSi SD/MMC Files", "DSi SD/MMC DSiware Files"; [DSiBrew, Title metadata](https://dsibrew.org/wiki/TMD) | See below |
 | Unlaunch and homebrew titles | [Unlaunch](https://problemkaputt.de/unlaunch.htm), the source of the [newer installer](https://github.com/edo9300/unlaunch-installer), [NAND Title Manager](https://github.com/Epicpkmn11/NTM), [dsi.cfw.guide](https://dsi.cfw.guide/) | 20 kinds of installs, see below |
 | A NAND backup on the card | GBATEK, "DSi SD/MMC Images" (the no$gba footer); [dsi.cfw.guide](https://dsi.cfw.guide/dumping-nand.html) | Byte for byte in the emulator |
@@ -56,6 +60,36 @@ Which damage matters was not taken from a book. About 40 kinds of damage were ma
 Nintendo's own System Menu (1.4.2, US) was started from each copy in an emulator. DS Medic calls a problem what kept that
 menu, or a part of it, from working. The same was done with the ways to install Unlaunch: up to version 1.3.2 DS Medic
 took the newer installer's files for damage.
+
+Up to version 1.4.1, DS Medic called `/sys/cert.sys` damaged on a DSi that works
+([issue 1](https://github.com/snakeyfr/DSMedic/issues/1)). It expected the certificates of a new console, but a DSi that was
+used with the DSi Shop has more of them. The System Menu was started with changed copies of the file, too: it needs
+two of the certificates, CA00000001 and CP00000007, and starts with any order and any number of others.
+
+### Bad blocks
+
+Flash memory wears out block by block, and some blocks are bad from the factory on. For a chip of the DSi's size, 256 MB,
+Samsung allows up to 40 of 2,048 ([K9F2G08U0C data sheet](https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/imx-processors/109385/2/K9F2G08U0C.pdf),
+"Valid Block"). So a few bad blocks are normal, but **a DSi cannot show those**. Its flash memory sits in one chip with a controller
+of its own, which puts a spare block in the place of a bad one and does not tell the console: 240 of the 256 MB are for data, and
+the rest is there for this ([DSiBrew, NAND](https://dsibrew.org/wiki/NAND), and
+[Kioxia on bad blocks](https://kioxia.com/content/dam/kioxia/en-us/business/memory/mlc-nand/asset/KIOXIA_Managed_Flash_BOS_P2_Understanding_Bad_Block_Management_Tech_Brief.pdf)
+for chips of this kind). Newer chips can say how many spare blocks are used up. The ones in a DSi are too old for that.
+
+What DS Medic counts are the blocks that the chip cannot give back any more. It reads all of them, 128 KB at a time. When
+the chip cannot correct a block, it stops sending data and reports the error in its next answer. A block counts as bad when
+that happens twice in a row. A bad block without a file on it does no harm: when something is written there, the
+controller can take a spare one for it.
+
+How many of these matter? We found no source that says it for a DSi. So the line is our own, and a mild one: one or two are
+called normal, and leave the block health at 98% or more. From three on there is a small warning, and the advice to make a
+NAND backup and to see whether the number grows. When something is stored on a bad block, DS Medic says so in a line of its
+own, because that cannot be read any more.
+
+Nobody has tried this on a DSi with bad blocks yet. If you have one, please
+[send your report](https://github.com/snakeyfr/DSMedic/issues).
+
+### Repairs
 
 The EXPERIMENTAL repairs were tried on copies of the same NAND, on December 24, 2026. The emulated DSi ran the real
 `.nds` file with a DSi's own boot code, and the System Menu was started from each copy before and after the repair:
@@ -146,6 +180,7 @@ always stands next to it.
 | The microphone or a speaker works | the level at least doubles (6 dB) |
 | The clock is inaccurate | more than 150 ppm (13 seconds a day) |
 | Battery for writing to the NAND | 3 of 4 bars, or the charger |
+| Bad blocks of the NAND | more than 2 |
 
 ## Tips in Repair Mode
 
@@ -157,7 +192,7 @@ troubleshooting pages, iFixit's, or the guides of the homebrew that a tip is abo
 | What | From | Licence |
 | --- | --- | --- |
 | Hardware, Wi-Fi, card and FAT drivers | [BlocksDS](https://blocksds.skylyrac.net/): libnds, DSWiFi, FatFs, lwIP, Mbed TLS | see there |
-| Encryption of what is sent | [Monocypher](src/third_party/monocypher) | BSD-2-Clause or CC0 |
+| Encryption of what is sent, and the check of the server's signature | [Monocypher](src/third_party/monocypher) | BSD-2-Clause or CC0 |
 | QR codes | [QR Code generator](src/third_party/qrcodegen) by Project Nayuki | MIT |
 | Unpacking the translations | [puff](src/third_party/puff) by Mark Adler, from zlib | zlib |
 | Fonts | X11 misc-fixed | public domain |

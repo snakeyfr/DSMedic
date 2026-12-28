@@ -104,6 +104,7 @@ int main(int argc, char **argv)
     plat_frame();
     plat_snapshot("splash");
     app_identify();
+    unlock_load(); // before the colours: some have to be unlocked
     theme_apply();
     lang_apply();
     // short animated pause so the logo can be seen

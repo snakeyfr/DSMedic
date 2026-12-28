@@ -31,8 +31,7 @@ typedef struct
     bool experimental;     // the experimental tools can be used (off until turned on)
     int branch;            // where updates come from: dm_branch (update.h)
     int unlock;            // unlocked features on or off (dm_consent); not chosen yet: as diagnostics
-    bool tester;           // what the DS Medic server said last: this console is on its list,
-    uint32_t features;     // and may use these (unlock.h)
+    bool had_unlocked;     // from DS Medic 1.4, which kept the unlocked features here: only for a hint after the update
     uint32_t last_message; // the server's last message that was shown
     bool blocked;          // the DS Medic server takes nothing from this console
 } dm_settings;

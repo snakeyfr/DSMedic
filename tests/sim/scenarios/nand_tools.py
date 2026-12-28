@@ -6,7 +6,7 @@ import os
 
 from cards import card_twl, put
 from harness import check, scenario
-from images import PHOTO_PART, nand_backup, nand_image, photo_fs
+from images import PHOTO_PART, nand_backup, nand_image, photo_fs, photo_sector
 from steps import card_bytes, repair_from_menu
 
 
@@ -144,6 +144,33 @@ def _(c):
     c.shot_text("saved", r"1 photo is damaged on the DSi\. DS Medic saved the part that can still be read\.\s+"
                 r"1 photo cannot be read any more\.")
     c.card_text("DSMedic/repair_log.txt", r"WARN  Photos: 1 saved to DSMedic/Photos, 1 there already, 1 damaged, 1 unreadable, of 3$")
+
+
+def bad_block_in_a_photo(ctx):
+    """The second cluster of the first photo cannot be read."""
+    chain = photo_fs(ctx["nand"])[2]("HNI_0001.JPG")[0]
+    ctx["bad"] = "%d:1" % photo_sector(ctx["nand"], chain[1])
+
+
+@scenario("twl_photos_bad_block", "twl", "dsi", card_twl, prep=bad_block_in_a_photo, args=["--nand-bad", "{bad}"],
+          desc="Save your photos when a part of one photo is on a bad block: the part before it is saved, and all other "
+               "photos too")
+def _(s):
+    photo_tool(s).until("ask Save your photos").press("A")
+    s.until("msg Photos saved", 60000).shot("saved").press("A")
+    s.repair_tools_leave().until("repair list").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    _, size, photo = photo_fs(nand_image("dsinand.img"))
+    whole = {n: photo(n)[1] for n in ("HNI_0001.JPG", "HNI_0002.JPG", "HNI_0003.JPG")}
+    whole["HNI_0001.JPG"] = whole["HNI_0001.JPG"][:size]
+    for n, want in whole.items():
+        c.ok(card_bytes(c, "DSMedic/Photos/100NIN02/" + n) == want, f"{n}: all that can be read")
+    c.shot_text("saved", r"3 photos are in DSMedic/Photos on the card, and checked\.\s+1 photo is damaged on the DSi")
 
 
 def all_photos_gone(ctx):

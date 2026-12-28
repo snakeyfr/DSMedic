@@ -134,7 +134,7 @@ void repair_mode(void)
     {
         if (!ask_yes_no("Repair Mode",
                         "Repair Mode works from the results of the checks, and none have run yet.\n\nRun the Quick "
-                        "Health Check now? It takes about a minute and changes nothing.",
+                        "Health Check now? It takes a few minutes and changes nothing.",
                         "Run checks", "Back"))
             return;
         int ids[SEC_COUNT];

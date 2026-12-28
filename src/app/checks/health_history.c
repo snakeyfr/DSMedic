@@ -27,6 +27,8 @@ void history_add(const char *check)
     memset(&e, 0, sizeof(e));
     app_now_string(e.when, sizeof(e.when));
     dm_strlcpy(e.check, check, sizeof(e.check));
+    const dm_blocks *b = A.blocks;
+    e.bad_blocks = b && b->done && (b->done == b->total || b->gave_up) ? (int)b->bad : -1;
     for (int i = 0; i < SEC_COUNT && e.n < DM_HIST_PARTS; i++)
         if (A.sec[i].ran && !A.sec[i].skipped)
         {
@@ -86,6 +88,15 @@ static dm_status part_before(int cur, const char *id)
     return st;
 }
 
+// How many bad blocks were counted the last time before check cur, -1 = never.
+static int bad_blocks_before(int cur)
+{
+    int n = -1;
+    for (int k = cur - 1; k >= 0 && n < 0; k--)
+        n = g_h[k].bad_blocks;
+    return n;
+}
+
 static const char *check_name(const dm_hist_entry *e)
 {
     return !strcmp(e->check, "Full") ? "Full Report"
@@ -99,6 +110,37 @@ static void change_line(char *t, size_t len, const char *id, dm_status now, dm_s
     phrase(t, len, "%s: %s (it was: %s)", part_name(id), dm_plain_word(now), dm_plain_word(before));
     if (ui_text_width(&font_small, t) > SCR_W - 20) // from 12 to the edge of the panel
         phrase(t, len, "%s: %s", part_name(id), dm_plain_word(now));
+}
+
+// More bad blocks than the last time, and more than the few that are normal (nandblocks.h).
+static bool more_bad_blocks(int now, int before)
+{
+    return before >= 0 && now > before && now > DM_BLOCKS_FEW;
+}
+
+static void bad_blocks_line(char *t, size_t len, int now, int before)
+{
+    if (before < 0 || before == now)
+        phrase(t, len, "Bad blocks: %d", now);
+    else
+        phrase(t, len, "Bad blocks: %d (it was: %d)", now, before);
+}
+
+typedef struct
+{
+    int y;    // of the next line
+    int left; // so many did not fit
+} change_list;
+
+static void add_change(change_list *l, uint16_t color, const char *t)
+{
+    if (l->y > 165)
+    {
+        l->left++;
+        return;
+    }
+    ui_text(SCR_TOP, &font_small, 12, l->y, color, t);
+    l->y += 11;
 }
 
 // The top screen for the check that is highlighted: how it ended, and what
@@ -117,28 +159,28 @@ static void draw_changes(int idx)
     ui_text(SCR_TOP, &font_bold, 12, 76, counts_color(&c), t);
     ui_hline(SCR_TOP, 12, 94, SCR_W - 24, C_LINE);
 
-    int y = 99, left = 0;
+    change_list l = { 99, 0 };
+    const int bad = e->bad_blocks, bad_before = bad_blocks_before(cur);
+    if (bad >= 0 && bad_before >= 0 && bad != bad_before)
+    {
+        bad_blocks_line(t, sizeof(t), bad, bad_before);
+        add_change(&l, more_bad_blocks(bad, bad_before) ? C_WARN : C_TEXT, t);
+    }
     for (int i = 0; i < e->n; i++)
     {
         dm_status now = (dm_status)e->part[i].status, before = part_before(cur, e->part[i].id);
         if (before == ST_NONE || before == now)
             continue;
-        if (y > 165)
-        {
-            left++;
-            continue;
-        }
         change_line(t, sizeof(t), e->part[i].id, now, before);
-        ui_text(SCR_TOP, &font_small, 12, y, ui_status_color(now), t);
-        y += 11;
+        add_change(&l, ui_status_color(now), t);
     }
-    if (left)
+    if (l.left)
     {
-        phrase(t, sizeof(t), "and %d more", left);
-        ui_text(SCR_TOP, &font_small, 12, y, C_DIM, t);
+        phrase(t, sizeof(t), "and %d more", l.left);
+        ui_text(SCR_TOP, &font_small, 12, l.y, C_DIM, t);
     }
-    else if (y == 99)
-        ui_text(SCR_TOP, &font_small, 12, y, C_DIM,
+    else if (l.y == 99)
+        ui_text(SCR_TOP, &font_small, 12, l.y, C_DIM,
                 cur            ? "Nothing changed since the check before."
                 : g_n < SHOWN ? "This is the first one."
                               : "This is the oldest one shown.");
@@ -159,6 +201,13 @@ static void show_entry(int cur)
             sec_add(&s, now, LN_TEXT, "%s: %s", name, dm_plain_word(now));
         else
             sec_add(&s, now, LN_TEXT, "%s: %s (it was: %s)", name, dm_plain_word(now), dm_plain_word(before));
+    }
+    if (e->bad_blocks >= 0)
+    {
+        char t[60];
+        const int before = bad_blocks_before(cur);
+        bad_blocks_line(t, sizeof(t), e->bad_blocks, before);
+        sec_add(&s, more_bad_blocks(e->bad_blocks, before) ? ST_WARN : ST_INFO, LN_TEXT, "%s", t);
     }
     sec_finish(&s);
     view_section(&s, NULL);

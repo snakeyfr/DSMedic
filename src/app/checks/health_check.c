@@ -83,7 +83,7 @@ void full_report(void)
     run_slots();
     build_sysinfo();
     history_add("Full");
-    if (write_report(true))
+    if (write_report())
     {
         int ids[SEC_COUNT];
         int n = 0;
@@ -104,45 +104,26 @@ static bool file_exists(const char *p)
     return stat(p, &st) == 0;
 }
 
-bool write_report(bool interactive)
+// Where the report goes. If there is one already, the user is asked. false: the user left.
+static bool report_path(char *path, size_t len)
 {
-    if (!plat_root()[0])
-    {
-        if (interactive)
-            msg_box("Report", "No writable storage was found, so the report cannot be saved.");
-        return false;
-    }
-    char why[320];
-    if (app_cannot(DM_NEED_WRITE, why, sizeof(why)))
-    {
-        if (interactive)
-            msg_box("Report not saved", why);
-        return false;
-    }
-    if (!A.info_built)
-        build_sysinfo();
-    char dir[DM_PATH_MAX], path[DM_PATH_MAX];
+    char dir[DM_PATH_MAX];
     snprintf(dir, sizeof(dir), "%sDSMedic", plat_root());
     mkdir(dir, 0777);
-    snprintf(path, sizeof(path), "%s/DSMedic_Report.txt", dir);
-    if (file_exists(path) && interactive)
-    {
-        int c = ask_choice3("Report already exists",
-                            "A previous DSMedic_Report.txt was found on the card. What should DS Medic do?",
-                            "Overwrite it", "Keep it, save new file alongside", "Cancel");
-        if (c < 0)
-            return false;
-        if (c == 1)
-        {
-            for (int i = 2; i < 100; i++)
-            {
-                snprintf(path, sizeof(path), "%s/DSMedic_Report_%d.txt", dir, i);
-                if (!file_exists(path))
-                    break;
-            }
-        }
-    }
-    dm_section *list[SEC_COUNT + INFO_COUNT + 1];
+    snprintf(path, len, "%s/DSMedic_Report.txt", dir);
+    if (!file_exists(path))
+        return true;
+    int c = ask_choice3("Report already exists",
+                        "A previous DSMedic_Report.txt was found on the card. What should DS Medic do?",
+                        "Overwrite it", "Keep it, save new file alongside", "Cancel");
+    for (int i = 2; c == 1 && file_exists(path); i++)
+        snprintf(path, len, "%s/DSMedic_Report_%d.txt", dir, i);
+    return c >= 0;
+}
+
+// Every check that ran, the repairs of this session and the pages of System Info. Returns how many.
+static int report_sections(dm_section **list)
+{
     int n = 0;
     for (int i = 0; i < SEC_COUNT; i++)
         if (A.sec[i].ran)
@@ -152,46 +133,64 @@ bool write_report(bool interactive)
     for (int i = 0; i < INFO_COUNT; i++)
         if (A.info[i].ran && A.info[i].nlines)
             list[n++] = &A.info[i];
-    char when[40] = "unknown (clock not readable)";
+    return n;
+}
+
+static bool save_report(const char *path)
+{
+    char when[40] = "unknown (clock not readable)", model[64];
     dm_rtc_sample now;
-    if (app_rtc_sample(&now) && now.ok)
-    {
-        dm_datetime dt;
-        if (dm_rtc_to_datetime(&now, &dt))
-            snprintf(when, sizeof(when), "%04d-%02d-%02d %02d:%02d", dt.year, dt.mon, dt.day, dt.hour, dt.min);
-    }
-    char model[64];
+    dm_datetime d;
+    if (app_rtc_sample(&now) && now.ok && dm_rtc_to_datetime(&now, &d))
+        snprintf(when, sizeof(when), "%04d-%02d-%02d %02d:%02d", d.year, d.mon, d.day, d.hour, d.min);
     snprintf(model, sizeof(model), "%s%s%s", A.con.name, A.con.emulator[0] ? " / emulator: " : "", A.con.emulator);
-    dm_report_meta m;
-    memset(&m, 0, sizeof(m));
-    m.edition = DM_EDITION_NAME;
-    m.console = model;
-    m.mode = A.hw.dsi_mode ? "DSi mode" : (A.basic ? "DS mode (Basic Health Check)" : "DS mode");
-    m.datetime = when;
-    m.boot = A.hw.argv0[0] ? A.hw.argv0 : "unknown";
-    m.privacy = A.privacy;
-    m.cached = false;
+    const dm_report_meta m = {
+        .edition = DM_EDITION_NAME,
+        .console = model,
+        .mode = A.hw.dsi_mode ? "DSi mode" : (A.basic ? "DS mode (Basic Health Check)" : "DS mode"),
+        .datetime = when,
+        .boot = A.hw.argv0[0] ? A.hw.argv0 : "unknown",
+        .privacy = A.privacy,
+    };
+    dm_section *list[SEC_COUNT + INFO_COUNT + 1];
     FILE *f = fopen(path, "wb");
-    bool ok = f && dm_report_write(f, &m, list, n);
-    if (f && fclose(f) != 0)
+    if (!f)
+        return false;
+    bool ok = dm_report_write(f, &m, list, report_sections(list));
+    if (fclose(f) != 0)
         ok = false;
-    if (f && !ok)
+    if (!ok)
         remove(path); // cut off: the card is full
-    if (ok)
-    {
-        dm_strlcpy(A.report_path, path, sizeof(A.report_path));
-        A.report_written = true;
-    }
-    if (interactive)
-    {
-        char msg[DM_PATH_MAX + 160];
-        if (ok)
-            phrase(msg, sizeof(msg),
-                   "Report saved to:\n%s\n\nPost this file when asking for help on forums or Reddit.%s", path,
-                   A.privacy ? "\n(Serial numbers and network names are masked.)" : "");
-        else
-            phrase(msg, sizeof(msg), "Could not write the report to\n%s", path);
-        msg_box(ok ? "Report saved" : "Report failed", msg);
-    }
     return ok;
+}
+
+bool write_report(void)
+{
+    char why[320], path[DM_PATH_MAX], msg[DM_PATH_MAX + 160];
+    if (!plat_root()[0])
+    {
+        msg_box("Report", "No writable storage was found, so the report cannot be saved.");
+        return false;
+    }
+    if (app_cannot(DM_NEED_WRITE, why, sizeof(why)))
+    {
+        msg_box("Report not saved", why);
+        return false;
+    }
+    if (!A.info_built)
+        build_sysinfo();
+    if (!report_path(path, sizeof(path)))
+        return false;
+    if (!save_report(path))
+    {
+        phrase(msg, sizeof(msg), "Could not write the report to\n%s", path);
+        msg_box("Report failed", msg);
+        return false;
+    }
+    dm_strlcpy(A.report_path, path, sizeof(A.report_path));
+    A.report_written = true;
+    phrase(msg, sizeof(msg), "Report saved to:\n%s\n\nPost this file when asking for help on forums or Reddit.%s", path,
+           A.privacy ? "\n(Serial numbers and network names are masked.)" : "");
+    msg_box("Report saved", msg);
+    return true;
 }

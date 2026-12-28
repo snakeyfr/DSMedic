@@ -35,6 +35,18 @@ bool plat_nand_raw(uint32_t sector, void *buf512)
     return ds_bounce_read(nand_ReadSectors, sector, 1, buf512);
 }
 
+bool plat_nand_chip_read(uint32_t sector, uint32_t count, void *buf, uint32_t *status)
+{
+    static dm_arm7_info a7;
+    *status = 0;
+    if (!isDSiMode())
+        return false;
+    const bool ok = nand_ReadSectors(sector, count, buf);
+    if (ds_arm7_call(DM_CMD_NAND_STATUS, !ok, NULL, 0, &a7))
+        *status = a7.nand_status;
+    return ok;
+}
+
 // The NAND may only be written inside the two FAT partitions, never at the
 // partition table, the boot loader area or a partition boot sector.
 static bool nand_write_allowed(uint32_t sector, uint32_t count)

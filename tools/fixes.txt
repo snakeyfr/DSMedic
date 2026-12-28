@@ -23,7 +23,7 @@
 ; https://en-americas-support.nintendo.com/app/answers/detail/a_id/4643
 
 [fixes]
-updated = 2026-12-23
+updated = 2026-12-28
 
 ; ---- memory card -------------------------------------------------------
 
@@ -175,6 +175,28 @@ text = This is no fault. SD Card Formatter (sdcard.org) sets the partition up
 text = the way the card's makers want it, so use that when you format the card
 text = the next time. It makes cards over 32 GB exFAT: those have to be
 text = formatted as FAT32 after that.
+
+; "Bad blocks: 3 of 1920" is a count of places that cannot be read any more
+; (src/core/nand/nandblocks.h has the sources). It is a warning from 3 on, and
+; FAIL when the check gave up because there were too many. "marked bad" below is
+; about the list of bad places in the file system, which is something else.
+[fix]
+section = nand
+status = WARN
+contains = Bad blocks:
+title = Check again in a few weeks
+text = One or two bad blocks are normal. With more, make a NAND backup and copy
+text = it to a PC: it is in More repair tools. Then run NAND Health again in a
+text = few weeks. The number should not grow.
+
+[fix]
+section = nand
+contains = Bad blocks: | on a bad block
+title = Save what can still be read
+text = The chip of the internal memory does not get these places back any more.
+text = Make a NAND backup now: it holds everything that can still be read. Copy
+text = it to a PC, and save your photos too. Both are in More repair tools.
+text = Install and delete nothing until you know what is damaged.
 
 [fix]
 section = nand

@@ -85,6 +85,8 @@ static void test_nand_clean(void)
     CHECK(tt_find(&info, "TW**********") >= 0);  // serial masked
     CHECK(tt_find(&info, "TW1234567890") < 0);
     CHECK(tt_find(&info, "System Menu (E)") >= 0);
+    CHECK(tt_find(&info, "sys/cert.sys: present, 3904 bytes") >= 0);
+    CHECK(tt_find(&info, "in cert.sys: XS00000006 CA00000001 CP00000007 MS00000008 XS00000003") >= 0);
     sec_free(&h);
     sec_free(&info);
     free(n);
@@ -220,7 +222,8 @@ static const struct
     { 'x', "/sys/HWINFO_N.dat", 0x2000, NULL, ST_PASS, NULL }, // the unused rest
     { 'd', "/sys/cert.sys", 0, "Missing: /sys/cert.sys", ST_FAIL, NO_START },
     { 'x', "/sys/cert.sys", 0x300, "Damaged: /sys/cert.sys", ST_FAIL, NO_START },
-    { 'x', "/sys/cert.sys", 0xDC5, "Damaged: /sys/cert.sys", ST_FAIL, NO_START },
+    { 'x', "/sys/cert.sys", 0x700, "Damaged: /sys/cert.sys", ST_FAIL, NO_START },
+    { 'x', "/sys/cert.sys", 0xDC5, "Partly damaged: /sys/cert.sys", ST_INFO, "does not need the damaged part" },
     { 'd', "/sys/TWLFontTable.dat", 0, "Missing: /sys/TWLFontTable.dat", ST_FAIL, "Without the font file" },
     { 'x', "/sys/TWLFontTable.dat", 0x90, "Damaged: /sys/TWLFontTable.dat", ST_FAIL, "Without the font file" },
     { 'x', "/sys/TWLFontTable.dat", 0x10000, "Damaged: /sys/TWLFontTable.dat", ST_FAIL, "Without the font file" },

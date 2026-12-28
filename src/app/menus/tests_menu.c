@@ -239,7 +239,7 @@ static void list_tests(void)
         add_test((app_tile){ .label = "NAND", .name = "NAND Health", .icon = ICO_NAND, .secs = SEC_BIT(SEC_NAND),
                              .open = do_nand, .key = "nand", .why = dsi_off ? why_dsi : NULL,
                              .desc = dsi_off ? k_not_now
-                                             : "The DSi's internal memory: its file systems, system files, titles and "
+                                             : "The DSi's internal memory: bad blocks, system files, titles and "
                                                "Unlaunch. It only reads." });
     add_test((app_tile){ .label = "Power", .name = "Battery & Power", .icon = ICO_POWER, .secs = SEC_BIT(SEC_POWER),
                          .open = power_menu, .key = "power",

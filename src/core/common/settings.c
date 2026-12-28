@@ -109,12 +109,10 @@ void dm_settings_parse(dm_settings *s, const char *text)
                     s->branch = dm_branch_read(v);
                 else if (!strcmp(k, "unlocked_features") && parse_bool(v, &b))
                     s->unlock = b ? DM_CONSENT_IN : DM_CONSENT_OUT;
-                else if (!strcmp(k, "tester") && parse_bool(v, &b))
-                    s->tester = b;
-                else if (!strcmp(k, "unlocked"))
-                    s->features = dm_features_read(v);
                 else if (!strcmp(k, "blocked") && parse_bool(v, &b))
                     s->blocked = b;
+                else if (!strcmp(k, "unlocked"))
+                    s->had_unlocked = v[0] != 0;
                 else if (!strcmp(k, "last_message"))
                     s->last_message = (uint32_t)strtoul(v, NULL, 10);
                 else if (!strcmp(k, "device_secret") && strlen(v) == 32)
@@ -146,8 +144,7 @@ static const char *consent_word(int c)
 
 size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
 {
-    char sec[33] = "", features[160];
-    dm_features_text(s->features, features, sizeof(features));
+    char sec[33] = "";
     if (s->have_secret)
         for (int i = 0; i < 16; i++)
             snprintf(sec + i * 2, 3, "%02x", s->secret[i]);
@@ -164,8 +161,6 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      "told_server=%s\r\n"
                      "updates=%s\r\n"
                      "unlocked_features=%s\r\n"
-                     "tester=%s\r\n"
-                     "unlocked=%s\r\n"
                      "last_message=%lu\r\n"
                      "%s%s%s"
                      "%s%s%s"
@@ -174,7 +169,6 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      consent_word(s->diag_consent), s->ask_after_tests ? "on" : "off", s->theme, s->language,
                      s->last_version, (unsigned long)s->uploads, (unsigned long)s->reports,
                      s->told_server ? "yes" : "no", dm_branch_id((dm_branch)s->branch), consent_word(s->unlock),
-                     s->tester ? "yes" : "no", features,
                      (unsigned long)s->last_message, s->no_build_notice ? "dsi_mode_notice=off\r\n" : "",
                      s->experimental ? "experimental=on\r\n" : "", s->blocked ? "blocked=yes\r\n" : "",
                      s->have_secret ? "device_secret=" : "", sec, s->have_secret ? "\r\n" : "",

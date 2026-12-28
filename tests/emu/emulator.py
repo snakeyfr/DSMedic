@@ -30,11 +30,13 @@ from config import IMG  # noqa: E402
 from harness import SETTINGS_OFF  # noqa: E402
 from screens import Script, start_notice  # noqa: E402
 
+from signing import SERIAL, device_id, make_tester, public_key  # noqa: E402
+
 # melonDS's generated firmware: these must never appear in a privacy-mode report
 FW_MAC = "00:09:BF:11:22:33"
 FW_NICK = "melonDS"
 
-# The server built into the ROMs. "make SERVER=" builds them without one.
+# The server built into the ROMs, and its two keys. "make SERVER=" builds them without one.
 _server = os.path.join(ROOT, "build", "server.txt")
 SERVER = open(_server).read().strip() if os.path.exists(_server) else ""
 
@@ -52,6 +54,22 @@ def encrypted(name, outroot):
                 f.write(nandcrypt.encrypt(open(image, "rb").read()))
             os.replace(nand + ".new", nand)
     return nand
+
+
+def another_server(ctx, url=None, key=None, sign_key=None):
+    """This run gets a copy of the ROM with another server in it, or only with other keys (None: as they are)."""
+    rom = open(os.path.join(ctx["roms"], ctx["rom"]), "rb").read()
+    built_in = SERVER.split()
+    if len(built_in) != 3:
+        raise RuntimeError("build the ROMs with SERVER, SERVER_KEY and SERVER_SIGN_KEY")
+    for old, new in zip(built_in, (url, key, sign_key)):
+        old = old.encode() + b"\0"
+        if new is not None:
+            if rom.count(old) != 1 or len(new) >= len(old):
+                raise RuntimeError(f"{old} is in the ROM {rom.count(old)} times")
+            rom = rom.replace(old, new.encode().ljust(len(old), b"\0"))
+    ctx["roms"] = os.path.join(ctx["out"], "roms")
+    put(ctx["roms"], ctx["rom"], rom)
 
 
 def card_dsi(root):
@@ -229,12 +247,13 @@ SCENARIOS = []
 
 
 def scenario(name, rom, card=None, jit=True, sd_image=None, desc="", args=(), sd_prep=None,
-             settings=SETTINGS_OFF, prep=None, dsi=None, dldi=False, slot=None, then=None, again=()):
+             settings=SETTINGS_OFF, tester="", prep=None, dsi=None, dldi=False, slot=None, then=None, again=()):
     """card: function filling the SD folder (fresh 64 MB FAT16 image synced
     with it); sd_image: a card image from build/testimg, copied for the run;
     sd_prep(path): damages that copy first; args: more harness options;
     settings: DSMedic/settings.ini on the card before the run, as in the
-    simulator scenarios (None: no file, a first start); prep(ctx): starts
+    simulator scenarios (None: no file, a first start); tester: the features
+    that the server unlocked before, as there; prep(ctx): starts
     what the run needs, with ctx["out"] and ctx["sd"], and can set
     ctx["args"] and ctx["stop"]; dsi: the console is a DSi in DSi mode, with
     this NAND from build/testimg (the run gets a copy of it), and its card is
@@ -245,7 +264,7 @@ def scenario(name, rom, card=None, jit=True, sd_image=None, desc="", args=(), sd
     which is c.r.first, and again for this one)."""
     def deco(fn):
         SCENARIOS.append(dict(name=name, rom=rom, card=card, jit=jit, sd_image=sd_image, script_fn=fn,
-                              desc=desc, args=list(args), sd_prep=sd_prep, settings=settings, prep=prep,
+                              desc=desc, args=list(args), sd_prep=sd_prep, settings=settings, tester=tester, prep=prep,
                               dsi=dsi, dldi=dldi, slot=slot, then=then, again=list(again)))
         return fn
     return deco
@@ -273,18 +292,29 @@ def run_one(sc, harness, romdir, outroot):
     sd = os.path.join(out, "sd")
     os.makedirs(sd)
     image = None
+    own = os.path.join(out, "own")  # DS Medic's own files from before: the settings, and what was unlocked
+    settings = sc["settings"]
+    if sc["tester"]:
+        settings = make_tester(own, settings, sc["tester"], device_id(FW_MAC, 0x57 if sc["dsi"] else 0x20),
+                               SERIAL if sc["dsi"] else None)
+    if settings is not None:
+        put(own, "DSMedic/settings.ini", settings.encode())
     if sc["sd_image"]:
         image = os.path.join(out, "card.img")
         subprocess.run(["cp", "--sparse=always", os.path.join(IMG, sc["sd_image"]), image], check=True)
-        if sc["settings"] is not None:  # before the damage: mtools must not meet a damaged file system
-            image_put(image, "DSMedic/settings.ini", sc["settings"].encode(), out)
+        # before the damage: mtools must not meet a damaged file system
+        for name in os.listdir(os.path.join(own, "DSMedic")) if settings is not None else ():
+            with open(os.path.join(own, "DSMedic", name), "rb") as f:
+                image_put(image, "DSMedic/" + name, f.read(), out)
         if sc["sd_prep"]:
             sc["sd_prep"](image)
     else:
         sc["card"](sd)
-        if sc["settings"] is not None:
-            put(sd, "DSMedic/settings.ini", sc["settings"].encode())
-    ctx = dict(out=out, sd=sd, card=sd, roms=romdir, args=[], stop=lambda: None)
+        if settings is not None:
+            shutil.copytree(own, sd, dirs_exist_ok=True)
+    ctx = dict(out=out, sd=sd, card=sd, roms=romdir, rom=sc["rom"], args=[], stop=lambda: None)
+    if sc["tester"]:
+        another_server(ctx, sign_key=public_key())
     if sc["dsi"]:
         ctx["nand"], ctx["nand_before"] = os.path.join(out, "nand.bin"), encrypted(sc["dsi"], outroot)
         shutil.copyfile(ctx["nand_before"], ctx["nand"])
@@ -294,7 +324,7 @@ def run_one(sc, harness, romdir, outroot):
     if sc["prep"]:
         sc["prep"](ctx)
     try:
-        return run_script(sc, harness, romdir, out, sd, image, ctx)
+        return run_script(sc, harness, ctx["roms"], out, sd, image, ctx)
     finally:
         ctx["stop"]()
         # large, and only useful while running
@@ -309,8 +339,7 @@ def start(sc, harness, romdir, out, sd, image, ctx, user, args):
     notice = start_notice(BUILDS[sc["rom"]], "dsi" if sc["dsi"] else "dslite", sd)
     if image:  # its settings.ini is not in the folder
         notice = None if "last_version=" in (sc["settings"] or "") else "basic"
-    m = re.search(r"^unlocked=(.*?)\r?$", sc["settings"] or "", re.M)
-    s = Script(basic=not sc["dsi"], unlocked=m.group(1) if m else "", notice=notice)
+    s = Script(basic=not sc["dsi"], unlocked=sc["tester"], notice=notice)
     user(s)
     os.makedirs(out, exist_ok=True)
     script = os.path.join(out, "script.txt")

@@ -13,19 +13,19 @@
 #   make dist       release zip
 #   make lang       lang/*.po made to fit the texts in the code
 #
-#   make SERVER=http://example.com/ SERVER_KEY=<64 hex digits>
-#                   builds another DS Medic server into the ROMs, with its
-#                   public key (http:// only: the DS has no modern TLS, so
-#                   DS Medic encrypts with that key itself). SERVER= builds
-#                   them without a server: reports then wait on the card
-#                   until server= is set in DSMedic/settings.ini.
+#   make SERVER=http://example.com/ SERVER_KEY=<64 hex digits> SERVER_SIGN_KEY=<64 hex digits>
+#                   builds another DS Medic server into the ROMs, with its two
+#                   public keys (http:// only: the DS has no modern TLS, so
+#                   DS Medic encrypts with the first key itself). SERVER=
+#                   builds them without a server: reports then wait on the
+#                   card until server= is set in DSMedic/settings.ini.
 #
 # SPDX-License-Identifier: MIT
 
 # The day of this version, whose number is in src/core/common/dm_common.h. DS Medic shows it as the day it was built,
 # instead of the real one: so whoever builds the same source with the same BlocksDS gets the same files, byte for byte
 # (BUILDING.md).
-VERSION_DATE := 2026-12-24
+VERSION_DATE := 2026-12-28
 
 # ---- toolchain -------------------------------------------------------------
 WONDERFUL_TOOLCHAIN ?= /opt/wonderful
@@ -49,11 +49,15 @@ export SOURCE_DATE_EPOCH := $(shell $(PYTHON) -c \
 SDK_VERSION := $(shell cat $(BLOCKSDS)/version.txt 2>/dev/null || echo unknown)
 
 # ---- the DS Medic server ---------------------------------------------------
-# Its address and public key (server/README.md). Neither is a secret: the key
-# only locks what is sent, and only the server can open it.
-SERVER     ?= http://dsmedic.excellent-lavender.workers.dev/
-SERVER_KEY ?= de79b4143cd2b51670e247023b0ec715b9b48479cd638cdd63c1d326f1ce2d3b
-SERVER_DEF := '-DDM_SERVER_URL="$(strip $(SERVER))"' '-DDM_SERVER_KEY="$(strip $(SERVER_KEY))"'
+# Its address and two public keys (server/README.md). None is a secret:
+# SERVER_KEY locks what is sent, and only the server can open it.
+# SERVER_SIGN_KEY shows that a text was signed by the server.
+SERVER          ?= http://dsmedic.excellent-lavender.workers.dev/
+SERVER_KEY      ?= de79b4143cd2b51670e247023b0ec715b9b48479cd638cdd63c1d326f1ce2d3b
+SERVER_SIGN_KEY ?= f787373b1d8b30edbf4204235652f72fd6242aa309eaaff2c6efd0ea365729cc
+SERVER_ALL := $(strip $(SERVER)) $(strip $(SERVER_KEY)) $(strip $(SERVER_SIGN_KEY))
+SERVER_DEF := '-DDM_SERVER_URL="$(strip $(SERVER))"' '-DDM_SERVER_KEY="$(strip $(SERVER_KEY))"' \
+              '-DDM_SERVER_SIGN_KEY="$(strip $(SERVER_SIGN_KEY))"'
 
 # every folder of src/core that has a header
 CORE_INC := $(addprefix -I,$(sort $(patsubst %/,%,$(dir $(wildcard src/core/*/*.h)))))
@@ -149,11 +153,10 @@ build/$(1)/arm9.elf: $$($(1)_OBJ)
 -include $$($(1)_OBJ:.o=.d)
 endef
 
-# server.o is rebuilt when SERVER or SERVER_KEY changes
+# server.o is rebuilt when the server or a key changes
 build/server.txt: FORCE
 	@mkdir -p build
-	@echo '$(strip $(SERVER)) $(strip $(SERVER_KEY))' | cmp -s - $@ || \
-	  echo '$(strip $(SERVER)) $(strip $(SERVER_KEY))' > $@
+	@echo '$(SERVER_ALL)' | cmp -s - $@ || echo '$(SERVER_ALL)' > $@
 
 .PHONY: FORCE
 FORCE:

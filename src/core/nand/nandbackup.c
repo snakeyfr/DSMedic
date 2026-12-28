@@ -12,7 +12,6 @@
 #include "lang.h"
 
 #define BLOCK 64u         // sectors read at once (32 KB)
-#define BOOT_END 0x274u   // sectors 1..BOOT_END-1: the boot loader, the same on a console all its life
 #define P1_END (DM_DSI_P1_LBA + DM_DSI_P1_SIZE) // the end of the second partition: all that a DSi uses
 
 typedef struct
@@ -86,7 +85,7 @@ static bool title_bad_there(const dm_nand *n, const dm_title *t)
 
 static bool file_bad(const dm_nand *n, int i)
 {
-    return n && i < n->nsys && n->sys[i].need != DM_NEED_NONE && n->sys[i].state != DM_FILE_GOOD;
+    return n && i < n->nsys && dm_sysfile_bad(&n->sys[i]);
 }
 
 static uint32_t errors_in(const dm_nand *n)
@@ -228,7 +227,7 @@ static dm_nb_verdict check(work *w, dm_nb_result *r)
             w->differs[i / 8] |= (uint8_t)(1u << (i % 8));
             // between the boot loader and the first partition, only leftovers of the factory differ
             changed += s + n > DM_DSI_P0_LBA && s < P1_END;
-            uint32_t lo = DM_MAX(s, 1u), hi = DM_MIN(s + n, BOOT_END);
+            uint32_t lo = DM_MAX(s, 1u), hi = DM_MIN(s + n, DM_DSI_BOOT_END); // the same on a console all its life
             if (lo < hi && memcmp(w->a + (lo - s) * 512, w->b + (lo - s) * 512, (hi - lo) * 512) != 0)
                 boot_same = false;
         }
@@ -303,14 +302,9 @@ bool dm_sha1_text(const char *text, uint8_t out[20])
 // ---------------------------------------------------------------------------
 // where backups are
 
-// nand.bin, DSi-1.mmc, nand_backup_2.bin: a file that is meant to be a NAND backup, whatever its size
-static bool named_like_one(const char *name)
+// nand.bin, DSi-1.mmc, nand_backup_2.bin: a file that is meant to be a NAND backup, whatever its size. In lower case.
+static bool named_like_one(const char *low)
 {
-    char low[64];
-    size_t n = 0;
-    for (; name[n] && n < sizeof(low) - 1; n++)
-        low[n] = (char)tolower((unsigned char)name[n]);
-    low[n] = '\0';
     const char *ext = strrchr(low, '.');
     return ext && (!strcmp(ext, ".bin") || !strcmp(ext, ".img") || !strcmp(ext, ".mmc")) &&
            (strstr(low, "nand") || !strncmp(low, "dsi-", 4));
@@ -318,8 +312,15 @@ static bool named_like_one(const char *name)
 
 static void add(dm_nb_file *out, int max, int *n, const char *dir, const char *name, uint32_t size)
 {
+    char low[64];
+    size_t l = 0;
+    for (; name[l] && l < sizeof(low) - 1; l++)
+        low[l] = (char)tolower((unsigned char)name[l]);
+    low[l] = '\0';
+    if (strstr(low, "nand_incomplete")) // DS Medic made it of a NAND that could not be read everywhere
+        return;
     bool right_size = size >= DM_NB_FILE_MIN && size <= DM_NB_FILE_MAX;
-    if (*n >= max || (!right_size && !(named_like_one(name) && size >= 1u << 20)))
+    if (*n >= max || (!right_size && !(named_like_one(low) && size >= 1u << 20)))
         return;
     int len = snprintf(out[*n].path, sizeof(out[0].path), "%s/%s", dir, name);
     if (len < 0 || (size_t)len >= sizeof(out[0].path))

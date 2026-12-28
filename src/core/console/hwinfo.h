@@ -29,6 +29,8 @@ enum
     DM_CMD_NAND_FOOTER = 8, // DSi: 64-byte no$gba footer for a NAND backup file
     DM_CMD_RTC_TIME = 9,    // RTC date/time only: one quick read, for timing the clock's seconds
     DM_CMD_HOLD = 10,       // arg: 1 = something is being written, so the POWER button has to wait; 0 = done
+    // the check for bad blocks:
+    DM_CMD_NAND_STATUS = 11, // DSi: the NAND chip's answer to the last read. arg: 1 = that read failed
 };
 
 #define DM_A7_REQ_DATA 12
@@ -111,6 +113,7 @@ typedef struct dm_arm7_info
     // NAND backup file (where restore tools need it) and wiped right after.
     uint8_t footer_ok;
     uint8_t footer[64];
+    uint32_t nand_status; // DM_CMD_NAND_STATUS only: "Card status" of the MMC standard
 } dm_arm7_info;
 
 typedef struct dm_hwinfo

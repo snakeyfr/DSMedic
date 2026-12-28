@@ -157,6 +157,11 @@ int plat_keys_burst(uint16_t *state, uint32_t *t_us, int max)
     return n;
 }
 
+bool plat_b_held(void)
+{
+    return !(REG_KEYINPUT & KEY_B);
+}
+
 bool plat_quit_requested(void)
 {
     return false; // the DSi power button is handled by the ARM7/libnds

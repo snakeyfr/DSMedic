@@ -17,6 +17,18 @@ static int badness(const dm_line *l)
     return (l->status == ST_FAIL ? 3 : 1) + (l->kind == LN_TEXT);
 }
 
+// "Bad blocks: 50 of 1920" and "A file is on a bad block" say more than the title of the advice.
+static bool says_enough(const dm_line *l)
+{
+    return strstr(l->text, "ad block") != NULL;
+}
+
+// "Health 97%, 3 bad blocks": NAND Health found nothing else (check_nand.c).
+static bool has_health(const dm_section *s)
+{
+    return !strncmp(s->summary, "Health ", 7);
+}
+
 bool problem_words(const dm_section *s, char *out, size_t len)
 {
     const dm_line *worst = NULL;
@@ -26,9 +38,15 @@ bool problem_words(const dm_section *s, char *out, size_t len)
     out[0] = 0;
     if (!worst)
         return false;
+    if (has_health(s))
+    {
+        dm_plain_line(sec_summary_shown(s), 38, out, len);
+        return true;
+    }
     int sec = s >= A.sec && s < A.sec + SEC_COUNT ? (int)(s - A.sec) : -1;
     const dm_fix *f = fixes_for(sec, (dm_status)worst->status, worst->text);
-    dm_plain_line(f && f->title[0] ? tr(f->title) : dm_line_shown(worst, NULL), 38, out, len);
+    const bool title = f && f->title[0] && !says_enough(worst);
+    dm_plain_line(title ? tr(f->title) : dm_line_shown(worst, NULL), 38, out, len);
     return true;
 }
 
@@ -281,7 +299,8 @@ void view_check(int sec)
         [SEC_SPEED] = rr_speed,     [SEC_FIRMWARE] = rr_firmware, [SEC_POWER] = rr_power,
         [SEC_CLOCK] = rr_clock,     [SEC_SETUP] = rr_setup,     [SEC_SLOTS] = rr_slots,
     };
-    view_section(&A.sec[sec], k_again[sec]);
+    dm_section *list[1] = { &A.sec[sec] };
+    view_sections_opts(list, 1, 0, k_again[sec], sec == SEC_NAND ? &blocks_button : NULL);
 }
 
 // ---------------------------------------------------------------------------
@@ -343,7 +362,7 @@ void results_screen(const int *ids, int n, const char *title, bool deep)
         }
         if (pressed(K_START))
         {
-            write_report(true);
+            write_report();
             redraw = true;
         }
         else if (pressed(K_X))

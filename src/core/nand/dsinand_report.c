@@ -6,6 +6,7 @@
 #include "dsinand.h"
 #include "lang.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "console.h"
@@ -14,8 +15,8 @@
 // then what that means for the DSi.
 static void report_files(const dm_nand *n, dm_section *h)
 {
-    static const char *const k_bad[] = { NULL, "Missing: %s", "Blank/erased: %s", "Damaged: %s" };
-    int needed = 0, bad[4] = { 0 };
+    static const char *const k_bad[] = { NULL, "Missing: %s", "Blank/erased: %s", "Damaged: %s", "Partly damaged: %s" };
+    int needed = 0, partly = 0, bad[4] = { 0 };
     sec_head(h, "Essential system files");
     for (int i = 0; i < n->nsys; i++)
     {
@@ -25,6 +26,13 @@ static void report_files(const dm_nand *n, dm_section *h)
         needed++;
         if (f->state == DM_FILE_GOOD)
             continue;
+        if (!dm_sysfile_bad(f))
+        {
+            partly++;
+            sec_info(h, k_bad[f->state], f->path);
+            sec_note(h, "The DSi's own menu does not need the damaged part.");
+            continue;
+        }
         bad[f->need]++;
         if (f->need == DM_NEED_SETTINGS)
             sec_warn(h, k_bad[f->state], f->path);
@@ -40,7 +48,7 @@ static void report_files(const dm_nand *n, dm_section *h)
         sec_note(h, "The DSi has its settings twice, and writes both files anew when you open System Settings.");
     else if (bad[DM_NEED_SETTINGS])
         sec_note(h, "Without both files the DSi starts its first-time setup. Games and photos stay.");
-    if (!bad[DM_NEED_START] && !bad[DM_NEED_PROGRAMS] && !bad[DM_NEED_SETTINGS])
+    if (!partly && !bad[DM_NEED_START] && !bad[DM_NEED_PROGRAMS] && !bad[DM_NEED_SETTINGS])
         sec_pass(h, "All %d essential files are fine", needed);
 }
 
@@ -190,6 +198,7 @@ static void report_size_and_table(const dm_nand *n, dm_section *h)
 {
     char size[24];
     uint32_t sec = n->total_sectors;
+    sec_head(h, "Partitions");
     dm_fmt_size(size, sizeof(size), (uint64_t)sec * 512);
     if (sec == 0)
         sec_info(h, "eMMC size unknown");
@@ -319,7 +328,8 @@ static void info_partitions(const dm_nand *n, dm_section *info)
 
 static void info_system_files(const dm_nand *n, dm_section *info)
 {
-    static const char *const k_state[] = { "present", "missing", "present (blank)", "present (damaged)" };
+    static const char *const k_state[] = { "present, %lu bytes", "missing", "blank, %lu bytes", "damaged, %lu bytes",
+                                           "partly damaged, %lu bytes" };
     sec_kv(info, ST_NONE, "Unlaunch", "%s", n->unl.kept ? "kept as a backup launcher"
                                             : !n->unl.installed ? "not installed"
                                             : n->unl.version[0] ? n->unl.version : "installed");
@@ -333,7 +343,14 @@ static void info_system_files(const dm_nand *n, dm_section *info)
             sec_note(info, "last: %s", n->sysmenu_log_last);
     }
     for (int i = 0; i < n->nsys; i++)
-        sec_kv(info, ST_NONE, n->sys[i].path + 1, "%s", k_state[n->sys[i].state]);
+        sec_kv(info, ST_NONE, n->sys[i].path + 1, k_state[n->sys[i].state], (unsigned long)n->sys[i].size);
+    if (n->certs.count)
+    {
+        char names[DM_CERTS_MAX * 12] = "";
+        for (int i = 0; i < n->certs.count; i++)
+            snprintf(names + strlen(names), sizeof(names) - strlen(names), " %s", n->certs.name[i]);
+        sec_note(info, "in cert.sys:%s", names);
+    }
 }
 
 static void info_titles(const dm_nand *n, dm_section *info)

@@ -59,7 +59,7 @@ def _(c):
     c.shot_text("full_report_saved", r"Running diagnostics", present=False)     # the checks are done
     c.shot_text("result_firmware", r"Run again")
     c.shot_text("result_again", r"checked again at 10:0\d:\d\d")
-    c.shot_text("menu_nand", r"NAND Health The DSi's internal .* PASS Nothing wrong was found All Tests")
+    c.shot_text("menu_nand", r"NAND Health The DSi's internal .* PASS Health 100%, 0 bad blocks All Tests")
     c.shot_text("sysinfo_cpu", r"CPU & Memory 2/11 Console CPU & Memory Firmware Wi-Fi Power Clock Storage NAND Slots "
                                r"Registers Software")   # a button for every page
 

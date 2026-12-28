@@ -25,6 +25,7 @@ from pretend_server import (FLASH_AT, FLASH_SELF, OLD_ID, OLD_SELF, SELF_DSI, SE
                             SETTINGS_ON, check_payload, check_update, outbox_of, update_files)
 from real_server import BOOTSTRAP, CONTENT, FILES, GM9I, REAL, WORDS, real, release, test_tools, test_updates
 from runner import main
+from signing import device_id
 from steps import (KB_DONE, SETTINGS_NAND, card_bytes, check_now, diag_settings, install_log, kb_tap, kb_type,
                    online_check, repair_from_menu)
 
@@ -583,9 +584,48 @@ def _(c):
     c.shot_text("gone", r"Not unlocked for this console any more: .*File Check")
     c.shot_text("after", r"Nothing at the moment")
     c.ok("is off the list" in (ctx.get("removed") or ""), f"taken off the list ({ctx.get('removed')})")
-    c.ok(ctx["server"].sql("SELECT who FROM testers") == [] and ctx["server"].sql("SELECT code FROM codes") == [],
+    c.ok(all(ctx["server"].sql(f"SELECT who FROM {x}") == [] for x in ("testers", "codes", "cards")),
          "the server keeps nothing about it")
+    c.ok(not [x for x in os.listdir(os.path.join(c.r.card, "DSMedic")) if x.startswith("unlocked")], "nor does the card")
     check_wire(c, ["box"] * 6)
+
+
+def number_taken(ctx):
+    """prep: this console's serial number is a tester's, and locked to another one. Whoever runs the server lets this
+    one in right before its 2nd question."""
+    sv = ctx["server"]
+    sv.admin("tester-add", who=SERIAL, name="Sam")
+    sv.sql("INSERT INTO cards (who, device, state, at, seen) VALUES (?, '1A2B-3C4D-5E6F-7081', 'in', 1, 1)", SERIAL)
+
+    def change(n, request, answer):
+        if n == 2 and answer is None:
+            ctx["waits"] = sv.sql("SELECT device, state FROM cards WHERE state <> 'in'")
+            ctx["said"] = sv.admin("card-in", who=SERIAL, device=ctx["waits"][0]["device"])
+        return request, answer
+    ctx["wire"].change = change
+
+
+@scenario("server_tester_copied", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, prep=real(more=number_taken), args=REAL,
+          desc="A DSi with a tester's serial number, but with another DS Medic ID than the tester's: it gets nothing "
+               "and waits on the admin page, until it is let in there")
+def _(s):
+    check_now(s.boot()).until("msg Checked", 20000).shot("nothing").press("A").until("Unlocked features")
+    s.press("A").until("msg Features unlocked", 20000).shot("come").press("A").until("Unlocked features").press("B")
+    s.until("Settings").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    ctx, mine = c.r.ctx, device_id("00:09:BF:12:34:56", 0x57)
+    c.shot_text("nothing", r"Nothing is unlocked for this console at the moment\..* A tester's other or newly formatted "
+                           r"memory card needs that, too")
+    c.ok(ctx["waits"] == [dict(device=mine, state="waiting")], f"it waited ({ctx['waits']})")
+    c.ok("is let in" in (ctx["said"] or ""), f"the admin page says so ({ctx['said']})")
+    c.shot_text("come", r"Tester branch, Health History, File Check")
+    c.card_text(f"DSMedic/unlocked_{mine}.txt", r"^sign = [0-9a-f]{128}$", count=1)
+    check_wire(c, ["box"] * 2)
 
 
 @scenario("server_blocked", "twl", "dsi", card_twl, settings=SETTINGS_ON, prep=real(), args=REAL, args2=REAL,
@@ -631,12 +671,12 @@ def _(c):
 # ---------------------------------------------------------------------------
 
 
-def ds_medic(version, build, key):
+def ds_medic(version, build, ctx):
     """A small file that says about itself what a DS Medic file does (as server/test/harness.mjs makes them)."""
     b = bytearray(b"\x11" * 0x6000)
     b[0x68:0x6C] = (0x5000).to_bytes(4, "little")  # the banner
     b[0x80:0x84] = len(b).to_bytes(4, "little")
-    text = f"DSMedic/{version} (Nintendo DS)\0{key}\0".encode()
+    text = f"DSMedic/{version} (Nintendo DS)\0{ctx['key']}\0{ctx['sign_key']}\0".encode()
     b[0x4100:0x4100 + len(text)] = text
     b[0x5340:0x5440] = f"DS Medic\nSystem Diagnostic\n{build} build".encode("utf-16-le").ljust(0x100, b"\0")
     b[0x15E:0x160] = crc16(bytes(b[:0x15E])).to_bytes(2, "little")
@@ -652,7 +692,7 @@ def pushed(ctx):
     sv = ctx["server"]
     paths = {}
     for name, build in zip(FILES.values(), ("TWiLight Menu++", "DSpico", "Flashcart")):
-        put(ctx["out"], "pushed/" + name, ds_medic(NEXT, build, ctx["key"]))
+        put(ctx["out"], "pushed/" + name, ds_medic(NEXT, build, ctx))
         paths[name] = os.path.join(ctx["out"], "pushed", name)
     ctx["said"] = [sv.upload("version", paths),
                    sv.admin("version", version=NEXT, to="testers", notes="A list of older results\nFaster checks"),
@@ -698,7 +738,7 @@ def _(c):
     c.shot_text("test", r"counts as one download", run=first)
     c.shot_text("beta", r"DS Medic 9\.9\.0\.2 .*is a beta: parts of it may not work yet")
     c.shot_text("main_later", r"DS Medic 9\.9\.0 .*is out")
-    c.ok(card_bytes(c, SELF_DSI) == ds_medic(NEXT, "TWiLight Menu++", ctx["key"]), "the test version is on the card")
+    c.ok(card_bytes(c, SELF_DSI) == ds_medic(NEXT, "TWiLight Menu++", ctx), "the test version is on the card")
     c.ok(f"{NEXT} -> /_nds/DSMedic.nds: installed" in told(c), f"the log: {told(c)}")
     c.ok(counted(c) == {f"{NEXT}/DSMedic_TWL.nds": 1}, f"it was really installed, so it counts ({counted(c)})")
     lines = [q.split(b"\r\n", 1)[0].decode() for q, _ in ctx["wire"].seen]

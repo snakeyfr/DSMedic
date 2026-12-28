@@ -25,6 +25,9 @@ def _(s):
     s.until("data").shot("view_data").press("DOWN", 40).shot("view_data_2").press("B")
     s.until("ask Send Diagnostics").press("X").until("qr").shot("qr_code").press("B")
     s.until("ask Send Diagnostics").press("B")
+    s.menu("sysinfo").until("i_console").press("Y").until("ask Show IDs?").press("A").until("i_console").press("B")
+    s.diag_button().until("ask Send Diagnostics").press("X").until("qr").shot("qr_with_ids").press("B")
+    s.until("ask Send Diagnostics").press("B")
     return s.exit()
 
 
@@ -51,11 +54,15 @@ def _(c):
     for n in ["consent", "main_menu_button", "upload_prompt", "report_saved_no_server", "send_confirm", "view_data",
               "qr_code"]:
         c.screen(n)
-    text = decode_qr(c, "qr_code")
-    if text is not None:
-        c.ok(text.startswith("DS Medic ") and "Serial TW1234567890" in text and "1.4.5U" in text,
-             f"the QR code reads back as the summary ({text[:60]!r})")
-        c.ok(not re.search(r"HomeNet|00:09:BF|192\.168", text), "the QR summary holds nothing private")
+    c.shot_text("qr_code", r"No serial number, Wi-Fi names")
+    c.shot_text("qr_with_ids", r"system version, serial number, device ID")
+    # people post the summary, so the serial number is only in it while IDs are shown
+    for shot, ids in (("qr_code", False), ("qr_with_ids", True)):
+        text = decode_qr(c, shot)
+        if text is not None:
+            c.ok(text.startswith("DS Medic ") and "1.4.5U" in text, f"{shot} reads back as the summary ({text[:60]!r})")
+            c.ok(("TW1234567890" in text) == ids, f"{shot}: the serial number is {'' if ids else 'not '}in it")
+            c.ok(not re.search(r"HomeNet|00:09:BF|192\.168", text), f"{shot} holds nothing else that is private")
 
 
 @scenario("twl_diag_upload", "twl", "dsi", card_twl,

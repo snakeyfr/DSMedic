@@ -66,6 +66,7 @@ bool dm_sha1_text(const char *text, uint8_t out[20]);
 // Files on the card that can be NAND backups: about as big as a NAND, or
 // called like one. Looks where the usual tools put them: the root folder,
 // DSMedic, and nand.bin in a folder of its own (Safe NAND Manager, dumpTool).
+// DS Medic's own nand_incomplete.bin is left out: parts of it are missing.
 typedef struct
 {
     char path[96]; // from the card's root: "/DSMedic/nand_backup.bin"

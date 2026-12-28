@@ -17,7 +17,6 @@ import sys
 from emulator import FW_MAC, FW_NICK, card_dsi, check, hidden_pico, main, scenario, second_start  # first
 import nandcrypt
 from cards import card_pico, card_r4
-from harness import settings_with
 from images import nand_image, photo_fs
 from screens import INFO_PAGES
 from steps import (SETTINGS_NAND, card_bytes, check_twlcfg_fixed, check_twlm_settings_kept, enter_from_offer,
@@ -73,6 +72,8 @@ def _(c):
     c.sec_text("NAND Health", r"\[PASS\] HWINFO_S: region USA")
     c.sec_text("NAND Health", r"\[PASS\] 11 system titles OK")
     c.sec_text("NAND Health", r"\[PASS\] Photo partition mounts \(3 photos\)")
+    c.sec_text("NAND Health", r"\[PASS\] Bad blocks: 0 of 1920")
+    c.sec_text("NAND Health", r"Read \.+ 240\.0 MB, 1920 blocks of 128 KB\n")  # each with one command, not in parts
     c.text(r"System version \.+ 1\.4\.5U")
     c.text(r"Serial \.+ TW\*{10}")
     c.text(r"Running in \.+ DSi \(TWL\) mode")
@@ -152,7 +153,7 @@ def _(c):
     c.sec_text("Battery & Power", r"\[INFO\] To compare it, let the test run until the console is off")
 
 
-@scenario("dsi_tools", *TWL, dsi="dsinand.img", settings=settings_with("gamecard", "readtest", "space"),
+@scenario("dsi_tools", *TWL, dsi="dsinand.img", tester="gamecard readtest space",
           desc="Card speed, the fake card test, the Read Test of the files, Card Space, the game card test, and Save your "
                "photos; then the Full Report")
 def _(s):

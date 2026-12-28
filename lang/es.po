@@ -152,6 +152,76 @@ msgstr "versión DSpico"
 msgid "Flashcart build"
 msgstr "versión Flashcart"
 
+#: src/app/checks/check_blocks.c
+msgid "One square is one block of 128 KB"
+msgstr "Un cuadrito es un bloque de 128 KB"
+
+#: src/app/checks/check_blocks.c
+msgid "Reading every block. Bad ones so far: %lu"
+msgstr "Leyendo cada bloque. Defectuosos: %lu"
+
+#: src/app/checks/check_blocks.c
+#: src/app/checks/check_nand.c
+#: src/app/checks/identify.c
+#: src/app/menus/tests_menu.c
+msgid "NAND Health"
+msgstr "Salud de la NAND"
+
+#: src/app/checks/check_blocks.c
+msgid "Reading every block..."
+msgstr "Leyendo cada bloque..."
+
+#: src/app/checks/check_blocks.c
+msgid "Map of the NAND's blocks"
+msgstr "Mapa de los bloques de la NAND"
+
+#: src/app/checks/check_blocks.c
+#: src/core/results/plain.c
+msgid "Good"
+msgstr "Bien"
+
+#: src/app/checks/check_blocks.c
+msgid "Good at the second try"
+msgstr "Bien al segundo intento"
+
+#: src/app/checks/check_blocks.c
+msgid "Bad"
+msgstr "Defectuoso"
+
+#: src/app/checks/check_blocks.c
+msgid "Not read"
+msgstr "Sin leer"
+
+#: src/app/checks/check_blocks.c
+#: src/app/checks/health_history.c
+#: src/app/checks/sysinfo.c
+#: src/app/online/builds.c
+#: src/app/online/diag_settings.c
+#: src/app/online/send_feedback.c
+#: src/app/online/tools_menu.c
+#: src/app/online/unlocked_features.c
+#: src/app/online/update.c
+#: src/app/repair/nand_backup.c
+#: src/app/repair/repairmode.c
+#: src/app/tests/read_test.c
+#: src/app/ui/view.c
+msgid "Back"
+msgstr "Volver"
+
+#: src/app/checks/check_blocks.c
+#: src/app/tests/battery.c
+#: src/app/tests/file_check.c
+msgid "B: back"
+msgstr "B: volver"
+
+#: src/app/checks/check_blocks.c
+msgid "Y: Map of the blocks"
+msgstr "Y: mapa de los bloques"
+
+#: src/app/checks/check_blocks.c
+msgid "map"
+msgstr "mapa"
+
 #: src/app/checks/check_card.c
 #: src/app/checks/sysinfo.c
 msgid "Device"
@@ -242,22 +312,20 @@ msgid "%s has no NAND chip to check"
 msgstr "%s: no hay chip NAND que comprobar"
 
 #: src/app/checks/check_nand.c
+msgid "Reading the internal storage (read-only)..."
+msgstr "Leyendo la memoria interna (solo lectura)..."
+
+#: src/app/checks/check_nand.c
+msgid "Health %d%%, %lu bad {2?block|blocks}"
+msgstr "Salud %d%%, %lu {2?bloque defectuoso|bloques defectuosos}"
+
+#: src/app/checks/check_nand.c
 msgid "The NAND (eMMC) could not be opened"
 msgstr "No se pudo abrir la NAND (eMMC)"
 
 #: src/app/checks/check_nand.c
 msgid "The internal storage did not answer. This can mean a failing eMMC."
 msgstr "La memoria interna no respondió. Puede que el chip eMMC esté fallando."
-
-#: src/app/checks/check_nand.c
-#: src/app/checks/identify.c
-#: src/app/menus/tests_menu.c
-msgid "NAND Health"
-msgstr "Salud de la NAND"
-
-#: src/app/checks/check_nand.c
-msgid "Reading the internal storage (read-only)..."
-msgstr "Leyendo la memoria interna (solo lectura)..."
 
 #: src/app/checks/check_nand.c
 msgid "Safety"
@@ -535,14 +603,6 @@ msgid "Full Report"
 msgstr "Informe completo"
 
 #: src/app/checks/health_check.c
-msgid "Report"
-msgstr "Informe"
-
-#: src/app/checks/health_check.c
-msgid "No writable storage was found, so the report cannot be saved."
-msgstr "No se encontró dónde escribir, así que no se puede guardar el informe."
-
-#: src/app/checks/health_check.c
 msgid "Report already exists"
 msgstr "Ya hay un informe"
 
@@ -577,6 +637,26 @@ msgid "Cancel"
 msgstr "Cancelar"
 
 #: src/app/checks/health_check.c
+msgid "Report"
+msgstr "Informe"
+
+#: src/app/checks/health_check.c
+msgid "No writable storage was found, so the report cannot be saved."
+msgstr "No se encontró dónde escribir, así que no se puede guardar el informe."
+
+#: src/app/checks/health_check.c
+msgid ""
+"Could not write the report to\n"
+"%s"
+msgstr ""
+"No se pudo escribir el informe en\n"
+"%s"
+
+#: src/app/checks/health_check.c
+msgid "Report failed"
+msgstr "El informe ha fallado"
+
+#: src/app/checks/health_check.c
 msgid ""
 "Report saved to:\n"
 "%s\n\n"
@@ -595,24 +675,20 @@ msgstr ""
 "(Los números de serie y nombres de redes están ocultos.)"
 
 #: src/app/checks/health_check.c
-msgid ""
-"Could not write the report to\n"
-"%s"
-msgstr ""
-"No se pudo escribir el informe en\n"
-"%s"
-
-#: src/app/checks/health_check.c
 msgid "Report saved"
 msgstr "Informe guardado"
-
-#: src/app/checks/health_check.c
-msgid "Report failed"
-msgstr "El informe ha fallado"
 
 #: src/app/checks/health_history.c
 msgid "%s: %s (it was: %s)"
 msgstr "%s: %s (antes: %s)"
+
+#: src/app/checks/health_history.c
+msgid "Bad blocks: %d"
+msgstr "Bloques defectuosos: %d"
+
+#: src/app/checks/health_history.c
+msgid "Bad blocks: %d (it was: %d)"
+msgstr "Bloques defectuosos: %d (antes: %d)"
 
 #: src/app/checks/health_history.c
 #: src/app/repair/repair_list.c
@@ -662,21 +738,6 @@ msgstr "Se borrarán de la tarjeta todas las líneas del historial de salud."
 #: src/app/online/diag_settings.c
 msgid "Delete"
 msgstr "Borrar"
-
-#: src/app/checks/health_history.c
-#: src/app/checks/sysinfo.c
-#: src/app/online/builds.c
-#: src/app/online/diag_settings.c
-#: src/app/online/send_feedback.c
-#: src/app/online/tools_menu.c
-#: src/app/online/unlocked_features.c
-#: src/app/online/update.c
-#: src/app/repair/nand_backup.c
-#: src/app/repair/repairmode.c
-#: src/app/tests/read_test.c
-#: src/app/ui/view.c
-msgid "Back"
-msgstr "Volver"
 
 #: src/app/checks/identify.c
 #: src/app/menus/tests_menu.c
@@ -1168,6 +1229,7 @@ msgstr "%lld (de HTTP Date)"
 #: src/app/checks/sysinfo.c
 #: src/app/tests/network_test.c
 #: src/core/console/firmware_info.c
+#: src/core/nand/nandblocks.c
 msgid "none"
 msgstr "ninguno"
 
@@ -1218,6 +1280,7 @@ msgid "All Tests > Card > Check the card adds partition and file system details.
 msgstr "Todos los tests > Tarjeta > Comprobar la tarjeta añade particiones y sistema de archivos."
 
 #: src/app/checks/sysinfo.c
+#: src/core/nand/nandblocks.c
 #: src/core/storage/readtest.c
 msgid "Speed"
 msgstr "Velocidad"
@@ -1495,6 +1558,10 @@ msgid "Y: Open on your phone"
 msgstr "Y: abrir en el móvil"
 
 #: src/app/menus/about.c
+msgid "phone"
+msgstr "móvil"
+
+#: src/app/menus/about.c
 msgid "AI notice"
 msgstr "Nota sobre la IA"
 
@@ -1615,6 +1682,50 @@ msgstr "Es para un DSpico: todas las comprobaciones en una DSi en modo DSi, la r
 #: src/app/menus/about.c
 msgid "It is for flashcarts: it checks what a DS and a DS Lite have, on a DSi too, and which card you use. It is without the parts for a DSi's NAND and cameras, which leaves more memory free."
 msgstr "Es para flashcarts: comprueba lo que tienen una DS y una DS Lite, también en una DSi, y qué tarjeta usas. No lleva las partes para la NAND y las cámaras de una DSi, lo que deja más memoria libre."
+
+#: src/app/menus/changelog.c
+msgid "NAND Health reads every block of the DSi's NAND, says how many are bad, and names the files they hit. Y shows a map of all blocks."
+msgstr "Salud de la NAND lee cada bloque de la NAND de la DSi, dice cuántos son defectuosos y nombra los archivos afectados. Y muestra un mapa de todos los bloques."
+
+#: src/app/menus/changelog.c
+msgid "One or two bad blocks are normal: with two, the health of the blocks is 98%. From three on there is a small warning."
+msgstr "Uno o dos bloques defectuosos son normales: con dos, la salud de los bloques es 98%. A partir de tres hay un pequeño aviso."
+
+#: src/app/menus/changelog.c
+msgid "The chip of a DSi replaces worn blocks by itself, and does not say how many. So DS Medic counts the blocks that cannot be read any more."
+msgstr "El chip de una DSi sustituye por sí mismo los bloques gastados y no dice cuántos. Por eso DS Medic cuenta los bloques que ya no se pueden leer."
+
+#: src/app/menus/changelog.c
+msgid "Make a NAND backup goes on when a part of the NAND cannot be read. It saves everything else and says how much is missing. It used to stop there."
+msgstr "Hacer una copia de la NAND sigue adelante cuando una parte de la NAND no se puede leer. Guarda todo lo demás y dice cuánto falta. Antes se paraba ahí."
+
+#: src/app/menus/changelog.c
+msgid "Fixed: NAND Health said \"Damaged: /sys/cert.sys\" on DSi consoles that work well. It looks at every certificate in this file now, and at which ones the DSi's own menu needs."
+msgstr "Arreglado: Salud de la NAND decía \"Dañado: /sys/cert.sys\" en consolas DSi que funcionan bien. Ahora mira cada certificado de este archivo, y cuáles necesita el menú de la DSi."
+
+#: src/app/menus/changelog.c
+msgid "Checks with a progress screen take less time, because the screen is drawn less often."
+msgstr "Las comprobaciones con pantalla de progreso tardan menos, porque la pantalla se dibuja menos a menudo."
+
+#: src/app/menus/changelog.c
+msgid "The DS Medic server signs what it unlocks now, for one console only. Writing it into a file on the card does nothing any more. Testers go online once after this update, with Settings > Unlocked features > Check now."
+msgstr "El servidor de DS Medic firma ahora lo que desbloquea, para una sola consola. Escribirlo en un archivo de la tarjeta ya no sirve de nada. Los testers se conectan una vez después de esta actualización: Ajustes > Funciones desbloqueadas > Mirar ahora."
+
+#: src/app/menus/changelog.c
+msgid "People post the QR code with the summary, so it has no serial number any more, unless you chose Show IDs."
+msgstr "Hay quien publica el código QR del resumen: por eso ya no lleva el número de serie, salvo que hayas elegido mostrar los números."
+
+#: src/app/menus/changelog.c
+msgid "Health History, an unlocked feature, keeps the number of bad blocks, so you see if it grows."
+msgstr "Historial de salud, una función desbloqueada, guarda el número de bloques defectuosos, así ves si crece."
+
+#: src/app/menus/changelog.c
+msgid "Fixed: when 99 reports were on the card, the next one replaced the last of them."
+msgstr "Arreglado: con 99 informes en la tarjeta, el siguiente sustituía al último."
+
+#: src/app/menus/changelog.c
+msgid "Fixed: when a part of a photo could not be read, Save your photos left out the whole photo. Now it saves what comes before that part."
+msgstr "Arreglado: cuando una parte de una foto no se podía leer, se dejaba fuera la foto entera. Ahora se guarda lo que hay antes de esa parte."
 
 #: src/app/menus/changelog.c
 msgid "New icons: green for the TWiLight Menu++ build, like DS Medic itself, and pink for the DSpico build."
@@ -1745,24 +1856,41 @@ msgid ""
 "• A lighter look, a simpler start screen, and results in plain words.\n"
 "• Guesses are gone, such as the quick battery test and the scores.\n"
 "• Fixed: Unlaunch was taken for damage, and Setup Check stayed at 55.\n"
-"• Updates: finished versions from Main, or the next one early from Beta.\n\n"
+"• NAND Health counts the bad blocks of a DSi.\n\n"
 "The full list: More > About > What's New / Changelog."
 msgstr ""
 "• Un aspecto más claro, un inicio más simple y resultados claros.\n"
 "• Ya no hay suposiciones, como el test rápido de batería y las notas.\n"
 "• Arreglado: Unlaunch parecía un daño, y la instalación seguía en 55.\n"
-"• Actualizaciones: versiones terminadas en Main, la siguiente en Beta.\n\n"
+"• Salud de la NAND cuenta los bloques defectuosos de una DSi.\n\n"
 "La lista entera: Más > Acerca de > Novedades de cada versión."
 
 #: src/app/menus/changelog.c
 msgid ""
-"• New icons: green for the TWiLight Menu++ build, pink for the DSpico build.\n"
-"• If the DS Medic server has blocked this console, DS Medic says so.\n\n"
+"• NAND Health reads every block of a DSi's NAND and says how many are bad. One or two are normal.\n"
+"• Fixed: it called cert.sys damaged on consoles that work well.\n"
+"• A NAND backup saves what can still be read of a failing NAND.\n\n"
 "The full list: More > About > What's New / Changelog."
 msgstr ""
-"• Iconos nuevos: verde para la versión de TWiLight Menu++, rosa para la versión DSpico.\n"
-"• Si el servidor de DS Medic ha bloqueado esta consola, DS Medic lo dice.\n\n"
+"• Salud de la NAND lee cada bloque de la NAND de una DSi y dice cuántos son defectuosos. Uno o dos son normales.\n"
+"• Arreglado: decía que cert.sys estaba dañado en consolas que funcionan bien.\n"
+"• Una copia de la NAND guarda lo que aún se lee de una NAND que falla.\n\n"
 "La lista entera: Más > Acerca de > Novedades de cada versión."
+
+#: src/app/menus/changelog.c
+#: src/app/online/unlocked_features.c
+msgid "Unlocked features"
+msgstr "Funciones desbloqueadas"
+
+#: src/app/menus/changelog.c
+msgid ""
+"What is unlocked for this console is signed by the DS Medic server now, so that nobody can make it up.\n\n"
+"To get your features back, go online once:\n"
+"Settings > Unlocked features > Check now."
+msgstr ""
+"Lo desbloqueado para esta consola lo firma ahora el servidor de DS Medic, para que nadie pueda inventárselo.\n\n"
+"Para recuperar tus funciones, conéctate una vez:\n"
+"Ajustes > Funciones desbloqueadas > Mirar ahora."
 
 #: src/app/menus/changelog.c
 msgid "• While it is online, DS Medic looks for features unlocked for this console. Settings > Unlocked features turns that off."
@@ -1880,12 +2008,12 @@ msgid "More"
 msgstr "Más"
 
 #: src/app/menus/home.c
-msgid "Start here: about a minute"
-msgstr "Empieza aquí: cerca de un minuto"
+msgid "Start here: a few minutes"
+msgstr "Empieza aquí: unos minutos"
 
 #: src/app/menus/home.c
-msgid "Checks everything that needs no help from you, in about a minute."
-msgstr "Revisa todo lo que no necesita tu ayuda, en un minuto más o menos."
+msgid "Checks everything that needs no help from you, in a few minutes."
+msgstr "Revisa todo lo que no necesita tu ayuda, en unos minutos."
 
 #: src/app/menus/home.c
 #: src/app/menus/tests_menu.c
@@ -1973,12 +2101,12 @@ msgid "SELECT: Send device diagnostics info?"
 msgstr "SELECT: ¿enviar datos de diagnóstico?"
 
 #: src/app/menus/home.c
-msgid "Checks everything that needs no help from you, in under a minute."
-msgstr "Revisa todo lo que no necesita tu ayuda, en menos de un minuto."
+msgid "Checks everything that needs no help from you."
+msgstr "Revisa todo lo que no necesita tu ayuda."
 
 #: src/app/menus/home.c
-msgid "Start here: under a minute"
-msgstr "Empieza aquí: menos de un minuto"
+msgid "Start here"
+msgstr "Empieza aquí"
 
 #: src/app/menus/language_menu.c
 msgid "Console (%-s)"
@@ -2265,8 +2393,8 @@ msgid "What is on the memory card, what is wrong with it, and how fast it is."
 msgstr "Qué hay en la tarjeta de memoria, qué falla y lo rápida que es."
 
 #: src/app/menus/tests_menu.c
-msgid "The DSi's internal memory: its file systems, system files, titles and Unlaunch. It only reads."
-msgstr "La memoria interna de la DSi: sistemas de archivos, archivos del sistema, títulos y Unlaunch. Solo lee."
+msgid "The DSi's internal memory: bad blocks, system files, titles and Unlaunch. It only reads."
+msgstr "La memoria interna de la DSi: bloques defectuosos, archivos del sistema, títulos y Unlaunch. Solo lee."
 
 #: src/app/menus/tests_menu.c
 msgid "The battery's gauge, the charger, the power light, and how long a full battery lasts."
@@ -2970,6 +3098,14 @@ msgstr "Borra todos los informes que esta consola envió al servidor de DS Medic
 #: src/app/online/diag_share.c
 msgid "%lu characters"
 msgstr "%lu caracteres"
+
+#: src/app/online/diag_share.c
+msgid ""
+"Point your phone's camera at the top screen: it reads a short summary of the results, with no Wi-Fi needed.\n\n"
+"The summary holds the model, system version, device ID and the problems found. No serial number, Wi-Fi names, addresses or personal info."
+msgstr ""
+"Apunta con la cámara del móvil a la pantalla superior: lee un breve resumen de los resultados, sin Wi-Fi.\n\n"
+"Contiene el modelo, la versión del sistema, el ID del aparato y los problemas encontrados. Sin número de serie, nombres de redes, direcciones ni datos personales."
 
 #: src/app/online/diag_share.c
 msgid ""
@@ -3854,10 +3990,6 @@ msgstr ""
 "Los archivos que crearon se quedan en la tarjeta."
 
 #: src/app/online/unlocked_features.c
-msgid "Unlocked features"
-msgstr "Funciones desbloqueadas"
-
-#: src/app/online/unlocked_features.c
 msgid "New for this console:\n\n"
 msgstr "Nuevo para esta consola:\n\n"
 
@@ -3890,8 +4022,8 @@ msgstr ""
 "Así que no hay a quién preguntar qué está desbloqueado en esta consola."
 
 #: src/app/online/unlocked_features.c
-msgid "Your own server in DSMedic/settings.ini has no server_key, and DS Medic only says encrypted which console it is."
-msgstr "Tu propio servidor en DSMedic/settings.ini no tiene server_key, y DS Medic solo dice cifrado qué consola es."
+msgid "Features are only unlocked by the DS Medic server, and DSMedic/settings.ini names another one."
+msgstr "Solo el servidor de DS Medic desbloquea funciones, y DSMedic/settings.ini indica otro."
 
 #: src/app/online/unlocked_features.c
 #: src/app/online/update.c
@@ -3913,10 +4045,12 @@ msgstr "Esta consola está en la lista de testers. Por ahora no hay nada nuevo q
 #: src/app/online/unlocked_features.c
 msgid ""
 "Nothing is unlocked for this console at the moment.\n\n"
-"Whoever runs the DS Medic server can unlock features for it. They need the number under \"Serial number and ID\"."
+"Whoever runs the DS Medic server can unlock features for it. They need the number under \"Serial number and ID\".\n\n"
+"A tester's other or newly formatted memory card needs that, too."
 msgstr ""
 "Por ahora no hay nada desbloqueado en esta consola.\n\n"
-"Quien lleva el servidor de DS Medic puede desbloquearle funciones. Necesita el número que hay en \"Número de serie e ID\"."
+"Quien lleva el servidor de DS Medic puede desbloquearle funciones. Necesita el número que hay en \"Número de serie e ID\".\n\n"
+"También hace falta para otra tarjeta de un tester, o si está recién formateada."
 
 #: src/app/online/unlocked_features.c
 msgid "What is unlocked stays as it was."
@@ -3939,13 +4073,13 @@ msgstr "No comprobado"
 msgid ""
 "Serial number: %s\n"
 "DS Medic ID: %s\n\n"
-"Features are unlocked for this serial number. DS Medic only sends a code made from it.\n\n"
-"The QR code holds both, to copy them on your phone."
+"Features are unlocked for this serial number and ID, so only on this console and card. DS Medic only sends a code made from the number.\n\n"
+"The QR code holds both."
 msgstr ""
 "Número de serie: %s\n"
 "ID de DS Medic: %s\n\n"
-"Las funciones se desbloquean para este número de serie. DS Medic solo envía un código hecho con él.\n\n"
-"El código QR lleva los dos, para copiarlos en tu móvil."
+"Las funciones se desbloquean para este número y este ID, o sea, solo en esta consola con esta tarjeta. DS Medic solo envía un código hecho con el número.\n\n"
+"El código QR lleva los dos."
 
 #: src/app/online/unlocked_features.c
 msgid ""
@@ -4500,6 +4634,18 @@ msgstr "Comprobando tu copia de la NAND..."
 
 #: src/app/repair/nand_backup.c
 msgid ""
+"%s\n\n"
+"DS Medic writes nothing to a NAND that is failing."
+msgstr ""
+"%s\n\n"
+"DS Medic no escribe nada en una NAND que falla."
+
+#: src/app/repair/nand_backup.c
+msgid "No repair of this NAND"
+msgstr "Esta NAND no se repara"
+
+#: src/app/repair/nand_backup.c
+msgid ""
 "%-s cannot be used:\n"
 "%s\n\n"
 "Make a new NAND backup now? It takes a few minutes."
@@ -4567,16 +4713,20 @@ msgid "Not a good backup"
 msgstr "La copia no es buena"
 
 #: src/app/repair/nand_backup.c
+msgid "Copying the NAND. Not readable so far: %lu KB"
+msgstr "Copiando la NAND. Ilegible hasta ahora: %lu KB"
+
+#: src/app/repair/nand_backup.c
+msgid "The NAND does not answer. Its chip may be failing."
+msgstr "La NAND no responde. Puede que su chip esté fallando."
+
+#: src/app/repair/nand_backup.c
 msgid "The backup file could not be created on the card."
 msgstr "No se pudo crear el archivo de la copia en la tarjeta."
 
 #: src/app/repair/nand_backup.c
 msgid "Writing the backup to the card failed (card full or failing?)."
 msgstr "Falló la escritura de la copia en la tarjeta (¿está llena o falla?)."
-
-#: src/app/repair/nand_backup.c
-msgid "The NAND could not be read at sector %lu. The NAND chip may be failing."
-msgstr "No se pudo leer la NAND en el sector %lu. Puede que el chip NAND esté fallando."
 
 #: src/app/repair/nand_backup.c
 msgid "Reading the backup back to check it..."
@@ -4598,6 +4748,24 @@ msgstr ""
 #: src/app/repair/photo_save.c
 msgid "Not enough space"
 msgstr "Falta espacio"
+
+#: src/app/repair/nand_backup.c
+msgid "NAND copied, but %lu KB could not be read"
+msgstr "NAND copiada, pero %lu KB no se pudieron leer"
+
+#: src/app/repair/nand_backup.c
+msgid ""
+"%lu KB of the NAND could not be read and are empty in the copy:\n"
+"%-s\n\n"
+"Everything else was saved and read back. Copy it to a PC and keep it safe, and ask for help before you write it to the console. It does not count as a backup for repairs: DS Medic writes nothing to a NAND that is failing."
+msgstr ""
+"%lu KB de la NAND no se pudieron leer y están vacíos en la copia:\n"
+"%-s\n\n"
+"Todo lo demás está guardado y comprobado. Guarda la copia en un PC y pide ayuda antes de escribirla en la consola. No vale como copia para las reparaciones: DS Medic no escribe nada en una NAND que falla."
+
+#: src/app/repair/nand_backup.c
+msgid "Saved, but with gaps"
+msgstr "Guardada, pero con huecos"
 
 #: src/app/repair/nand_backup.c
 msgid "The NAND cannot be read here (DSi mode is needed)."
@@ -5084,10 +5252,6 @@ msgid "▲▼: change  ◀▶: move  A: OK  B: cancel"
 msgstr "▲▼: cambiar ◀▶: mover A: OK B: cancelar"
 
 #: src/app/repair/repair_clock.c
-msgid "The clock chip does not answer."
-msgstr "El chip del reloj no responde."
-
-#: src/app/repair/repair_clock.c
 msgid "Starts from the time the clock shows now."
 msgstr "Se empieza por la hora que marca ahora el reloj."
 
@@ -5098,10 +5262,6 @@ msgstr "Se empieza por la hora de internet (UTC): suma o resta las horas de tu z
 #: src/app/repair/repair_clock.c
 msgid "Starts from the date DS Medic was built: change it to today's date and time."
 msgstr "Se empieza por la fecha en que se creó DS Medic: pon la fecha y la hora de hoy."
-
-#: src/app/repair/repair_clock.c
-msgid "Clock not changed"
-msgstr "El reloj no ha cambiado"
 
 #: src/app/repair/repair_clock.c
 msgid ""
@@ -5116,12 +5276,8 @@ msgid "Set clock"
 msgstr "Poner en hora"
 
 #: src/app/repair/repair_clock.c
-msgid "Setting the clock"
-msgstr "Poniendo el reloj en hora"
-
-#: src/app/repair/repair_clock.c
-msgid "Writing the new date and time..."
-msgstr "Escribiendo la fecha y la hora nuevas..."
+msgid "Clock not changed"
+msgstr "El reloj no ha cambiado"
 
 #: src/app/repair/repair_clock.c
 msgid "The clock chip did not answer."
@@ -5142,26 +5298,6 @@ msgstr "Los ajustes del reloj no se leyeron bien."
 #: src/app/repair/repair_clock.c
 msgid "Checking that the clock keeps counting..."
 msgstr "Comprobando que el reloj avanza..."
-
-#: src/app/repair/repair_clock.c
-msgid "The clock does not keep counting after it was set."
-msgstr "El reloj no avanza después de ponerlo en hora."
-
-#: src/app/repair/repair_clock.c
-msgid "Putting the old clock settings back..."
-msgstr "Restaurando los ajustes anteriores..."
-
-#: src/app/repair/repair_clock.c
-msgid "%s: clock set to %04d-%02d-%02d %02d:%02d and checked"
-msgstr "%s: reloj puesto en %04d-%02d-%02d %02d:%02d y comprobado"
-
-#: src/app/repair/repair_clock.c
-msgid "%s: setting the clock failed (%s); old settings put back"
-msgstr "%s: falló la puesta en hora (%s); se restauraron los ajustes anteriores"
-
-#: src/app/repair/repair_clock.c
-msgid "%s: setting the clock failed (%s) and the old settings could not be put back"
-msgstr "%s: falló la puesta en hora (%s) y no se pudieron restaurar los ajustes anteriores"
 
 #: src/app/repair/repair_clock.c
 msgid "The clock was set, read back and checked that it keeps counting."
@@ -5192,12 +5328,6 @@ msgstr ""
 "DS Medic ha restaurado los ajustes anteriores del reloj (comprobado). Un reloj que no guarda una hora nueva tiene un fallo de hardware."
 
 #: src/app/repair/repair_clock.c
-#: src/app/repair/repair_fat.c
-#: src/app/repair/repair_firmware.c
-msgid "Failed - put back"
-msgstr "Falló: todo quedó como estaba"
-
-#: src/app/repair/repair_clock.c
 msgid ""
 "%s\n\n"
 "The old settings could not be put back either. Set the date and time in System Settings."
@@ -5206,8 +5336,46 @@ msgstr ""
 "Tampoco se pudieron restaurar los ajustes anteriores. Pon la fecha y la hora en Configuración de la consola."
 
 #: src/app/repair/repair_clock.c
+#: src/app/repair/repair_fat.c
+#: src/app/repair/repair_firmware.c
+msgid "Failed - put back"
+msgstr "Falló: todo quedó como estaba"
+
+#: src/app/repair/repair_clock.c
 msgid "Clock not set"
 msgstr "Reloj sin poner en hora"
+
+#: src/app/repair/repair_clock.c
+msgid "The clock chip does not answer."
+msgstr "El chip del reloj no responde."
+
+#: src/app/repair/repair_clock.c
+msgid "Setting the clock"
+msgstr "Poniendo el reloj en hora"
+
+#: src/app/repair/repair_clock.c
+msgid "Writing the new date and time..."
+msgstr "Escribiendo la fecha y la hora nuevas..."
+
+#: src/app/repair/repair_clock.c
+msgid "The clock does not keep counting after it was set."
+msgstr "El reloj no avanza después de ponerlo en hora."
+
+#: src/app/repair/repair_clock.c
+msgid "Putting the old clock settings back..."
+msgstr "Restaurando los ajustes anteriores..."
+
+#: src/app/repair/repair_clock.c
+msgid "%s: clock set to %04d-%02d-%02d %02d:%02d and checked"
+msgstr "%s: reloj puesto en %04d-%02d-%02d %02d:%02d y comprobado"
+
+#: src/app/repair/repair_clock.c
+msgid "%s: setting the clock failed (%s); old settings put back"
+msgstr "%s: falló la puesta en hora (%s); se restauraron los ajustes anteriores"
+
+#: src/app/repair/repair_clock.c
+msgid "%s: setting the clock failed (%s) and the old settings could not be put back"
+msgstr "%s: falló la puesta en hora (%s) y no se pudieron restaurar los ajustes anteriores"
 
 #: src/app/repair/repair_fat.c
 msgid "The %s cannot be written from here."
@@ -5623,10 +5791,6 @@ msgstr ""
 "Deja la consola encendida."
 
 #: src/app/repair/repair_firmware.c
-msgid "Writing the settings copy..."
-msgstr "Escribiendo la copia de los ajustes..."
-
-#: src/app/repair/repair_firmware.c
 msgid "the flash chip reported an error"
 msgstr "el chip flash dio un error"
 
@@ -5637,22 +5801,6 @@ msgstr "Comprobando las copias de los ajustes..."
 #: src/app/repair/repair_firmware.c
 msgid "the settings did not read back correctly"
 msgstr "los ajustes no se leyeron bien"
-
-#: src/app/repair/repair_firmware.c
-msgid "Putting the old data back..."
-msgstr "Restaurando los datos anteriores..."
-
-#: src/app/repair/repair_firmware.c
-msgid "%s: settings copy %c rebuilt from copy %c and verified"
-msgstr "%s: copia %c de los ajustes rehecha desde la copia %c y comprobada"
-
-#: src/app/repair/repair_firmware.c
-msgid "%s: write failed (%s); old data put back"
-msgstr "%s: falló la escritura (%s); datos anteriores restaurados"
-
-#: src/app/repair/repair_firmware.c
-msgid "%s: write failed (%s) and the old data could not be put back"
-msgstr "%s: falló la escritura (%s) y no se pudieron restaurar los datos anteriores"
 
 #: src/app/repair/repair_firmware.c
 msgid "Repaired and verified: both settings copies are intact."
@@ -5679,6 +5827,26 @@ msgid ""
 msgstr ""
 "La reparación no funcionó (%s) y no se pudieron restaurar los datos anteriores de la copia dañada. La copia buena no se tocó nunca, así que la consola conserva sus ajustes.\n\n"
 "Copia: %s"
+
+#: src/app/repair/repair_firmware.c
+msgid "Writing the settings copy..."
+msgstr "Escribiendo la copia de los ajustes..."
+
+#: src/app/repair/repair_firmware.c
+msgid "Putting the old data back..."
+msgstr "Restaurando los datos anteriores..."
+
+#: src/app/repair/repair_firmware.c
+msgid "%s: settings copy %c rebuilt from copy %c and verified"
+msgstr "%s: copia %c de los ajustes rehecha desde la copia %c y comprobada"
+
+#: src/app/repair/repair_firmware.c
+msgid "%s: write failed (%s); old data put back"
+msgstr "%s: falló la escritura (%s); datos anteriores restaurados"
+
+#: src/app/repair/repair_firmware.c
+msgid "%s: write failed (%s) and the old data could not be put back"
+msgstr "%s: falló la escritura (%s) y no se pudieron restaurar los datos anteriores"
 
 #: src/app/repair/repair_io.c
 #: src/app/repair/repair_list.c
@@ -6346,10 +6514,10 @@ msgstr "El modo reparación se podrá usar otra vez cuando se haya deshecho la r
 #: src/app/repair/repairmode.c
 msgid ""
 "Repair Mode works from the results of the checks, and none have run yet.\n\n"
-"Run the Quick Health Check now? It takes about a minute and changes nothing."
+"Run the Quick Health Check now? It takes a few minutes and changes nothing."
 msgstr ""
 "El modo reparación parte de los resultados de las comprobaciones, y aún no se ha hecho ninguna.\n\n"
-"¿Hacer ahora la revisión rápida? Tarda cerca de un minuto y no cambia nada."
+"¿Hacer ahora la revisión rápida? Tarda unos minutos y no cambia nada."
 
 #: src/app/repair/repairmode.c
 msgid "Run checks"
@@ -6631,11 +6799,6 @@ msgstr ""
 #: src/app/tests/battery.c
 msgid "A console cannot tell how worn its battery is. This test runs it from full until it turns off, which takes hours, and puts the time next to Nintendo's for a new battery."
 msgstr "La consola no sabe lo gastada que está su batería. Este test la vacía hasta apagarse, lo que lleva horas, y pone el tiempo junto al de Nintendo para una nueva."
-
-#: src/app/tests/battery.c
-#: src/app/tests/file_check.c
-msgid "B: back"
-msgstr "B: volver"
 
 #: src/app/tests/battery.c
 msgid "This test keeps a log on the card, but there is no card it can write to."
@@ -7650,6 +7813,7 @@ msgid "Measuring the download speed (about 8 seconds)..."
 msgstr "Midiendo la velocidad (unos 8 segundos)..."
 
 #: src/app/tests/network_test.c
+#: src/core/nand/nandblocks.c
 #: src/core/online/net.c
 #: src/core/storage/card_speed.c
 msgid "%lu KB/s"
@@ -8142,6 +8306,22 @@ msgid "%lu:%02lu elapsed"
 msgstr "Tiempo: %lu:%02lu"
 
 #: src/app/ui/progress.c
+msgid "Running diagnostics..."
+msgstr "Comprobando..."
+
+#: src/app/ui/progress.c
+msgid "Please keep the console powered on."
+msgstr "Deja la consola encendida."
+
+#: src/app/ui/progress.c
+msgid "Using the network..."
+msgstr "Usando la red..."
+
+#: src/app/ui/progress.c
+msgid "Keep the console near your access point."
+msgstr "Quédate cerca de tu punto de acceso."
+
+#: src/app/ui/progress.c
 msgid "⚠ Repair in progress ⚠"
 msgstr "⚠ Reparación en curso ⚠"
 
@@ -8158,20 +8338,8 @@ msgid "Please wait..."
 msgstr "Espera..."
 
 #: src/app/ui/progress.c
-msgid "Running diagnostics..."
-msgstr "Comprobando..."
-
-#: src/app/ui/progress.c
-msgid "Please keep the console powered on."
-msgstr "Deja la consola encendida."
-
-#: src/app/ui/progress.c
-msgid "Using the network..."
-msgstr "Usando la red..."
-
-#: src/app/ui/progress.c
-msgid "Keep the console near your access point."
-msgstr "Quédate cerca de tu punto de acceso."
+msgid "B: Skip"
+msgstr "B: saltar"
 
 #: src/app/ui/theme.c
 msgid "Mint (light)"
@@ -9800,8 +9968,16 @@ msgid "Damaged: %s"
 msgstr "Dañado: %s"
 
 #: src/core/nand/dsinand_report.c
+msgid "Partly damaged: %s"
+msgstr "Dañado en parte: %s"
+
+#: src/core/nand/dsinand_report.c
 msgid "Essential system files"
 msgstr "Archivos esenciales del sistema"
+
+#: src/core/nand/dsinand_report.c
+msgid "The DSi's own menu does not need the damaged part."
+msgstr "El menú de la DSi no necesita la parte dañada."
 
 #: src/core/nand/dsinand_report.c
 msgid "The DSi's own menu does not start without this file."
@@ -9944,6 +10120,10 @@ msgid "The DSi's own tools could delete it, says Unlaunch's page. The DSi would 
 msgstr "Las herramientas de la DSi podrían borrarlo, dice la página de Unlaunch. Entonces la DSi ya no arrancaría."
 
 #: src/core/nand/dsinand_report.c
+msgid "Partitions"
+msgstr "Particiones"
+
+#: src/core/nand/dsinand_report.c
 msgid "eMMC size unknown"
 msgstr "Tamaño de la eMMC desconocido"
 
@@ -10071,12 +10251,20 @@ msgid "Photos"
 msgstr "Fotos"
 
 #: src/core/nand/dsinand_report.c
-msgid "present (blank)"
-msgstr "presente (borrado)"
+msgid "present, %lu bytes"
+msgstr "presente, %lu bytes"
 
 #: src/core/nand/dsinand_report.c
-msgid "present (damaged)"
-msgstr "presente (dañado)"
+msgid "blank, %lu bytes"
+msgstr "vacío, %lu bytes"
+
+#: src/core/nand/dsinand_report.c
+msgid "damaged, %lu bytes"
+msgstr "dañado, %lu bytes"
+
+#: src/core/nand/dsinand_report.c
+msgid "partly damaged, %lu bytes"
+msgstr "dañado en parte, %lu bytes"
 
 #: src/core/nand/dsinand_report.c
 msgid "Unlaunch"
@@ -10109,6 +10297,10 @@ msgstr "%lu bytes, %lu líneas"
 #: src/core/nand/dsinand_report.c
 msgid "last: %s"
 msgstr "última: %s"
+
+#: src/core/nand/dsinand_report.c
+msgid "in cert.sys:%s"
+msgstr "en cert.sys:%s"
 
 #: src/core/nand/dsinand_report.c
 msgid "Titles"
@@ -10249,6 +10441,139 @@ msgstr "Su cargador de arranque no es el de esta consola."
 #: src/core/nand/nandbackup.c
 msgid "It is not the same any more as when it was made: its checksum (SHA-1) is wrong."
 msgstr "Ya no está como cuando se hizo: su suma de control (SHA-1) es incorrecta."
+
+#: src/core/nand/nandblocks.c
+msgid "Bad blocks found, still reading..."
+msgstr "Hay bloques defectuosos, sigue la lectura..."
+
+#: src/core/nand/nandblocks.c
+msgid "Reading every block of the NAND..."
+msgstr "Leyendo cada bloque de la NAND..."
+
+#: src/core/nand/nandblocks.c
+msgid "Block %lu: the program that starts the DSi"
+msgstr "Bloque %lu: el programa que arranca la DSi"
+
+#: src/core/nand/nandblocks.c
+msgid "Block %lu: the file table of the photos"
+msgstr "Bloque %lu: la tabla de archivos de las fotos"
+
+#: src/core/nand/nandblocks.c
+msgid "Block %lu: the file table of the system"
+msgstr "Bloque %lu: la tabla de archivos del sistema"
+
+#: src/core/nand/nandblocks.c
+msgid "Block %lu: %-s and %lu more"
+msgstr "Bloque %lu: %-s y %lu más"
+
+#: src/core/nand/nandblocks.c
+msgid "Block %lu: %-s"
+msgstr "Bloque %lu: %-s"
+
+#: src/core/nand/nandblocks.c
+msgid "Block %lu: not known what is on it"
+msgstr "Bloque %lu: contenido desconocido"
+
+#: src/core/nand/nandblocks.c
+msgid "Block %lu: nothing is stored on it"
+msgstr "Bloque %lu: no tiene nada guardado"
+
+#: src/core/nand/nandblocks.c
+msgid "Bad blocks: %lu in the first %lu of %lu"
+msgstr "Bloques defectuosos: %lu en los primeros %lu de %lu"
+
+#: src/core/nand/nandblocks.c
+msgid "Bad blocks: %lu of %lu"
+msgstr "Bloques defectuosos: %lu de %lu"
+
+#: src/core/nand/nandblocks.c
+msgid "DS Medic stopped there, because there may be many more. Make a NAND backup now, while the rest can be read."
+msgstr "DS Medic paró ahí, porque puede haber muchos más. Haz ahora una copia de la NAND, mientras el resto se pueda leer."
+
+#: src/core/nand/nandblocks.c
+msgid "One or two are normal, more can mean that the chip is wearing out. Make a NAND backup, and check again in a few weeks: the number should not grow."
+msgstr "Uno o dos son normales, más puede indicar que el chip se desgasta. Haz una copia de la NAND y vuelve a comprobar en unas semanas: el número no debe subir."
+
+#: src/core/nand/nandblocks.c
+msgid "That is normal: flash memory has a few bad blocks."
+msgstr "Es normal: una memoria flash tiene algunos bloques defectuosos."
+
+#: src/core/nand/nandblocks.c
+msgid "Every block can be read. When one wears out, the chip puts a spare one in its place by itself. It does not say how often that happened, so such blocks are not counted here."
+msgstr "Todos los bloques se leen. Cuando uno se gasta, el chip pone por sí mismo uno de reserva en su lugar. No dice cuántas veces ha pasado, así que esos bloques no se cuentan aquí."
+
+#: src/core/nand/nandblocks.c
+msgid "The program that starts the DSi is on a bad block"
+msgstr "Bloque defectuoso: arranque de la DSi"
+
+#: src/core/nand/nandblocks.c
+msgid "A file table is on a bad block"
+msgstr "Bloque defectuoso: tabla de archivos"
+
+#: src/core/nand/nandblocks.c
+msgid "A file is on a bad block"
+msgstr "Bloque defectuoso en un archivo"
+
+#: src/core/nand/nandblocks.c
+msgid "Not known what is on a bad block"
+msgstr "Bloque defectuoso, no se sabe qué hay"
+
+#: src/core/nand/nandblocks.c
+msgid "Nothing is stored there, so nothing is lost. When something is written there, the chip can use a spare block."
+msgstr "Ahí no hay nada guardado, así que no se ha perdido nada. Al escribir ahí, el chip puede usar un bloque de reserva."
+
+#: src/core/nand/nandblocks.c
+msgid "What was stored there cannot be read any more. Make a NAND backup now, while the rest can be read, and ask for help with this report before you change anything."
+msgstr "Lo que había ahí ya no se puede leer. Haz ahora una copia de la NAND, mientras el resto se lea, y pide ayuda con este informe antes de cambiar nada."
+
+#: src/core/nand/nandblocks.c
+msgid "Bad blocks"
+msgstr "Bloques defectuosos"
+
+#: src/core/nand/nandblocks.c
+msgid "Not enough memory to look for bad blocks"
+msgstr "Falta memoria para buscar bloques defectuosos"
+
+#: src/core/nand/nandblocks.c
+msgid "Not checked for bad blocks"
+msgstr "No se buscaron bloques defectuosos"
+
+#: src/core/nand/nandblocks.c
+msgid "Block health: 1%% less for each bad block"
+msgstr "Salud de los bloques: 1%% menos por bloque defectuoso"
+
+#: src/core/nand/nandblocks.c
+msgid "and %lu more"
+msgstr "y %lu más"
+
+#: src/core/nand/nandblocks.c
+msgid "%lu {1?block|blocks} could only be read the second time"
+msgstr "%lu {1?bloque leído|bloques leídos} solo al segundo intento"
+
+#: src/core/nand/nandblocks.c
+#: src/core/storage/readtest.c
+msgid "Read"
+msgstr "Leído"
+
+#: src/core/nand/nandblocks.c
+msgid "%s, %lu blocks of 128 KB, in parts"
+msgstr "%s, %lu bloques de 128 KB, por partes"
+
+#: src/core/nand/nandblocks.c
+msgid "%s, %lu blocks of 128 KB"
+msgstr "%s, %lu bloques de 128 KB"
+
+#: src/core/nand/nandblocks.c
+msgid "Chip's answer"
+msgstr "Respuesta del chip"
+
+#: src/core/nand/nandblocks.c
+msgid "its error correction failed"
+msgstr "falló su corrección de errores"
+
+#: src/core/nand/nandblocks.c
+msgid "it reports an error"
+msgstr "avisa de un error"
 
 #: src/core/online/download.c
 msgid "The server does not have it (error 404)"
@@ -10998,10 +11323,6 @@ msgid "More tests"
 msgstr "Más tests"
 
 #: src/core/results/plain.c
-msgid "Good"
-msgstr "Bien"
-
-#: src/core/results/plain.c
 msgid "Check this"
 msgstr "Revisar"
 
@@ -11538,10 +11859,6 @@ msgstr "Se leyeron todos los sectores de la tarjeta"
 #: src/core/storage/readtest.c
 msgid "Everything in use could be read"
 msgstr "Se leyó todo lo que está en uso"
-
-#: src/core/storage/readtest.c
-msgid "Read"
-msgstr "Leído"
 
 #: src/core/storage/readtest.c
 msgid "%lu KB/s, longest wait %lu ms"
@@ -12523,6 +12840,22 @@ msgstr "No hace falta cambiarlo"
 #: tools/fixes.txt
 msgid "This is no fault. SD Card Formatter (sdcard.org) sets the partition up the way the card's makers want it, so use that when you format the card the next time. It makes cards over 32 GB exFAT: those have to be formatted as FAT32 after that."
 msgstr "No es un fallo. SD Card Formatter (sdcard.org) hace la partición como quieren los fabricantes: úsalo la próxima vez. A partir de 32 GB pone exFAT: después hay que formatear la tarjeta en FAT32."
+
+#: tools/fixes.txt
+msgid "Check again in a few weeks"
+msgstr "Vuelve a comprobar en unas semanas"
+
+#: tools/fixes.txt
+msgid "One or two bad blocks are normal. With more, make a NAND backup and copy it to a PC: it is in More repair tools. Then run NAND Health again in a few weeks. The number should not grow."
+msgstr "Uno o dos bloques defectuosos son normales. Si hay más, haz una copia de la NAND (Más herramientas de reparación) y pásala a un PC. Repite Salud de la NAND en unas semanas. El número no debe subir."
+
+#: tools/fixes.txt
+msgid "Save what can still be read"
+msgstr "Guarda lo que aún se lee"
+
+#: tools/fixes.txt
+msgid "The chip of the internal memory does not get these places back any more. Make a NAND backup now: it holds everything that can still be read. Copy it to a PC, and save your photos too. Both are in More repair tools. Install and delete nothing until you know what is damaged."
+msgstr "El chip de la memoria interna ya no puede leer estos sitios. Haz ahora una copia de la NAND: tendrá todo lo que aún se lee. Pásala a un PC y guarda también tus fotos (Más herramientas de reparación). No instales ni borres nada hasta saber qué está dañado."
 
 #: tools/fixes.txt
 msgid "Places that are marked bad are not used any more. If the console works, leave it as it is and make a NAND backup in Repair Mode."

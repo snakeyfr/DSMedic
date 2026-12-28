@@ -10,11 +10,24 @@ import zlib
 
 from cards import card_pico, card_twl, nds_image, put
 from config import VERSION
-from harness import check, scenario, second_start
+from harness import between, check, scenario, second_start
 from pictures import decode_qr
-from pretend_server import (ALL_UNLOCKED, BUILTIN, SELF_DSI, SERIAL, SETTINGS_ASKS, SETTINGS_TESTER, check_update,
-                            hellos, sealed, serial_code, update_server)
+from pretend_server import BUILTIN, SELF_DSI, SERVER_KEY, SETTINGS_ASKS, check_update, hellos, sealed, update_server
+from signing import ALL_UNLOCKED, SERIAL, device_id, public_key, serial_code, unlocked_txt
 from steps import KB_DONE, check_now, diag_settings, kb_tap, kb_type, online_check, settings_of, to_unlock
+
+MAC = "00:09:BF:12:34:56"
+ID = {"dsi": device_id(MAC, 0x57), "dslite": device_id(MAC, 0x20)}
+KEPT = "DSMedic/unlocked_{}.txt"
+ASKS_AFTER_TESTS = SETTINGS_ASKS.replace("ask_after_tests=off", "ask_after_tests=on")
+
+
+def kept(c, features, console="dsi", run=None):
+    """What the server unlocked is on the card, as it signed it. features None: there is no such file."""
+    path = os.path.join(c.r.card, KEPT.format(ID[console]))
+    there = open(path, "rb").read() if os.path.exists(path) else None
+    want = None if features is None else unlocked_txt(features, ID[console], SERIAL if console == "dsi" else None).strip()
+    return c.ok(there == want, f"on the card: {features or 'nothing'} unlocked" + ("" if there == want else f" (got {there})"))
 
 
 @scenario("twl_unlock_check_now", "twl", "dsi", card_twl, settings=SETTINGS_ASKS,
@@ -67,9 +80,8 @@ def _(c):
     c.shot_text("card_later", r"File Check \(beta\)")
     hellos(c, 0)      # nothing was online in the second start
     c.wifi([])
-    st = settings_of(c)
-    c.ok("tester=yes" in st and f"unlocked={ALL_UNLOCKED}" in st and "last_message=12" in st,
-         "settings.ini: tester, the features and the message that was shown")
+    kept(c, ALL_UNLOCKED)
+    c.ok("last_message=12" in settings_of(c), "settings.ini: the message that was shown")
 
 
 @scenario("twl_unlock_along", "twl", "dsi", card_twl, settings=None, args=BUILTIN + ["--unlock", "history"],
@@ -92,13 +104,11 @@ def _(c):
     q = hellos(c, 1)
     c.ok(q and q[0].get("serial") == serial_code(SERIAL), "the code of its serial number")
     c.wifi(["on", "upload", "hello", "off"])
-    st = settings_of(c)
-    c.ok("unlocked_features=on" in st and "unlocked=history\r" in st.replace("\n", "\r"), "settings.ini: on, history")
+    c.ok("unlocked_features=on" in settings_of(c), "settings.ini: on")
 
 
-@scenario("twl_unlock_revoked", "twl", "dsi", card_twl, settings=SETTINGS_TESTER + "theme=sunset\r\n",
+@scenario("twl_unlock_revoked", "twl", "dsi", card_twl, settings=SETTINGS_ASKS + "theme=sunset\r\n", tester=ALL_UNLOCKED,
           args=BUILTIN + ["--unlock", "none", "--tools", "{out}/server"], prep=update_server(SELF_DSI, version=VERSION),
-          unlocked="files",
           desc="Taken back on the server: at the next check (here in Updates) they are gone from the menus "
                "and the colours are the console's again; the next start does not have them either")
 def _(s):
@@ -132,13 +142,12 @@ def _(c):
     hellos(c, 1, run=first)
     c.shot_text("card_later", r"File Check \(beta\)", present=False)
     c.accent("main_menu", 157)
-    st = settings_of(c)
-    c.ok("tester=no" in st and re.search(r"^unlocked=\s*$", st, re.M), "settings.ini: no tester, nothing unlocked")
+    kept(c, None)
 
 
-@scenario("twl_blocked", "twl", "dsi", card_twl, settings=SETTINGS_TESTER,
+@scenario("twl_blocked", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, tester=ALL_UNLOCKED,
           args=BUILTIN + ["--unlock", "blocked", "--tools", "{out}/server"],
-          prep=update_server(SELF_DSI, version=VERSION), unlocked="files",
+          prep=update_server(SELF_DSI, version=VERSION),
           desc="The server has blocked this console: DS Medic says so once, takes away what was unlocked, and asks for "
                "nothing more, until the server lets it in again")
 def _(s):
@@ -166,11 +175,11 @@ def _(c):
     sealed(c, want=["get update.txt", "get update.txt"])
     c.wifi(["on", "get update.txt", "hello", "off", "on", "hello", "off", "on", "hello", "off", "on", "hello", "off",
             "on", "get update.txt", "hello", "off"])
-    st = settings_of(c)
-    c.ok("tester=no" in st and "blocked" not in st, "settings.ini: not blocked any more")
+    c.ok("blocked" not in settings_of(c), "settings.ini: not blocked any more")
+    kept(c, None)
 
 
-@scenario("twl_blocked_before", "twl", "dsi", card_twl, settings=SETTINGS_ASKS.replace("ask_after_tests=off", "ask_after_tests=on") + "blocked=yes\r\n",
+@scenario("twl_blocked_before", "twl", "dsi", card_twl, settings=ASKS_AFTER_TESTS + "blocked=yes\r\n",
           args=BUILTIN + ["--unlock", "blocked"],
           desc="Blocked since before this start: no report, tips, tools or feedback, and Delete my data still works")
 def _(s):
@@ -203,10 +212,8 @@ def _(c):
     c.ok("blocked=yes" in settings_of(c), "settings.ini: still blocked")
 
 
-@scenario("twl_unlock_off", "twl", "dsi", card_twl, settings=SETTINGS_TESTER.replace("ask_after_tests=off",
-                                                                                     "ask_after_tests=on"),
+@scenario("twl_unlock_off", "twl", "dsi", card_twl, settings=ASKS_AFTER_TESTS, tester=ALL_UNLOCKED,
           args=BUILTIN + ["--unlock", ALL_UNLOCKED],
-          unlocked="files",
           desc="The setting: off, and the features are gone at once, nothing is asked while something else is sent, "
                "and Check now is dimmed; on again, and they are back")
 def _(s):
@@ -259,8 +266,8 @@ def _(c):
     c.ok("diagnostics=off" in st and "unlocked_features=on" in st, "settings.ini: diagnostics off, the other on")
 
 
-@scenario("twl_unlock_old_server", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, args=BUILTIN + ["--unlock", ""],
-          unlocked="files",
+@scenario("twl_unlock_old_server", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, tester=ALL_UNLOCKED,
+          args=BUILTIN + ["--unlock", ""],
           desc="A server that does not know the question: Check now says so, and everything stays as it was")
 def _(s):
     check_now(s.boot()).until("msg Not checked", 20000).shot("not_checked").press("A").until("Unlocked features")
@@ -274,13 +281,11 @@ def _(c):
     c.exit_ok()
     c.shot_text("not_checked", r"This server does not unlock features\. What is unlocked stays as it was")
     c.shot_text("card", r"File Check \(beta\)")
-    c.ok(f"unlocked={ALL_UNLOCKED}" in settings_of(c), "settings.ini: as before")
+    c.card_text(KEPT.format(ID["dsi"]), r"^feature = ", count=8)
 
 
-@scenario("twl_unlock_no_answer", "twl", "dsi", card_twl,
-          settings=SETTINGS_TESTER.replace("ask_after_tests=off", "ask_after_tests=on"),
+@scenario("twl_unlock_no_answer", "twl", "dsi", card_twl, settings=ASKS_AFTER_TESTS, tester=ALL_UNLOCKED,
           args=BUILTIN + ["--unlock", "none", "--hello-trouble", "silent"],
-          unlocked="files",
           desc="The report arrives, and then the server is silent: the report counts as sent, nobody hears of the "
                "question, and what is unlocked stays")
 def _(s):
@@ -297,6 +302,141 @@ def _(c):
     hellos(c, 1)
     c.shot_text("sent", r"unlocked|did not answer", present=False)
     c.shot_text("card", r"File Check \(beta\)")
+
+
+# ---- nobody can make themselves a tester ---------------------------------------------------------
+
+def nothing_unlocked(s, more=""):
+    """Looks at a menu and at the settings, where the features would be."""
+    s.boot().menu("card").until("Memory Card").shot("card" + more).press("B")
+    to_unlock(s).shot("list" + more).press("B").until("Settings").press("B")
+    return s
+
+
+def check_nothing(c, more="", run=None):
+    c.shot_text("card" + more, r"\(beta\)", present=False, run=run)
+    c.shot_text("list" + more, r"Unlocked on this console Nothing at the moment", run=run)
+
+
+def _by_hand(ctx):
+    real = unlocked_txt("history", ID["dsi"], SERIAL)
+    put(ctx["card"], KEPT.format(ID["dsi"]), real.replace(b"feature = ", b"feature = files\nfeature = "))
+
+
+@scenario("twl_tester_by_hand", "twl", "dsi", card_twl, prep=_by_hand,
+          settings=SETTINGS_ASKS + f"tester=yes\r\nunlocked={ALL_UNLOCKED}\r\n", args=BUILTIN + ["--unlock", "none"],
+          desc="The lines that made a tester up to DS Medic 1.4, and one feature more written into the signed file: "
+               "nothing is unlocked, and the file is gone after the server was asked")
+def _(s):
+    nothing_unlocked(s)
+    check_now(s).until("msg Checked", 20000).shot("asked").press("A").until("Unlocked features").press("B")
+    s.until("Settings").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    check_nothing(c)
+    c.shot_text("asked", r"Nothing is unlocked for this console at the moment")
+    kept(c, None)
+
+
+OTHER_ID, OTHER_SERIAL = device_id("00:09:BF:65:43:21", 0x57), "TW9876543210"
+
+
+def _another_dsi(ctx):
+    theirs = unlocked_txt(ALL_UNLOCKED, OTHER_ID, OTHER_SERIAL)
+    put(ctx["card"], KEPT.format(OTHER_ID), theirs)
+    put(ctx["card"], KEPT.format(ID["dsi"]), theirs)
+
+
+@scenario("twl_tester_other_dsi", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, prep=_another_dsi,
+          args2=BUILTIN + ["--unlock", "files"],
+          desc="The card of a tester's DSi in another DSi: nothing is unlocked, also when the file gets this console's "
+               "name, and also when only the serial number is another one. Once the server has unlocked something for "
+               "this DSi, too, each has a file of its own")
+def _(s):
+    return nothing_unlocked(s).exit()
+
+
+@between
+def _(ctx):
+    put(ctx["card"], KEPT.format(ID["dsi"]), unlocked_txt(ALL_UNLOCKED, ID["dsi"], OTHER_SERIAL))
+
+
+@second_start
+def _(s):
+    nothing_unlocked(s, "_2")
+    check_now(s).until("msg Features unlocked", 20000).press("A").until("Unlocked features").shot("list_3")
+    s.press("DOWN").press("A").until("ask Serial number and ID").shot("who").press("B").until("Unlocked features").press("B")
+    s.until("Settings").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    check_nothing(c, run=c.r.first)
+    check_nothing(c, "_2")
+    c.shot_text("who", rf"Serial number: {SERIAL} DS Medic ID: {ID['dsi']} .*only on this console and card")
+    c.shot_text("list_3", r"File Check")
+    kept(c, "files")
+    c.card_text(KEPT.format(OTHER_ID), r"^feature = ", count=8)
+
+
+@scenario("twl_unlock_not_signed", "twl", "dsi", card_twl, settings=SETTINGS_ASKS,
+          args=BUILTIN + ["--builtin-sign-key", public_key(bytes([8] * 32)), "--unlock", "files"],
+          desc="An answer that somebody else than the DS Medic server has signed: it does not count")
+def _(s):
+    check_now(s.boot()).until("msg Not checked", 20000).shot("not_checked").press("A").until("Unlocked features")
+    s.shot("list").press("B").until("Settings").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("not_checked", r"The server's answer could not be read\. What is unlocked stays as it was")
+    c.shot_text("list", r"Unlocked on this console Nothing at the moment")
+    kept(c, None)
+
+
+@scenario("twl_unlock_partly_signed", "twl", "dsi", card_twl, settings=SETTINGS_ASKS,
+          args=BUILTIN + ["--unlock", "files", "--unlock-unsigned", "history"],
+          desc="An answer with one more feature behind the signature: only what is signed counts")
+def _(s):
+    check_now(s.boot()).until("msg Features unlocked", 20000).shot("unlocked").press("A").until("Unlocked features")
+    s.press("B").until("Settings").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("unlocked", r"New for this console: . File Check, in All Tests > Card")
+    c.shot_text("unlocked", r"Health History", present=False)
+    kept(c, "files")
+
+
+@scenario("twl_unlock_own_server", "twl", "dsi", card_twl, tester=ALL_UNLOCKED, args=["--unlock", ALL_UNLOCKED],
+          settings=SETTINGS_ASKS + f"server=http://diag.example/\r\nserver_key={SERVER_KEY}\r\n",
+          desc="A server of the user's own unlocks nothing, and is not told which console this is")
+def _(s):
+    nothing_unlocked(s)
+    check_now(s).until("msg Unlocked features").shot("no_server").press("A").until("Unlocked features").press("B")
+    s.until("Settings").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    check_nothing(c)
+    c.shot_text("no_server", r"Features are only unlocked by the DS Medic server, and DSMedic/settings\.ini names "
+                             r"another one\..*nobody to ask")
+    hellos(c, 0)
+    c.wifi([])
 
 
 @scenario("pico_dslite_unlock", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_ASKS,
@@ -318,13 +458,13 @@ def _(c):
     c.shot_text("who", r"Serial number: ", present=False)
     c.shot_text("come", r"File Check, in All Tests")
     c.shot_text("card", r"File Check \(beta\)")
+    kept(c, "files", "dslite")
     q = hellos(c, 1)
     c.ok(q and sorted(q[0]) == ["branch", "edition", "token", "version"] and q[0]["edition"] == "dspico",
          "no serial number, and the DSpico build")
 
 
-@scenario("twl_unlock_message", "twl", "dsi", card_twl,
-          settings=SETTINGS_ASKS.replace("ask_after_tests=off", "ask_after_tests=on"),
+@scenario("twl_unlock_message", "twl", "dsi", card_twl, settings=ASKS_AFTER_TESTS,
           args=BUILTIN + ["--unlock", "none", "--says", "12|Hello|One."],
           args2=BUILTIN + ["--unlock", "none", "--says", "12|Hello|One."],
           desc="A message from the admin page is shown once, also after the next start; the next one has a higher "
@@ -360,13 +500,12 @@ def _(c):
     c.ok("last_message=13" in settings_of(c), "settings.ini: the newest message that was shown")
 
 
-@scenario("twl_history", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, args=["--battery", "0x05"],
+@scenario("twl_history", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, tester=ALL_UNLOCKED, args=["--battery", "0x05"],
           prep=lambda ctx: put(ctx["card"], "DSMedic/history.csv",
                                b"date,check,parts\r\n"
-                               b"2026-11-02 09:30,Quick,nand=PASS power=PASS setup=FAIL\r\n"
+                               b"2026-11-02 09:30,Quick,nand=PASS power=PASS setup=FAIL badblocks=1\r\n"
                                b"edited by hand, broken\r\n"
                                b"2026-12-01 18:15,Full,nand=FAIL power=PASS setup=WARN battery=\r\n"),
-          unlocked="files history",
           desc="Health History: a stopped check adds nothing, a complete one is added; what changed since the "
                "check before, and deleting it all")
 def _(s):
@@ -389,6 +528,7 @@ def _(c):
     c.shot_text("before", r"Check this \(it was", present=False)
     c.shot_text("not_stopped", r"Health History 1/2 ")
     c.shot_text("after", r"Quick Health Check 2026-12-20 10:0\d .*Internal memory: Good \(it was: Problem\).*Health History 1/3")
+    c.shot_text("after", r"Bad blocks: 0 \(it was: 1\)")
     c.shot_text("entry", r"Internal memory: Good \(it was: Problem\) . System settings: Good")
     c.shot_text("empty", r"There is nothing here yet")
     c.shot_text("empty", r"2026-12-01", present=False)
@@ -403,8 +543,7 @@ def _files_to_check(ctx):
     put(ctx["card"], "notes.txt", b"hello\n")
 
 
-@scenario("twl_file_check", "twl", "dsi", card_twl, settings=SETTINGS_TESTER, prep=_files_to_check,
-          unlocked="files",
+@scenario("twl_file_check", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, tester=ALL_UNLOCKED, prep=_files_to_check,
           desc="File Check: the checksums of a file, the same as on a PC; the same file in another folder is "
                "recognised, one that was cut off too; B goes one folder up, to where the cursor was")
 def _(s):
@@ -440,8 +579,7 @@ def _(c):
     c.ok(len(whole) == 0x20000, "the test file is whole")
 
 
-@scenario("twl_tester_colours", "twl", "dsi", card_twl, settings=SETTINGS_TESTER,
-          unlocked="files",
+@scenario("twl_tester_colours", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, tester=ALL_UNLOCKED,
           desc="The two tester colours are at the end of the list of colours; the next start has the one chosen from "
                "the first frame")
 def _(s):

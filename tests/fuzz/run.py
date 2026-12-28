@@ -100,7 +100,7 @@ def seeds():
     return {
         "card": plain + [bytes([i, 1, 3, 0]) for i in range(4)] + [bytes([i, 2, 3, 0]) for i in range(4)],
         "nand": [bytes([i, 0, 0, 0]) for i in (0, 3, 7, 16, 128, 131)] + [bytes([i, 1, 2, 0]) for i in (0, 128)],
-        "settings": [b"; DS Medic settings\r\nprivacy=on\r\ntheme=surprise\r\nlanguage=fr\r\nunlocked=updates history\r\n",
+        "settings": [b"; DS Medic settings\r\nprivacy=on\r\ntheme=surprise\r\nlanguage=fr\r\nunlocked_features=on\r\n",
                      b"diagnostics=on\nserver=http://example.com/\nexperimental=on\nlast_message=5\n",
                      b"[SRLOADER]\r\nROM_PATH = sd:/game.nds\r\nAUTORUNGAME = 0\r\nTHEME=0\r\n\r\n[OTHER]\r\nA=1\r\n",
                      b"[OTHER]\nA=1\n[SRLOADER]\nLAUNCH_TYPE = 1\nPREVIOUS_USED_DEVICE = 1"],
@@ -138,7 +138,7 @@ def seeds():
 
 # The words of each format: chance alone would take too long to spell them.
 WORDS = {
-    "settings": "privacy= theme= language= unlocked= server= diagnostics= [SRLOADER] ROM_PATH AUTORUNGAME LAUNCH_TYPE "
+    "settings": "privacy= theme= language= unlocked_features= server= diagnostics= [SRLOADER] ROM_PATH AUTORUNGAME LAUNCH_TYPE "
                 "PREVIOUS_USED_DEVICE = on off",
     "logs": "# DSMedic battery log v1,|DSi|DS Lite|# end|date,check,parts|nand=|(clock not set)".replace("|", "\0"),
     "help": "[fixes] [fix] section status contains title text = WARN FAIL any * | \\n updated",

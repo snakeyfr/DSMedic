@@ -2,10 +2,11 @@
 // in DSMedic/history.csv, one line for each:
 //
 //   date,check,parts
-//   2026-12-23 14:05,Quick,firmware=PASS power=WARN clock=PASS
+//   2026-12-23 14:05,Quick,firmware=PASS power=WARN nand=PASS badblocks=0
 //
-// Each part goes by the id of its section in the report. Lines that cannot be
-// read are left out, so a file edited on a PC does no harm.
+// Each part goes by the id of its section in the report. badblocks comes last,
+// because versions before 1.5.0 do not know it and stop reading there. Lines
+// that cannot be read are left out, so a file edited on a PC does no harm.
 // SPDX-License-Identifier: MIT
 #ifndef DM_HISTORY_H
 #define DM_HISTORY_H
@@ -20,6 +21,7 @@ typedef struct
 {
     char when[20];  // "2026-12-23 14:05", or "(clock not set)"
     char check[12]; // "Quick", "Basic" or "Full"
+    int bad_blocks; // of a DSi's NAND, -1 = not counted
     uint8_t n;
     struct
     {

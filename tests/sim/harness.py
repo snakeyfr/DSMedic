@@ -216,13 +216,14 @@ SETTINGS_OFF = f"diagnostics=off\r\nask_after_tests=on\r\nlast_version={VERSION}
 
 
 def scenario(name, edition, profile, card, sd="fat32_small.img", nand="dsinand.img", args=(), basic=False,
-             seed=None, desc="", writable=False, prep=None, args2=None, settings=SETTINGS_OFF, unlocked="",
-             edition2=None):
+             seed=None, desc="", writable=False, prep=None, args2=None, settings=SETTINGS_OFF, tester="",
+             unlocked=None, edition2=None):
     """edition: the build ("twl", "pico" for the DSpico, "flash"); profile: the console ("dsi", "dsi-dsmode", "dslite",
     "ds", "3ds"); card(folder): puts the files on its card; sd, nand: disk images of build/testimg.
     args: options of the simulator (src/plat/sim/start.c has them all). basic: the start screen of a DS.
     seed: {file: "healthy" or "worn"}, logs of an earlier battery test.
-    unlocked: the unlocked features that the script counts on ("files", ...).
+    tester: what the DS Medic server unlocked for this console before ("files history"); its card has that signed.
+    unlocked: the features that the script counts on, when they are not those of tester.
     writable: the scenario works on copies of the disk images (repairs write to them).
     prep(ctx): makes faults in those copies or adds files to the card before the run. ctx holds out, card, sd and
     nand; what prep adds to it can be named in args, like {out} (the scenario's folder), and is c.r.ctx for the
@@ -233,7 +234,8 @@ def scenario(name, edition, profile, card, sd="fat32_small.img", nand="dsinand.i
         SCENARIOS.append(dict(name=name, edition=edition, profile=profile, card=card, sd=sd, nand=nand,
                               args=list(args), basic=basic, script_fn=fn, seed=seed, desc=desc,
                               writable=writable, prep=prep, args2=None if args2 is None else list(args2),
-                              settings=settings, unlocked=unlocked, edition2=edition2))
+                              settings=settings, tester=tester, unlocked=tester if unlocked is None else unlocked,
+                              edition2=edition2))
         return fn
     return deco
 
@@ -244,11 +246,6 @@ PRIVATE = [r"00:09:BF:12:34:56", r"DS Medic test unit", r"HomeNet", r"12345678",
 def check_privacy(c, masked=True):
     for p in PRIVATE[:4]:
         c.text(p, "report", present=not masked)
-
-
-def settings_with(*features):
-    """settings.ini of a console that has these features unlocked."""
-    return SETTINGS_OFF + "unlocked_features=on\r\nunlocked=" + " ".join(features) + "\r\n"
 
 
 def _part(key):

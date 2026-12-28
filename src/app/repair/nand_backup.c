@@ -6,6 +6,10 @@
 //
 // A backup that was checked once counts for as long as DS Medic runs, so
 // nobody has to wait for the same check twice.
+//
+// Parts of the NAND that cannot be read any more are left empty in the copy.
+// It gets another name then and never counts as a backup, but it has all that
+// can still be saved from a chip that is failing.
 // SPDX-License-Identifier: MIT
 #include "repairmode.h"
 #include "hash.h"
@@ -19,6 +23,7 @@
 
 #define FILES_MAX 8
 #define CHUNK 64 // sectors read and written at once (32 KB)
+#define PIECE 8  // the same where the NAND cannot be read as a whole (4 KB)
 
 static dm_nb_file g_good; // the backup that was checked; path "" = none yet
 
@@ -164,29 +169,27 @@ static void words(const dm_nb_file *file, const dm_nb_result *r, char *out, size
     }
 }
 
-// Checks files until one is good. The words are about the first one. -1: stopped by the user.
-static int first_good(const dm_nb_file *files, int n, char *why, size_t wl)
+// Checks files until one is good, or none can be. The words are about the first one, or about the NAND when that is
+// what cannot be read.
+static dm_nb_verdict first_good(const dm_nb_file *files, int n, char *why, size_t wl)
 {
-    int good = 0;
+    dm_nb_result r = { .verdict = DM_NB_UNREADABLE };
+    bool end = false;
     plat_sleep_allowed(false);
     work_begin("NAND backup", "Checking your NAND backup...");
-    for (int i = 0; i < n && !good; i++)
+    for (int i = 0; i < n && !end; i++)
     {
-        dm_nb_result r;
         check(&files[i], &r);
-        if (i == 0)
+        const bool good = dm_nand_backup_good(r.verdict);
+        if (i == 0 || r.verdict == DM_NB_NAND_ERROR)
             words(&files[i], &r, why, wl);
-        if (r.verdict == DM_NB_STOPPED)
-            good = -1;
-        else if (dm_nand_backup_good(r.verdict))
-        {
+        if (good)
             g_good = files[i];
-            good = 1;
-        }
+        end = good || r.verdict == DM_NB_STOPPED || r.verdict == DM_NB_NAND_ERROR;
     }
     work_end();
     plat_sleep_allowed(true);
-    return good;
+    return r.verdict;
 }
 
 bool nand_backup_need(void)
@@ -198,12 +201,18 @@ bool nand_backup_need(void)
     char why[300], t[600];
     if (n)
     {
-        int good = first_good(files, n, why, sizeof(why));
-        if (good > 0)
+        const dm_nb_verdict v = first_good(files, n, why, sizeof(why));
+        if (dm_nand_backup_good(v))
             return true;
-        if (good < 0)
+        if (v == DM_NB_STOPPED)
         {
             msg_box("Cancelled", "Nothing was changed.");
+            return false;
+        }
+        if (v == DM_NB_NAND_ERROR)
+        {
+            phrase(t, sizeof(t), "%s\n\nDS Medic writes nothing to a NAND that is failing.", why);
+            msg_box("No repair of this NAND", t);
             return false;
         }
         phrase(t, sizeof(t), "%-s cannot be used:\n%s\n\nMake a new NAND backup now? It takes a few minutes.",
@@ -268,11 +277,43 @@ void nand_backup_check(void)
 typedef struct
 {
     uint32_t sectors;
+    uint32_t lost; // sectors that could not be read
     uint8_t *buf;
     uint8_t foot[64];
     bool have_foot, cancelled;
     char err[120];
 } new_backup;
+
+static bool copy_tick(new_backup *b, uint32_t done)
+{
+    char t[64];
+    phrase(t, sizeof(t), "Copying the NAND. Not readable so far: %lu KB", (unsigned long)(b->lost + 1) / 2);
+    b->cancelled = !work_tick((int)((uint64_t)done * 65 / b->sectors), b->lost ? t : NULL);
+    return !b->cancelled;
+}
+
+// Reads sectors of the NAND into b->buf. false: stopped by the user, or the chip does not answer at all.
+static bool read_nand(new_backup *b, uint32_t sector, uint32_t n)
+{
+    for (int i = 0; i < 2; i++)
+        if (plat_nand_raw_read(sector, n, b->buf))
+            return true;
+    for (uint32_t at = 0; at < n; at += PIECE)
+    {
+        const uint32_t k = DM_MIN((uint32_t)PIECE, n - at);
+        if (!plat_nand_raw_read(sector + at, k, b->buf + at * 512))
+        {
+            memset(b->buf + at * 512, 0, k * 512);
+            b->lost += k;
+        }
+        if (!copy_tick(b, sector + at)) // a read that fails takes about a second
+            return false;
+    }
+    if (b->lost < sector + n || sector + n < 256)
+        return true;
+    dm_strlcpy(b->err, "The NAND does not answer. Its chip may be failing.", sizeof(b->err));
+    return false;
+}
 
 static bool copy_nand(new_backup *b, const char *path, uint8_t sha1[20])
 {
@@ -290,18 +331,18 @@ static bool copy_nand(new_backup *b, const char *path, uint8_t sha1[20])
     for (uint32_t s = 0; ok && s < b->sectors; s += CHUNK)
     {
         uint32_t n = DM_MIN((uint32_t)CHUNK, b->sectors - s);
-        bool rd = false;
-        for (int a = 0; a < 3 && !rd; a++)
-            rd = plat_nand_raw_read(s, n, b->buf);
-        dm_sha1_update(&sh, b->buf, n * 512);
-        if (!rd)
-            phrase(b->err, sizeof(b->err), "The NAND could not be read at sector %lu. The NAND chip may be failing.",
-                   (unsigned long)s);
+        if (!read_nand(b, s, n))
+            ok = false;
         else if (fwrite(b->buf, 512, n, f) != n)
+        {
             dm_strlcpy(b->err, k_card, sizeof(b->err));
-        else if (!work_tick((int)((uint64_t)s * 65 / b->sectors), NULL))
-            b->cancelled = true;
-        ok = !b->err[0] && !b->cancelled;
+            ok = false;
+        }
+        else
+        {
+            dm_sha1_update(&sh, b->buf, n * 512);
+            ok = copy_tick(b, s);
+        }
     }
     dm_sha1_final(&sh, sha1);
     // the eMMC CID and the console ID, which other tools need to decrypt the backup
@@ -362,7 +403,7 @@ static void save_sha1(const char *path, const uint8_t sha1[20])
 }
 
 // A name that is still free: DSMedic/nand_backup.bin, DSMedic/nand_backup_2.bin...
-static bool free_name(dm_nb_file *out)
+static bool free_name(dm_nb_file *out, const char *name)
 {
     const dm_vfs *fs = card_files();
     char dir[DM_PATH_MAX];
@@ -372,7 +413,7 @@ static bool free_name(dm_nb_file *out)
     bool is_dir;
     for (int i = 1; i < 100; i++)
     {
-        snprintf(out->path, sizeof(out->path), i == 1 ? "/DSMedic/nand_backup.bin" : "/DSMedic/nand_backup_%d.bin", i);
+        snprintf(out->path, sizeof(out->path), i == 1 ? "/DSMedic/%s.bin" : "/DSMedic/%s_%d.bin", name, i);
         if (!fs->stat(fs->ctx, out->path, &size, &is_dir))
             return true;
     }
@@ -395,6 +436,27 @@ static bool room_for(uint32_t sectors)
     return false;
 }
 
+// The copy has gaps. It must not be taken for a backup, so it gets another name (see dm_nand_backup_files()).
+static void saved_with_gaps(const new_backup *b, const char *path, const uint8_t sha1[20])
+{
+    dm_nb_file file;
+    char to[DM_PATH_MAX], t[500];
+    const unsigned long kb = (b->lost + 1) / 2;
+    if (!free_name(&file, "nand_incomplete"))
+        dm_strlcpy(file.path, "/DSMedic/nand_incomplete.bin", sizeof(file.path)); // the 100th: the first one goes
+    on_card(file.path, to, sizeof(to));
+    remove(to);
+    if (rename(path, to) == 0)
+        save_sha1(to, sha1);
+    repair_log(ST_WARN, "NAND copied, but %lu KB could not be read", kb);
+    phrase(t, sizeof(t),
+           "%lu KB of the NAND could not be read and are empty in the copy:\n%-s\n\nEverything else was saved and read back. "
+           "Copy it to a PC and keep it safe, and ask for help before you write it to the console. It does not count as a "
+           "backup for repairs: DS Medic writes nothing to a NAND that is failing.",
+           kb, file.path);
+    msg_box("Saved, but with gaps", t);
+}
+
 bool nand_backup_make(void)
 {
     const dm_blockdev *nand = nand_here() ? plat_bd_nand() : NULL;
@@ -413,7 +475,7 @@ bool nand_backup_make(void)
     dm_nb_file file;
     char path[DM_PATH_MAX], t[400];
     b.buf = aligned_alloc(32, CHUNK * 512);
-    if (!b.buf || !free_name(&file))
+    if (!b.buf || !free_name(&file, "nand_backup"))
     {
         free(b.buf);
         msg_box("NAND backup failed", "The backup file could not be created on the card. Nothing was changed.");
@@ -442,6 +504,11 @@ bool nand_backup_make(void)
         repair_log(ST_WARN, "NAND backup failed: %s", b.err);
         phrase(t, sizeof(t), "%s\n\nThe unfinished file was deleted. Nothing was changed.", b.err);
         msg_box("NAND backup failed", t);
+        return false;
+    }
+    if (b.lost)
+    {
+        saved_with_gaps(&b, path, sha1);
         return false;
     }
     save_sha1(path, sha1);
