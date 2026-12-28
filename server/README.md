@@ -69,11 +69,12 @@ You need a GitHub account and a [Cloudflare account](https://dash.cloudflare.com
    node server/test/live.mjs http://dsmedic.<name>.workers.dev/
    ```
 
-7. Build DS Medic with the address and that public key. For your own copy of DS Medic you can also
-   put both into the `Makefile` (`SERVER` and `SERVER_KEY`). Neither of them is a secret.
+7. Build DS Medic with the address and that public key. `SERVER_SIGN_KEY` is a second public key, which you
+   get from `/sign-key` in the same way: with it, DS Medic checks what the server unlocks for testers. For
+   your own copy of DS Medic you can also put all three into the `Makefile`. None of them is a secret.
 
    ```bash
-   make SERVER=http://dsmedic.<name>.workers.dev/ SERVER_KEY=<the public key>
+   make SERVER=http://dsmedic.<name>.workers.dev/ SERVER_KEY=<the public key> SERVER_SIGN_KEY=<the other one>
    ```
 
 If step 6 shows an error or a redirect to `https://`, give the Worker a domain of your own: open its
@@ -116,6 +117,22 @@ good, everyone can have it without a new version.
 
 A DS Medic ID belongs to a console and its card. With another card, or without the `DSMedic` folder, it
 is a different one, and you have to add the console again.
+
+### Why a serial number is not enough
+
+A serial number is on the label of the console, and in many photos. So it only works for one console, the
+one with the right DS Medic ID: the console whose report you made a tester, or else the first one that goes
+online with that number. Any other one gets nothing and waits. The overview tells you, and on the tester's
+page you choose **Let in** or **Keep out**.
+
+It can be the tester themselves, with another or a newly formatted memory card. Ask them which DS Medic ID
+is on their screen, under **Settings > Unlocked features > Serial number and ID**.
+
+The server signs what it unlocks, and DS Medic only accepts it on that console. So nobody becomes a tester
+by writing into the files on the card. Somebody who changes DS Medic itself can still show themselves the
+features in it, because they are in the source and in every `.nds` file. What nobody gets that way is what
+only the server has: the list of testers, the test versions and your messages to testers. So a feature
+that has to stay secret belongs in a test version.
 
 ### Block a console
 
@@ -298,6 +315,8 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `src/admin.js`, `src/panel.js` | The admin page: signing in and what its buttons do, and its pages |
 | `src/consoles.js` | Which console it is: serial numbers, DS Medic IDs and what a console says about itself |
 | `src/testers.js` | Which console gets which feature |
+| `src/cards.js` | The lock on a tester's serial number: only one console and card can use it |
+| `src/sign.js` | Signs what a console keeps on its card |
 | `src/blocked.js` | The consoles that may not use the server |
 | `src/testpage.js` | The download pages for Beta and for each tester |
 | `src/pushed.js`, `src/rom.js` | The three branches, versions pushed on the admin page, and the look into a file whether it is DS Medic |

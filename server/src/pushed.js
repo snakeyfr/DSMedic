@@ -72,7 +72,7 @@ export async function addFiles(store, given, now, { github = NOWHERE, notes = []
   const read = new Map(); // by build
   for (const { name, bytes } of files) {
     const [sha1, sha256] = (await Promise.all(['SHA-1', 'SHA-256'].map((x) => digest(x, bytes)))).map(hex);
-    const f = { ...readRom(name, bytes, store.publicKey()), size: bytes.length, sha1, sha256, bytes };
+    const f = { ...readRom(name, bytes, store.publicKey(), store.signKey()), size: bytes.length, sha1, sha256, bytes };
     const other = [...read.values()].find((x) => x.version !== f.version);
     if (other) refuse(`These files are of two versions, ${other.version} and ${f.version}. Push one after the other.`);
     if (read.has(f.edition) && read.get(f.edition).sha1 !== f.sha1) refuse(`There are two different files for ${EDITIONS[f.edition].name}.`);

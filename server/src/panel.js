@@ -7,6 +7,7 @@
 // c is what every page gets: { store, token, url, now, said }. said is what
 // the last action has to say, with what was typed when it did not work.
 // SPDX-License-Identifier: MIT
+import { IN, OUT, WAITING, cardsOf } from './cards.js';
 import { DEVICE_ID, KINDS, SERIAL } from './check.js';
 import { isSerial } from './consoles.js';
 import { APP, CONSOLES, MESSAGE, SECTIONS, fixesFor, readTips, tipFor, wordsOf } from './extras.js';
@@ -126,8 +127,15 @@ const testerLink = (t) => html`<a class="tester" href="/admin/testers/${t.who}">
 const testerCell = (c, r, testers, blocked) => {
   const t = testers.get(r.serial) || testers.get(r.device);
   if (blocked.has(r.serial) || blocked.has(r.device)) return html`<a href="/admin/blocked">Blocked</a>`;
-  return t ? testerLink(t) : button(c, 'tester-add', 'Make tester', { who: whoOf(r) }, 'small plain');
+  if (!t) return button(c, 'tester-add', 'Make tester', { who: r.id }, 'small plain');
+  return html`${testerLink(t)}${isStranger(c.store, t, r) && html` <span class="quiet more">not its console</span>`}`;
 };
+// Whether a report names a tester's serial number, but comes from another
+// console, or another memory card, than the one that is in (cards.js).
+function isStranger(store, t, r) {
+  const cards = t.who === r.device ? [] : cardsOf(store, t.who);
+  return cards.length > 0 && !cards.some((x) => x.device === r.device && x.state === IN);
+}
 
 const REPORT_HEAD = ['Console', 'Serial number', 'Found', 'DS Medic', 'Sent', 'Tester'];
 const REPORT_COLUMNS = 'n, id, at, device, serial, model, board, sysver, mode, version, edition, fails, warns';
@@ -218,8 +226,8 @@ export function reportPage(c, id) {
 <div class="card acts">${blocked
     ? html`This console is blocked. ${button(c, 'unblock', 'Unblock', { who: blocked.who }, 'small')}`
     : html`<div>${tester
-      ? html`This console is a tester: ${testerLink(tester)}`
-      : html`Let this console try features before everybody else: ${button(c, 'tester-add', 'Make tester', { who: whoOf(r) }, 'small')}`}</div>
+      ? html`${isStranger(store, tester, r) ? 'It names the serial number of a tester, but comes from another console or memory card' : 'This console is a tester'}: ${testerLink(tester)}`
+      : html`Let this console try features before everybody else: ${button(c, 'tester-add', 'Make tester', { who: r.id }, 'small')}`}</div>
 <div>Shut this console out of the server: ${button(c, 'block', 'Block', { who: whoOf(r) }, 'small bad')}</div>`}</div>
 <div class="card"><table class="facts">${facts.map(([k, v]) => html`<tr><th>${k}</th><td>${v}</td></tr>`)}</table></div>
 ${b.errors.length ? html`<h2>Errors</h2><div class="card">${b.errors.map((x) => html`<p>${x}</p>`)}</div>` : ''}
@@ -298,6 +306,9 @@ ${rows.length > 0 && form(c, 'delete-site-feedback', html`<label for="sure">To d
 
 // ---- testers -----------------------------------------------------------------------------------
 
+// The testers whose serial number another console named as well.
+const waitingFor = (store) => store.all('SELECT DISTINCT t.who, t.name FROM cards c JOIN testers t ON t.who = c.who WHERE c.state = ? ORDER BY t.who', WAITING);
+
 // The states that a feature can have: the Tester branch is for testers only.
 export const statesOf = (f) => (f.most === 'testers' ? ['off', 'testers'] : Object.keys(STATES));
 
@@ -306,9 +317,11 @@ const givenTo = (t) => (t.gets === null ? 'Everything' : t.gets.split(' ').filte
 export function testersPage(c) {
   const { store } = c;
   const all = store.all('SELECT * FROM testers ORDER BY at DESC, who');
+  const waiting = new Set(waitingFor(store).map((x) => x.who));
   const rows = (list) => list.map((t) => [
     html`<a class="name" href="/admin/testers/${t.who}"><b>${t.name || 'No name yet'}</b></a>`, html`<code>${t.who}</code>`, givenTo(t),
-    t.seen ? html`${ago(t.seen, c.now)} <span class="quiet more">${t.version}</span>` : html`<span class="quiet">not yet</span> <a class="more" href="/admin/testers/${t.who}#page">Download page</a>`,
+    html`${t.seen ? html`${ago(t.seen, c.now)} <span class="quiet more">${t.version}</span>` : html`<span class="quiet">not yet</span> <a class="more" href="/admin/testers/${t.who}#page">Download page</a>`}${
+      waiting.has(t.who) && html` <a class="more" href="/admin/testers/${t.who}#cards">Another one waits</a>`}`,
     button(c, 'tester-remove', 'Revoke', { who: t.who }, 'small bad')]);
   const head = (kind) => ['Name', kind, 'Gets', 'Last online', ''];
   const [dsi, ds] = [all.filter((t) => isSerial(t.who)), all.filter((t) => !isSerial(t.who))];
@@ -337,6 +350,23 @@ ${form(c, 'feature', html`${hidden({ id })}${statesOf(f).map((k) =>
 <p class="quiet">In the app, <b>Settings &gt; Unlocked features</b> turns them off for people who do not want them.</p>`, { ...c, here: '/testers' });
 }
 
+const CARD = { [IN]: ['pass', 'Is in'], [WAITING]: ['warn', 'Waits'], [OUT]: ['none', 'Kept out'] };
+
+// The consoles that named a tester's serial number.
+function cardsPart(c, who) {
+  const move = (x, act, text, look) => button(c, act, text, { who, device: x.device }, 'small ' + look);
+  const rows = cardsOf(c.store, who).map((x) => [
+    html`<a href="/admin/reports?q=${x.device}"><code>${x.device}</code></a>`, html`<span class="badge ${CARD[x.state][0]}">${CARD[x.state][1]}</span>`,
+    x.seen ? html`${ago(x.seen, c.now)} <span class="quiet more">${x.version}</span>` : html`<span class="quiet">not yet</span>`,
+    html`<div class="choices">${x.state !== IN && move(x, 'card-in', 'Let in', 'plain')}${x.state !== OUT && move(x, 'card-out', 'Keep out', 'bad')}</div>`]);
+  return html`<h2 id="cards">Locked to its console</h2>
+<p>A serial number is no secret, because it is on the label. So it only works for one console, and any other one that uses it gets nothing until you let
+it in here.</p>
+${table(['DS Medic ID', '', 'Last online', ''], rows, 'None yet. The first console that goes online with this serial number is in.')}
+<p class="quiet">The DS Medic ID belongs to a console and its memory card, so a tester with a new or formatted card has a new one. Before you let one in, ask
+the tester which ID is on their screen, under <b>Settings &gt; Unlocked features &gt; Serial number and ID</b>.</p>`;
+}
+
 export function testerPage(c, who) {
   const { store } = c;
   const t = store.one('SELECT * FROM testers WHERE who = ?', who);
@@ -359,6 +389,7 @@ ${field(c, 'name', 'Name', { or: t.name, maxlength: 60, autocomplete: 'off', hin
 ${Object.entries(FEATURES).map(([id, f]) => html`<label class="check deeper"><input type="checkbox" name="gets" value="${id}"${gets(id) ? html` checked` : ''}> ${f.name}</label>`)}
 </fieldset>
 <button>Save</button>`, 'card form')}
+${isSerial(who) && cardsPart(c, who)}
 <h2 id="page">Download page for this tester</h2>
 <div class="card"><p>Send this address to the owner of the console. The page always has the newest version that this tester gets. DS Medic 1.3.2 and older
 need it once, because they cannot get test versions by themselves. It is also for consoles without Wi-Fi.</p>
@@ -640,6 +671,8 @@ ${off.length ? html`<p class="note">Turned off in <a href="/admin/settings">Sett
 ${used > LIMITS.storage * 0.8 ? html`<p class="note bad">The storage is ${Math.round((100 * used) / LIMITS.storage)}% full.
 New reports are refused when it is full: delete old ones under <a href="/admin/data">Data</a>.</p>` : ''}
 ${wrongFiles(store)}${found.map(({ tag }) => html`<p class="note">${tag} is on GitHub, but no console gets it yet. <a href="/admin/updates">Push it</a></p>`)}
+${waitingFor(store).map((t) => html`<p class="note">Another console, or another memory card, named the serial number of the tester ${t.name || t.who}.
+<a href="/admin/testers/${t.who}#cards">Let it in or keep it out</a></p>`)}
 <div class="tiles">${doIt('/updates', 'Push an update', 'Give consoles a new DS Medic')}${doIt('/testers', 'Add a tester', 'Unlock features for a console')}${
     doIt('/website', 'Write news', 'For the website and the app')}${doIt('/website/files', 'Add a file', 'For the website and Install Tools')}</div>
 <h2>In numbers</h2>
@@ -708,7 +741,7 @@ export function settingsPage(c) {
 <h2>The server's key</h2>
 <div class="card"><p>DS Medic encrypts for this server's key, which is built into the app. If the server is ever deleted, the app
 needs the same key again: keep a copy somewhere safe, and show it to nobody. With it, somebody could read what consoles send.</p>
-<p class="quiet">Public key (not secret): <code>${store.publicKey()}</code><br>${
+<p class="quiet">Public key (not secret): <code>${store.publicKey()}</code><br>And the one for signatures: <code>${store.signKey()}</code><br>${
     store.seedFrom === 'secret' ? 'The key comes from the secret SERVER_SEED.'
       : store.seedFrom === 'bad-secret' ? 'SERVER_SEED is set but is not 64 hex digits, so it is not used.'
         : 'The server made the key itself and keeps it in its storage.'}</p>

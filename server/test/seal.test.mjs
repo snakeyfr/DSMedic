@@ -8,6 +8,7 @@ import { hex, unhex, utf8 } from '../src/bytes.js';
 import { Refused, checkFeedback, checkReport, problemsOf, scrub } from '../src/check.js';
 import { LIMITS, MINUTE, RateLimiter, addressKey } from '../src/limits.js';
 import { keysFromSeed, openAnswer, openBox, sealAnswer, sealBox } from '../src/seal.js';
+import { signer, signerFromSeed } from '../src/sign.js';
 import { feedback, report } from './harness.mjs';
 
 const seed = (n) => new Uint8Array(32).fill(n);
@@ -24,6 +25,18 @@ test('XChaCha20-Poly1305 gives the result in the IETF draft (A.3.1)', () => {
 test('the key pair is the X25519 one (RFC 7748, 6.1)', async () => {
   const bob = await keysFromSeed(unhex('5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb'));
   assert.equal(hex(bob.pub), 'de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f');
+});
+
+test('the signatures are the ones of Ed25519 (RFC 8032, 7.1, test 2)', async () => {
+  const { pub, sign } = await signer(unhex('4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb'));
+  assert.equal(hex(pub), '3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c');
+  assert.equal(hex(await sign('\x72')), '92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da'
+    + '085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00');
+  // the server's own key is made from its seed, and is another one than the key of the sealed channel
+  const mine = await signerFromSeed(seed(7));
+  const raw = createHash('sha512').update('DSMedic sign v1').update(seed(7)).digest().subarray(0, 32);
+  assert.equal(hex(mine.pub), hex((await signer(raw)).pub));
+  assert.notEqual(hex(mine.pub), hex((await keysFromSeed(seed(7))).pub));
 });
 
 test('a request and its answer make the round trip', async () => {

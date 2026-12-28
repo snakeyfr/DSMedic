@@ -3,7 +3,8 @@
 //   POST /box              everything a console sends and asks, encrypted (seal.js)
 //   GET  /tools/<file>     official tool and update files; DS Medic checks each
 //   GET  /update/<v>/<f>   one against the encrypted lists before it uses it
-//   GET  /key              this server's public key
+//   GET  /key              this server's public key, for what consoles send
+//   GET  /sign-key         and the one that shows them what it has signed (sign.js)
 //   GET  /, /privacy, /ai  pages for people. Their pictures never get here:
 //                          Cloudflare hands out docs/ by itself (wrangler.jsonc)
 //        /feedback         the website's feedback form (feedback.js)
@@ -121,6 +122,7 @@ export default {
       const file = /^\/(tools|update|files)\/([A-Za-z0-9][A-Za-z0-9._+\-/]{0,80})$/.exec(path);
       if (file && get) return await download(request, env, file[1] === 'update' ? 'updates' : file[1], file[2]);
       if (path === '/key' && get) return text(200, await ask(() => theStore(env), (store) => store.publicKey()));
+      if (path === '/sign-key' && get) return text(200, await ask(() => theStore(env), (store) => store.signKey()));
       if (isOld(path, request))
         return Response.json({ ok: false, error: 'This server only takes encrypted messages. Please update DS Medic.' },
           { status: 426, headers: NO_STORE });

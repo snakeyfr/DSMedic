@@ -5,6 +5,7 @@
 import { concat, readBytes } from './bytes.js';
 import { Refused } from './check.js';
 import { LIMITS } from './limits.js';
+import { compareVersions } from './text.js';
 
 // The three builds, by the names that consoles, the releases page and the
 // website use. Until 1.3.2 there was none for the DSpico.
@@ -31,9 +32,9 @@ function crc16(bytes) {
   return c;
 }
 
-// { edition, version }, or it is refused with the reason. key: this server's
-// public key, which DS Medic has built in.
-export function readRom(name, bytes, key) {
+// { edition, version }, or it is refused with the reason. key and signKey: this
+// server's public keys, which DS Medic has built in (the second one from 1.5.0 on).
+export function readRom(name, bytes, key, signKey) {
   const no = (why) => {
     throw new Refused(400, `${name.slice(0, 60)} ${why}`);
   };
@@ -49,6 +50,8 @@ export function readRom(name, bytes, key) {
   const which = Object.keys(EDITIONS).find((k) => edition?.startsWith(EDITIONS[k].name));
   if (!version || !which) no('does not say which DS Medic it is.');
   if (!words.includes(key)) no('was built for another server. Consoles that took it could not get updates from this one any more.');
+  if (compareVersions(version, '1.5.0') >= 0 && !words.includes(signKey))
+    no('was built without SERVER_SIGN_KEY (server/README.md), so testers would lose their features.');
   return { edition: which, version };
 }
 

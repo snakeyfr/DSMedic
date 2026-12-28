@@ -8,8 +8,9 @@
 // SPDX-License-Identifier: MIT
 import { block, blockedLine, unblock } from './blocked.js';
 import { concat, digest, hex, readBytes, same, utf8 } from './bytes.js';
+import { IN, OUT, setCard } from './cards.js';
 import { Refused, passwordProblem } from './check.js';
-import { whoIs } from './consoles.js';
+import { senderOf, whoIs } from './consoles.js';
 import { copyOf } from './copies.js';
 import { addFile, removeFile, removeNews, removeTip, saveNews, saveTip } from './extras.js';
 import { fields, fromHere, pageBefore } from './forms.js';
@@ -180,7 +181,7 @@ async function act(store, form, { address, now, back }) {
       const name = get('name').slice(0, 60);
       if (blockedLine(store, who)) refuse(`${who} is blocked. Unblock it first, under Blocked.`);
       if (store.one('SELECT 1 AS x FROM testers WHERE who = ?', who)) return { to: '/admin/testers/' + who, text: `${who} is on the list already.` };
-      await putTester(store, who, name, now);
+      await putTester(store, who, name, now, senderOf(store, get('who').toUpperCase())?.device);
       store.did(`Added the tester ${name || who}`, now);
       return { to: back('/admin/testers'), text: `${name || who} is a tester now. The console gets its features the next time it goes online. DS Medic 1.3.2 and older cannot: send its owner the address of the download page, which you find when you open the tester.` };
     }
@@ -207,6 +208,14 @@ async function act(store, form, { address, now, back }) {
       removeTester(store, who);
       store.did(`Took the tester ${t.name || who} off the list`, now);
       return { to: '/admin/testers', text: `${t.name || who} is off the list. The console loses its features the next time it goes online.` };
+    }
+    case 'card-in':
+    case 'card-out': {
+      const [who, device, yes] = [get('who'), get('device'), get('act') === 'card-in'];
+      const t = store.one('SELECT name FROM testers WHERE who = ?', who);
+      if (!t || !setCard(store, who, device, yes ? IN : OUT)) refuse(`${device} is not on the list any more.`);
+      store.did(`${yes ? 'Let' : 'Kept'} ${device} ${yes ? 'in' : 'out'}, with the serial number of ${t.name || who}`, now);
+      return { to: `/admin/testers/${who}#cards`, text: `${device} ${yes ? 'is let in. It gets the features' : 'gets nothing any more. It loses its features'} the next time it goes online.` };
     }
     // ---- blocked consoles
     case 'block': {

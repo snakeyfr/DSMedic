@@ -9,7 +9,7 @@
 //   updates  the same for server/content/update.txt
 //   made_up  true: every tool on the list has a file, with made-up bytes. (A
 //            tool without a file is not offered)
-// Prints { base, key } when the server runs. Then each line it reads is
+// Prints { base, key, sign_key } when the server runs. Then each line it reads is
 // answered with one line. Ends with its input.
 //   { sql, args }             a query: the rows, or { error }
 //   { admin: { act, ... } }   presses a button on the admin page: { said }
@@ -39,7 +39,7 @@ const server = await start({
   updates: setup.updates,
 });
 const store = await server.store();
-console.log(JSON.stringify({ base: String(server.base), key: server.key.toString('hex') }));
+console.log(JSON.stringify({ base: String(server.base), key: server.key.toString('hex'), sign_key: server.signKey }));
 const person = browser(server); // who runs the server
 async function onAdminPage({ admin, upload }) {
   if (!person.cookie) await person.login();

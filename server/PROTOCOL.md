@@ -196,6 +196,9 @@ tester = yes
 feature = updates
 feature = history
 feature = signal
+device = 1A2B-3C4D-5E6F-7081
+serial = <the code of the serial number, when the server knows it>
+sign = <the signature, 128 hex digits>
 
 [message]
 id = 12
@@ -216,12 +219,45 @@ text = of the new graph.
 | `theme` | Two more colour themes |
 
 A console that is not on the list gets `tester = no` and only what is unlocked for everyone, or for
-everyone who chose Beta. That is what `branch` is for. The server keeps nothing about it. For one that is on the list, it keeps when it asked, with which version and
-build, and its device ID. `forget` deletes these.
+everyone who chose Beta. That is what `branch` is for. The server keeps nothing about it. For one that
+is on the list, it keeps when it asked, with which version and build, and its device ID. `forget`
+deletes these.
 
 The answer replaces what DS Medic knew before. So a feature that was taken away is gone after the next
 answer, and stays until then. DS Medic ignores features that it does not know. The message is optional.
 DS Medic shows each one once, going by its `id`.
+
+### One serial number, one console
+
+A serial number is on the label of the console, so others can know it. That is why the server also goes
+by the device ID, which it makes from the token. The token comes from a random number on the memory card
+and the console's MAC address, and only goes out encrypted.
+
+The first console that sends a serial number from the list is in, with its device ID. Any other one that
+sends the same number gets `tester = no`, and 403 for `get tester.txt`. The server notes its device ID, and
+whoever runs the server lets it in on the admin page, or keeps it out. That is also how a tester's second
+or newly formatted memory card gets in. In DS mode, where no program can read the serial number, a DSi is
+known by the device ID that it had in DSi mode.
+
+### What is kept on the card
+
+From 1.5.0 on, DS Medic keeps the `[unlocked]` block as it is, in `DSMedic/unlocked_<device ID>.txt`, and
+reads it at every start. It only counts when
+
+* `sign` is the server's Ed25519 signature ([RFC 8032](https://www.rfc-editor.org/rfc/rfc8032)) of everything
+  before that line,
+* `device` is the device ID of this console and card, and
+* `serial` belongs to this console's serial number, if DS Medic can read that. It can on a DSi in DSi mode.
+
+So nobody can write such a file by hand, change it, or use the one of another console. Up to 1.4.1, DS Medic
+kept the features as plain words in `settings.ini`. It does not read those any more.
+
+The signature has a key pair of its own, made from the same secret as the one for the messages. `GET /sign-key`
+gives its public key, which is built into DS Medic (`SERVER_SIGN_KEY` in the `Makefile`):
+
+```
+the private key = SHA-512("DSMedic sign v1" || the server's 32 secret bytes)[0..32]
+```
 
 A console that was blocked on the admin page gets this, and nothing else:
 
@@ -235,18 +271,19 @@ From 1.4.1 on, DS Medic remembers that. Before its next request it says `hello` 
 while the answer is the same. Only `forget` goes through. The server also refuses `upload`,
 `get tester.txt` and `get update.txt` from a blocked console with 403, when they say who asks.
 
-`get tester.txt` and `get update.txt` take the same lines as `hello`. A server that does not know `hello` answers it with
-404, and then DS Medic keeps what it had.
+`get tester.txt` and `get update.txt` take the same lines as `hello`. A server that does not know `hello`
+answers it with 404, and then DS Medic keeps what it had. The same goes for an answer that is not signed.
 
-This decides what the app shows. It is no protection: DS Medic is open source, and whoever changes and
-builds it can show themselves everything that is in it. Test versions are different. Only the server
-has those, and it gives them only to consoles on the list.
+There is one thing that this cannot do. DS Medic is open source and runs on their own console, so whoever
+changes it can show themselves every feature that is in it. What they cannot get that way is all that only
+the server has: the list of testers, the versions of the Tester branch, and the messages to testers.
 
 ## A server of your own
 
 With `server=` in `DSMedic/settings.ini`, DS Medic talks to that server instead. With a `server_key=`
-line it works as described here. Without one, the requests are not encrypted, for a small server on
-your own network such as `tools/diag_server.py`:
+line it works as described here, but DS Medic never says `hello` to it: only the server that is built in
+unlocks features. Without a key, the requests are not encrypted, for a small server on your own network
+such as `tools/diag_server.py`:
 
 | | |
 |---|---|
@@ -275,4 +312,11 @@ answer: status 200, body {"ok":true,"id":"DM-7K3F-9QXC"}
 token and device ID: secret 01 02 ... 10, MAC 00:09:BF:12:34:56, console type 57
   6e61efb053a411439c9282ce13b9f8f5d3cea73d0540c6b735c40d3a459a7833
   0F95-D44C-7842-153A
+
+server's public key for signatures
+  6ca3746a7163a1e7a9b44c8c3478042e30f7bdcfa7c5500a8c74bfbc8cbce53c
+signature of the four lines [unlocked], tester = yes, feature = history,
+device = 1A2B-3C4D-5E6F-7081, with a line break after each
+  4ce5c895aa356a0ebb4abd0d5450e06b635dcd1e7382e5b081f646a5d59aa439
+  c4f36f3d799a36c11f07765be308183a9ba1703cebb0690f09432f01472a7e02
 ```

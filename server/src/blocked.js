@@ -7,13 +7,14 @@
 // (src/app/online/server.c, from 1.4.1 on). "Delete my data" always works.
 // SPDX-License-Identifier: MIT
 import { Refused } from './check.js';
-import { lineOf, putCodes } from './consoles.js';
+import { lineByCode, lineById, putCodes } from './consoles.js';
 
 const BLOCKED = 'This console is blocked from the DS Medic server. If you think that is a mistake, open an issue on the GitHub page.';
 
 // me: what the console says about itself, { code, device, version }.
 export function isBlocked(store, me, now) {
-  const line = lineOf(store, 'blocked', me);
+  const line = lineByCode(store, 'blocked', me.code) || lineById(store, 'blocked', me.device)
+    || store.one('SELECT * FROM blocked WHERE device = ?', me.device); // a DSi in DS mode, where no program can read its serial number
   if (line) store.sql.exec('UPDATE blocked SET tried = ?, version = ?, device = ? WHERE who = ?', now, me.version, me.device, line.who);
   return Boolean(line);
 }
@@ -25,7 +26,7 @@ export function refuseBlocked(store, me, now) {
 // Puts a console on the list. It cannot be a tester at the same time.
 export async function block(store, who, why, now) {
   await putCodes(store, who);
-  for (const table of ['testers', 'links']) store.sql.exec(`DELETE FROM ${table} WHERE who = ?`, who);
+  for (const table of ['testers', 'links', 'cards']) store.sql.exec(`DELETE FROM ${table} WHERE who = ?`, who);
   store.sql.exec('INSERT INTO blocked (who, why, at) VALUES (?, ?, ?)', who, why, now);
 }
 

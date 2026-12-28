@@ -14,14 +14,21 @@ const CSV = {
     ['Failed', 'fails'], ['Warnings', 'warns'], ['Problems', (r) => JSON.parse(r.problems).map((p) => p.join(' ')).join('; ')]],
   feedback: [['Feedback', 'id'], ['Received', (r) => time(r.at)], ['From', (r) => JSON.parse(r.body).from || 'console'], ['Kind', 'kind'], ['Stars', 'rating'], ['Text', 'text'], ['Console', 'model'], ['DS Medic', 'version']],
   testers: [['Serial number or DS Medic ID', 'who'], ['Name', 'name'], ['Gets', (t) => t.gets ?? 'everything'], ['Added', (t) => time(t.at)],
-    ['Last online', (t) => time(t.seen)], ['DS Medic', 'version'], ['Edition', 'edition']],
+    ['Last online', (t) => time(t.seen)], ['DS Medic', 'version'], ['Edition', 'edition'], ['Locked to the DS Medic ID', 'cards']],
   blocked: [['Serial number or DS Medic ID', 'who'], ['Why', 'why'], ['Blocked', (t) => time(t.at)], ['Last tried', (t) => time(t.tried)], ['DS Medic', 'version']],
 };
 const JSONL = {
   reports: (r) => `{"id":${JSON.stringify(r.id)},"received":"${time(r.at)}",${r.body.slice(1)}`,
   feedback: (r) => JSONL.reports(r),
-  testers: (t) => JSON.stringify({ ...t, gets: t.gets?.split(' ') ?? null, at: time(t.at), seen: time(t.seen) }),
+  testers: (t) => JSON.stringify({ ...t, gets: t.gets?.split(' ') ?? null, at: time(t.at), seen: time(t.seen), cards: t.cards?.split(' ') ?? [] }),
   blocked: (t) => JSON.stringify({ ...t, at: time(t.at), tried: time(t.tried) }),
+};
+
+// The lists that whoever runs the server made. They are short.
+const LISTS = {
+  testers: `SELECT who, name, gets, at, seen, version, edition,
+    (SELECT group_concat(device, ' ') FROM cards c WHERE c.who = t.who AND c.state = 'in') AS cards FROM testers t ORDER BY at`,
+  blocked: 'SELECT * FROM blocked ORDER BY at',
 };
 
 // A cell. Text from a console must not become a formula in the spreadsheet of
@@ -38,7 +45,7 @@ export function copyOf(store, what, as, now) {
   const csv = as === 'csv';
   const line = csv ? (r) => CSV[what].map(([, from]) => cell(typeof from === 'string' ? r[from] : from(r))).join(',') + '\r\n' : (r) => JSONL[what](r) + '\n';
   // bit by bit: there can be a lot
-  const next = ['testers', 'blocked'].includes(what) ? (at) => (at ? [] : store.all(`SELECT * FROM ${what} ORDER BY at`))
+  const next = LISTS[what] ? (at) => (at ? [] : store.all(LISTS[what]))
     : (at) => store.all(`SELECT * FROM ${what} WHERE n > ? ORDER BY n LIMIT 100`, at);
   let at = 0;
   const body = new ReadableStream({

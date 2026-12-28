@@ -11,6 +11,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { admin } from './admin.js';
 import { forgetTries, refuseBlocked } from './blocked.js';
 import { concat, digest, fromUtf8, hex, unhex, utf8 } from './bytes.js';
+import { forgetStrangers } from './cards.js';
 import { Refused, checkFeedback, checkReport, checkSiteFeedback, problemsOf } from './check.js';
 import { codeOf, deviceOf } from './consoles.js';
 import { fixesFor, ownFile, ownTool, siteFiles, siteNews, someTools, toolsFor } from './extras.js';
@@ -18,6 +19,7 @@ import { DAY, LIMITS, MINUTE, RateLimiter, addressKey, day } from './limits.js';
 import { BUTTONS, allIn, filesOnPage, getFile, newestTags, readReleases, readTotal, toolFile, tools, updateFile, updates } from './lists.js';
 import { BRANCHES, NOWHERE, PRERELEASE, RELEASE, pushedVersions, updateText } from './pushed.js';
 import { keysFromSeed, openBox, sealAnswer } from './seal.js';
+import { signerFromSeed } from './sign.js';
 import { forgetSeen, getsTests, hello, mayUse, newLink, testerAt } from './testers.js';
 import { TESTED, TESTS } from './tests.js';
 import { compareVersions, isBeta, notesFrom, sortTags, tagOf, withoutBuild } from './text.js';
@@ -72,6 +74,8 @@ CREATE TABLE IF NOT EXISTS testers (who TEXT PRIMARY KEY, name TEXT NOT NULL, ge
   seen INTEGER, version TEXT, edition TEXT, device TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS codes (code TEXT NOT NULL, who TEXT NOT NULL, exact INTEGER NOT NULL,
   PRIMARY KEY (code, who)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS cards (who TEXT NOT NULL, device TEXT NOT NULL, code TEXT, state TEXT NOT NULL, at INTEGER NOT NULL,
+  seen INTEGER, version TEXT, edition TEXT, PRIMARY KEY (who, device)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS blocked (who TEXT PRIMARY KEY, why TEXT NOT NULL, at INTEGER NOT NULL,
   tried INTEGER, version TEXT, device TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS links (code TEXT PRIMARY KEY, who TEXT NOT NULL UNIQUE) WITHOUT ROWID;
@@ -88,6 +92,10 @@ CREATE TABLE IF NOT EXISTS acts (n INTEGER PRIMARY KEY, at INTEGER NOT NULL, wha
 DELETE FROM downloads WHERE place = 'passed';
 -- and this held whole files, of updates only
 DROP TABLE IF EXISTS files;
+-- until 28 December 2026 the last console that named a tester's serial number stood on the testers' list
+INSERT OR IGNORE INTO cards SELECT who, device, NULL, 'in', ifnull(seen, at), ifnull(seen, at), version, edition FROM testers
+  WHERE device IS NOT NULL AND device <> who;
+UPDATE testers SET device = NULL WHERE device IS NOT NULL;
 `;
 
 const PART = 1_000_000; // bytes of a file in one row, which can hold 2 MB at most
@@ -136,6 +144,7 @@ export class Store extends DurableObject {
     const { seed, from } = this.seed();
     this.seedFrom = from;
     this.keys = await keysFromSeed(seed);
+    this.signer = await signerFromSeed(seed);
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(this.nextCleanup(Date.now()));
   }
 
@@ -211,6 +220,9 @@ export class Store extends DurableObject {
 
   publicKey() {
     return hex(this.keys.pub);
+  }
+  signKey() {
+    return hex(this.signer.pub);
   }
 
   // One sealed request: { sealed } or, when it cannot be opened, a plain
@@ -760,6 +772,7 @@ export class Store extends DurableObject {
     this.deleteReports('at < ?', old);
     this.sql.exec('DELETE FROM feedback WHERE at < ?', old);
     this.sql.exec('DELETE FROM acts WHERE at < ?', old);
+    forgetStrangers(this, now);
     this.sql.exec('DELETE FROM counts WHERE day < ?', day(now - 2 * 365 * DAY));
     const over = this.one('SELECT count(*) AS n FROM used').n - LIMITS.usedForgets;
     if (over > 0) this.sql.exec('DELETE FROM used WHERE e IN (SELECT e FROM used ORDER BY at LIMIT ?)', over);

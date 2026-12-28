@@ -23,15 +23,19 @@ const PKCS8 = unhex('302e020100300506032b656e04220420'); // what comes before a 
 const HEAD = 4 + 32 + 16;
 const TAG = 16;
 
+// The key pair of a private key in the PKCS #8 format. use: what it is for.
+export async function keyPair(name, pkcs8, use) {
+  const readable = await crypto.subtle.importKey('pkcs8', pkcs8, { name }, true, [use]);
+  const { x } = await crypto.subtle.exportKey('jwk', readable);
+  const pub = Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const priv = await crypto.subtle.importKey('pkcs8', pkcs8, { name }, false, [use]);
+  return { pub, priv };
+}
+
 // The key pair that belongs to 32 secret bytes.
 export async function keysFromSeed(seed) {
   if (seed.length !== 32) throw new Error('a seed is 32 bytes');
-  const wrapped = concat(PKCS8, seed);
-  const readable = await crypto.subtle.importKey('pkcs8', wrapped, X25519, true, ['deriveBits']);
-  const { x } = await crypto.subtle.exportKey('jwk', readable);
-  const pub = Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-  const priv = await crypto.subtle.importKey('pkcs8', wrapped, X25519, false, ['deriveBits']);
-  return { pub, priv };
+  return keyPair('X25519', concat(PKCS8, seed), 'deriveBits');
 }
 
 async function sharedKeys(priv, theirs, e, s) {

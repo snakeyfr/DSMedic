@@ -38,20 +38,23 @@ export async function readIdentity(text) {
   };
 }
 
-// The line about this console in a list ("testers" or "blocked"), or null.
-export const lineOf = (store, list, { code, device }) =>
-  (code && store.one(`SELECT l.* FROM codes c JOIN ${list} l ON l.who = c.who WHERE c.code = ? ORDER BY c.exact DESC LIMIT 1`, code))
-    || store.one(`SELECT * FROM ${list} WHERE who = ?`, device)
-    || store.one(`SELECT * FROM ${list} WHERE device = ?`, device); // a DSi that runs DS Medic in DS mode has no serial number to show
+// The line about a console in a list ("testers" or "blocked"), or null: by the
+// code of its serial number, or by its DS Medic ID.
+export const lineByCode = (store, list, code) =>
+  (code && store.one(`SELECT l.* FROM codes c JOIN ${list} l ON l.who = c.who WHERE c.code = ? ORDER BY c.exact DESC LIMIT 1`, code)) || null;
+export const lineById = (store, list, device) => store.one(`SELECT * FROM ${list} WHERE who = ?`, device);
 
 export const isSerial = (who) => !DEVICE_ID.test(who);
+
+// The console that sent the report with this ID: { serial, device }, or null.
+export const senderOf = (store, id) => store.one('SELECT serial, device FROM reports WHERE id = ?', id);
 
 // Who is meant: by serial number, by DS Medic ID, or by the ID of a report
 // that the console sent. Null when it is none of them.
 export function whoIs(store, given) {
   const s = given.toUpperCase().replace(/[^0-9A-Z-]+/g, ''); // some labels have the last digit in brackets
   if (s.startsWith('DM-')) {
-    const r = store.one('SELECT serial, device FROM reports WHERE id = ?', s);
+    const r = senderOf(store, s);
     return r && (r.serial || r.device);
   }
   const id = s.replaceAll('-', '');
@@ -59,7 +62,7 @@ export function whoIs(store, given) {
   return SERIAL.test(id) ? id : null;
 }
 
-// So that lineOf() finds a serial number by its code.
+// So that lineByCode() finds a serial number.
 export async function putCodes(store, who) {
   const codes = isSerial(who) ? await codesOf(who) : [];
   for (const [code, exact] of codes) store.sql.exec('INSERT OR REPLACE INTO codes VALUES (?, ?, ?)', code, who, exact);

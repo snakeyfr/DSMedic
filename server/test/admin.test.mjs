@@ -244,10 +244,10 @@ test('copies hold everything, one on each line', async () => {
   const store = await s.store();
   await b.act({ act: 'tester-add', who: 'TW1111111111', name: '=cmd|"x"' });
   const testers = (await b.act({ act: 'export', what: 'testers', as: 'json' })).text.trim().split('\n').map((x) => JSON.parse(x));
-  assert.deepEqual(testers.map((t) => [t.who, t.name, t.gets, t.seen]), [['TW1111111111', '=cmd|"x"', null, null]]);
+  assert.deepEqual(testers.map((t) => [t.who, t.name, t.gets, t.seen, t.cards]), [['TW1111111111', '=cmd|"x"', null, null, []]]);
   const table = await b.act({ act: 'export', what: 'testers', as: 'csv' });
   assert.match(table.headers.get('Content-Disposition'), /filename="dsmedic-testers-\d{4}-\d\d-\d\d\.csv"$/);
-  assert.match(table.text, /^\ufeff?Serial number or DS Medic ID,Name,Gets,[^\r]*\r\nTW1111111111,"'=cmd\|"{2}x"{3},everything,\d{4}-[^,]+Z,,,\r\n$/, 'no name becomes a formula');
+  assert.match(table.text, /^\ufeff?Serial number or DS Medic ID,Name,Gets,[^\r]*\r\nTW1111111111,"'=cmd\|"{2}x"{3},everything,\d{4}-[^,]+Z,,,,\r\n$/, 'no name becomes a formula');
   await b.act({ act: 'tester-remove', who: 'TW1111111111' });
   for (const what of ['reports', 'feedback']) {
     const lines = (await b.act({ act: 'export', what, as: 'csv' })).text.trim().split('\r\n');

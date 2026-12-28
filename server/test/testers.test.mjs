@@ -2,7 +2,10 @@
 // kept about the others.
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey, verify } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { DAY } from '../src/limits.js';
 import { FEATURES } from '../src/testers.js';
@@ -20,9 +23,11 @@ after(() => s?.stop());
 
 const ALL = Object.keys(FEATURES);
 const code = (serial) => createHash('sha512').update('DSMedic serial v1' + serial).digest('hex').slice(0, 32);
+// the token of the console with this serial number, always the same one
+const tokenOf = (serial) => createHash('sha256').update('the secret of ' + serial).digest();
 
 // A console says hello: { status, tester, features, message }.
-async function hello({ serial, tok = token(), version = '1.3.3', edition = 'twl', branch, ip = `198.51.101.${++ips}` } = {}) {
+async function hello({ serial, tok = serial ? tokenOf(serial) : token(), version = '1.3.3', edition = 'twl', branch, ip = `198.51.101.${++ips}` } = {}) {
   const r = await s.ask('hello', `version = ${version}\nedition = ${edition}\n${branch ? `branch = ${branch}\n` : ''}token = ${tok.toString('hex')}\n${serial ? `serial = ${code(serial)}\n` : ''}`, { ip });
   const get = (k) => [...r.text.matchAll(new RegExp(`^${k} = (.*)$`, 'gm'))].map((m) => m[1]);
   return {
@@ -84,9 +89,9 @@ test('one click in the reports makes a tester', async () => {
   const [dsi, ds] = [await deviceId(token()), await deviceId(token())];
   const ip = '198.51.100.90';
   const a = (await s.ask('upload', report(dsi, { serial: 'TW4000000001' }), { ip })).json.id;
-  await s.ask('upload', report(ds, { serial: null, model: 'Nintendo DS Lite' }), { ip });
+  const c = (await s.ask('upload', report(ds, { serial: null, model: 'Nintendo DS Lite' }), { ip })).json.id;
   const list = (await b.get('/admin/reports')).text;
-  assert.deepEqual([...list.matchAll(/value="tester-add"><input type="hidden" name="who" value="([^"]+)"/g)].map((m) => m[1]), [ds, 'TW4000000001']);
+  assert.deepEqual([...list.matchAll(/value="tester-add"><input type="hidden" name="who" value="([^"]+)"/g)].map((m) => m[1]), [c, a]);
   const r = await b.act({ act: 'tester-add', who: 'TW4000000001' }, { Referer: 'https://ds.example/admin/reports?only=dsi' });
   assert.equal(r.where, '/admin/reports?only=dsi', 'and stays on the list');
   assert.match((await b.get('/admin/reports')).text, /<a class="tester" href="\/admin\/testers\/TW4000000001">Tester<\/a>/);
@@ -139,12 +144,149 @@ test('nothing is kept about a console that is not on the list', async () => {
   // about a tester: when, and with which DS Medic, until its owner deletes it
   await add('TW6000000001', 'Alex');
   await hello({ serial: 'TW6000000001', tok, version: '1.3.99' });
-  assert.deepEqual(await store.all('SELECT version, edition, device FROM testers'), [{ version: '1.3.99', edition: 'twl', device: await deviceId(tok) }]);
+  assert.deepEqual(await store.all('SELECT version, edition FROM testers'), [{ version: '1.3.99', edition: 'twl' }]);
+  assert.deepEqual(await store.all('SELECT version, edition, device, state FROM cards'), [{ version: '1.3.99', edition: 'twl', device: await deviceId(tok), state: 'in' }]);
   assert.match((await b.get('/admin/testers/TW6000000001')).text, /with DS Medic 1\.3\.99 \(TWiLight Menu\+\+\)/);
   assert.equal((await s.ask('forget', tok.toString('hex'), { ip: '198.51.100.91' })).status, 200);
   assert.deepEqual(await store.all('SELECT seen, version, edition, device FROM testers'), [{ seen: null, version: null, edition: null, device: null }]);
+  assert.deepEqual(await store.all('SELECT * FROM cards'), []);
   assert.ok(!(await all()).includes(tok.toString('hex')));
   await b.act({ act: 'tester-remove', who: 'TW6000000001' });
+});
+
+// ---- a serial number alone is not enough -------------------------------------------------------
+
+const cards = async (who) => (await (await s.store()).all('SELECT device, state FROM cards WHERE who = ? ORDER BY at', who)).map((x) => [x.device, x.state]);
+const move = (act, who, device) => b.done(b.act({ act, who, device }));
+// Whether a console gets the list with the test versions, and not the answer that it is no tester.
+const mayHaveTests = async (serial, tok) => {
+  const r = await s.ask('get tester.txt', `version = 1.4.1\nedition = twl\nbranch = tester\ntoken = ${tok.toString('hex')}\nserial = ${code(serial)}\n`, { ip: `198.51.102.${++ips}` });
+  return r.status !== 403;
+};
+
+test("somebody who only knows a tester's serial number gets nothing", async () => {
+  const [serial, thief] = ['TW8000000001', token()];
+  const [mine, its] = [await deviceId(tokenOf(serial)), await deviceId(thief)];
+  await add(serial, 'Robin');
+  assert.match((await b.get('/admin/testers/' + serial)).text, /The first console that goes online with this serial number is in/);
+  assert.equal((await hello({ serial })).tester, true);
+  for (let i = 0; i < 2; i++) {
+    const got = await hello({ serial, tok: thief });
+    assert.deepEqual([got.tester, got.features], [false, []]);
+    assert.equal((await hello({ tok: thief })).tester, false, 'also not in DS mode');
+    assert.equal(await mayHaveTests(serial, thief), false, 'and no test version');
+  }
+  assert.deepEqual([(await hello({ serial })).features, await mayHaveTests(serial, tokenOf(serial))], [ALL, true], 'the tester keeps everything');
+  assert.deepEqual(await cards(serial), [[mine, 'in'], [its, 'waiting']]);
+
+  // the admin page says so, and decides
+  assert.match((await b.get('/admin')).text, /named the serial number of the tester Robin/);
+  assert.match((await b.get('/admin/testers')).text, /Another one waits/);
+  const page = (await b.get('/admin/testers/' + serial)).text;
+  assert.ok(page.includes(its) && /value="card-in"/.test(page) && /value="card-out"/.test(page));
+  assert.match(await move('card-out', serial, its), /gets nothing any more/);
+  assert.doesNotMatch((await b.get('/admin')).text, /named the serial number/, 'said once');
+  assert.equal((await hello({ serial, tok: thief })).tester, false);
+  assert.deepEqual(await cards(serial), [[mine, 'in'], [its, 'out']]);
+  await b.act({ act: 'tester-remove', who: serial });
+  assert.deepEqual(await cards(serial), []);
+});
+
+test('a tester made from a report is locked to the console that sent it', async () => {
+  const [serial, thief] = ['TW8000000007', token()];
+  const mine = await deviceId(tokenOf(serial));
+  const { id } = (await s.ask('upload', report(mine, { serial }), { ip: `198.51.102.${++ips}` })).json;
+  assert.ok((await b.get('/admin/reports')).text.includes(`<input type="hidden" name="who" value="${id}">`), 'the button names the report');
+  assert.match(await add(id), new RegExp(`${serial} is a tester now`));
+  assert.deepEqual(await cards(serial), [[mine, 'in']]);
+  assert.match((await b.get('/admin/testers/' + serial)).text, /Is in<[^]*?<span class="quiet">not yet</);
+  assert.equal((await hello({ serial, tok: thief })).tester, false, 'also when it comes first');
+  assert.equal((await hello({ tok: tokenOf(serial) })).tester, true, 'the DSi is known in DS mode, too');
+  await b.act({ act: 'tester-remove', who: serial });
+});
+
+test('a tester with a second memory card is let in on the admin page', async () => {
+  const [serial, second] = ['TW8000000002', token()];
+  const its = await deviceId(second);
+  await add(serial, 'Kim');
+  await hello({ serial });
+  assert.equal((await hello({ serial, tok: second })).tester, false);
+  assert.match(await move('card-in', serial, its), /is let in/);
+  assert.deepEqual([(await hello({ serial, tok: second })).features, (await hello({ serial })).features], [ALL, ALL], 'both cards work');
+  assert.equal((await hello({ tok: second })).tester, true, 'also in DS mode');
+  // and shut out again
+  await move('card-out', serial, its);
+  assert.deepEqual([(await hello({ serial, tok: second })).tester, (await hello({ serial })).tester], [false, true]);
+  assert.match(await move('card-in', serial, '0000-0000-0000-0000'), /is not on the list any more/);
+  await b.act({ act: 'tester-remove', who: serial });
+});
+
+test('only a few of those that wait are kept, and not for long', async () => {
+  const serial = 'TW8000000003';
+  const store = await s.store();
+  await add(serial);
+  await hello({ serial });
+  const all = Array.from({ length: 8 }, () => token());
+  for (const tok of all) await hello({ serial, tok });
+  const now = await cards(serial);
+  assert.deepEqual([now.length, now.filter(([, x]) => x === 'waiting').length], [6, 5]);
+  await store.all('UPDATE cards SET seen = seen - ?', 31 * DAY);
+  await store.cleanUp(Date.now());
+  assert.deepEqual(await cards(serial), [[await deviceId(tokenOf(serial)), 'in']], 'the one that is in stays');
+  await b.act({ act: 'tester-remove', who: serial });
+});
+
+test('a report from another console that names the number is not taken for one of the tester', async () => {
+  const serial = 'TW8000000004';
+  await add(serial, 'Lee');
+  await hello({ serial });
+  const send = async (tok) => (await s.ask('upload', report(await deviceId(tok), { serial }), { ip: `198.51.102.${++ips}` })).json.id;
+  const [real, fake] = [await send(tokenOf(serial)), await send(token())];
+  assert.match((await b.get('/admin/reports/' + real)).text, /This console is a tester: <a/);
+  assert.match((await b.get('/admin/reports/' + fake)).text, /comes from another console or memory card: <a/);
+  assert.equal((await b.get('/admin/reports?q=' + serial)).text.split('not its console').length - 1, 1);
+  await b.act({ act: 'tester-remove', who: serial });
+});
+
+test('the answer is signed for the console that asked', async () => {
+  const serial = 'TW8000000005';
+  await add(serial);
+  const key = (await (await s.get('/sign-key')).text()).trim();
+  assert.match(key, /^[0-9a-f]{64}$/);
+  const pub = createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(key, 'hex')]), format: 'der', type: 'spki' });
+  const read = (said) => {
+    const [, text, sign] = /^(\[unlocked\]\n(?:.+\n)*?)sign = ([0-9a-f]{128})\n(?:\n\[message\]\n(?:.+\n)+)?$/.exec(said);
+    assert.ok(verify(null, Buffer.from(text), pub, Buffer.from(sign, 'hex')), 'the signature fits');
+    assert.ok(!verify(null, Buffer.from(text.replace('tester = ', 'tester =  ')), pub, Buffer.from(sign, 'hex')), 'and nothing else');
+    return Object.fromEntries(text.split('\n').filter((x) => /^(tester|device|serial) = /.test(x)).map((x) => x.split(' = ')));
+  };
+  const id = await deviceId(tokenOf(serial));
+  assert.deepEqual(read((await hello({ serial })).said), { tester: 'yes', device: id, serial: code(serial) });
+  assert.deepEqual(read((await hello({ tok: tokenOf(serial) })).said), { tester: 'yes', device: id, serial: code(serial) }, 'in DS mode the server knows the number');
+  const other = token();
+  assert.deepEqual(read((await hello({ tok: other })).said), { tester: 'no', device: await deviceId(other) });
+  await b.act({ act: 'block', who: serial });
+  assert.equal((await hello({ serial })).said, '[unlocked]\ntester = no\nblocked = yes\n', 'a blocked one gets nothing signed');
+  await b.act({ act: 'unblock', who: serial });
+});
+
+test('the consoles of testers from before the lock keep their features', async () => {
+  const keep = await mkdtemp(join(tmpdir(), 'dsmedic-kept-'));
+  let old = await start({ keep });
+  try {
+    const mine = await deviceId(tokenOf('TW8000000006'));
+    // as the server before this one left it
+    await (await old.store()).all(`INSERT INTO testers (who, name, at, seen, version, edition, device) VALUES
+      ('TW8000000006', 'Old', 5, 9, '1.4.1.1', 'twl', '${mine}'), ('${await deviceId(token())}', 'DS', 5, NULL, NULL, NULL, NULL)`);
+    await old.stop();
+    old = await start({ keep });
+    const store = await old.store();
+    assert.deepEqual(await store.all('SELECT who, device, state, at FROM cards'), [{ who: 'TW8000000006', device: mine, state: 'in', at: 9 }]);
+    assert.deepEqual(await store.all('SELECT count(device) AS n FROM testers'), [{ n: 0 }]);
+  } finally {
+    await old.stop();
+    await rm(keep, { recursive: true, force: true });
+  }
 });
 
 test('a message is shown to those it is for, the newest one for a month', async () => {

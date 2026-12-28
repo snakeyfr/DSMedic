@@ -32,7 +32,7 @@ after(async () => {
   await rm(keep, { recursive: true, force: true });
 });
 
-const files = (version) => Object.fromEntries(FILES.map((name, i) => [name, rom(s.key.toString('hex'), { version, edition: NAMES[i] })]));
+const files = (version) => Object.fromEntries(FILES.map((name, i) => [name, rom(s.keys, { version, edition: NAMES[i] })]));
 const get = (path, init) => s.get(path, { headers: { 'CF-Connecting-IP': `198.51.110.${++ips}` }, ...init });
 const act = (fields) => b.done(b.act(fields));
 const push = (version, to) => act({ act: 'version', version, to, notes: 'A <new> test', password: PASSWORD });

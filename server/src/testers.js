@@ -4,13 +4,16 @@
 // what a console is known by.
 //
 // A console that is online says "hello" (PROTOCOL.md) and is told what it may
-// use now. When it was taken off the list, that is less than before. Nothing
-// is kept about a console that is not on the list.
+// use now. When it was taken off the list, that is less than before. The answer
+// is signed for this one console (sign.js), and DS Medic keeps it on the memory
+// card. Nothing is kept here about a console that is not on the list, unless it
+// names the serial number of one that is (cards.js).
 // SPDX-License-Identifier: MIT
 import { isBlocked, refuseBlocked } from './blocked.js';
 import { hex } from './bytes.js';
+import { IN, cardOf, letIn, putCard } from './cards.js';
 import { Refused } from './check.js';
-import { lineOf, putCodes, readIdentity } from './consoles.js';
+import { codeOf, isSerial, lineByCode, lineById, putCodes, readIdentity } from './consoles.js';
 import { DAY } from './limits.js';
 import { plain } from './text.js';
 
@@ -38,18 +41,39 @@ export const mayUse = (store, tester, id, branch = 'main') => {
 
 // ---- what consoles ask -------------------------------------------------------------------------
 
+// The line of this console on the list, or null.
+function testerLine(store, me, now) {
+  const t = lineByCode(store, 'testers', me.code);
+  if (t && letIn(store, t.who, me, now)) return t;
+  const card = cardOf(store, me.device); // a DSi in DS mode, where no program can read its serial number
+  return lineById(store, 'testers', card ? card.who : me.device);
+}
+
 export async function hello(store, text, address, now) {
   if (!store.limiter.take('hello', address, now)) throw new Refused(429, 'Too many requests. Try again in an hour.');
   const me = await readIdentity(text);
   if (isBlocked(store, me, now)) return '[unlocked]\ntester = no\nblocked = yes\n';
-  const t = lineOf(store, 'testers', me);
-  if (t) store.sql.exec('UPDATE testers SET seen = ?, version = ?, edition = ?, device = ? WHERE who = ?', now, me.version, me.edition, me.device, t.who);
+  const t = testerLine(store, me, now);
+  if (t) store.sql.exec('UPDATE testers SET seen = ?, version = ?, edition = ? WHERE who = ?', now, me.version, me.edition, t.who);
+  return (await signedAnswer(store, t, me)) + message(store, t, now);
+}
+
+// What this console may use, signed. The DS Medic ID and the code of the serial
+// number are in it, so it is worth nothing on another console.
+async function signedAnswer(store, t, me) {
   const out = ['[unlocked]', `tester = ${t ? 'yes' : 'no'}`];
   for (const id of Object.keys(FEATURES)) if (mayUse(store, t, id, me.branch)) out.push(`feature = ${id}`);
-  // the newest message, for a month. DS Medic shows each one once
+  out.push(`device = ${me.device}`);
+  const code = me.code || cardOf(store, me.device)?.code;
+  if (code) out.push(`serial = ${code}`);
+  const text = out.join('\n') + '\n';
+  return `${text}sign = ${hex(await store.signer.sign(text))}\n`;
+}
+
+// The newest message, for a month. DS Medic shows each one once.
+function message(store, t, now) {
   const m = store.one(`SELECT id, title, text FROM news WHERE app IN ('everyone', ?) AND at > ? ORDER BY id DESC LIMIT 1`, t ? 'testers' : 'everyone', now - 30 * DAY);
-  if (m) out.push('', '[message]', `id = ${m.id}`, `title = ${plain(m.title).replace(/\n/g, ' ')}`, ...textLines(m.text));
-  return out.join('\n') + '\n';
+  return m ? ['', '[message]', `id = ${m.id}`, `title = ${plain(m.title).replace(/\n/g, ' ')}`, ...textLines(m.text), ''].join('\n') : '';
 }
 
 // A text as DS Medic reads it (src/core/online/fixes.h): lines that are joined with a
@@ -62,12 +86,14 @@ export async function getsTests(store, text, now) {
   const me = text && (await readIdentity(text).catch(() => null));
   if (!me) return false;
   refuseBlocked(store, me, now);
-  return mayUse(store, lineOf(store, 'testers', me), 'updates');
+  return mayUse(store, testerLine(store, me, now), 'updates');
 }
 
 // "Delete my data": what the list has learned from the console itself.
 export function forgetSeen(store, device) {
-  store.sql.exec('UPDATE testers SET seen = NULL, version = NULL, edition = NULL, device = NULL WHERE device = ? OR who = ?', device, device);
+  store.sql.exec(`UPDATE testers SET seen = NULL, version = NULL, edition = NULL
+    WHERE who = ? OR who IN (SELECT who FROM cards WHERE device = ? AND state = ?)`, device, device, IN);
+  store.sql.exec('DELETE FROM cards WHERE device = ?', device);
 }
 
 // ---- the list ----------------------------------------------------------------------------------
@@ -81,11 +107,13 @@ export function newLink(store, who) {
 export const linkOf = (store, who) => '/test/' + store.one('SELECT code FROM links WHERE who = ?', who).code;
 export const testerAt = (store, code) => store.one('SELECT t.* FROM links l JOIN testers t ON t.who = l.who WHERE l.code = ?', code) || null;
 
-// Puts a console on the list. It gets every feature that is for testers.
-export async function putTester(store, who, name, now) {
+// Puts a console on the list. It gets every feature that is for testers. device:
+// the DS Medic ID that its serial number is locked to, when that is known already.
+export async function putTester(store, who, name, now, device) {
   await putCodes(store, who);
   store.sql.exec('INSERT OR IGNORE INTO testers (who, name, at) VALUES (?, ?, ?)', who, name, now);
   newLink(store, who);
+  if (device && isSerial(who)) putCard(store, who, device, await codeOf(who), now);
 }
 
 // gets: the features it may use while they are for testers, or null for all of
@@ -97,5 +125,5 @@ export function changeTester(store, who, name, gets) {
 }
 
 export function removeTester(store, who) {
-  for (const table of ['testers', 'codes', 'links']) store.sql.exec(`DELETE FROM ${table} WHERE who = ?`, who);
+  for (const table of ['testers', 'codes', 'links', 'cards']) store.sql.exec(`DELETE FROM ${table} WHERE who = ?`, who);
 }

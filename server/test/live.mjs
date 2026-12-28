@@ -1,24 +1,24 @@
 // Checks a DS Medic server that is online, the way a console uses it.
 //
-//   node server/test/live.mjs http://dsmedic.<name>.workers.dev/ [public key]
+//   node server/test/live.mjs http://dsmedic.<name>.workers.dev/ [public key [the one for signatures]]
 //
 // It reads the key, the lists and the pages, downloads every file that the
 // lists offer, and sends two made-up reports, which it deletes again. None of
 // that changes the download counter. What takes more than 10 seconds is a
-// problem too, because a console gives up after 20. Give it the public key that
-// DS Medic was built with to be sure that the server still has that key.
+// problem too, because a console gives up after 20. Give it the public keys that
+// DS Medic was built with to be sure that the server still has them.
 // Node.js 22 or later is enough, there is nothing to install.
 //
 // Use the http:// address, because that is what a console uses. Behind a proxy
 // that only lets https:// through, the https:// address checks all the rest.
 // SPDX-License-Identifier: MIT
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { openAnswer, sealBox } from '../src/seal.js';
 
-const [given, wanted] = process.argv.slice(2);
-if (!/^https?:\/\/[^/]+\/?$/.test(given || '') || (wanted && !/^[0-9a-f]{64}$/i.test(wanted))) {
-  console.error('node server/test/live.mjs http://<the server>/ [public key]');
+const [given, ...wanted] = process.argv.slice(2);
+if (!/^https?:\/\/[^/]+\/?$/.test(given || '') || wanted.some((x) => !/^[0-9a-f]{64}$/i.test(x))) {
+  console.error('node server/test/live.mjs http://<the server>/ [public key [the one for signatures]]');
   process.exit(2);
 }
 const base = given.replace(/\/?$/, '/');
@@ -50,7 +50,10 @@ if (!say(k.status === 200 && /^[0-9a-f]{64}$/.test(key), `${base}key: ${k.status
   process.exit(1);
 }
 if (plain) say(true, 'plain http:// works, which is what a console needs');
-if (wanted) say(key === wanted.toLowerCase(), 'the key is the one DS Medic was built with');
+if (wanted[0]) say(key === wanted[0].toLowerCase(), 'the key is the one DS Medic was built with');
+const signKey = (await (await get(base + 'sign-key')).text()).trim();
+say(/^[0-9a-f]{64}$/.test(signKey), `${base}sign-key: ${signKey.slice(0, 200)}`);
+if (wanted[1]) say(signKey === wanted[1].toLowerCase(), 'the key for signatures is the one DS Medic was built with');
 
 // ---- sealed requests -------------------------------------------------------
 
@@ -104,6 +107,11 @@ const report = (tests, lines) =>
 // this console is not on the list of testers, and the server forgets that it asked
 const hello = await ask('hello', `version = 1.4.0\nedition = twl\ntoken = ${token.toString('hex')}\n`);
 say(hello.status === 200 && /^\[unlocked\]\ntester = no\n/.test(hello.text), `unlocked features: ${hello.status} ${hello.text.trim().replaceAll('\n', ', ').slice(0, 200)}, ${hello.what}`);
+// what DS Medic checks before it unlocks anything: signed by this server, for this console
+const [, signed, sign] = /^(\[unlocked\]\n(?:.+\n)*?)sign = ([0-9a-f]{128})\n/.exec(hello.text) || [];
+const spki = Buffer.from('302a300506032b6570032100' + signKey, 'hex'); // RFC 8410
+say(Boolean(sign) && signed.includes(`\ndevice = ${id}\n`) && verify(null, Buffer.from(signed), createPublicKey({ key: spki, format: 'der', type: 'spki' }), Buffer.from(sign, 'hex')),
+  'the answer is signed for this console only');
 
 let sent = 0;
 try {

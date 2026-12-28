@@ -47,9 +47,14 @@ asks this server whether your console is on it, but only while it is online for 
 settings. It sends its version and edition, the branch you chose for updates (Main, Beta or Tester), the secret number behind your device ID and, on
 a DSi, a code made from the serial number. Looking for updates on the Tester branch sends the same.</p>
 <ul>
-<li>If your console is not on the list, the server answers and keeps nothing of this.</li>
-<li>If it is, the list has its serial number or device ID and the name that the people who run DS Medic gave it. The server also notes when it was
-last online and with which DS Medic version. <b>Delete my data</b> deletes that. To get off the list, <a href="${PROJECT}/issues">open an issue</a>.</li>
+<li>If neither your serial number nor your device ID is on the list, the server answers and keeps nothing of this.</li>
+<li>If your console is on it, the list has its serial number or device ID and the name that the people who run DS Medic gave it. The server also notes its device ID,
+when it was last online and with which DS Medic version. <b>Delete my data</b> deletes that. To get off the list, <a href="${PROJECT}/issues">open an issue</a>.</li>
+<li>A serial number on the list only works for one console and its memory card. If yours sends the number of another console, or if you use a second card, the
+server notes the device ID, the time and the version, so that the people who run DS Medic can let it in or keep it out. It forgets one that was not let in after
+30 days, and <b>Delete my data</b> deletes it at once.</li>
+<li>The answer is signed for your console, with its device ID and the code made from the serial number in it. DS Medic keeps it on your memory card, from
+version 1.5.0 on in a file that starts with <code>DSMedic/unlocked_</code>.</li>
 <li>The same answer tells a console that it was blocked. The list of blocked consoles has the serial number or device ID, and a reason. The server also
 notes when a blocked console last tried, and with which DS Medic version. <b>Delete my data</b> deletes that too, but not the block.</li>
 <li>Each console on the list also has a private download page. The server counts how often a version is downloaded there, but not by whom.</li>

@@ -10,7 +10,7 @@ const LIST = updateBlock('9.0.0', 5000, (name) => sha1(Buffer.alloc(5000, FILES.
 
 let s;
 let b;
-let key;
+let keys;
 let ips = 0;
 const onGitHub = new Map(); // "v9.0.0/DSMedic_TWL.nds" -> bytes
 let asked = [];
@@ -40,13 +40,13 @@ before(async () => {
       return (file && new Response(file, { headers: { 'Content-Length': String(file.length) } })) || (!api && pages(url)) || new Response('no', { status: 404 });
     },
   });
-  key = s.key.toString('hex');
+  keys = s.keys;
   b = browser(s);
   await b.login();
 });
 after(() => s?.stop());
 
-const files = (version, more = {}) => Object.fromEntries(FILES.map((name, i) => [name, rom(key, { version, edition: NAMES[i], ...more })]));
+const files = (version, more = {}) => Object.fromEntries(FILES.map((name, i) => [name, rom(keys, { version, edition: NAMES[i], ...more })]));
 const upload = (f) => b.done(b.upload('version', f));
 const push = (version, to, more = {}) => b.done(b.act({ act: 'version', version, to, notes: 'Something new', password: PASSWORD, ...more }));
 const TESTER = token();
@@ -77,12 +77,13 @@ test('only DS Medic files for this server are taken', async () => {
     [{ 'x.nds': broken }, /is not a DS file, or it is damaged/],
     [{ 'x.nds': one.subarray(0, 0x5000) }, /is not complete/],
     [{ 'x.nds': Buffer.concat([one, Buffer.alloc(9 << 20)]) }, /is too big/],
-    [{ 'game.nds': rom(key, { title: 'Some game' }) }, /not DS Medic/],
-    [{ 'x.nds': rom(key, { edition: 'Pico' }) }, /does not say which DS Medic it is/],
-    [{ 'x.nds': rom(key, { version: 'one' }) }, /does not say which DS Medic it is/],
+    [{ 'game.nds': rom(keys, { title: 'Some game' }) }, /not DS Medic/],
+    [{ 'x.nds': rom(keys, { edition: 'Pico' }) }, /does not say which DS Medic it is/],
+    [{ 'x.nds': rom(keys, { version: 'one' }) }, /does not say which DS Medic it is/],
     [{ [FILES[0]]: rom('ab'.repeat(32)) }, /built for another server/],
+    [{ [FILES[0]]: rom(s.key.toString('hex'), { version: '1.5.0' }) }, /built without SERVER_SIGN_KEY/],
     [{ a: one, b: files('9.1.1')[FILES[1]] }, /two versions, 9\.1\.0 and 9\.1\.1/],
-    [{ a: one, b: rom(key, { version: '9.1.0', fill: 5 }) }, /two different files for TWiLight/],
+    [{ a: one, b: rom(keys, { version: '9.1.0', fill: 5 }) }, /two different files for TWiLight/],
     [{ 'x.zip': Buffer.from('PK nonsense') }, /not a \.zip that can be opened/],
     [files('9.0.0'), /9\.0\.0 is out already/],
   ];

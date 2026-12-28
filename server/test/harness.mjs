@@ -80,13 +80,13 @@ export function madeUp(doc) {
   return files;
 }
 
-// A small file that says about itself what a DS Medic file does. key: of the
+// A small file that says about itself what a DS Medic file does. keys: of the
 // server that it talks to.
-export function rom(key, { version = '9.2.0', edition = 'TWiLight Menu++', title = 'DS Medic', word = 'build', fill = 0x11 } = {}) {
+export function rom(keys, { version = '9.2.0', edition = 'TWiLight Menu++', title = 'DS Medic', word = 'build', fill = 0x11 } = {}) {
   const b = Buffer.alloc(0x6000, fill);
   b.writeUInt32LE(0x5000, 0x68); // the banner
   b.writeUInt32LE(b.length, 0x80);
-  b.write(`DSMedic/${version} (Nintendo DS)\0${key}\0`, 0x4100, 'latin1');
+  b.write(`DSMedic/${version} (Nintendo DS)\0${keys}\0`, 0x4100, 'latin1');
   b.fill(0, 0x5340, 0x5440).write(`${title}\nSystem Diagnostic\n${edition} ${word}`, 0x5340, 'utf16le');
   let c = 0xffff;
   for (const x of b.subarray(0, 0x15e)) for (let i = 0, y = x; i < 8; i++, y >>= 1) c = (c ^ y) & 1 ? (c >> 1) ^ 0xa001 : c >> 1;
@@ -156,11 +156,14 @@ export async function start({ github = () => new Response('nothing', { status: 4
     const ns = await mf.getDurableObjectNamespace('STORE');
     return ns.get(ns.idFromName('main'));
   };
-  const key = Buffer.from((await (await mf.dispatchFetch('http://ds.example/key')).text()).trim(), 'hex');
+  const read = async (path) => (await (await mf.dispatchFetch('http://ds.example/' + path)).text()).trim();
+  const [key, signKey] = [Buffer.from(await read('key'), 'hex'), await read('sign-key')];
   return {
     mf,
     base,
     key,
+    signKey,
+    keys: `${key.toString('hex')}\0${signKey}`, // both, as they are in a DS Medic file
     store,
     get: (path, init) => mf.dispatchFetch('https://ds.example' + path, { redirect: 'manual', ...init }),
     // One sealed request, as a console sends it.

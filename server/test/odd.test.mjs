@@ -56,7 +56,7 @@ function checkPage(what, headers, text) {
 }
 
 test('odd requests to every address get an answer', async () => {
-  const PATHS = ['/', '/feedback', '/privacy', '/ai', '/downloads.svg', '/key', '/style.css', '/icon.svg', '/robots.txt', '/box', '/upload', '/fixes.txt',
+  const PATHS = ['/', '/feedback', '/privacy', '/ai', '/downloads.svg', '/key', '/sign-key', '/style.css', '/icon.svg', '/robots.txt', '/box', '/upload', '/fixes.txt',
     '/tools.txt', '/update.txt', '/get/DSMedic_TWL.nds', '/get/', '/files/', '/files/x', '/tools/', '/tools/nds-bootstrap.zip', '/update/', '/update/1.3.2/x.nds',
     '/test/', `/test/${'0'.repeat(24)}`, `/test/${'0'.repeat(24)}/DSMedic_TWL.nds`, '/admin', '/admin/', '/admin/login', '/admin/do', '/admin/upload', '/admin/reports/x'];
   const HEADERS = ['Range', 'Cookie', 'Origin', 'Referer', 'Sec-Fetch-Site', 'Sec-Fetch-Dest', 'Purpose', 'User-Agent', 'CF-Connecting-IP', 'If-None-Match', 'Accept-Language'];
