@@ -14,7 +14,7 @@ typedef enum
 {
     PLACE_UNUSED,
     PLACE_START,   // the partition table and the program that starts the DSi
-    PLACE_TABLE,   // the first sectors of a partition, up to the files
+    PLACE_TABLE,   // a partition's first sector, its file tables and its top folder
     PLACE_CLUSTER, // room for files and folders
     PLACE_UNKNOWN, // in a partition that could not be opened
 } place_kind;
@@ -29,6 +29,10 @@ typedef struct
 
 static place place_in(const dm_fat *v, uint32_t sector)
 {
+    if (sector == v->part_lba)
+        return (place){ PLACE_TABLE, false, 0, sector + 1 };
+    if (sector < v->fat_lba)
+        return (place){ PLACE_UNUSED, false, 0, v->fat_lba }; // reserved, with nothing in them
     if (sector < v->data_lba)
         return (place){ PLACE_TABLE, false, 0, v->data_lba };
     const uint32_t c = 2 + (sector - v->data_lba) / v->sec_per_clus;
@@ -63,7 +67,9 @@ static place place_of(const dm_nand *n, uint32_t sector)
 // ---------------------------------------------------------------------------
 // reading
 
-#define PART 32u // sectors (16 KB): a bad block is read again in parts, to find out what is hit
+// Sectors (16 KB): a bad block is read again in parts, to find out what is hit. A part that does not come takes a
+// second, because the driver waits that long for the chip (2^24 clocks of its bus: SD_OPTION_DEFAULT_TIMINGS in libnds).
+#define PART 32u
 #define ODD 4u   // blocks in a row that fail although all their parts are fine: it must be something else
 #define DEAD 4u  // bad blocks right at the start: the NAND does not answer
 
@@ -87,6 +93,7 @@ typedef struct
     void *ctx;
     uint32_t sectors; // of the NAND
     uint8_t *buf;     // for one block
+    uint32_t took;    // us that reading this block took so far
     uint32_t odd;     // how many blocks in a row failed, with all their parts fine
     lost_cluster lost[LOST_MAX];
     int nlost;
@@ -105,7 +112,7 @@ static bool came(job *k, uint32_t sector, uint32_t count, uint32_t *status)
     const uint64_t start = dm_time_us();
     *status = 0;
     const bool ok = k->read(sector, count, k->buf, status);
-    k->b->us += dm_time_us() - start;
+    k->took += (uint32_t)(dm_time_us() - start);
     return ok;
 }
 
@@ -121,10 +128,10 @@ static bool each_alone(job *k, uint32_t sector, uint32_t count)
     return true;
 }
 
-static dm_block_state read_part(job *k, uint32_t sector, uint32_t count, uint32_t *status)
+static dm_block_state read_part(job *k, uint32_t sector, uint32_t count, int tries, uint32_t *status)
 {
     const dm_block_state after[] = { DM_BLOCK_GOOD, DM_BLOCK_SECOND_TRY };
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < tries; i++)
         if (came(k, sector, count, status))
         {
             const bool fine = !(*status & DM_CHIP_ERRORS) || k->b->in_parts || each_alone(k, sector, count);
@@ -141,55 +148,62 @@ static void lose(dm_bad_block *x, dm_block_loss loss, bool photos)
     x->photos = photos;
 }
 
-// What a part of a bad block was for. A cluster that is in use is looked up later.
-static void part_lost(job *k, dm_bad_block *x, const place *p)
+// What a part of a bad block is for. A cluster without a file in it is unused.
+static place_kind use_of(job *k, const place *p)
 {
-    dm_fat *v = p->photos ? &k->n->photo : &k->n->main;
-    if (p->kind == PLACE_START)
-        lose(x, DM_LOST_START, false);
-    else if (p->kind == PLACE_TABLE)
-        lose(x, DM_LOST_TABLE, p->photos);
-    else if (p->kind == PLACE_UNKNOWN)
-        lose(x, DM_LOST_UNKNOWN, p->photos);
-    else if (p->kind == PLACE_CLUSTER)
-    {
-        const uint32_t next = dm_fat_next(v, p->cluster, v->active_copy);
-        if (next == 0 || next == DM_FAT_BAD)
-            return;
-        if (next == DM_FAT_ERR || k->nlost == LOST_MAX)
-            lose(x, DM_LOST_UNKNOWN, p->photos);
-        else
-            k->lost[k->nlost++] = (lost_cluster){ x, p->cluster, p->photos, false };
-    }
+    if (p->kind != PLACE_CLUSTER)
+        return p->kind;
+    const uint32_t next = dm_fat_follow(p->photos ? &k->n->photo : &k->n->main, p->cluster);
+    if (next == DM_FAT_ERR)
+        return PLACE_UNKNOWN;
+    return next == 0 || next == DM_FAT_BAD ? PLACE_UNUSED : PLACE_CLUSTER;
 }
 
-// Reads a block in parts that belong to one cluster each. Its state is that of the worst part.
+// Whose cluster it is, is looked up later.
+static void part_lost(job *k, dm_bad_block *x, const place *p, place_kind use)
+{
+    if (use == PLACE_START)
+        lose(x, DM_LOST_START, false);
+    else if (use == PLACE_TABLE)
+        lose(x, DM_LOST_TABLE, p->photos);
+    else if (use == PLACE_UNKNOWN || (use == PLACE_CLUSTER && k->nlost == LOST_MAX))
+        lose(x, DM_LOST_UNKNOWN, p->photos);
+    else if (use == PLACE_CLUSTER)
+        k->lost[k->nlost++] = (lost_cluster){ x, p->cluster, p->photos, false };
+}
+
+static dm_bad_block *new_bad_block(dm_blocks *b, uint32_t block, uint32_t sector, uint32_t status)
+{
+    dm_bad_block *x = &b->list[b->bad++];
+    x->block = block;
+    x->sector = sector;
+    x->status = status;
+    return x;
+}
+
+// Reads a block in parts that belong to one cluster each. Its state is that of the worst part. Once a part failed
+// twice, the block is bad. The other parts can only add to what is lost, so one try is enough for them, and those
+// with nothing in them are left out.
 static dm_block_state read_parts(job *k, uint32_t block, uint32_t first, uint32_t end)
 {
-    dm_blocks *b = k->b;
     dm_block_state worst = DM_BLOCK_GOOD;
     dm_bad_block *x = NULL;
-    for (uint32_t s = first; s < end;)
+    for (uint32_t s = first, part_end; s < end; s = part_end)
     {
         const place p = place_of(k->n, s);
-        const uint32_t part_end = DM_MIN(DM_MIN(p.end, s + PART), end);
-        uint32_t status;
-        const dm_block_state st = read_part(k, s, part_end - s, &status);
-        worst = DM_MAX(worst, st);
-        if (st == DM_BLOCK_BAD)
-        {
-            if (!x)
-            {
-                x = &b->list[b->bad++];
-                x->block = block;
-                x->sector = s;
-                x->status = status;
-            }
-            part_lost(k, x, &p);
-        }
-        s = part_end;
-        if (s < end && !go_on(k)) // every part that fails takes a second or more
+        part_end = DM_MIN(DM_MIN(p.end, s + PART), end);
+        if (x && use_of(k, &p) == PLACE_UNUSED)
+            continue;
+        if (s > first && !go_on(k))
             return x ? DM_BLOCK_BAD : DM_BLOCK_UNREAD;
+        uint32_t status;
+        const dm_block_state st = read_part(k, s, part_end - s, x ? 1 : 2, &status);
+        worst = DM_MAX(worst, st);
+        if (st != DM_BLOCK_BAD)
+            continue;
+        if (!x)
+            x = new_bad_block(k->b, block, s, status);
+        part_lost(k, x, &p, use_of(k, &p));
     }
     return worst;
 }
@@ -208,15 +222,29 @@ static dm_block_state read_block(job *k, uint32_t block)
     return odd ? DM_BLOCK_SECOND_TRY : st;
 }
 
+static void note_time(job *k, uint32_t block)
+{
+    dm_blocks *b = k->b;
+    b->timed++;
+    b->us += k->took;
+    if (k->took <= b->slowest_us)
+        return;
+    b->slowest = block;
+    b->slowest_us = k->took;
+}
+
 static void read_all(job *k)
 {
     dm_blocks *b = k->b;
     bool go = go_on(k);
     while (go && b->done < b->total)
     {
+        k->took = 0;
         const dm_block_state st = read_block(k, b->done);
         if (st == DM_BLOCK_UNREAD)
             return;
+        if (st == DM_BLOCK_GOOD)
+            note_time(k, b->done);
         b->state[b->done++] = (uint8_t)st;
         b->second_try += st == DM_BLOCK_SECOND_TRY;
         if (k->odd == ODD)
@@ -310,7 +338,7 @@ static void look_at(search *f, int parent, const dm_fat_dirent *e)
         for (int i = 0; i < k->nlost; i++)
             if (k->lost[i].cluster == c && k->lost[i].photos == f->photos)
                 is_hit(f, &k->lost[i], parent, e);
-        c = dm_fat_next(f->v, c, f->v->active_copy);
+        c = dm_fat_follow(f->v, c);
     }
     f->no_table = c == DM_FAT_ERR;
 }
@@ -531,7 +559,12 @@ void dm_blocks_report(const dm_blocks *b, dm_section *s)
     dm_fmt_size(size, sizeof(size), (uint64_t)done * DM_BLOCK_SECTORS * 512);
     sec_kv(s, ST_NONE, "Read", b->in_parts ? "%s, %lu blocks of 128 KB, in parts" : "%s, %lu blocks of 128 KB", size, done);
     if (b->us)
-        sec_kv(s, ST_NONE, "Speed", "%lu KB/s", (unsigned long)((uint64_t)done * 128 * 1000000 / b->us));
+    {
+        const unsigned long each = (unsigned long)(b->us / b->timed);
+        sec_kv(s, ST_NONE, "Speed", "%lu KB/s", (unsigned long)((uint64_t)b->timed * 128 * 1000000 / b->us));
+        sec_kv(s, ST_NONE, "Slowest block", "%lu ms (no. %lu), on average %lu ms", (unsigned long)b->slowest_us / 1000,
+               (unsigned long)b->slowest, each / 1000);
+    }
     if (b->bad)
         sec_kv(s, ST_NONE, "Chip's answer", "%s",
                !b->list[0].status                       ? "none"

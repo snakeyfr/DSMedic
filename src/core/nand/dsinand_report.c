@@ -220,16 +220,36 @@ static void report_size_and_table(const dm_nand *n, dm_section *h)
         sec_info(h, "The boot area of the partition table is not empty"); // the DSi starts all the same
 }
 
+// A table that cannot be read. counted: one of the two could be read to its end. diff: of the two, -1 = not compared.
+static void report_unread_table(const dm_fat *v, bool counted, int32_t diff, const char *partition, dm_section *h)
+{
+    if (!counted)
+    {
+        sec_fail(h, "%s: the file table cannot be read", partition);
+        sec_note(h, "So files can be called damaged here although nothing happened to them.");
+    }
+    else if (v->active_copy)
+    {
+        sec_fail(h, "%s: the first file table cannot be read", partition);
+        sec_note(h, "The files were looked up in the second one, so what is said about them is right. But the DSi itself "
+                    "uses the first one.");
+    }
+    else if (diff == -1 && v->io_errors)
+        sec_warn(h, "%s: the second file table cannot be read", partition);
+}
+
 static void report_main_fat(const dm_nand *n, dm_section *h)
 {
     if (n->main_fatdiff > 0)
     {
         sec_warn(h, "FAT copies differ in %ld {1?sector|sectors}", (long)n->main_fatdiff);
-        // nandio.c in the newer Unlaunch installer, and the troubleshooting page of dsi.cfw.guide
+        // nandio.c in the newer Unlaunch installer, and the troubleshooting page of dsi.cfw.guide. That the DSi uses
+        // the first one: its menu does not start when that is empty (SOURCES.md, "Repairs")
         sec_note(h, "Some homebrew tools only write the first copy, which is the one that the DSi uses.");
     }
     else if (n->main_fatdiff == 0)
         sec_pass(h, "Both FAT copies are identical");
+    report_unread_table(&n->main, n->main_usage_ok, n->main_fatdiff, "System partition", h);
     if (!n->main_usage_ok)
         return;
     char size[24];
@@ -276,6 +296,7 @@ static void report_photo_partition(const dm_nand *n, dm_section *h)
     sec_pass(h, "Photo partition mounts (%lu photos)", (unsigned long)n->photo_count);
     if (n->photo_fatdiff > 0)
         sec_warn(h, "Photo FAT copies differ (%ld sectors)", (long)n->photo_fatdiff);
+    report_unread_table(&n->photo, n->photo_usage_ok, n->photo_fatdiff, "Photo partition", h);
     if (n->photo_chk_ran)
     {
         sec_head(h, "Photo partition structure");

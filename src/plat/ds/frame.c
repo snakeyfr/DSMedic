@@ -87,13 +87,14 @@ static void present(void)
     enum { LINES = 8 };
     for (int s = 0; s < 2; s++)
     {
-        if (!ui_dirty(s))
+        int y0, y1; // only these lines are different
+        if (!ui_changed(s, &y0, &y1))
             continue;
         uint16_t *src = ui_fb(s);
         uint16_t *dst = bgGetGfxPtr(s == SCR_TOP ? g_bg_main : g_bg_sub);
-        DC_FlushRange(src, SCR_W * SCR_H * 2);
-        for (int y = 0; y < SCR_H; y += LINES)
-            dmaCopyWords(3, src + y * SCR_W, dst + y * SCR_W, SCR_W * LINES * 2);
+        DC_FlushRange(src + y0 * SCR_W, (uint32_t)(y1 - y0) * SCR_W * 2);
+        for (int y = y0; y < y1; y += LINES)
+            dmaCopyWords(3, src + y * SCR_W, dst + y * SCR_W, (uint32_t)DM_MIN(LINES, y1 - y) * SCR_W * 2);
         ui_clean(s);
     }
 }

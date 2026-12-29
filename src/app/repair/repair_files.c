@@ -85,6 +85,6 @@ void fix_run_files(const fix_item *it)
     repair_log(failed ? ST_WARN : ST_PASS, "%s: %d {2?file|files} now right, %d not", it->title, done, failed);
     if (done > 0)
         fix_list_done(it, res);
-    run_setup(); // look again
+    run_setup(false); // look again
     result_box(failed ? ST_WARN : ST_PASS, failed ? (done ? "Partly repaired" : "Not repaired") : "Repaired", res);
 }

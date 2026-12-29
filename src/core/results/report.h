@@ -33,6 +33,7 @@ typedef struct
     char *text;
     char *shown; // the text in the console's language; NULL: it is the same (lang.h)
     uint8_t shown_keylen;
+    uint8_t tall; // how many rows of pixels it needs on the screen (src/app/ui/facts.c)
 } dm_line;
 
 typedef struct
@@ -47,6 +48,7 @@ typedef struct
     int n_pass, n_warn, n_fail;
     dm_line *lines;
     int nlines, cap;
+    const char *about; // what it is about, for the top screen (NULL: the catalogue of the tests says it)
     char summary[64]; // the result in a few words, shown in menus
     char *summary_shown; // in the console's language; NULL: it is the same
 } dm_section;

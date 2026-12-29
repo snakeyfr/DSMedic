@@ -17,7 +17,9 @@ static const struct
     { "memory", "RAM" },             { "touch", "Touch screen" },       { "input", "Buttons and hinge" },
     { "display", "Screens" },        { "audio", "Speakers and mic" },   { "camera", "Cameras" },
     { "wifi", "Wi-Fi" },             { "network", "Internet" },         { "setup", "Homebrew setup" },
-    { "slots", "Game card slots" },  { "extra", "More tests" },
+    { "slots", "Game card slots" },  { "chips", "Main chip" },          { "hinge", "Hinge cable" },
+    { "loop", "Sound to microphone" }, { "drift", "Clock accuracy" },   { "stress", "Stress Test" },
+    { "extra", "More tests" }, // up to version 1.5
 };
 
 const char *dm_plain_name(const char *id, const char *title)

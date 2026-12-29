@@ -84,50 +84,53 @@ static void build_date(int *y, int *m, int *d)
 // the editor: year, month, day, hour, minute
 
 #define FIELDS 5
-static const int k_x[FIELDS] = { 22, 84, 134, 184, 220 }, k_w[FIELDS] = { 52, 32, 32, 32, 32 };
+static const int k_x[FIELDS] = { 14, 86, 131, 176, 216 }, k_w[FIELDS] = { 64, 37, 37, 34, 34 };
 static const char *const k_names[FIELDS] = { "Year", "Month", "Day", "Hour", "Minute" };
 
 static void draw_top(const char *note)
 {
-    top_header();
-    ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 12, 61, C_ACC_L, "Set the clock");
+    char b[64], t[300];
     dm_rtc_sample now;
-    char b[64];
     dm_datetime dn;
     if (rtc_read(&now) && dm_rtc_to_datetime(&now, &dn))
         phrase(b, sizeof(b), "The clock shows: %04d-%02d-%02d %02d:%02d", dn.year, dn.mon, dn.day, dn.hour, dn.min);
     else
         phrase(b, sizeof(b), "The clock shows: an invalid date");
-    ui_text(SCR_TOP, &font_small, 12, 80, C_DIM, b);
-    draw_wrapped(SCR_TOP, 12, 98, 38, 4, C_TEXT, note);
-    draw_wrapped(SCR_TOP, 12, 150, 38, 3, C_DIM, "Use local time. Seconds start from 0 when you press A.");
+    phrase(t, sizeof(t), "%s\n\n%s\n\n%s", b, note, "Use local time. Seconds start from 0 when you press A.");
+    top_describe("Repair Mode", ICO_CLOCK, "Set the clock", t, -1);
 }
+
+static const page_button k_buttons[] = { { K_B, "Cancel", false }, { K_A, "OK", true } };
+
+#define FIELD_Y 74
+#define FIELD_H 34
+#define STEP_H 24 // + and -
+#define PLUS_Y (FIELD_Y - STEP_H - 5)
+#define MINUS_Y (FIELD_Y + FIELD_H + 5)
 
 static void draw_fields(const int v[FIELDS], int chosen)
 {
-    ui_clear(SCR_BOT, C_BG);
-    bot_title("Set the clock", k_names[chosen]);
+    bot_page();
+    ui_card(SCR_BOT, 5, 5, SCR_W - 10, FOOT_Y - 9);
     for (int i = 0; i < FIELDS; i++)
     {
         const bool on = i == chosen;
-        ui_text_center(SCR_BOT, &font_small, k_x[i] + k_w[i] / 2, 26, C_DIM, i == 4 ? "Min" : k_names[i]);
-        ui_round_rect(SCR_BOT, k_x[i], 58, k_w[i], 26, on ? C_ACC : C_PANEL2);
         char n[8];
+        ui_text_center(SCR_BOT, &font_small, k_x[i] + k_w[i] / 2, 18, on ? C_ACC_L : C_DIM, i == 4 ? "Min" : k_names[i]);
+        ui_round(SCR_BOT, k_x[i], FIELD_Y, k_w[i], FIELD_H, 7, on ? C_ACC : C_PANEL2);
         snprintf(n, sizeof(n), i == 0 ? "%04d" : "%02d", v[i]);
-        ui_text_center(SCR_BOT, &font_bold, k_x[i] + k_w[i] / 2, 64, on ? C_ON_ACC : C_TEXT, n);
-        if (on)
-        {
-            bot_button(k_x[i], 38, k_w[i], 18, "+", false);
-            bot_button(k_x[i], 86, k_w[i], 18, "-", false);
-        }
+        ui_text_center(SCR_BOT, &font_big, k_x[i] + k_w[i] / 2, ui_middle(&font_big, FIELD_Y, FIELD_H),
+                       on ? C_ON_ACC : C_TEXT, n);
+        if (!on)
+            continue;
+        button_draw(k_x[i], PLUS_Y, k_w[i], STEP_H, NULL, "+", false);
+        button_draw(k_x[i], MINUS_Y, k_w[i], STEP_H, NULL, "-", false);
     }
-    ui_text(SCR_BOT, &font_bold, 76, 64, C_DIM, "-");
-    ui_text(SCR_BOT, &font_bold, 124, 64, C_DIM, "-");
-    ui_text(SCR_BOT, &font_bold, 214, 64, C_DIM, ":");
-    btn_draw(BTN_LEFT, "A: OK", true);
-    btn_draw(BTN_RIGHT, "B: Cancel", false);
-    bot_footer(G_UP G_DOWN ": change  " G_LEFT G_RIGHT ": move  A: OK  B: cancel");
+    const int y = ui_middle(&font_bold, FIELD_Y, FIELD_H);
+    ui_text(SCR_BOT, &font_bold, 80, y, C_DIM, "-");
+    ui_text(SCR_BOT, &font_bold, 125, y, C_DIM, "-");
+    ui_text(SCR_BOT, &font_bold, 212, y, C_DIM, ":");
+    buttons_draw(k_buttons, DM_ARRAY_LEN(k_buttons));
 }
 
 // What the user does to the fields: a touch on one chooses it, + and - change it.
@@ -147,11 +150,11 @@ static int edit_step(const plat_input *in, int *chosen)
     {
         if (in->px < k_x[i] || in->px >= k_x[i] + k_w[i])
             continue;
-        if (i == *chosen && in->py >= 38 && in->py < 56)
+        if (i == *chosen && in->py >= PLUS_Y && in->py < PLUS_Y + STEP_H)
             return 1;
-        if (i == *chosen && in->py >= 86 && in->py < 104)
+        if (i == *chosen && in->py >= MINUS_Y && in->py < MINUS_Y + STEP_H)
             return -1;
-        if (in->py >= 58 && in->py < 84)
+        if (in->py >= FIELD_Y && in->py < FIELD_Y + FIELD_H)
             *chosen = i;
     }
     return 0;
@@ -193,11 +196,11 @@ static bool clock_editor(int v[FIELDS], const char *note)
             change(v, chosen, by);
             drawn = -1;
         }
-        const bool ok = (in->down & K_A) || btn_hit(BTN_LEFT);
-        if (ok || (in->down & K_B) || btn_hit(BTN_RIGHT))
+        const uint32_t key = buttons_input(k_buttons, DM_ARRAY_LEN(k_buttons));
+        if (key)
         {
             wait_release();
-            return ok;
+            return key == K_A;
         }
     }
 }

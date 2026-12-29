@@ -2,7 +2,7 @@
 //
 // The code has every text in English, and so do all buffers, reports, logs and
 // messages to the server. Only what is drawn is translated: the functions that
-// draw text (src/app/ui/ui.c) look it up with tr(). The other languages are
+// draw text (src/app/ui/text.c) look it up with tr(). The other languages are
 // tables from the English text to theirs: lang/*.po, made into
 // build/gen/lang_data.c by tools/lang.py. What has no translation shows in
 // English.

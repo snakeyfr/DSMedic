@@ -1,6 +1,5 @@
-// DS Medic - how the app looks. The first one is light and is the default. The
-// others are dark: "console" follows the favourite colour chosen in the
-// console's own settings, the rest have a fixed colour.
+// DS Medic - the looks to choose from. "console" follows the favourite colour
+// in the console's own settings, the others have a fixed colour.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
@@ -8,36 +7,45 @@
 #include <stdio.h>
 #include <string.h>
 
+#define HUE_CONSOLE (-1) // the console's favourite colour
+
 typedef struct
 {
     const char *id, *name;
-    int hue, sat; // hue in degrees, or one of these two; saturation in percent
-    int accent;   // the hue of the accent colours, 0 = the same
+    ui_base base;
+    int hue;      // in degrees, or HUE_CONSOLE
+    int strength; // in percent
+    int accent;   // the hue of the accent
     bool tester;  // only while DM_FEAT_THEME is unlocked
 } theme_def;
 
-enum
-{
-    HUE_LIGHT = -2,   // the light look
-    HUE_CONSOLE = -1, // the console's favourite colour
-};
-
 static const theme_def k_themes[] = {
-    { "mint", "Mint (light)", HUE_LIGHT, 100, 0, false },
-    { "console", "Console colour", HUE_CONSOLE, 100, 0, false },
-    { "pink", "Pink (classic)", 331, 100, 0, false },
-    { "red", "Red", 355, 100, 0, false },               { "orange", "Orange", 28, 100, 0, false },
-    { "gold", "Gold", 47, 100, 0, false },              { "green", "Green", 135, 90, 0, false },
-    { "teal", "Teal", 175, 100, 0, false },             { "blue", "Blue", 212, 100, 0, false },
-    { "purple", "Purple", 275, 100, 0, false },         { "graphite", "Graphite", 210, 15, 0, false },
-    { "aurora", "Aurora", 190, 100, 318, true },        { "sunset", "Sunset", 275, 100, 28, true },
+    { "ocean", "Ocean (default 2)", BASE_OCEAN, 0, 100, 0, false }, // the first one is the default
+    { "mint", "Mint (default 1)", BASE_LIGHT, 152, 100, 152, false }, // was it in 1.4 and 1.5
+    { "sky", "Sky (light)", BASE_LIGHT, 208, 100, 208, false },
+    { "lavender", "Lavender (light)", BASE_LIGHT, 262, 90, 262, false },
+    { "rose", "Rose (light)", BASE_LIGHT, 338, 100, 338, false },
+    { "sand", "Sand (light)", BASE_LIGHT, 36, 90, 28, false },
+    { "console", "Console colour", BASE_DARK, HUE_CONSOLE, 100, 0, false },
+    { "forest", "Forest", BASE_DARK, 155, 100, 155, false },
+    { "pink", "Pink (classic)", BASE_DARK, 331, 100, 331, false },
+    { "red", "Red", BASE_DARK, 355, 100, 355, false },
+    { "orange", "Orange", BASE_DARK, 28, 100, 28, false },
+    { "gold", "Gold", BASE_DARK, 47, 100, 47, false },
+    { "green", "Green", BASE_DARK, 135, 90, 135, false },
+    { "teal", "Teal", BASE_DARK, 175, 100, 175, false },
+    { "blue", "Blue", BASE_DARK, 212, 100, 212, false },
+    { "purple", "Purple", BASE_DARK, 275, 100, 275, false },
+    { "graphite", "Graphite", BASE_DARK, 210, 15, 210, false },
+    { "aurora", "Aurora", BASE_DARK, 190, 100, 318, true },
+    { "sunset", "Sunset", BASE_DARK, 275, 100, 28, true },
 };
 #define NTHEMES ((int)DM_ARRAY_LEN(k_themes))
 
-// The 16 favourite colours of the DS firmware settings, as hue and saturation.
+// The 16 favourite colours of the DS firmware settings, as hue and strength.
 static const struct
 {
-    int16_t hue, sat;
+    int16_t hue, strength;
 } k_fav[16] = {
     { 210, 15 },  // gray
     { 24, 70 },   // brown
@@ -93,31 +101,26 @@ static int early_color(void)
 void theme_apply(void)
 {
     const theme_def *t = &k_themes[theme_index()];
-    if (t->hue == HUE_LIGHT)
+    if (t->hue != HUE_CONSOLE)
     {
-        ui_theme_light();
+        ui_look(t->base, t->hue, t->strength, t->accent);
         return;
     }
-    if (t->hue >= 0)
-    {
-        ui_theme(t->hue, t->sat, t->accent ? t->accent : t->hue);
-        return;
-    }
-    int c = A.identified ? fav_color() : early_color();
+    const int c = A.identified ? fav_color() : early_color();
     if (c >= 0)
-        ui_theme(k_fav[c].hue, k_fav[c].sat, k_fav[c].hue);
+        ui_look(BASE_DARK, k_fav[c].hue, k_fav[c].strength, k_fav[c].hue);
     else
-        ui_theme(212, 100, 212); // no settings to follow: blue
+        ui_look(BASE_DARK, 212, 100, 212); // no settings to follow: blue
 }
 
 void theme_label(char *out, size_t len)
 {
     const theme_def *t = &k_themes[theme_index()];
-    int c = fav_color();
+    const int c = fav_color();
     if (t->hue == HUE_CONSOLE && c >= 0)
         phrase(out, len, "%s (%s)", t->name, dm_color_name((uint8_t)c));
     else
-        snprintf(out, len, "%s", t->name);
+        phrase(out, len, "%s", t->name);
 }
 
 // ---------------------------------------------------------------------------
@@ -129,21 +132,23 @@ static menu_item g_items[DM_ARRAY_LEN(k_themes)];
 // The theme under the cursor is in use while the list is open.
 static void show_theme(int idx)
 {
+    static const uint8_t k_icons[] = { ICO_HEART, ICO_BATTERY, ICO_CHIP, ICO_SD, ICO_WIFI, ICO_GEAR };
     dm_strlcpy(A.set.theme, k_themes[idx].id, sizeof(A.set.theme));
     theme_apply();
-    top_header();
-    top_identity(58);
-    ui_round_rect(SCR_TOP, 6, 88, SCR_W - 12, 98, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 14, 93, C_ACC_L, g_items[idx].label);
-    ui_text(SCR_TOP, &font_small, 14, 110, C_TEXT, "This is how DS Medic looks with it.");
-    for (int i = 0; i < 6; i++)
+    top_page("Colours");
+    ui_card(SCR_TOP, 8, 28, SCR_W - 16, 154);
+    ui_text(SCR_TOP, &font_big, 18, 36, C_TEXT, g_items[idx].label);
+    ui_text(SCR_TOP, &font_text, 18, 60, C_DIM, "This is how DS Medic looks with it.");
+    for (int i = 0; i < (int)DM_ARRAY_LEN(k_icons); i++)
     {
-        static const uint8_t k_ico[] = { ICO_HEART, ICO_BATTERY, ICO_CHIP, ICO_SD, ICO_WIFI, ICO_GEAR };
-        ui_round_rect(SCR_TOP, 14 + i * 38, 126, 32, 26, i ? C_PANEL2 : C_ACC_D);
-        ui_icon(SCR_TOP, k_ico[i], 22 + i * 38, 131, i ? C_ACC_L : C_WHITE, i ? C_PANEL2 : C_ACC_D);
+        const int x = 18 + i * 37;
+        ui_round(SCR_TOP, x, 84, 32, 32, 8, i ? C_PANEL2 : C_ACC);
+        ui_icon(SCR_TOP, (ui_icon_id)k_icons[i], UI_BIG, x + 4, 88, i ? C_ACC_L : C_ON_ACC);
     }
-    ui_bar(SCR_TOP, 14, 158, SCR_W - 28, 8, 70, C_ACC, C_PANEL2);
-    ui_text(SCR_TOP, &font_small, 14, 171, C_DIM, "A: keep it  B: back to the old one");
+    ui_bar(SCR_TOP, 18, 128, SCR_W - 36, 9, 70, C_ACC, C_PANEL2);
+    static const dm_status k_marks[] = { ST_PASS, ST_WARN, ST_FAIL, ST_INFO };
+    for (int i = 0; i < (int)DM_ARRAY_LEN(k_marks); i++)
+        ui_icon(SCR_TOP, ui_status_icon(k_marks[i]), UI_BIG, 18 + i * 32, 148, ui_status_color(k_marks[i]));
 }
 
 void theme_menu(void)
@@ -151,13 +156,13 @@ void theme_menu(void)
     char old[sizeof(A.set.theme)];
     dm_strlcpy(old, A.set.theme, sizeof(old));
     int sel = theme_index(), n = 0;
-    int c = fav_color();
+    const int c = fav_color();
     phrase(g_console, sizeof(g_console), c >= 0 ? "%s (%s)" : "%s", "Console colour",
            c >= 0 ? dm_color_name((uint8_t)c) : "");
     for (int i = 0; i < NTHEMES; i++) // the tester colours are the last ones
         if (!k_themes[i].tester || unlocked(DM_FEAT_THEME))
-            g_items[n++] = (menu_item){ k_themes[i].hue == HUE_CONSOLE ? g_console : k_themes[i].name, NULL, -1, false,
-                                        NULL };
+            g_items[n++] = (menu_item){ .label = k_themes[i].hue == HUE_CONSOLE ? g_console : k_themes[i].name,
+                                        .icon = k_themes[i].base == BASE_DARK ? ICO_MOON : ICO_SUN, .sec = -1 };
     if (menu_pick("Colours", g_items, n, &sel, show_theme) >= 0)
         app_settings_save();
     else

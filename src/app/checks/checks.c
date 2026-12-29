@@ -1,7 +1,7 @@
-// DS Medic - the checks that run by themselves: firmware, battery, clock,
-// memory, setup and cartridge slots. They read the console and hand over to
-// src/core, which knows what is right and what is wrong. The NAND and the card
-// have files of their own: check_nand.c and check_card.c.
+// DS Medic - the checks that run by themselves: firmware, battery, clock, setup
+// and cartridge slots. They read the console and hand over to src/core, which
+// knows what is right and what is wrong. The others have files of their own:
+// check_nand.c, check_card.c, check_memory.c and check_chips.c.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
@@ -49,7 +49,7 @@ void sec_again(sec_id id, void (*lines)(dm_section *s))
 // ---------------------------------------------------------------------------
 // firmware
 
-void run_firmware(void)
+bool run_firmware(bool deep)
 {
     dm_section *s = sec_begin(SEC_FIRMWARE);
     if (!A.fw)
@@ -81,12 +81,13 @@ void run_firmware(void)
         }
     }
     sec_end(s);
+    return true;
 }
 
 // ---------------------------------------------------------------------------
 // power
 
-void run_power(void)
+bool run_power(bool deep)
 {
     dm_section *s = sec_begin(SEC_POWER);
     dm_arm7_info a7;
@@ -109,6 +110,7 @@ void run_power(void)
                                      : "The power LED did not blink on request");
     dm_run_report(&A.run, s);
     sec_end(s);
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -138,7 +140,7 @@ bool app_rtc_time(dm_rtc_sample *o)
     return rtc_sample_cmd(DM_CMD_RTC_TIME, o);
 }
 
-bool run_clock(void)
+bool run_clock(bool deep)
 {
     dm_section *s = sec_begin(SEC_CLOCK);
     A.rtc_done = false; // the result of an earlier check goes now, also when this one is stopped
@@ -173,80 +175,9 @@ bool run_clock(void)
 }
 
 // ---------------------------------------------------------------------------
-// memory
-
-bool run_memory(bool thorough)
-{
-    dm_section *s = sec_begin(SEC_MEMORY);
-    uint32_t free_b = plat_heap_free();
-    uint32_t reserve = 512 * 1024;
-    uint32_t want = thorough ? (free_b > reserve ? free_b - reserve : 0) : 1024 * 1024;
-    if (want > free_b)
-        want = free_b / 2;
-    want &= ~0xFFFFu;
-    void *blk = NULL;
-    while (want >= 64 * 1024 && !(blk = aligned_alloc(32, want)))
-        want -= 64 * 1024;
-    bool cancelled = false;
-    work_begin("Memory Test", "Testing main RAM...");
-    if (blk)
-    {
-        volatile uint32_t *p = plat_uncached(blk, want);
-        dm_memtest_result r;
-        bool ok = dm_memtest_run(p, want, DM_MT_ALL, NULL, work_progress_cb, NULL, &r);
-        if (!ok && r.cancelled)
-            cancelled = true;
-        else
-        {
-            A.mem_main = r; // "Last RAM test" in System Info: a finished one
-            A.mem_done = true;
-            char label[48];
-            phrase(label, sizeof(label), "Main RAM (%lu KB tested)", (unsigned long)(want / 1024));
-            dm_memtest_report(&r, s, label);
-        }
-        free(blk);
-    }
-    else
-        sec_skip(s, "Could not reserve RAM for the test");
-    // VRAM banks that are not showing the screens
-    for (int i = 0; i < plat_vram_count() && !cancelled; i++)
-    {
-        uint32_t bytes = 0;
-        volatile uint32_t *p = plat_vram_map(i, &bytes);
-        if (!p)
-            continue;
-        char what[48];
-        phrase(what, sizeof(what), "Testing %s...", plat_vram_name(i));
-        work_tick(-1, what);
-        dm_memtest_result r;
-        bool ok = dm_memtest_run(p, bytes, DM_MT_ALL & ~DM_MT_BYTES, NULL, work_progress_cb, NULL, &r);
-        plat_vram_unmap(i);
-        if (!ok && r.cancelled)
-        {
-            cancelled = true;
-            break;
-        }
-        dm_memtest_report(&r, s, plat_vram_name(i));
-    }
-    work_end();
-    if (cancelled)
-    {
-        sec_clear(s);
-        sec_skip(s, "Cancelled");
-        sec_end(s);
-        return false;
-    }
-    sec_kv(s, ST_NONE, "Total RAM", "%d MB (%s)", A.con.ram_mb, A.hw.dsi_mode ? "DSi mode" : "DS mode");
-    if (!thorough)
-        sec_note(s, "Quick test of 1 MB. All Tests > System has the full test.");
-    sec_end(s);
-    return true;
-}
-
-// ---------------------------------------------------------------------------
 // setup check
 
-void run_setup(void)
+bool run_setup(bool deep)
 {
     dm_section *s = sec_begin(SEC_SETUP);
     bool dsi = A.con.dsi_family && !A.con.is_3ds;
@@ -257,7 +188,7 @@ void run_setup(void)
         else
             sec_fail(s, "No file system available");
         sec_end(s);
-        return;
+        return true;
     }
     const dm_vfs *fs = card_files();
     dm_setup_opts o;
@@ -287,12 +218,13 @@ void run_setup(void)
         dm_setup_check(fs, &o, s);
     card_files_close();
     sec_end(s);
+    return true;
 }
 
 // ---------------------------------------------------------------------------
 // slots
 
-void run_slots(void)
+bool run_slots(bool deep)
 {
     dm_section *s = sec_begin(SEC_SLOTS);
     sec_head(s, "Slot-1 (DS game card slot)");
@@ -351,4 +283,5 @@ void run_slots(void)
             sec_info(s, "Cartridge present but header unreadable");
     }
     sec_end(s);
+    return true;
 }

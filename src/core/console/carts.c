@@ -253,8 +253,8 @@ static void check_pico_loader(const dm_vfs *fs, dm_section *s)
 
 // Which files have to be where, by the projects' own instructions:
 //   https://github.com/LNH-team/pico-launcher (README, "Compiling")
-//   https://github.com/LNH-team/pico-loader (README, "Compiling"; the loader does start without its three lists, but
-//   then some games do not work: arm7/source/loader/NdsLoader.cpp)
+//   https://github.com/LNH-team/pico-loader (README, "Compiling"). The loader does start without its three lists, but
+//   then some games do not work: see the file NdsLoader.cpp there
 static void check_dspico(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
 {
     bool dir;
@@ -330,7 +330,7 @@ void dm_setup_check(const dm_vfs *fs, const dm_setup_opts *o, dm_section *s)
         if (!dm_nand_backup_files(fs, &nb, 1))
         {
             sec_warn(s, "No NAND backup found on the card");
-            sec_note(s, "Make one in DSi mode (Repair Mode > More repair tools) and keep a copy on your computer.");
+            sec_note(s, "Make one in DSi mode (Repair Mode > Make a NAND backup) and keep a copy on your computer.");
         }
         else
         {

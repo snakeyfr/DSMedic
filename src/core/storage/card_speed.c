@@ -139,14 +139,16 @@ bool dm_bench_run(const char *path, uint32_t size_kb, dm_progress_fn cb, void *c
 
     // 64 reads of 4 KB, all over the file
     uint32_t blocks = total / 4096, x = 12345, nops = 64;
-    t0 = dm_time_us();
+    t0 = t1 = dm_time_us();
     for (uint32_t i = 0; i < nops && blocks; i++)
     {
+        const uint64_t before = t1;
         x = x * 1103515245u + 12345u;
         if (fseek(f, (long)((x >> 8) % blocks) * 4096, SEEK_SET) != 0 || fread(buf, 1, 4096, f) != 4096)
             break;
+        t1 = dm_time_us();
+        b->longest_read_us = DM_MAX(b->longest_read_us, (uint32_t)(t1 - before));
     }
-    t1 = dm_time_us();
     b->rand_iops = (uint32_t)((uint64_t)nops * 1000000ull / ((t1 - t0) ? (t1 - t0) : 1));
     fclose(f);
     remove(path);
@@ -171,6 +173,8 @@ void dm_bench_report(const dm_bench *b, dm_section *s)
     sec_kv(s, ST_NONE, "Write speed", "%lu KB/s", (unsigned long)b->write_kbs);
     sec_kv(s, ST_NONE, "Read speed", "%lu KB/s", (unsigned long)b->read_kbs);
     sec_kv(s, ST_NONE, "Small reads", "%lu a second (4 KB each)", (unsigned long)b->rand_iops);
+    sec_kv(s, ST_NONE, "Longest wait", "%lu.%lu ms", (unsigned long)(b->longest_read_us / 1000),
+           (unsigned long)(b->longest_read_us / 100 % 10));
     if (b->verify_ok)
         sec_pass(s, "The file read back is the same as the one written");
     else

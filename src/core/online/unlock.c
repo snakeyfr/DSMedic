@@ -17,7 +17,7 @@ static const struct
     [DM_FEAT_HISTORY] = { "history", "Health History", "in Reports" },
     [DM_FEAT_FILES] = { "files", "File Check", "in All Tests > Card" },
     [DM_FEAT_THEME] = { "theme", "Tester colours", "in Settings > Colours" },
-    [DM_FEAT_GAMECARD] = { "gamecard", "Game Card Test", "in All Tests > System" },
+    [DM_FEAT_GAMECARD] = { "gamecard", "Game Card Test", "in All Tests > Slots" },
     [DM_FEAT_SIGNAL] = { "signal", "Signal Meter", "in All Tests > Wi-Fi" },
     [DM_FEAT_READTEST] = { "readtest", "Read Test", "in All Tests > Card" },
     [DM_FEAT_SPACE] = { "space", "Card Space", "in All Tests > Card" },

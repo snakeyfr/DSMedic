@@ -1,4 +1,4 @@
-// DS Medic - All Tests > Card > Card Space (an unlocked feature): the folders
+// DS Medic - Tests > Card > Card Space (an unlocked feature): the folders
 // and files of the card, the biggest first. It only reads. The adding up is in
 // src/core/storage/space.c.
 // SPDX-License-Identifier: MIT
@@ -10,9 +10,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define ROWS 10
-#define ROW_Y 20
-#define ROW_H 15
 #define DEEP 12 // folders inside folders
 
 static const char k_title[] = "Card Space";
@@ -35,103 +32,93 @@ static void plain_name(const char *name, char *out, size_t len)
     out[n] = 0;
 }
 
-static void draw_top(const opened *o)
+static void top_draw(const opened *o)
 {
+    enum { X = 16, W = SCR_W - 2 * X };
     const dm_space *s = o->list[o->depth];
     char t[96], name[80], size[16];
-    top_header();
-    ui_round_rect(SCR_TOP, 6, 60, SCR_W - 12, 112, C_PANEL);
+    top_page(k_title);
+    ui_card(SCR_TOP, 6, 24, SCR_W - 12, 163);
     if (o->depth)
         plain_name(o->list[o->depth - 1]->item[o->sel[o->depth - 1]].name, name, sizeof(name));
     else
         dm_strlcpy(name, tr("The whole card"), sizeof(name));
-    ui_textn(SCR_TOP, &font_bold, 14, 66, C_ACC_L, name, 30);
+    ui_text_fit_raw(SCR_TOP, &font_big, X, 30, W, C_ACC_L, name);
     dm_fmt_size(size, sizeof(size), s->bytes);
     phrase(t, sizeof(t), "%s in %lu {2?file|files}", size, (unsigned long)s->files);
-    ui_text(SCR_TOP, &font_small, 14, 82, C_TEXT, t);
+    ui_text(SCR_TOP, &font_bold, X, 56, C_TEXT, t);
     if (s->more)
     {
         phrase(t, sizeof(t), "%lu smaller {1?one is|ones are} not listed.", (unsigned long)s->more);
-        ui_text(SCR_TOP, &font_small, 14, 92, C_DIM, t);
+        ui_text(SCR_TOP, &font_small, X, 73, C_DIM, t);
     }
     if (s->n)
     {
         const dm_space_item *it = &s->item[o->sel[o->depth]];
-        char lines[3][64];
+        char lines[3][UI_LINE];
         plain_name(it->name, name, sizeof(name));
-        int n = ui_wrap_clip(name, 38, lines, 3);
+        const int n = ui_wrap_clip_raw(&font_text, name, W, lines, 3);
+        ui_hline(SCR_TOP, X, 90, W, C_LINE);
         for (int i = 0; i < n; i++)
-            ui_text(SCR_TOP, &font_small, 14, 106 + i * 11, C_DIM, lines[i]);
+            ui_text_raw(SCR_TOP, &font_text, X, 96 + i * font_text.step, C_TEXT, lines[i]);
+        ui_bar(SCR_TOP, X, 143, W, 8, s->bytes ? (int)(it->bytes * 100 / s->bytes) : 0, C_ACC, C_PANEL2);
         if (it->dir)
-            ui_text(SCR_TOP, &font_small, 14, 142, C_ACC_L, "A: open this folder");
+            ui_text(SCR_TOP, &font_small, X, 154, C_ACC_L, "A: open this folder");
     }
     if (s->incomplete)
-        ui_text(SCR_TOP, &font_small, 14, 156, C_WARN, "Some folders could not be read.");
+        ui_text(SCR_TOP, &font_small, X, 169, C_WARN, "Some folders could not be read.");
 }
 
-static void draw_row(const dm_space_item *it, int y, uint64_t biggest, bool on)
+static void item_row(void *ctx, int i, list_row *r)
 {
-    char name[40], size[16];
-    if (on)
-        ui_round_rect(SCR_BOT, 3, y - 2, SCR_W - 6, ROW_H, C_SEL);
-    plain_name(it->name, name, sizeof(name) - 1);
-    if (it->dir)
-        strcat(name, "/");
-    ui_text_fit(SCR_BOT, &font_small, 8, y, on ? C_ON_SEL : C_TEXT, name, 22);
-    ui_bar(SCR_BOT, 146, y + 2, 50, 6, biggest ? (int)(it->bytes * 100 / biggest) : 0, C_ACC, C_PANEL2);
-    dm_fmt_size(size, sizeof(size), it->bytes);
-    ui_text_right(SCR_BOT, &font_small, SCR_W - 8, y, on ? C_ON_SEL : C_DIM, size);
-}
-
-static void draw(const opened *o, int first)
-{
+    static char name[64], size[16], part[32];
+    const opened *o = ctx;
     const dm_space *s = o->list[o->depth];
-    draw_top(o);
-    ui_clear(SCR_BOT, C_BG);
-    bot_title(k_title, "");
-    for (int r = 0; r < ROWS && first + r < s->n; r++)
-        draw_row(&s->item[first + r], ROW_Y + 2 + r * ROW_H, s->item[0].bytes, first + r == o->sel[o->depth]);
-    if (!s->n)
-        ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 80, C_DIM, "There is nothing in this folder.");
-    bot_footer(o->depth ? "A: open  B: one folder up  " G_UP G_DOWN ": choose" : "A: open  B: back  " G_UP G_DOWN ": choose");
+    const dm_space_item *it = &s->item[i];
+    plain_name(it->name, name, sizeof(name));
+    dm_fmt_size(size, sizeof(size), it->bytes);
+    phrase(part, sizeof(part), "%d%% of this folder", s->bytes ? (int)(it->bytes * 100 / s->bytes) : 0);
+    r->raw = true;
+    r->label = name;
+    r->note = tr(part);
+    r->value = size;
+    r->icon = it->dir ? ICO_FOLDER : ICO_FILE;
 }
 
 // Lets the user choose. Returns K_A to open the chosen folder, K_B to go back.
 static uint32_t choose(opened *o)
 {
+    static const page_button k_up[] = { { K_B, "One folder up", false } }, k_back[] = { BACK_BUTTON };
+    const page_button *button = o->depth ? k_up : k_back;
     const dm_space *s = o->list[o->depth];
-    int *sel = &o->sel[o->depth], first = 0;
-    bool fresh = true;
+    ui_list list;
+    bot_page();
+    buttons_draw(button, 1);
+    list_open(&list, s->n, item_row, o, 0, FOOT_Y - 2, o->sel[o->depth]);
+    list_draw(&list);
+    if (!s->n)
+        ui_text_center(SCR_BOT, &font_text, SCR_W / 2, 70, C_DIM, "There is nothing in this folder.");
+    top_draw(o);
+    plat_snapshot("card_space");
     wait_release();
-    for (;;)
+    while (!plat_quit_requested())
     {
-        first = DM_CLAMP(first, *sel - ROWS + 1, *sel);
-        if (fresh)
-            draw(o, first);
-        fresh = false;
-        plat_snapshot("card_space");
         top_refresh();
         plat_frame();
-        const plat_input *in = plat_in();
-        int old = *sel;
-        if (in->down & K_B)
-            return K_B;
-        for (int r = 0; r < ROWS && first + r < s->n; r++)
-            if (hit(0, ROW_Y + r * ROW_H, SCR_W, ROW_H))
-            {
-                if (first + r == old && s->item[old].dir)
-                    return K_A;
-                *sel = first + r;
-            }
-        if ((in->down & K_A) && s->n && s->item[old].dir)
+        if (buttons_input(button, 1))
+            break;
+        const int i = list_input(&list), before = o->sel[o->depth];
+        o->sel[o->depth] = list.sel;
+        list_draw(&list);
+        if (i != LIST_NONE && s->item[i].dir)
             return K_A;
-        if (in->repeat & K_DOWN)
-            ++*sel;
-        if (in->repeat & K_UP)
-            --*sel;
-        *sel = DM_CLAMP(*sel, 0, DM_MAX(s->n - 1, 0));
-        fresh = *sel != old;
+        if (list.sel != before)
+        {
+            top_draw(o);
+            plat_snapshot("card_space");
+        }
     }
+    return K_B;
 }
 
 // Adds up a folder and shows it. False: it stays closed.

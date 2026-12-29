@@ -5,9 +5,9 @@
 // they are turned on in Settings; the advice for the same problem names a
 // safer way.
 //
-//   repairmode.c       the way through it: the offer after a check, the list, what a choice opens
+//   repairmode.c       the way through it: the offer after a check, the list with the tools, what a choice opens
 //   repair_list.c      makes the list from the results of the checks
-//   repair_screens.c   draws the list, the page of a problem and what came of a repair
+//   repair_screens.c   draws a problem and what can be done about it
 //   repair_fat.c       file systems: the NAND's and the card's (EXPERIMENTAL)
 //   repair_firmware.c  the damaged copy of the settings in the firmware (EXPERIMENTAL)
 //   repair_clock.c     sets the clock
@@ -56,8 +56,6 @@ typedef enum
     // other lines of the list
     FIX_TIP,     // advice
     FIX_DONE,    // repaired in this session
-    FIX_RECHECK, // "Run the checks again"
-    FIX_MORE,    // "More repair tools"
 } fix_kind;
 
 typedef struct
@@ -88,9 +86,10 @@ void fix_list_pixels_done(void); // the user said that the stuck dot is gone
 int fix_list_files(const char *lines[], int max);
 
 // ---- repair_screens.c ----------------------------------------------------------------
-int fix_pick(int *sel);               // the list. Returns the chosen line, -1 = back
+void fix_top(const fix_item *it);     // the top screen for a problem in the list
+menu_item fix_row(const fix_item *it); // its row there
 bool fix_detail(const fix_item *it);  // what is wrong and what DS Medic would do. true = go ahead
-int fix_detail_lines(const fix_item *it, char safety[2][64], int *nsafety);
+bool fix_detail_fits(const fix_item *it); // the whole problem and the whole plan can be shown there
 bool fix_power_ok(void);              // false: the battery is too low, and the user knows it
 void fix_refused(const fix_item *it, const char *why); // "Not repaired", and nothing was changed
 
@@ -121,10 +120,10 @@ bool nand_power_ok(void);    // 70% or the charger. Else it says so, until that 
 bool nand_backup_need(void); // a checked backup is on the card. Else it checks one, or offers to make one
 const char *nand_backup_checked(void); // its file name, NULL = none was checked yet
 bool nand_backup_make(void);
-void nand_backup_tool(void);  // More repair tools: Make a NAND backup
-void nand_backup_check(void); // More repair tools: Check a NAND backup
+void nand_backup_tool(void);  // the tool "Make a NAND backup"
+void nand_backup_check(void); // the tool "Check a NAND backup"
 
-void photos_save(void);       // photo_save.c, More repair tools: Save your photos
+void photos_save(void);       // photo_save.c, the tool "Save your photos"
 
 // ---- bootguard.c: around the writing of a NAND repair --------------------------------------
 const char *bootguard_words(void); // what to do when the power fails, for the page before a repair

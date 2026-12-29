@@ -14,6 +14,24 @@ typedef struct
     const char *const *items;
 } cl_version;
 
+static const char *const k_v200[] = {
+    "A completely new look: five tabs for the checks, the tests, the repairs, the information and the rest, and a picture "
+    "of your console that shows what a result is about.",
+    "New default colours, Ocean. The green ones are still there: Settings > Colours > Mint.",
+    "Chip Test: gives the parts of the main chip sums and pictures whose results are known, and compares. Maths unit, "
+    "timers, interrupts, memory copying, 3D graphics.",
+    "Memory Test: also the video memory and the small fast memories, cells that disturb each other, and whether the "
+    "memory keeps what it holds.",
+    "Stress Test: runs the checks in turn for 10 minutes, an hour or until you stop it, and counts every error.",
+    "Screen Lab: test pictures as monitor testers use them, for black and white level, sharpness, flicker and motion.",
+    "Sound Lab: what the microphone hears as a live picture, a tone generator, and the range of both speakers.",
+    "Live Monitor: battery, charger, clock, memory, microphone, buttons and touch at a glance, as they change.",
+    "Wi-Fi Scan says how many networks are on the channels 1, 6 and 11, and which of the three has the least company.",
+    "The report is also saved as a web page, DSMedic_Report.html, which is easier to read on a phone or a PC.",
+    "This is a beta: it has run on simulated consoles and in an emulator, and not on a real console yet.",
+    NULL,
+};
+
 static const char *const k_v150[] = {
     "NAND Health reads every block of the DSi's NAND, says how many are bad, and names the files they hit. Y shows a map "
     "of all blocks.",
@@ -204,6 +222,7 @@ static const char *const k_v100[] = {
 };
 
 static const cl_version k_versions[] = {
+    { "2.0.0", "December 2026", k_v200 },
     { "1.5.0", "December 2026", k_v150 },
     { "1.4.1", "December 2026", k_v141 },
     { "1.4.0", "December 2026", k_v140 },
@@ -219,6 +238,7 @@ void changelog_screen(void)
 {
     dm_section s;
     sec_init(&s, "changelog", "What's New / Changelog");
+    s.about = "What changed in each version of DS Medic.";
     for (size_t v = 0; v < DM_ARRAY_LEN(k_versions); v++)
     {
         const cl_version *cv = &k_versions[v];
@@ -228,7 +248,6 @@ void changelog_screen(void)
             sec_add(&s, ST_INFO, LN_TEXT, "%s", cv->items[i]);
     }
     sec_finish(&s);
-    dm_strlcpy(s.summary, "What changed in each version", sizeof(s.summary));
     view_section(&s, NULL);
     sec_free(&s);
 }
@@ -253,21 +272,28 @@ static bool used_before(void)
     return false;
 }
 
-// The full list is in the changelog above.
-#define FULL_LIST "\n\nThe full list: More > About > What's New / Changelog."
-// For whoever had a version before 1.4.0
-static const char k_news_140[] =
-    G_BULLET " A lighter look, a simpler start screen, and results in plain words.\n"
-    G_BULLET " Guesses are gone, such as the quick battery test and the scores.\n"
-    G_BULLET " Fixed: Unlaunch was taken for damage, and Setup Check stayed at 55.\n"
-    G_BULLET " NAND Health counts the bad blocks of a DSi."
-    FULL_LIST;
-// and for whoever had 1.4
-static const char k_news_150[] =
-    G_BULLET " NAND Health reads every block of a DSi's NAND and says how many are bad. One or two are normal.\n"
-    G_BULLET " Fixed: it called cert.sys damaged on consoles that work well.\n"
-    G_BULLET " A NAND backup saves what can still be read of a failing NAND."
-    FULL_LIST;
+// What is new for whoever had an older version than this one. The full list is in the changelog above.
+static const struct
+{
+    const char *version, *news;
+} k_news[] = {
+    { "2.0.0", G_BULLET " A completely new look, and new colours. The green ones are in Settings > Colours." },
+    { "2.0.0", G_BULLET " New: Chip Test, Stress Test, Screen Lab, Sound Lab and Live Monitor." },
+    { "2.0.0", G_BULLET " The report is saved as a web page too." },
+    { "1.5.0", G_BULLET " NAND Health counts the bad blocks of a DSi. One or two are normal." },
+    { "1.4.0", G_BULLET " Guesses are gone, such as the quick battery test and the scores." },
+};
+
+static void tell_news(const char *from)
+{
+    char title[40], t[700] = "";
+    phrase(title, sizeof(title), "What's new in %s", DM_VERSION_STR);
+    for (size_t i = 0; i < DM_ARRAY_LEN(k_news); i++)
+        if (dm_version_cmp(from, k_news[i].version) < 0)
+            phrase_add(t, sizeof(t), "%s\n", k_news[i].news);
+    phrase_add(t, sizeof(t), "%s", "\nThe full list: More > About > What's New / Changelog.");
+    msg_box(title, t);
+}
 
 // DS Medic 1.4 kept what was unlocked in the settings file, where anybody could write it.
 static void tell_testers(void)
@@ -308,9 +334,7 @@ void whats_new_startup(void)
     app_settings_save();
     if (!updated)
         return;
-    char title[40];
-    phrase(title, sizeof(title), "What's new in %s", DM_VERSION_STR);
-    msg_box(title, dm_version_cmp(from, "1.4.0") < 0 ? k_news_140 : k_news_150);
+    tell_news(from);
     tell_online(from);
     tell_testers();
 }

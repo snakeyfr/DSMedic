@@ -62,8 +62,6 @@ static fix_item *fix_add(fix_kind k, dm_status st, int sec, const char *title)
 // Where an item stands in the list: repairs, then advice, the worst first.
 static int place(const fix_item *it)
 {
-    if (it->kind > FIX_DONE)
-        return 6; // "Run the checks again", "More repair tools"
     if (it->kind == FIX_DONE)
         return 5;
     if (it->st == ST_INFO)
@@ -227,7 +225,7 @@ static void build_nand(void)
                        "they are equally good) and copy it over the other one. No photo is changed.",
                        sizeof(it->plan));
         else
-            nand_advice(it, "Save your photos: More repair tools copies them to the card.");
+            nand_advice(it, "Copy your photos to the card first: Save your photos, in Repair Mode.");
     }
     build_nand_files(n, rw);
 }
@@ -328,8 +326,6 @@ static bool file_problem(const char *text)
 // "The Setup Check found 5 file problems: ...; ...; and 3 more", as many as the detail screen has room for.
 static void name_files(fix_item *it)
 {
-    char lines[12][64], safety[2][64];
-    int ns, room = fix_detail_lines(it, safety, &ns);
     for (int named = g_nfile; named > 0; named--)
     {
         phrase(it->problem, sizeof(it->problem), "The Setup Check found %d file {1?problem|problems}:", g_nfile);
@@ -341,7 +337,7 @@ static void name_files(fix_item *it)
             phrase_add(it->problem, sizeof(it->problem), "and %d more", g_nfile - named);
         }
         bool whole = strlen(it->problem) + 1 < sizeof(it->problem);
-        if (whole && ui_wrap_typed(tr(it->problem), 38, lines, DM_ARRAY_LEN(lines)) <= room)
+        if (whole && fix_detail_fits(it))
             return;
     }
 }
@@ -521,11 +517,8 @@ static void check_list(void)
 {
     for (int i = 0; i < g_n; i++)
     {
-        char tmp[12][64], sl[2][64];
-        const fix_item *it = &g_list[i];
-        int ns, nl = fix_detail_lines(it, sl, &ns);
-        ui_wrap(it->problem, 38, tmp, nl);
-        ui_wrap(it->plan, 40, tmp, 9);
+        if (!fix_detail_fits(&g_list[i]))
+            plat_text_issue("does not fit on the page of the problem", SCR_BOT, 0, 0, g_list[i].problem);
     }
     for (int i = 0; i < g_ncov; i++)
     {
@@ -560,8 +553,6 @@ int fix_list_make(void)
     build_tips();
     for (int i = 0; i < g_ndone && g_n < FIX_MAX; i++)
         g_list[g_n++] = g_done[i];
-    fix_add(FIX_RECHECK, ST_NONE, -1, "Run the checks again");
-    fix_add(FIX_MORE, ST_NONE, -1, "More repair tools");
 #ifdef DM_SIM
     check_list();
 #endif

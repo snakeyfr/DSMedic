@@ -88,6 +88,7 @@ typedef struct
     int calls, stop_at;
     bool stopped;
 } tt_stop;
+void tt_time_passes(uint64_t us); // dm_time_us() goes on by so much
 bool tt_stop_cb(void *ctx, int pct, const char *what);
 
 #endif

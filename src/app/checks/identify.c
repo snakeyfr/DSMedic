@@ -20,15 +20,31 @@ bool app_cannot(dm_fc_need need, char *why, size_t len)
     return dm_flashcart_cannot(&A.fc, need, A.con.dsi_family && !A.con.is_3ds, app_dsi(), why, len);
 }
 
-static const char *const k_sec_ids[SEC_COUNT] = {
-    "nand", "firmware", "storage", "speed", "power", "clock", "memory", "touch",
-    "input", "display", "audio", "camera", "wifi", "network", "setup", "slots", "extra",
-};
-static const char *const k_sec_titles[SEC_COUNT] = {
-    "NAND Health",      "Firmware & Settings", "Storage / SD Card", "Storage Speed", "Battery & Power",
-    "Clock (RTC)",      "Memory Test",         "Touch Screen",      "Buttons & Hinge", "Display",
-    "Audio",            "Cameras",             "Wi-Fi Scan",        "Network",       "Setup Check",
-    "Slot-1 / Slot-2",  "More Tests",
+static const struct
+{
+    const char *id, *title;
+} k_secs[SEC_COUNT] = {
+    [SEC_NAND] = { "nand", "NAND Health" },
+    [SEC_FIRMWARE] = { "firmware", "Firmware & Settings" },
+    [SEC_STORAGE] = { "storage", "Storage / SD Card" },
+    [SEC_SPEED] = { "speed", "Storage Speed" },
+    [SEC_POWER] = { "power", "Battery & Power" },
+    [SEC_CLOCK] = { "clock", "Clock (RTC)" },
+    [SEC_MEMORY] = { "memory", "Memory Test" },
+    [SEC_CHIPS] = { "chips", "Chip Test" },
+    [SEC_TOUCH] = { "touch", "Touch Screen" },
+    [SEC_INPUT] = { "input", "Buttons & Hinge" },
+    [SEC_DISPLAY] = { "display", "Display" },
+    [SEC_HINGE] = { "hinge", "Hinge Cable" },
+    [SEC_AUDIO] = { "audio", "Audio" },
+    [SEC_LOOP] = { "loop", "Speakers & Microphone" },
+    [SEC_CAMERA] = { "camera", "Cameras" },
+    [SEC_WIFI] = { "wifi", "Wi-Fi Scan" },
+    [SEC_NETWORK] = { "network", "Network" },
+    [SEC_SETUP] = { "setup", "Setup Check" },
+    [SEC_SLOTS] = { "slots", "Slot-1 / Slot-2" },
+    [SEC_DRIFT] = { "drift", "Clock Accuracy" },
+    [SEC_STRESS] = { "stress", "Stress Test" },
 };
 
 // ---------------------------------------------------------------------------
@@ -37,7 +53,7 @@ static const char *const k_sec_titles[SEC_COUNT] = {
 void app_identify(void)
 {
     for (int i = 0; i < SEC_COUNT; i++)
-        sec_init(&A.sec[i], k_sec_ids[i], k_sec_titles[i]);
+        sec_init(&A.sec[i], k_secs[i].id, k_secs[i].title);
     sec_init(&A.repairs, "repairs", "Repair Mode");
     plat_hwinfo(&A.hw);
     dm_dldi_info dl;

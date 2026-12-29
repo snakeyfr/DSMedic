@@ -1,5 +1,5 @@
-// DS Medic - "More Tests": what their results mean (the screens are in
-// src/app/tests/more_tests.c).
+// DS Medic - what the results of the clock accuracy, speaker and microphone,
+// and hinge cable tests mean (the screens are in src/app/tests/).
 // SPDX-License-Identifier: MIT
 #include "extratests.h"
 

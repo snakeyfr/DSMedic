@@ -1,5 +1,5 @@
 // DS Medic - where it starts: the first screen, what is said or asked at the
-// start, and then the start screen (menus/home.c).
+// start, and then the start screen (tabs/tabs.c).
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
@@ -7,31 +7,37 @@
 dm_app A;
 
 // ---------------------------------------------------------------------------
-// splash
+// the first screen
 
-static void splash_draw(const char *status, int beat)
+static void splash_top(void)
 {
-    ui_clear(SCR_TOP, C_BG);
-    ui_gradient_v(SCR_TOP, 0, 0, SCR_W, SCR_H, C_HEADER, C_BG);
-    ui_image_draw(SCR_TOP, &img_badge_big, (SCR_W - img_badge_big.w) / 2, 26);
-    ui_image_draw(SCR_TOP, &img_logo, (SCR_W - img_logo.w) / 2, 92);
-    int w = ui_text_width(&font_bold, DM_EDITION_NAME) + 16;
-    ui_round_rect(SCR_TOP, (SCR_W - w) / 2, 140, w, 17, DM_EDITION_COLOR);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 142, C_BLACK, DM_EDITION_NAME);
     char version[40];
+    ui_page(SCR_TOP);
+    ui_badge(SCR_TOP, (SCR_W - 64) / 2, 26, 64);
+    ui_logo(SCR_TOP, SCR_W / 2, 100);
+    const int w = ui_width(&font_bold, DM_EDITION_NAME) + 22;
+    ui_round(SCR_TOP, (SCR_W - w) / 2, 134, w, 19, 9, DM_EDITION_COLOR);
+    ui_text_inside(SCR_TOP, &font_bold, (SCR_W - w) / 2, 134, w, 19, C_BLACK, DM_EDITION_NAME);
     phrase(version, sizeof(version), "Version %s", DM_VERSION_STR);
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 160, C_DIM, version);
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 162, C_DIM, version);
+}
 
-    ui_clear(SCR_BOT, C_BG);
-    // heartbeat line
-    int y0 = 80;
-    ui_hline(SCR_BOT, 20, y0, 216, C_ACC_D);
-    static const int8_t wave[] = { 0, 0, -3, 4, -18, 22, -8, 0, 3, 0 };
-    int x = 20 + (beat * 4) % 176;
-    for (unsigned i = 1; i < sizeof(wave); i++)
-        ui_line(SCR_BOT, x + (int)(i - 1) * 4, y0 + wave[i - 1], x + (int)i * 4, y0 + wave[i], C_ACC);
-    ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 112, C_TEXT, status);
-    ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 170, C_DIM, "Checks only read " G_BULLET " repairs ask first");
+// A line that beats like the one on a heart monitor, until the console is known. Then the console comes up.
+static void splash_bottom(const char *status, int beat)
+{
+    static const int8_t k_wave[] = { 0, 0, -3, 4, -18, 22, -8, 0, 3, 0 };
+    bot_page();
+    if (A.identified)
+        art_console(SCR_BOT, (SCR_W - 112) / 2, 8, 112, NULL, NULL, NULL);
+    else
+    {
+        ui_hline(SCR_BOT, 20, 72, 216, C_LINE);
+        const int x = 20 + beat * 4 % 176;
+        for (int i = 1; i < (int)sizeof(k_wave); i++)
+            ui_line(SCR_BOT, x + (i - 1) * 4, 72 + k_wave[i - 1], x + i * 4, 72 + k_wave[i], C_ACC);
+    }
+    ui_text_center(SCR_BOT, &font_bold, SCR_W / 2, 146, C_TEXT, status);
+    ui_text_center(SCR_BOT, &font_small, SCR_W / 2, 168, C_DIM, "Checks only read " G_BULLET " repairs ask first");
 }
 
 // The Basic Health Check: at the first start with this card, or whenever a
@@ -100,18 +106,19 @@ int main(int argc, char **argv)
     theme_apply(); // from a quick look at the firmware settings; again once they are checked
     lang_apply();
     app_random(&A.session, sizeof(A.session));
-    splash_draw("Identifying your console...", 0);
+    splash_top();
+    splash_bottom("Identifying your console...", 12);
     plat_frame();
     plat_snapshot("splash");
     app_identify();
     unlock_load(); // before the colours: some have to be unlocked
     theme_apply();
     lang_apply();
-    // short animated pause so the logo can be seen
+    splash_top();
+    splash_bottom(A.con.name[0] ? A.con.name : "Ready", 0);
+    // a short pause, so that the logo can be seen
     for (int f = 0; f < 50; f++)
     {
-        if (f % 3 == 0)
-            splash_draw(A.con.name[0] ? A.con.name : "Ready", f / 3);
         plat_frame();
         if (plat_in()->down & (K_A | K_B | K_START | K_TOUCH))
             break;
@@ -125,7 +132,7 @@ int main(int argc, char **argv)
         diag_startup(); // first start: the diagnostics question
         unlock_startup();
         whats_new_startup(); // after an update: what changed
-        home_menu();
+        start_screen();
     }
     plat_exit();
     return 0;

@@ -3,87 +3,95 @@
 #include "app.h"
 #include "lang.h"
 
+enum
+{
+    HEAD_LOOK,
+    THEME,
+    LANGUAGE,
+    HEAD_PRIVACY,
+    PRIVACY,
+    DIAGNOSTICS,
+    UNLOCK,
+    HEAD_CHECKS,
+    THOROUGH,
+    EXPERIMENTAL,
+    ROWS
+};
+
+static int on_off(bool on)
+{
+    return on ? LIST_ON : LIST_OFF;
+}
+
+static const char *on_off_word(int consent)
+{
+    return consent == DM_CONSENT_IN ? "ON" : "OFF";
+}
+
+static int choose(int *sel)
+{
+    static char theme[40], language[40];
+    theme_label(theme, sizeof(theme));
+    lang_label(language, sizeof(language));
+    const menu_item items[ROWS] = {
+        [HEAD_LOOK] = { .label = "Look", .head = true, .sec = -1 },
+        [THEME] = { .label = "Colours", .value = theme, .icon = ICO_PALETTE, .sec = -1,
+                    .desc = "Pick the colours of DS Medic. Console colour follows the favourite colour chosen in the "
+                            "console's own settings. The choice is kept on the card." },
+        [LANGUAGE] = { .label = "Language", .value = language, .icon = ICO_LANGUAGE, .sec = -1,
+                       .desc = "DS Medic speaks the console's language: English, French, German, Italian or Spanish. Or "
+                               "pick one here. Reports and logs stay in English, so that anybody can help with them." },
+        [HEAD_PRIVACY] = { .label = "Privacy", .head = true, .sec = -1 },
+        [PRIVACY] = { .label = "Privacy mode", .icon = ICO_EYE, .sec = -1, .toggle = on_off(A.privacy),
+                      .desc = "ON: serial numbers, MAC address, IP address, network names and the user name are masked in "
+                              "reports (recommended when posting a report online)." },
+        [DIAGNOSTICS] = { .label = "Diagnostics", .value = on_off_word(A.set.diag_consent), .icon = ICO_SEND, .sec = -1,
+                          .desc = "Reports that help improve DS Medic: turn them on or off, see what they hold and where "
+                                  "they go, or delete what this console sent." },
+        [UNLOCK] = { .label = "Unlocked features", .value = on_off_word(A.set.unlock), .icon = ICO_LOCK, .sec = -1,
+                     .desc = "New features before everybody gets them, when the DS Medic server has unlocked them for "
+                             "this console. Turn them off here, or see the number they go by." },
+        [HEAD_CHECKS] = { .label = "Checks and repairs", .head = true, .sec = -1 },
+        [THOROUGH] = { .label = "Thorough checks", .icon = ICO_TARGET, .sec = -1, .toggle = on_off(A.thorough),
+                       .desc = "ON: the NAND and card checks also walk through every folder, follow every file and verify "
+                               "every installed title. That takes longer. The Full Report asks each time." },
+        [EXPERIMENTAL] = { .label = "Experimental tools", .icon = ICO_FLASK, .sec = -1,
+                           .toggle = on_off(A.set.experimental),
+                           .desc = "Repairs and tools that write straight to the NAND, the card's file system or the "
+                                   "firmware chip. Nobody has tried them on a real console yet, so they are hidden while "
+                                   "this is off. The checks only read." },
+    };
+    return menu_pick("Settings", items, ROWS, sel, NULL);
+}
+
 void settings_menu(void)
 {
-    static int sel = 0;
+    static int sel;
     for (;;)
-    {
-        enum
+        switch (choose(&sel))
         {
-            S_PRIVACY,
-            S_THOROUGH,
-            S_DIAG,
-            S_UNLOCK,
-            S_THEME,
-            S_LANG,
-            S_EXPERIMENTAL,
-            S_COUNT
-        };
-        char l[S_COUNT][64], tl[40], ll[40];
-        phrase(l[S_PRIVACY], sizeof(l[0]), "Privacy mode: %s", A.privacy ? "ON" : "OFF");
-        phrase(l[S_THOROUGH], sizeof(l[0]), "Thorough checks: %s", A.thorough ? "ON" : "OFF");
-        phrase(l[S_DIAG], sizeof(l[0]), "Diagnostics (%s)", A.set.diag_consent == DM_CONSENT_IN ? "ON" : "OFF");
-        phrase(l[S_UNLOCK], sizeof(l[0]), "Unlocked features (%s)", A.set.unlock == DM_CONSENT_IN ? "ON" : "OFF");
-        theme_label(tl, sizeof(tl));
-        phrase(l[S_THEME], sizeof(l[0]), "Colours: %s", tl);
-        lang_label(ll, sizeof(ll));
-        phrase(l[S_LANG], sizeof(l[0]), "Language: %s", ll);
-        phrase(l[S_EXPERIMENTAL], sizeof(l[0]), "Experimental tools: %s", A.set.experimental ? "ON" : "OFF");
-        const menu_item items[S_COUNT] = {
-            [S_PRIVACY] = { l[S_PRIVACY],
-              "ON: serial numbers, MAC address, IP address, network names and the user name are masked in reports "
-              "(recommended when posting a report online).",
-              -1, false, NULL },
-            [S_THOROUGH] = { l[S_THOROUGH],
-              "ON: the NAND and card checks also walk through every folder, follow every file and verify every "
-              "installed title. That takes longer. The Full Report asks each time.",
-              -1, false, NULL },
-            [S_DIAG] = { l[S_DIAG],
-              "Reports that help improve DS Medic: turn them on or off, see what they hold and where they go, or "
-              "delete what this console sent.",
-              -1, false, NULL },
-            [S_UNLOCK] = { l[S_UNLOCK],
-              "New features before everybody gets them, when the DS Medic server has unlocked them for this console. "
-              "Turn them off here, or see the number they go by.",
-              -1, false, NULL },
-            [S_THEME] = { l[S_THEME],
-              "Pick the colours of DS Medic. Console colour follows the favourite colour chosen in the console's own "
-              "settings. The choice is kept on the card.",
-              -1, false, NULL },
-            [S_LANG] = { l[S_LANG],
-              "DS Medic speaks the console's language: English, French, German, Italian or Spanish. Or pick one here. "
-              "Reports and logs stay in English, so that anybody can help with them.",
-              -1, false, NULL },
-            [S_EXPERIMENTAL] = { l[S_EXPERIMENTAL],
-              "Repairs and tools that write straight to the NAND, the card's file system or the firmware chip. Nobody has "
-              "tried them on a real console yet, so they are hidden while this is off. The checks only read.",
-              -1, false, NULL },
-        };
-        switch (menu_pick("Settings", items, S_COUNT, &sel, NULL))
-        {
-        case S_PRIVACY:
-            app_privacy(!A.privacy);
-            break;
-        case S_THOROUGH:
-            A.thorough = !A.thorough;
-            break;
-        case S_DIAG:
-            diag_settings_menu();
-            break;
-        case S_UNLOCK:
-            unlock_menu();
-            break;
-        case S_THEME:
-            theme_menu();
-            break;
-        case S_LANG:
-            lang_menu();
-            break;
-        case S_EXPERIMENTAL:
-            experimental_switch();
-            break;
-        default:
-            return;
+            case THEME:
+                theme_menu();
+                break;
+            case LANGUAGE:
+                lang_menu();
+                break;
+            case PRIVACY:
+                app_privacy(!A.privacy);
+                break;
+            case DIAGNOSTICS:
+                diag_settings_menu();
+                break;
+            case UNLOCK:
+                unlock_menu();
+                break;
+            case THOROUGH:
+                A.thorough = !A.thorough;
+                break;
+            case EXPERIMENTAL:
+                experimental_switch();
+                break;
+            default:
+                return;
         }
-    }
 }

@@ -10,7 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#define TITLE "Battery Test"
+static const char k_title[] = "Battery Test";
 #define STEP_S 120 // seconds between two lines of the log
 
 static void log_path(char *out, size_t len)
@@ -45,17 +45,18 @@ static dm_battery gauge(void)
     return b;
 }
 
-static void draw_gauge(int y, const dm_battery *b)
+// The battery as a picture, with the console's word for it.
+static void gauge_draw(int y, const dm_battery *b)
 {
-    const int x = 20, w = 70, h = 34;
-    ui_round_rect(SCR_BOT, x, y, w, h, C_TEXT);
-    ui_round_rect(SCR_BOT, x + 2, y + 2, w - 4, h - 4, C_BG);
-    ui_rect(SCR_BOT, x + w, y + 10, 4, 14, C_TEXT);
-    uint16_t c = b->bars >= 2 ? C_PASS : C_FAIL;
+    enum { X = 20, W = 74, H = 36 };
+    const uint16_t c = b->bars >= 2 ? C_PASS : C_FAIL;
+    ui_round_edge(SCR_BOT, X, y, W, H, 7, C_DIM, C_PANEL);
+    ui_round(SCR_BOT, X + W + 1, y + 11, 4, 14, 2, C_DIM);
     for (int i = 0; i < 4; i++)
-        ui_rect(SCR_BOT, x + 6 + i * 15, y + 6, 12, h - 12, i < b->bars ? c : C_PANEL2);
-    ui_text(SCR_BOT, &font_bold, 106, y + 3, C_TEXT, dm_battery_words(b));
-    ui_text(SCR_BOT, &font_small, 106, y + 19, C_DIM, b->charging ? "charger connected" : "charger not connected");
+        ui_round(SCR_BOT, X + 5 + i * 16, y + 5, 14, H - 10, 3, i < b->bars ? c : C_PANEL2);
+    ui_text(SCR_BOT, &font_big, 110, y, C_TEXT, dm_battery_words(b));
+    ui_icon(SCR_BOT, ICO_POWER, UI_SMALL, 110, y + 24, b->charging ? C_ACC_L : C_DIMMER);
+    ui_text(SCR_BOT, &font_small, 125, y + 23, C_DIM, b->charging ? "charger connected" : "charger not connected");
 }
 
 // ---------------------------------------------------------------------------
@@ -72,36 +73,42 @@ static bool log_add(const char *line, const char *how)
     return fclose(f) == 0 && ok;
 }
 
+// "Hold B" is a button that only stops the test when it is held.
+#define STOP_X 60
+#define STOP_W (SCR_W - 2 * STOP_X)
+
 static void run_draw(uint32_t s, const dm_battery *b, bool saved, int hold)
 {
-    top_header();
     char t[40];
+    top_page(k_title);
+    ui_card(SCR_TOP, 14, 50, SCR_W - 28, 92);
     snprintf(t, sizeof(t), "%lu:%02lu:%02lu", (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60),
              (unsigned long)(s % 60));
-    ui_text_center(SCR_TOP, &font_big, SCR_W / 2, 90, C_TEXT, t);
+    ui_text_center(SCR_TOP, &font_huge, SCR_W / 2, 66, C_TEXT, t);
     ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 114, C_DIM, "hours, minutes and seconds on the battery");
 
-    ui_clear(SCR_BOT, C_BG);
-    bot_title(TITLE, "running");
-    draw_gauge(28, b);
+    bot_page();
+    ui_card(SCR_BOT, 5, 5, SCR_W - 10, FOOT_Y - 9);
+    gauge_draw(16, b);
+    ui_hline(SCR_BOT, 16, 62, SCR_W - 32, C_LINE);
     if (!saved)
-        draw_wrapped(SCR_BOT, 16, 76, 38, 4, C_FAIL, "The card cannot be written to: this test will have no result.");
+        ui_text_box(SCR_BOT, 16, 70, SCR_W - 32, 84, C_FAIL,
+                    "The card cannot be written to: this test will have no result.");
     else if (b->charging)
-        draw_wrapped(SCR_BOT, 16, 76, 38, 4, C_WARN, "Unplug the charger: with it, the test has no result.");
+        ui_text_box(SCR_BOT, 16, 70, SCR_W - 32, 84, C_WARN, "Unplug the charger: with it, the test has no result.");
     else
-        draw_wrapped(SCR_BOT, 16, 76, 38, 5, C_DIM,
-                     "Leave the console open until it turns off by itself, and leave the brightness as it is. Then "
-                     "charge it and start DS Medic again: this page shows the result.");
-    bot_button(150, 136, 98, 30, "Hold B: stop", hold > 0);
+        ui_text_box(SCR_BOT, 16, 70, SCR_W - 32, 84, C_TEXT,
+                    "Leave the console open until it turns off by itself, and leave the brightness as it is. Then "
+                    "charge it and start DS Medic again: this page shows the result.");
+    button_draw(STOP_X, FOOT_Y + 2, STOP_W, FOOT_H - 5, "B", "Hold to stop", hold > 0);
     if (hold > 0)
-        ui_bar(SCR_BOT, 150, 168, 98, 4, hold, C_ACC, C_PANEL2);
-    bot_footer("Hold B for 2 seconds to stop the test");
+        ui_bar(SCR_BOT, STOP_X, FOOT_Y - 4, STOP_W, 5, hold, C_ACC, C_PANEL2);
 }
 
 static void run(void)
 {
     if (A.run.state >= DM_RUN_STOPPED &&
-        !ask_yes_no(TITLE, "The new test replaces the last result. Start it?", "Start", "Cancel"))
+        !ask_yes_no(k_title, "The new test replaces the last result. Start it?", "Start", "Cancel"))
         return;
     char line[96], dir[DM_PATH_MAX];
     snprintf(dir, sizeof(dir), "%sDSMedic", plat_root());
@@ -112,7 +119,7 @@ static void run(void)
     dm_run_line(line, sizeof(line), 0, b.raw, b.charging);
     if (!saved || !log_add(line, "ab"))
     {
-        msg_box(TITLE, "The test keeps a log on the card, but it could not be written.");
+        msg_box(k_title, "The test keeps a log on the card, but it could not be written.");
         return;
     }
     plat_sleep_allowed(false);
@@ -135,8 +142,9 @@ static void run(void)
             dm_run_line(line, sizeof(line), s, b.raw, b.charging);
             saved = log_add(line, "ab") && saved;
         }
-        int was = hold;
-        hold = held_percent(&held_since, (plat_in()->held & K_B) != 0);
+        const int was = hold;
+        const bool stylus = plat_in()->touching && plat_in()->py >= FOOT_Y;
+        hold = held_percent(&held_since, stylus || (plat_in()->held & K_B));
         if (s == drawn && hold / 5 == was / 5)
             continue;
         drawn = s;
@@ -148,83 +156,96 @@ static void run(void)
     plat_sleep_allowed(true);
     wait_release();
     battery_load_log();
-    run_power();
+    run_power(false);
 }
 
 // ---------------------------------------------------------------------------
 // the page
 
-static void page_draw(const dm_battery *b, const char *how)
+static const page_button k_buttons[] = { BACK_BUTTON, { K_A, "Start", true } };
+
+// The last test's time next to Nintendo's for a new battery, or what the test is.
+static void result_text(char *t, size_t len)
 {
-    char t[300], hours[32];
-    if (A.run.state >= DM_RUN_STOPPED)
+    char hours[32];
+    if (A.run.state < DM_RUN_STOPPED)
     {
-        phrase(t, sizeof(t),
-               A.run.state == DM_RUN_EMPTY
-                   ? "Last test: %lu h %02lu min until the battery was low, %lu h %02lu min until the console was off."
-                   : "Last test: %lu h %02lu min until the battery was low, stopped after %lu h %02lu min.",
-               (unsigned long)(A.run.low_min / 60), (unsigned long)(A.run.low_min % 60),
-               (unsigned long)(A.run.end_min / 60), (unsigned long)(A.run.end_min % 60));
-        if (A.run.new_to)
-        {
-            dm_run_new_hours(&A.run, hours, sizeof(hours));
-            phrase_add(t, sizeof(t), A.run.any_level ? "\nA new battery: %s, depending on the brightness, says Nintendo."
-                                                     : "\nA new battery: %s at this brightness, says Nintendo.",
-                       hours);
-        }
-    }
-    else
-        phrase(t, sizeof(t),
+        phrase(t, len,
                "A console cannot tell how worn its battery is. This test runs it from full until it turns off, which "
                "takes hours, and puts the time next to Nintendo's for a new battery.");
-    top_describe(TITLE, t, -1);
+        return;
+    }
+    phrase(t, len,
+           A.run.state == DM_RUN_EMPTY
+               ? "Last test: %lu h %02lu min until the battery was low, %lu h %02lu min until the console was off."
+               : "Last test: %lu h %02lu min until the battery was low, stopped after %lu h %02lu min.",
+           (unsigned long)(A.run.low_min / 60), (unsigned long)(A.run.low_min % 60),
+           (unsigned long)(A.run.end_min / 60), (unsigned long)(A.run.end_min % 60));
+    if (!A.run.new_to)
+        return;
+    dm_run_new_hours(&A.run, hours, sizeof(hours));
+    phrase_add(t, len, A.run.any_level ? "\nA new battery: %s, depending on the brightness, says Nintendo."
+                                       : "\nA new battery: %s at this brightness, says Nintendo.",
+               hours);
+}
 
-    ui_clear(SCR_BOT, C_BG);
-    bot_title(TITLE, "");
-    draw_gauge(28, b);
-    draw_wrapped(SCR_BOT, 16, 76, 38, 5, C_TEXT, how);
-    bot_button(20, 136, 104, 30, "A: start", false);
-    bot_button(132, 136, 104, 30, "B: back", false);
+static void page_draw(const dm_battery *b, const char *how)
+{
+    char t[300];
+    result_text(t, sizeof(t));
+    top_describe(k_title, ICO_BATTERY, k_title, t, -1);
+    bot_page();
+    ui_card(SCR_BOT, 5, 5, SCR_W - 10, FOOT_Y - 9);
+    gauge_draw(16, b);
+    ui_hline(SCR_BOT, 16, 62, SCR_W - 32, C_LINE);
+    ui_text_box(SCR_BOT, 16, 70, SCR_W - 32, 84, C_TEXT, how);
+    buttons_draw(k_buttons, 2);
+}
+
+static const char *next_step(const dm_battery *b, bool *ready)
+{
+    *ready = false;
+    if (!plat_root()[0])
+        return "This test keeps a log on the card, but there is no card it can write to.";
+    if (b->charging)
+        return "Let it charge until the charge light goes out. Then unplug the charger and start.";
+    if (b->bars < 4)
+        return "First charge the console until the charge light goes out. Then unplug the charger and start.";
+    *ready = true;
+    return "Ready when the charge light went out before you unplugged the charger. Leave the console open, and leave the "
+           "brightness as it is.";
 }
 
 void battery_test(void)
 {
-    bool shot = false;
+    dm_battery shown = { .bars = -2 }; // what the page was drawn for
+    const char *how = "";
+    bool ready = false;
     wait_release();
     while (!plat_quit_requested())
     {
-        dm_battery b = gauge();
-        bool ready = !b.charging && b.bars == 4;
-        const char *how =
-            !plat_root()[0] ? "This test keeps a log on the card, but there is no card it can write to."
-            : ready         ? "Ready when the charge light went out before you unplugged the charger. Leave the console "
-                              "open, and leave the brightness as it is."
-            : b.charging    ? "Let it charge until the charge light goes out. Then unplug the charger and start."
-                            : "First charge the console until the charge light goes out. Then unplug the charger and "
-                              "start.";
-        page_draw(&b, how);
-        if (!shot)
-            plat_snapshot("battery");
-        shot = true;
-        for (int f = 0; f < 30; f++)
+        const dm_battery b = gauge();
+        if (b.raw != shown.raw || b.bars != shown.bars || b.charging != shown.charging)
         {
-            plat_frame();
-            const plat_input *in = plat_in();
-            if ((in->down & K_B) || hit(132, 136, 104, 30))
-            {
-                wait_release();
-                return;
-            }
-            if (!(in->down & (K_A | K_START)) && !hit(20, 136, 104, 30))
-                continue;
-            if (ready && plat_root()[0])
-            {
-                run();
-                shot = false;
-            }
-            else
-                msg_box(TITLE, how);
-            break;
+            const bool first = shown.bars == -2;
+            how = next_step(&b, &ready);
+            page_draw(&b, how);
+            shown = b;
+            if (first)
+                plat_snapshot("battery");
         }
+        top_refresh();
+        plat_frame();
+        const uint32_t key = (plat_in()->down & K_START) ? K_A : buttons_input(k_buttons, 2);
+        if (key == K_B)
+            break;
+        if (key != K_A)
+            continue;
+        if (ready)
+            run();
+        else
+            msg_box(k_title, how);
+        shown.bars = -2;
     }
+    wait_release();
 }

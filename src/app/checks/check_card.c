@@ -47,7 +47,7 @@ void storage_again(void)
     sec_end(s);
 }
 
-bool run_storage(bool chkdsk)
+bool run_storage(bool deep)
 {
     dm_section *s = sec_begin(SEC_STORAGE);
     const dm_blockdev *bd = plat_bd_card();
@@ -72,7 +72,7 @@ bool run_storage(bool chkdsk)
     memset(&o, 0, sizeof(o));
     o.count_free = true;
     o.compare_fats = true;
-    o.chkdsk = chkdsk;
+    o.chkdsk = deep;
     o.cb = work_progress_cb;
     work_begin("Storage Check", plat_root_name());
     bool ok = dm_storage_analyze(A.stor, bd, &o);
@@ -89,7 +89,7 @@ bool run_storage(bool chkdsk)
     return true;
 }
 
-bool run_speed(void)
+bool run_speed(bool deep)
 {
     dm_section *s = sec_begin(SEC_SPEED);
     if (!plat_root()[0])

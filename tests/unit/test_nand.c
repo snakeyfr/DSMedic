@@ -474,6 +474,33 @@ static void test_nand_bad_mbr_and_io(void)
     sec_free(&h);
     img.bad_lo = img.bad_hi = 0;
 
+    // The first file table, then both of them
+    o.compare_fats = true;
+    for (int tables = 1; tables <= 2; tables++)
+    {
+        img.bad_lo = n->main.fat_lba;
+        img.bad_hi = img.bad_lo + (tables - 1) * n->main.fat_size + 1;
+        CHECK(dm_nand_analyze(n, &bd, NULL, &o));
+        sec_init(&h, "nand", "NAND");
+        dm_nand_report(n, &h, NULL, false);
+        sec_finish(&h);
+        CHECK_EQ(tt_find(&h, "System partition: the first file table cannot be read"), tables == 1 ? ST_FAIL : -1);
+        CHECK_EQ(tt_find(&h, "System partition: the file table cannot be read"), tables == 2 ? ST_FAIL : -1);
+        CHECK_EQ(tt_find(&h, "All 6 essential files are fine"), tables == 1 ? ST_PASS : -1);
+        CHECK_EQ(tt_find(&h, "system titles OK"), tables == 1 ? ST_PASS : -1);
+        CHECK_EQ(n->photo.active_copy, 0);
+        sec_free(&h);
+    }
+    img.bad_lo = n->main.fat_lba + n->main.fat_size; // only the second one
+    img.bad_hi = img.bad_lo + 1;
+    CHECK(dm_nand_analyze(n, &bd, NULL, &o));
+    sec_init(&h, "nand", "NAND");
+    dm_nand_report(n, &h, NULL, false);
+    sec_finish(&h);
+    CHECK_EQ(tt_find(&h, "System partition: the second file table cannot be read"), ST_WARN);
+    CHECK_EQ(h.n_fail, 0);
+    sec_free(&h);
+
     // Unreadable sector 0 entirely
     img.bad_lo = 0;
     img.bad_hi = 1;

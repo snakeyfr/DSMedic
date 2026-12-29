@@ -4,7 +4,7 @@
 // Medic sends or asks is therefore encrypted here, for the server's public
 // key, which is built into the app: nobody in between can read it, change it,
 // or answer in the server's place. server/PROTOCOL.md has every byte, and
-// server/src/seal.js is the other side.
+// server/src/shared/seal.js is the other side.
 //
 //   request  "DSM1" | E 32 | tag 16 | text      text = "<op>\n<body>"
 //   answer   "DSA1" | nonce 24 | tag 16 | text  text = "<status>\n<body>"

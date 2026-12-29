@@ -1,6 +1,6 @@
 // The sealed channel to the DS Medic server, device IDs and random numbers:
 // against the published test vectors, against values worked out by the
-// server's own code (server/src/seal.js), and against tampering.
+// server's own code (server/src/shared/seal.js), and against tampering.
 // SPDX-License-Identifier: MIT
 #include "monocypher-ed25519.h"
 #include "monocypher.h"
@@ -66,7 +66,7 @@ static void test_seal_key_hex(void)
     CHECK(!dm_key_from_hex("13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97bxy", k));
 }
 
-// Made by the server's code: server/src/seal.js with the server's secret
+// Made by the server's code: server/src/shared/seal.js with the server's secret
 // bytes all 7 and the console's one-time key all 9.
 static void test_seal_matches_server(void)
 {
@@ -233,7 +233,7 @@ static void test_seal_tampering(void)
 
 static void test_seal_device_id(void)
 {
-    // the token and the ID as server/src/store.js works it out
+    // the token and the ID as server/src/store/consoles.js works it out
     uint8_t secret[16], token[32], again[32];
     static const uint8_t mac[6] = { 0x00, 0x09, 0xBF, 0x12, 0x34, 0x56 };
     for (int i = 0; i < 16; i++)

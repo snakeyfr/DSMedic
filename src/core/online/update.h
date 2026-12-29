@@ -2,7 +2,7 @@
 // DS Medic server that say what is new (update.txt, beta.txt, tester.txt), and
 // version numbers.
 //
-// Such a list (server/src/pushed.js writes it; for a server of one's own,
+// Such a list (server/src/store/pushed.js writes it; for a server of one's own,
 // tools/make_update.py makes it from a release's .nds files):
 //   [update]
 //   version = 1.5.0.1            the newest version on this branch

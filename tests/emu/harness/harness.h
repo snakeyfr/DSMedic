@@ -3,6 +3,7 @@
 //   main.cpp      puts the console, its card and the script together
 //   options.cpp   the command line
 //   console.cpp   the DSi: boot ROMs, NAND, its own SD slot
+//   nandchip.cpp  a NAND with places that cannot be read (--nand-bad)
 //   script.cpp    the script, frame by frame
 //   network.cpp   what is behind the access point (--net)
 //   pictures.cpp  screenshots
@@ -20,6 +21,7 @@
 //                              [--dsi | --nand FILE] [--dsi-files DIR]
 //                              [--sd-slot | --slot-sd DIR]
 //                              [--cut-nand-write N] [--boot-nand]
+//                              [--nand-bad SECTOR:COUNT] [--nand-shaky SECTOR]
 //
 // The console is a DS Lite. --dsi makes it a DSi in DSi mode, --nand FILE a DSi
 // with this NAND (encrypted, with the no$gba footer; it is written to). It
@@ -28,7 +30,9 @@
 // your own DSi instead. --cut-nand-write N: the power fails right before the
 // Nth sector is written to the NAND. --boot-nand (with --dsi-files): the ROM is
 // only a game card in the slot; the console starts with what is in its NAND, to
-// see if its own menu still comes up after a repair.
+// see if its own menu still comes up after a repair. --nand-bad SECTOR:COUNT (as
+// often as needed): the NAND's chip cannot read these any more. --nand-shaky
+// SECTOR: it fails there once.
 //
 // --sd DIR uses a fresh FAT image (--sd-size MB, default 64) synced with the
 // folder DIR; --sd-image FILE uses an existing card image as it is (it is
@@ -109,6 +113,12 @@ struct Options
 
 Options parse_args(int argc, char **argv);
 
+struct BadPlace // sectors of the NAND that cannot be read
+{
+    u32 first, count;
+    bool once; // the next time they can
+};
+
 // what the files share about this run
 struct State
 {
@@ -125,6 +135,7 @@ struct State
     long nand_writes = 0;           // sectors written to it
     long cut_at = 0;                // the power fails before this one
     bool power_cut = false;         // it did: nothing is written any more, neither to the NAND nor to the card
+    std::vector<BadPlace> bad_places; // of the NAND
 };
 extern State g;
 
@@ -135,6 +146,10 @@ std::unique_ptr<NDS> make_dsi(NDSArgs &&args, const Options &o, std::optional<FA
                               const std::vector<u8> &rom, const std::string &romname);
 // What a loader leaves in memory for a program that it started from the DSi's SD card: its path.
 void set_path(NDS &nds, const std::string &path);
+
+// ---- nandchip.cpp
+void nand_chip_start(DSi &dsi);
+void nand_chip_reads(u64 sector);
 
 // ---- script.cpp: plays the script (none: no input) and returns the exit code
 int run_script(NDS &nds, const Options &o);

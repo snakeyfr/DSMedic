@@ -187,8 +187,7 @@ void bootguard_startup(void)
     char bk[DM_PATH_MAX];
     if (!plat_root()[0] || !repair_path(BACKUP_NAME, bk, sizeof(bk)) || !file_there(bk))
         return;
-    top_header(); // not the repair screen any more
-    top_identity(56);
+    top_console(); // not the repair screen any more
     if (restore())
     {
         repair_log(ST_INFO, "Boot protection: TWiLight Menu++'s settings put back at start-up");

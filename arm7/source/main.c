@@ -203,6 +203,18 @@ static void led(uint32_t mode)
     leaveCriticalSection(ime);
 }
 
+// The DSi's chip for touch and sound. Its "PLL P and R-Values" are 11h after a reset and A1h in use, so 00h and FFh mean
+// that nothing answers (GBATEK: DSi TSC[0:05h]).
+static void read_codec(dm_arm7_info *o)
+{
+    if (!cdcIsAvailable())
+        return;
+    int ime = enterCriticalSection();
+    uint8_t v = cdcReadReg(CDC_CONTROL, CDC_CONTROL_PLL_PR);
+    leaveCriticalSection(ime);
+    o->cdc_ok = v != 0 && v != 0xFF;
+}
+
 static void read_temp(dm_arm7_info *o)
 {
     if (isDSiMode())
@@ -358,6 +370,7 @@ static void probe(dm_arm7_info *o)
 
     read_rtc(o);
     read_bptwl(o);
+    read_codec(o);
     read_temp(o);
     read_storage_ids(o);
 }

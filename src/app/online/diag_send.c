@@ -12,39 +12,40 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Three things with a heading, on the top screen.
+static void info_card(int y, uint16_t c, ui_icon_id icon, const char *heading, const char *const lines[3])
+{
+    ui_card(SCR_TOP, 6, y, SCR_W - 12, 61);
+    ui_icon(SCR_TOP, icon, UI_NORMAL, 14, y + 3, c);
+    ui_text(SCR_TOP, &font_bold, 35, y + 4, c, heading);
+    for (int i = 0; i < 3; i++)
+        ui_textf(SCR_TOP, &font_small, 20, y + 21 + i * 12, C_TEXT, G_BULLET " %s", lines[i]);
+}
+
 // Top screen: what a report holds, what it never holds, and where it goes.
 void top_diag_info(void)
 {
-    top_header();
-    ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-    int y = 62;
-    ui_text(SCR_TOP, &font_bold, 12, y, C_PASS, G_CHECK " Sent only when you choose to:");
-    y += 14;
-    static const char *const sent[] = {
+    static const char *const k_sent[3] = {
         "Test results and errors",
         "Model, system version, serial number",
         "A random device ID",
     };
-    for (unsigned i = 0; i < DM_ARRAY_LEN(sent); i++, y += 11)
-        ui_textf(SCR_TOP, &font_small, 18, y, C_TEXT, G_BULLET " %s", sent[i]);
-    y += 3;
-    ui_text(SCR_TOP, &font_bold, 12, y, C_FAIL, G_CROSS " Never sent:");
-    y += 14;
-    static const char *const never[] = {
+    static const char *const k_never[3] = {
         "Wi-Fi names, passwords, MAC address",
         "Your nickname, birthday or message",
         "Your games, saves, photos or files",
     };
-    for (unsigned i = 0; i < DM_ARRAY_LEN(never); i++, y += 11)
-        ui_textf(SCR_TOP, &font_small, 18, y, C_TEXT, G_BULLET " %s", never[i]);
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, y + 3, C_ACC_L, "Never shared or used against you.");
+    top_page("Diagnostics");
+    info_card(24, C_PASS, ICO_OK, "Sent only when you choose to:", k_sent);
+    info_card(89, C_FAIL, ICO_FAILED, "Never sent:", k_never);
+    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 157, C_ACC_L, "Never shared or used against you.");
     app_server_info s;
     char why[200];
     const char *where = !app_server(&s, why, sizeof(why)) ? "No server to use: kept on the card."
                         : !s.sealed                       ? "To your own server, not encrypted."
                         : s.own                           ? "Encrypted, to your own server."
                                                           : "Encrypted. Deleted after 180 days.";
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, y + 14, C_ACC_L, where);
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 174, C_DIM, where);
 }
 
 typedef enum
@@ -323,17 +324,17 @@ void diag_after_test(const char *key)
         A.set.ask_after_tests = false;
         app_settings_save();
         msg_box("Upload info?", "DS Medic will not ask after tests any more.\n\nYou can still send a report with "
-                                "Send Device Diagnostics Info in Reports, and turn the question back on in "
+                                "SELECT on the Check tab, and turn the question back on in "
                                 "Settings.");
     }
 }
 
-// The confirmation screen. 0 = send, 1 = view data, 2 = QR code, -1 = cancel.
-static int send_confirm(int nres, int nprob)
+// The question before anything is sent. Returns the button: A send, Y view data, X QR code, B cancel.
+static uint32_t send_confirm(int nres, int nprob)
 {
-    top_diag_info();
-    ui_clear(SCR_BOT, C_BG);
-    bot_title("Send Diagnostics", "");
+    static const page_button k_buttons[] = {
+        { K_B, "Cancel", false }, { K_X, "Phone", false }, { K_Y, "View data", false }, { K_A, "Send", true },
+    };
     char t[480], to[200];
     bool server = app_server_where(to, sizeof(to));
     phrase(t, sizeof(t),
@@ -342,39 +343,8 @@ static int send_confirm(int nres, int nprob)
            nres, nprob, server ? ", go " : ".\n\n",
            server ? to : "There is no server to use: the report will be saved on the card.",
            server ? " over your saved Wi-Fi." : "");
-    char lines[9][64];
-    int nl = ui_wrap(t, 40, lines, 8);
-    for (int i = 0; i < nl; i++)
-        ui_text(SCR_BOT, &font_small, 8, 24 + i * 11, C_TEXT, lines[i]);
-    bot_button(8, 120, 118, 24, "A: Send", true);
-    bot_button(130, 120, 118, 24, "Y: View data", false);
-    bot_button(8, 148, 118, 24, "X: Phone (QR)", false);
-    bot_button(130, 148, 118, 24, "B: Cancel", false);
-    bot_footer("Never shared or used against you");
-    plat_snapshot("ask Send Diagnostics");
-    wait_release();
-    for (;;)
-    {
-        top_refresh();
-        plat_frame();
-        const plat_input *in = plat_in();
-        if (in->down)
-            app_entropy(in, sizeof(*in));
-        int c = -2;
-        if ((in->down & K_A) || hit(8, 120, 118, 24))
-            c = 0;
-        else if ((in->down & K_Y) || hit(130, 120, 118, 24))
-            c = 1;
-        else if ((in->down & K_X) || hit(8, 148, 118, 24))
-            c = 2;
-        else if ((in->down & K_B) || hit(130, 148, 118, 24))
-            c = -1;
-        if (c != -2)
-        {
-            wait_release();
-            return c;
-        }
-    }
+    top_diag_info();
+    return ask_buttons("Send Diagnostics", t, k_buttons, DM_ARRAY_LEN(k_buttons));
 }
 
 void diag_menu(void)
@@ -417,16 +387,15 @@ void diag_menu(void)
     }
     for (;;)
     {
-        int c = send_confirm(nres, prob);
-        if (c < 0)
-            return;
-        if (c == 1)
+        const uint32_t key = send_confirm(nres, prob);
+        if (key == K_Y)
             diag_view("menu");
-        else if (c == 2)
+        else if (key == K_X)
             diag_share_qr();
         else
         {
-            diag_send("menu", once);
+            if (key == K_A)
+                diag_send("menu", once);
             return;
         }
     }

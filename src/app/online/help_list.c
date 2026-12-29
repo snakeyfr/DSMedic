@@ -119,13 +119,9 @@ static bool save_list(const char *body, size_t n)
 // Top screen behind the messages: which lists the tips use.
 static void top_fixes(void)
 {
-    top_header();
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 66, C_ACC_L, "Online fixes");
-    char d[160], lines[6][64];
+    char d[160];
     fixes_describe(d, sizeof(d));
-    int n = ui_wrap(d, 38, lines, 6);
-    for (int i = 0; i < n; i++)
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 88 + i * 11, C_TEXT, lines[i]);
+    top_describe("Repair Mode", ICO_NETWORK, "Online fixes", d, -1);
 }
 
 bool fixes_online(void)

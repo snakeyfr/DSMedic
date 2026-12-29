@@ -2,8 +2,8 @@
 // request to it.
 //
 // A released DS Medic has the public server's address and public key built
-// in, and only ever talks to it sealed (core/seal.h): others on the way can
-// neither read nor change what is sent, nor answer in the server's place. An
+// in, and only ever talks to it sealed (core/online/seal.h): others on the way
+// can neither read nor change what is sent, nor answer in the server's place. An
 // answer that is not sealed is never used.
 //
 // A server= line in DSMedic/settings.ini replaces it, for example with

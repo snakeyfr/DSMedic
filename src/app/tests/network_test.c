@@ -38,6 +38,8 @@ static const struct
 
 // ----------------------------------------------------------------------------
 
+static const char k_title[] = "Network Test";
+
 enum
 {
     STEP_WAIT = 0,
@@ -74,51 +76,43 @@ static net_step g_ns[NS_COUNT] = {
     { "Web page (HTTP)", 0, "" },    { "Login page check", 0, "" },  { "Download speed", 0, "" },
 };
 
+static void step_draw(const net_step *st, int y)
+{
+    static const struct
+    {
+        int8_t icon;
+        uint8_t color;
+    } k_look[] = {
+        [STEP_WAIT] = { ICO_NONE, P_DIMMER }, [STEP_RUN] = { ICO_PLAY, P_ACC_L }, [STEP_OK] = { ICO_OK, P_PASS },
+        [STEP_BAD] = { ICO_FAILED, P_FAIL },  [STEP_NA] = { ICO_SKIPPED, P_DIMMER },
+    };
+    const uint16_t c = ui_pal[k_look[st->state].color];
+    if (st->state == STEP_RUN)
+        ui_round(SCR_BOT, 8, y - 1, SCR_W - 16, 17, 5, C_SEL);
+    if (k_look[st->state].icon == ICO_NONE)
+        ui_disc(SCR_BOT, 20, y + 7, 2, c);
+    else
+        ui_icon(SCR_BOT, k_look[st->state].icon, UI_SMALL, 14, y + 1, c);
+    ui_text(SCR_BOT, st->state == STEP_RUN ? &font_bold : &font_text, 32, y, st->state == STEP_WAIT ? C_DIM : C_TEXT,
+            st->name);
+    ui_text_right(SCR_BOT, &font_small, SCR_W - 14, y + 1, c, st->detail);
+}
+
 static void net_draw(const char *status)
 {
-    top_header();
-    top_identity(58);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 96, C_ACC_L, "Network Test");
-    char lines[4][64];
-    int n = ui_wrap(status, 40, lines, 4);
-    for (int i = 0; i < n; i++)
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 116 + i * 11, C_TEXT, lines[i]);
-    ui_clear(SCR_BOT, C_BG);
-    bot_title("Network Test", "");
+    static const page_button k_cancel[] = { { K_B, "Cancel", false } };
+    top_describe(k_title, ICO_NETWORK, k_title, status, -1);
+    bot_page();
+    ui_card(SCR_BOT, 5, 4, SCR_W - 10, NS_COUNT * 17 + 6);
     for (int i = 0; i < NS_COUNT; i++)
-    {
-        const net_step *st = &g_ns[i];
-        int y = 24 + i * 16;
-        const char *g = G_BULLET;
-        uint16_t c = C_DIMMER;
-        switch (st->state)
-        {
-        case STEP_RUN:
-            g = G_RIGHT;
-            c = C_ACC;
-            break;
-        case STEP_OK:
-            g = G_CHECK;
-            c = C_PASS;
-            break;
-        case STEP_BAD:
-            g = G_CROSS;
-            c = C_FAIL;
-            break;
-        case STEP_NA:
-            g = "-";
-            c = C_DIMMER;
-            break;
-        default:
-            break;
-        }
-        if (st->state == STEP_RUN)
-            ui_round_rect(SCR_BOT, 2, y - 2, SCR_W - 4, 14, C_SEL);
-        ui_text(SCR_BOT, &font_small, 8, y, c, g);
-        ui_text(SCR_BOT, &font_small, 20, y, st->state == STEP_WAIT ? C_DIM : C_TEXT, st->name);
-        ui_text_right(SCR_BOT, &font_small, SCR_W - 6, y, c, st->detail);
-    }
-    bot_footer("Please wait...  (B: cancel between steps)");
+        step_draw(&g_ns[i], 8 + i * 17);
+    buttons_draw(k_cancel, 1);
+}
+
+// "Cancel" counts while a step waits, and between two of them.
+static bool net_cancelled(void)
+{
+    return (plat_in()->held & K_B) || (plat_in()->touching && plat_in()->py >= FOOT_Y);
 }
 
 static void step(int i, int state, const char *fmt, ...) DM_PRINTF(3, 4);
@@ -141,7 +135,7 @@ static bool net_show(const char *status)
 {
     net_draw(status);
     plat_frame();
-    return !(plat_in()->held & K_B);
+    return !net_cancelled();
 }
 
 static char g_http[2048];
@@ -256,7 +250,7 @@ static int wait_for_address(dm_net_result *r, const char *status)
             }
             net_draw(status);
         }
-        if (plat_in()->down & K_B)
+        if (net_cancelled())
             return 0;
     }
     return rc;
@@ -427,7 +421,8 @@ static step_end measure_speed(dm_net_result *r)
     return GO_ON;
 }
 
-static void net_run(void)
+// False: the user cancelled it.
+static bool net_run(void)
 {
     static step_end (*const k_run[])(dm_net_result *) = {
         start_wifi,  connect_wifi, try_router,          look_up_name,
@@ -462,21 +457,16 @@ static void net_run(void)
         g_net_lines = true;
     }
     sec_end(s);
+    return end != STOPPED;
 }
 
-static void rerun_net(int idx)
+bool test_network(bool deep)
 {
-    (void)idx;
-    net_run();
-}
-
-void test_network(void)
-{
-    if (!ask_yes_no("Network Test",
+    (void)deep;
+    if (!ask_yes_no(k_title,
                     "Connects with the Wi-Fi settings saved on this console, then checks the router, DNS, internet "
                     "servers, a web page and the download speed.\n\nNo personal data is sent.",
                     "Start", "Cancel"))
-        return;
-    net_run();
-    view_section(&A.sec[SEC_NETWORK], rerun_net);
+        return false;
+    return net_run();
 }

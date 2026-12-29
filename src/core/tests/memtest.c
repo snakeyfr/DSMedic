@@ -4,9 +4,13 @@
 // "Software-Based Memory Testing" (July 2000,
 // https://barrgroup.com/embedded-systems/how-to/memory-test-suite-c): a single
 // bit through the data lines, offsets that are powers of two for the address
-// lines, then every word twice, the second time inverted. The random numbers
-// are George Marsaglia's "Xorshift RNGs" (https://doi.org/10.18637/jss.v008.i14)
-// with his shifts of 13, 17 and 5.
+// lines, then every word twice, the second time inverted.
+//
+// "Marching" is March C-, the usual test for cells that disturb each other (A.
+// J. van de Goor, "Using March Tests to Test SRAMs", IEEE Design & Test of
+// Computers, March 1993, https://doi.org/10.1109/54.199799). dm_memtest_keep()
+// is the bit fade test of MemTest86, with a much shorter wait
+// (https://www.memtest86.com/tech_individual-test-descr.html).
 // SPDX-License-Identifier: MIT
 #include "memtest.h"
 #include "lang.h"
@@ -20,6 +24,9 @@ typedef struct
     const dm_mem_ops *ops;
     dm_memtest_result *r;
     const char *test;
+    dm_progress_fn cb;
+    void *ctx;
+    int done, total; // passes over the whole memory
 } mt;
 
 static inline void W(mt *m, uint32_t i, uint32_t v)
@@ -57,18 +64,34 @@ static inline void check(mt *m, uint32_t i, uint32_t exp)
         bad(m, i, exp, got);
 }
 
-static bool step(mt *m, dm_progress_fn cb, void *ctx, int done, int total)
+// Shows how far it is. false: the user stopped it.
+static bool go_on(mt *m)
 {
-    if (!cb)
-        return true;
     char what[40];
+    if (!m->cb || m->r->cancelled)
+        return !m->r->cancelled;
     phrase(what, sizeof(what), "Test: %s", m->test);
-    if (!cb(ctx, done * 100 / total, what))
-    {
-        m->r->cancelled = true;
-        return false;
-    }
-    return true;
+    m->r->cancelled = !m->cb(m->ctx, m->done * 100 / m->total, what);
+    return !m->r->cancelled;
+}
+
+// After each pass over the whole memory
+static bool pass(mt *m)
+{
+    m->done++;
+    return go_on(m);
+}
+
+static void fill(mt *m, uint32_t v)
+{
+    for (uint32_t i = 0; i < m->words; i++)
+        W(m, i, v);
+}
+
+static void check_all(mt *m, uint32_t v)
+{
+    for (uint32_t i = 0; i < m->words; i++)
+        check(m, i, v);
 }
 
 // A single bit through all of the data lines.
@@ -110,13 +133,37 @@ static void patterns(mt *m)
     static const uint32_t pats[] = { 0x00000000u, 0xFFFFFFFFu, 0x55555555u, 0xAAAAAAAAu, 0x0F0F0F0Fu, 0xF0F0F0F0u };
     for (size_t p = 0; p < DM_ARRAY_LEN(pats); p++)
     {
-        for (uint32_t i = 0; i < m->words; i++)
-            W(m, i, pats[p]);
-        for (uint32_t i = 0; i < m->words; i++)
-            check(m, i, pats[p]);
-        if (m->r->errors > 1000)
-            break;
+        fill(m, pats[p]);
+        if (!pass(m))
+            return;
+        check_all(m, pats[p]);
+        if (!pass(m))
+            return;
     }
+}
+
+// March C-: every word is turned over right after it was read, first upwards and then downwards. What is written into
+// one cell must not change the ones that come later.
+static void march(mt *m)
+{
+    fill(m, 0);
+    if (!pass(m))
+        return;
+    for (int down = 0; down < 2; down++)
+        for (int k = 0; k < 2; k++)
+        {
+            const uint32_t old = k ? 0xFFFFFFFFu : 0;
+            for (uint32_t n = 0; n < m->words; n++)
+            {
+                const uint32_t i = down ? m->words - 1 - n : n;
+                check(m, i, old);
+                W(m, i, ~old);
+            }
+            if (!pass(m))
+                return;
+        }
+    check_all(m, 0);
+    pass(m);
 }
 
 // Every word holds its own address, and then the same with all bits turned.
@@ -127,17 +174,13 @@ static void own_address(mt *m)
     {
         for (uint32_t i = 0; i < m->words; i++)
             W(m, i, (uint32_t)(uintptr_t)(m->base + i) ^ turn[t]);
+        if (!pass(m))
+            return;
         for (uint32_t i = 0; i < m->words; i++)
             check(m, i, (uint32_t)(uintptr_t)(m->base + i) ^ turn[t]);
+        if (!pass(m))
+            return;
     }
-}
-
-static inline uint32_t next_random(uint32_t x)
-{
-    x ^= x << 13;
-    x ^= x >> 17;
-    x ^= x << 5;
-    return x;
 }
 
 static void random_numbers(mt *m)
@@ -146,15 +189,18 @@ static void random_numbers(mt *m)
     uint32_t x = seed;
     for (uint32_t i = 0; i < m->words; i++)
     {
-        x = next_random(x);
+        x = dm_next_random(x);
         W(m, i, x);
     }
+    if (!pass(m))
+        return;
     x = seed;
     for (uint32_t i = 0; i < m->words; i++)
     {
-        x = next_random(x);
+        x = dm_next_random(x);
         check(m, i, x);
     }
+    pass(m);
 }
 
 // Writes of 8 and of 16 bits, read back as whole words.
@@ -184,41 +230,62 @@ static const struct
 {
     int bit; // DM_MT_...
     const char *name;
+    int passes; // over the whole memory; 0: it only looks at some places
     void (*run)(mt *m);
 } k_tests[] = {
-    { DM_MT_DATABUS, "data bus", data_bus },
-    { DM_MT_ADDRBUS, "address bus", address_bus },
-    { DM_MT_PATTERNS, N_("patterns"), patterns },
-    { DM_MT_ADDRESS, "own address", own_address },
-    { DM_MT_RANDOM, N_("random"), random_numbers },
-    { DM_MT_BYTES, "byte lanes", byte_lanes },
+    { DM_MT_DATABUS, "data bus", 0, data_bus },
+    { DM_MT_ADDRBUS, "address bus", 0, address_bus },
+    { DM_MT_PATTERNS, N_("patterns"), 12, patterns },
+    { DM_MT_MARCH, N_("marching"), 6, march },
+    { DM_MT_ADDRESS, "own address", 4, own_address },
+    { DM_MT_RANDOM, N_("random"), 2, random_numbers },
+    { DM_MT_BYTES, "byte lanes", 0, byte_lanes },
 };
 
 bool dm_memtest_run(volatile uint32_t *base, uint32_t bytes, int tests, const dm_mem_ops *ops, dm_progress_fn cb,
                     void *ctx, dm_memtest_result *r)
 {
     memset(r, 0, sizeof(*r));
-    mt m = { base, bytes / 4, ops, r, "" };
+    mt m = { base, bytes / 4, ops, r, "", cb, ctx, 0, 1 };
     r->bytes = m.words * 4;
     if (m.words < 16)
         return false;
     if (ops)
         tests &= ~DM_MT_BYTES; // they only know words
-    int total = 0;
     for (size_t i = 0; i < DM_ARRAY_LEN(k_tests); i++)
-        total += (tests & k_tests[i].bit) != 0;
+        if (tests & k_tests[i].bit)
+            m.total += k_tests[i].passes;
 
     const uint64_t t0 = dm_time_us();
-    bool go = true;
-    for (size_t i = 0; i < DM_ARRAY_LEN(k_tests) && go; i++)
+    for (size_t i = 0; i < DM_ARRAY_LEN(k_tests) && !r->cancelled; i++)
         if (tests & k_tests[i].bit)
         {
             m.test = k_tests[i].name;
+            if (!go_on(&m))
+                break;
             k_tests[i].run(&m);
             r->tests_run++;
-            go = step(&m, cb, ctx, r->tests_run, total);
         }
     r->ms = (uint32_t)((dm_time_us() - t0) / 1000);
+    return !r->cancelled;
+}
+
+bool dm_memtest_keep(volatile uint32_t *base, uint32_t bytes, uint32_t wait_ms, const dm_mem_ops *ops,
+                     dm_progress_fn cb, void *ctx, dm_memtest_result *r)
+{
+    mt m = { base, bytes / 4, ops, r, N_("keeping"), cb, ctx, 0, 100 };
+    const uint64_t t0 = dm_time_us();
+    for (int k = 0; k < 2 && go_on(&m); k++)
+    {
+        fill(&m, k ? 0 : 0xFFFFFFFFu);
+        const uint64_t since = dm_time_us();
+        for (uint64_t ms = 0; ms < wait_ms && go_on(&m); ms = (dm_time_us() - since) / 1000)
+            m.done = (int)(k * 50 + ms * 50 / wait_ms);
+        if (!r->cancelled)
+            check_all(&m, k ? 0 : 0xFFFFFFFFu);
+    }
+    r->tests_run++;
+    r->ms += (uint32_t)((dm_time_us() - t0) / 1000);
     return !r->cancelled;
 }
 
@@ -233,10 +300,10 @@ void dm_memtest_report(const dm_memtest_result *r, dm_section *s, const char *re
     }
     if (r->errors == 0)
     {
-        sec_pass(s, "%s: %s OK (%d tests, %lu ms)", region, a, r->tests_run, (unsigned long)r->ms);
+        sec_kv(s, ST_PASS, region, "%s OK", a);
         return;
     }
-    sec_fail(s, "%s: %lu {2?error|errors} in %s", region, (unsigned long)r->errors, a);
+    sec_kv(s, ST_FAIL, region, "%lu {1?error|errors} in %s", (unsigned long)r->errors, a);
     sec_note(s, "First at %08lX (%s): wrote %08lX read %08lX", (unsigned long)r->first_bad, r->failed_test,
              (unsigned long)r->expected, (unsigned long)r->got);
     if (r->stuck_high || r->stuck_low)

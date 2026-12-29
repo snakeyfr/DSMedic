@@ -137,12 +137,12 @@ void diag_view(const char *trigger)
     size_t n = dm_diag_payload(&diag_now.in, json, DIAG_MAX);
     dm_section s;
     sec_init(&s, "data", "Diagnostics data");
+    s.about = "What a report holds";
     sec_note(&s, "This is exactly what is sent (%lu bytes). Wi-Fi names, addresses and personal info are "
                  "removed before it is built.",
              (unsigned long)n);
     json_pretty(&s, json);
     sec_finish(&s);
-    dm_strlcpy(s.summary, "What a report holds", sizeof(s.summary));
     free(json);
     view_section(&s, NULL);
     sec_free(&s);

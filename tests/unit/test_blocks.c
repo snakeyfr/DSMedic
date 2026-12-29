@@ -16,6 +16,7 @@ static struct
     uint32_t ahead;  // reads that end right before this sector work, but the chip reports an error
     uint32_t answer; // what it says when it fails
     uint32_t most;   // more sectors at once do not work
+    uint32_t slow;   // this one takes 50 ms longer
     uint32_t always; // in every answer
     uint32_t reads;
     bool end;        // "out of range" after the last sector, as real chips do
@@ -27,25 +28,34 @@ static void bad_at(uint32_t sector, uint32_t count)
     chip.count[chip.nbad++] = count;
 }
 
+static bool no_data(void)
+{
+    tt_time_passes(1000000); // that long the driver waits
+    return false;
+}
+
 static bool chip_read(uint32_t sector, uint32_t count, void *buf, uint32_t *status)
 {
     chip.reads++;
+    tt_time_passes(count * 40); // 12.5 MB/s
     CHECK_EQ((uintptr_t)buf % 32, 0);
     CHECK(count > 0 && count <= DM_BLOCK_SECTORS);
     memset(buf, 0x5A, count * 512);
     if (count > chip.most)
-        return false;
+        return no_data();
     for (int i = 0; i < chip.nbad; i++)
         if (sector < chip.bad[i] + chip.count[i] && sector + count > chip.bad[i])
         {
             *status = chip.answer;
-            return false;
+            return no_data();
         }
     if (chip.shaky && sector <= chip.shaky && sector + count > chip.shaky)
     {
         chip.shaky = 0;
-        return false;
+        return no_data();
     }
+    if (chip.slow && sector <= chip.slow && sector + count > chip.slow)
+        tt_time_passes(50000);
     if (chip.ahead && count > 1 && sector + count == chip.ahead)
         *status = DM_CHIP_ECC_FAILED | 0xB00;
     if (chip.end && sector + count == DM_DSI_NAND_240)
@@ -211,7 +221,7 @@ static void test_blocks_whole_block(void)
     CHECK_EQ(g_b->list[0].loss, DM_LOST_FILE);
     CHECK(g_b->list[0].files > 2 && g_b->list[0].files < 20);
     CHECK(g_b->list[0].file[0] == '/');
-    CHECK(chip.reads < 1920 + 25); // two tries for each of about ten parts
+    CHECK(chip.reads < 1920 + 15); // two tries for the first part, one for each of the others
     // a photo: the other partition
     CHECK(begin());
     v = &g_nand->photo;
@@ -277,7 +287,8 @@ static void test_blocks_important_places(void)
         { DM_DSI_BOOT_END, DM_LOST_NOTHING, "Block 2: nothing is stored on it" },
         { DM_DSI_P0_LBA - 1, DM_LOST_NOTHING, "Block 8: nothing is stored on it" },
         { DM_DSI_P0_LBA, DM_LOST_TABLE, "Block 8: the file table of the system" },
-        { DM_DSI_P1_LBA + 1, DM_LOST_TABLE, "Block 1656: the file table of the photos" },
+        { DM_DSI_P1_LBA, DM_LOST_TABLE, "Block 1656: the file table of the photos" },
+        { DM_DSI_P1_LBA + 1, DM_LOST_NOTHING, "Block 1656: nothing is stored on it" }, // reserved
         { DM_DSI_NAND_240 - 1, DM_LOST_NOTHING, "Block 1919: nothing is stored on it" },
     };
     for (size_t i = 0; i < DM_ARRAY_LEN(k); i++)
@@ -290,6 +301,18 @@ static void test_blocks_important_places(void)
         line(ST_PASS, "Bad blocks: 1 of 1920", 0);
         line(ST_NONE, k[i].text, 0);
         CHECK_EQ(g_s.status, k[i].loss ? ST_FAIL : ST_PASS);
+    }
+    // the tables: the first sector of the first one, the last one of the second, and the last one of the top folder
+    CHECK(begin());
+    const dm_fat *p = &g_nand->photo;
+    const uint32_t tables[] = { p->fat_lba, p->fat_lba + 2 * p->fat_size - 1, p->data_lba - 1 };
+    for (size_t i = 0; i < DM_ARRAY_LEN(tables); i++)
+    {
+        CHECK(begin());
+        bad_at(tables[i], 1);
+        check();
+        CHECK_EQ(g_b->list[0].loss, DM_LOST_TABLE);
+        CHECK(g_b->list[0].photos);
     }
     // the last sectors of a partition, too few for another cluster
     CHECK(begin());
@@ -316,23 +339,32 @@ static void test_blocks_partition_not_opened(void)
     g_nand->main_rc = was;
 }
 
-// The file table itself cannot be read: nobody can tell which files are hit, and it is not tried over and over.
+// The file table itself cannot be read. The second one says the same. Without it, nobody can tell which files are hit,
+// and it is not tried over and over.
 static void test_blocks_no_file_table(void)
 {
     CHECK(begin());
     dm_fat *v = &g_nand->main;
     const uint32_t lba = dm_fat_clus_lba(v, cluster_of(v, "/sys/HWINFO_S.dat"));
-    dm_fat_drop_cache(v);
-    g_img.bad_lo = v->fat_lba;
-    g_img.bad_hi = v->fat_lba + 4;
-    const uint32_t reads = g_img.reads;
-    bad_at(v->fat_lba, 4);
-    bad_at(lba, 1);
-    check();
-    CHECK_EQ(g_b->bad, 2);
-    CHECK_EQ(dm_blocks_loss(g_b), DM_LOST_TABLE);
-    CHECK_EQ(g_b->list[1].loss, DM_LOST_UNKNOWN);
-    CHECK(g_img.reads - reads < 10);
+    for (uint32_t tables = 1; tables <= 2; tables++)
+    {
+        CHECK(begin());
+        dm_fat_drop_cache(v);
+        g_img.bad_lo = v->fat_lba;
+        g_img.bad_hi = v->fat_lba + (tables - 1) * v->fat_size + 4;
+        const uint32_t reads = g_img.reads;
+        bad_at(v->fat_lba, 4);
+        bad_at(lba, 1);
+        check();
+        CHECK_EQ(g_b->bad, 2);
+        CHECK_EQ(dm_blocks_loss(g_b), DM_LOST_TABLE);
+        CHECK_EQ(g_b->list[1].loss, tables == 1 ? DM_LOST_FILE : DM_LOST_UNKNOWN);
+        if (tables == 1)
+            line(ST_NONE, "Block %lu: /sys/HWINFO_S.dat", g_b->list[1].block);
+        else
+            CHECK(g_img.reads - reads < 10);
+        v->active_copy = 0;
+    }
     g_img.bad_lo = g_img.bad_hi = 0;
     dm_fat_drop_cache(v);
 }
@@ -444,6 +476,32 @@ static void test_blocks_gives_up(void)
     line(ST_FAIL, "Bad blocks: 4 in the first 4 of 1920", 0);
 }
 
+// The speed is that of the good blocks, and a failing chip does not keep anybody waiting for longer than it must.
+static void test_blocks_time(void)
+{
+    CHECK(begin());
+    chip.slow = 900 * DM_BLOCK_SECTORS + 3;
+    bad_at(1000 * DM_BLOCK_SECTORS, 300 * DM_BLOCK_SECTORS); // nothing is stored there
+    uint64_t start = dm_time_us();
+    check();
+    uint32_t s = (uint32_t)((dm_time_us() - start) / 1000000);
+    CHECK_EQ(g_b->bad, DM_BLOCKS_GIVE_UP);
+    CHECK(s >= 3 * DM_BLOCKS_GIVE_UP && s < 3 * DM_BLOCKS_GIVE_UP + 20); // the block once, and its first part twice
+    CHECK_EQ(g_b->timed, 1000);
+    CHECK_EQ(g_b->slowest, 900);
+    line(ST_NONE, "Slowest block: 60 ms (no. 900), on average 10 ms", 0);
+    const uint32_t speed = (uint32_t)((uint64_t)g_b->timed * 128 * 1000000 / g_b->us);
+    CHECK(speed > 12000 && speed < 12600);
+
+    // a block full of files: all of its parts are tried
+    CHECK(begin());
+    bad_at((g_nand->main.data_lba / DM_BLOCK_SECTORS + 1) * DM_BLOCK_SECTORS, DM_BLOCK_SECTORS);
+    start = dm_time_us();
+    check();
+    s = (uint32_t)((dm_time_us() - start) / 1000000);
+    CHECK(s >= 19 && s < 19 + 13); // 19.6 s for the good ones
+}
+
 static void test_blocks_end(void) // the last one: gives back what they all used
 {
     sec_free(&g_s);
@@ -468,6 +526,7 @@ const tt_case blocks_tests[] = {
     TT_CASE(test_blocks_in_parts),
     TT_CASE(test_blocks_stopped),
     TT_CASE(test_blocks_gives_up),
+    TT_CASE(test_blocks_time),
     TT_CASE(test_blocks_end),
     { NULL, NULL },
 };

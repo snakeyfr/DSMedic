@@ -3,6 +3,8 @@
 #include "sim.h"
 #include "ui.h"
 
+#include <math.h>
+
 static int g_tone_freq, g_tone_pan;
 static bool g_mic_on;
 
@@ -39,6 +41,35 @@ bool plat_mic_level(int *peak, int *rms)
     *rms = lvl + (int)(sim_frames % 7);
     *peak = DM_MIN(lvl * 4 + 40, 32767);
     return true;
+}
+
+// How well a small speaker plays a pitch: hardly anything below 300 Hz, best around 2 kHz
+static double speaker(int freq)
+{
+    const double low = freq / 500.0, high = 6000.0 / freq;
+    return DM_MIN(1.0, low * low) * DM_MIN(1.0, high);
+}
+
+int plat_mic_samples(int16_t *out, int max)
+{
+    enum { SAMPLES = 1024 };
+    static uint64_t last_us;
+    static uint32_t noise = 1;
+    static double phase;
+    if (!g_mic_on || sim_us - last_us < SAMPLES * 1000000ull / MIC_RATE)
+        return 0;
+    last_us = sim_us;
+    double loud = 0;
+    if (g_tone_freq > 0)
+        loud = 6000 * speaker(g_tone_freq) *
+               ((g_tone_pan <= 96 && !O.spk_dead_l ? 0.5 : 0) + (g_tone_pan >= 32 && !O.spk_dead_r ? 0.5 : 0));
+    for (int i = 0; i < DM_MIN(max, SAMPLES); i++)
+    {
+        noise = dm_next_random(noise);
+        phase += 2 * M_PI * g_tone_freq / MIC_RATE;
+        out[i] = (int16_t)(loud * sin(phase) + (int)(noise % 64) - 32);
+    }
+    return DM_MIN(max, SAMPLES);
 }
 
 void plat_mic_stop(void)

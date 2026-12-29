@@ -77,14 +77,11 @@ dm_branch update_branch(void)
 
 void top_update(void)
 {
-    top_header();
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 66, C_ACC_L, "Updates");
-    char t[64];
+    char t[200];
     phrase(t, sizeof(t), "You have DS Medic %s", DM_VERSION_FULL);
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 90, C_TEXT, t);
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 102, C_TEXT, DM_EDITION_NAME);
-    phrase(t, sizeof(t), "Updates come from %s", dm_branch_name(update_branch()));
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 122, C_DIM, t);
+    phrase_add(t, sizeof(t), "\n%s\n\n", DM_EDITION_NAME);
+    phrase_add(t, sizeof(t), "Updates come from %s", dm_branch_name(update_branch()));
+    top_describe("Updates", ICO_UPDATE, "Updates", t, -1);
 }
 
 // The releases page as a QR code, for the phone.

@@ -16,7 +16,7 @@ static void test_settings_file(void)
     dm_settings_defaults(&s);
     CHECK_EQ(s.diag_consent, DM_CONSENT_UNSET);
     CHECK(s.ask_after_tests);
-    CHECK_STR(s.theme, "mint");
+    CHECK_STR(s.theme, "ocean");
     CHECK_STR(s.language, "console");
     CHECK_EQ(s.unlock, DM_CONSENT_UNSET);
     CHECK(!s.last_message && !s.blocked);
@@ -73,7 +73,7 @@ static void test_settings_file(void)
     CHECK(!t.experimental); // only a clear "on" turns them on
     CHECK_EQ(t.diag_consent, DM_CONSENT_OUT);
     CHECK(!t.have_secret);
-    CHECK_STR(t.theme, "mint");
+    CHECK_STR(t.theme, "ocean");
     CHECK(!t.told_server && !t.server_key[0]);
     CHECK_EQ(t.unlock, DM_CONSENT_UNSET);
     dm_settings_parse(&t, "unlocked_features=off\nunlocked=\nupdates=nightly\n");
@@ -86,6 +86,9 @@ static void test_settings_file(void)
     CHECK_STR(t.server_key, "?");
     dm_settings_parse(&t, "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d00000000\n");
     CHECK_STR(t.server_key, "?"); // too long is wrong too
+    // a damaged one is no secret, also when it only has letters that a char may see as negative
+    dm_settings_parse(&t, "device_secret=\xFF\xB8" "000000000000000000000000000000\n");
+    CHECK(!t.have_secret);
     // too small a buffer
     CHECK_EQ(dm_settings_format(&s, buf, 20), 0);
 }

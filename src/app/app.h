@@ -1,10 +1,14 @@
 // DS Medic - what the app's screens share: the state of the app (A), and which
 // file does what. The folders:
 //
-//   ui/       drawing, dialogs and menus          tests/    tests that need the user
-//   menus/    the start screen and its menus      repair/   Repair Mode and NAND backups
-//   checks/   checks that run by themselves,      online/   Wi-Fi, the DS Medic server, reports,
-//             and their results                             updates and tools
+//   ui/       drawing, and what screens are       tests/    tests that need the user
+//             made of (ui/page.h)                 repair/   repairs and NAND backups
+//   tabs/     the start screen's five tabs        online/   Wi-Fi, the DS Medic server, reports,
+//   menus/    settings, About and the like                  updates and tools
+//   checks/   checks that run by themselves,
+//             and their results
+//
+// catalog.h is the list of all checks and tests.
 //
 // src/core knows what is right and what is wrong on a console; src/plat talks
 // to the hardware. The app connects the two with the user.
@@ -40,7 +44,7 @@
 #include "flashcart.h"
 #include "storage.h"
 #include "touch.h"
-#include "ui.h"
+#include "ui/page.h"
 #include "unlock.h"
 
 // Paths on the card ("sd:/DSMedic/..." on the console, longer in the simulator).
@@ -92,16 +96,20 @@ typedef enum
     SEC_POWER,
     SEC_CLOCK,
     SEC_MEMORY,
+    SEC_CHIPS,
     SEC_TOUCH,
     SEC_INPUT,
     SEC_DISPLAY,
+    SEC_HINGE, // the cable in it
     SEC_AUDIO,
+    SEC_LOOP, // speakers to microphone
     SEC_CAMERA,
     SEC_WIFI,
     SEC_NETWORK,
     SEC_SETUP,
     SEC_SLOTS,
-    SEC_EXTRA, // More Tests: the latest result of each
+    SEC_DRIFT, // how exact the clock is
+    SEC_STRESS,
     SEC_COUNT
 } sec_id;
 #define SEC_BIT(id) (1u << (id))
@@ -171,7 +179,7 @@ typedef struct
     bool mem_done;
     char report_path[DM_PATH_MAX];
     bool report_written;
-    dm_clockacc clockacc; // More Tests results
+    dm_clockacc clockacc;
     dm_audioloop aloop;
     dm_hinge hinge;
     dm_junkscan junk; // files from a Mac (card check)
@@ -209,137 +217,6 @@ static inline bool app_dsi(void)
     return !DM_DS_ONLY && A.hw.dsi_mode;
 }
 
-// ==== ui/ ========================================================================================
-
-// ---- ui/header.c: the frame of every screen -----------------------------------------------------
-void top_header(void);
-// Keeps the header's clock and battery up to date while a screen waits for
-// the user: call it before plat_frame(). It reads them once a second at most
-// and draws only when something changed and the header is still on screen.
-void top_refresh(void);
-void top_identity(int y);
-void bot_title(const char *title, const char *right);
-void bot_footer(const char *hint);
-void bot_button(int x, int y, int w, int h, const char *label, bool hot);
-bool hit(int x, int y, int w, int h); // touch began inside the rectangle
-// The buttons under a question: two, three or one of them beside each other.
-typedef enum
-{
-    BTN_LEFT,
-    BTN_RIGHT,
-    BTN_FIRST,
-    BTN_SECOND,
-    BTN_THIRD,
-    BTN_MIDDLE,
-} btn_place;
-void btn_draw(btn_place p, const char *label, bool hot);
-bool btn_hit(btn_place p);
-void wait_release(void);
-// "Hold B to stop": call it once per frame. Returns how much of the two seconds is over, in percent.
-int held_percent(uint64_t *since, bool held);
-
-// ---- ui/progress.c: the progress screen ---------------------------------------------------------
-void work_begin(const char *title, const char *what);
-// For a repair: warns to keep the power on, cannot be cancelled.
-void work_begin_repair(const char *title, const char *what);
-void work_begin_net(const char *title, const char *what); // a download or upload: says so on the top screen
-void work_begin_part(const char *title, const char *what); // a check that draws the top screen itself. B only skips it
-bool work_tick(int pct, const char *what); // false = cancelled with B
-const char *work_what(void);               // what it says now
-void work_cancel(void);                    // B was seen somewhere else
-bool work_progress_cb(void *ctx, int pct, const char *what);
-void work_end(void);
-
-// ---- ui/dialogs.c: messages and questions -------------------------------------------------------
-void msg_box(const char *title, const char *text);
-// The same for the result of a test or a repair, with the headline and its status on the top screen.
-void result_box(dm_status st, const char *headline, const char *text);
-bool ask_yes_no(const char *title, const char *text, const char *yes, const char *no);
-int ask_choice3(const char *title, const char *text, const char *a, const char *y, const char *b);
-// The one question before something experimental: the risk on the top screen, what will happen (text) and the
-// button that starts it (go) on the bottom one. strong: "DS Medic is NOT responsible", and only L+R+A starts it.
-bool app_warning(bool strong, const char *title, const char *risk, const char *text, const char *go);
-// The two buttons at the bottom, where only L+R+A means yes.
-bool app_strong_yes(const char *yes, const char *no);
-// Text in lines of cols characters. Returns how many lines there were.
-int draw_wrapped(int scr, int x, int y, int cols, int max_lines, uint16_t col, const char *text);
-// A QR code of payload on the top screen, explain (and a dimmer line below)
-// on the bottom one. false: it does not fit in a QR code.
-#define QR_MAX_VERSION 15 // 77 x 77 dots, which are 2 pixels wide on the screen
-#define QR_MAX_BYTES 520  // what fits in it at the lowest error correction (ISO/IEC 18004, table 7)
-bool qr_screen(const char *title, const char *payload, const char *explain, const char *below);
-
-// ---- ui/menu.c: list menus ----------------------------------------------------------------------
-// A list on the bottom screen with a description of the highlighted item on
-// the top screen.
-typedef struct
-{
-    const char *label;
-    const char *desc; // top screen text
-    int sec;          // section whose last result is shown, -1 = none
-    bool disabled;    // shown dimmed; choosing it shows 'why'
-    const char *why;
-} menu_item;
-// Returns the chosen index or -1 (B). *sel keeps the cursor between calls.
-// draw_top(idx) may replace the default top screen (NULL = default).
-int menu_pick(const char *title, const menu_item *items, int n, int *sel, void (*draw_top)(int idx));
-// A button below the list in place of the key hints; choosing it (tap or
-// its key) returns MENU_FOOTER.
-typedef struct
-{
-    const char *label;
-    uint32_t key;
-} menu_footer;
-#define MENU_FOOTER (-2)
-#define FOOT_X 4 // where that button is
-#define FOOT_Y 174
-#define FOOT_W (SCR_W - 8)
-#define FOOT_H 17
-int menu_pick_ex(const char *title, const menu_item *items, int n, int *sel, void (*draw_top)(int idx),
-                 const menu_footer *footer);
-void top_describe(const char *label, const char *desc, int sec);
-void top_panel(const char *label, const char *desc); // its lower part
-
-// ---- ui/tiles.c: big buttons with an icon, all on one screen: one tap opens one -----------------
-typedef struct
-{
-    const char *label;
-    const char *name;  // in full, for the top screen (NULL: as the label)
-    const char *desc;  // top screen text
-    const char *note;  // a few words below the label
-    uint8_t icon;      // ui_icon_id
-    uint32_t secs;     // the checks behind it (SEC_BIT): the icon takes the colour of their worst result
-    const char *why;   // not NULL: not possible here. Shown dimmed; choosing it shows why
-    void (*open)(void); // what it opens, with menu_open()
-    const char *key;
-} app_tile;
-// Returns the chosen index, -1 (B) or MENU_FOOTER. wide: the first tile goes
-// across the screen, above the others in cols columns. With three columns the
-// icon stands above the label.
-int tiles_pick(const char *title, const app_tile *tiles, int n, int cols, bool wide, int *sel,
-               void (*draw_top)(int idx), const menu_footer *footer);
-
-// ---- ui/keyboard.c ------------------------------------------------------------------------------
-// On-screen keyboard: edits buf (at most cap-1 characters, 300 at most) with
-// the prompt on the top screen. True on Done, false when the user leaves (the
-// text so far stays in buf).
-bool kbd_edit(const char *title, const char *prompt, char *buf, size_t cap);
-
-// ---- ui/view.c: result pages --------------------------------------------------------------------
-// Shows a section, or several as pages: a tap on a page's name or L/R opens
-// it. Returns when B is pressed.
-// rerun(i) is called when the user chooses "Run again" (may be NULL).
-void view_sections(dm_section *const *secs, int n, int start, void (*rerun)(int idx));
-// An extra action on Y (and a button on the bottom screen), e.g. System Info's "Show IDs".
-typedef struct
-{
-    const char *(*y_label)(void); // the button text, NULL while there is nothing to do
-    const char *(*y_short)(void); // the footer text after "Y: "
-    bool (*on_y)(int idx);        // true: the pages changed, draw them again
-} view_opts;
-void view_sections_opts(dm_section *const *secs, int n, int start, void (*rerun)(int idx), const view_opts *o);
-void view_section(dm_section *s, void (*rerun)(int idx));
-
 // ---- ui/theme.c: colour themes ------------------------------------------------------------------
 // The firmware's 512 bytes of user settings, before the console is identified.
 bool app_early_settings(uint8_t us[0x200]);
@@ -350,17 +227,25 @@ void theme_label(char *out, size_t len);
 // Settings > Colours: the themes, each shown at once.
 void theme_menu(void);
 
+// ==== tabs/ ======================================================================================
+
+void start_screen(void); // tabs.c. Returns when the user leaves DS Medic (A.leave)
+// Each tab is a screen of its own. It returns the tab that the user goes to next; when they leave, A.leave is set.
+page_tab check_tab(void);
+page_tab tests_tab(void);
+page_tab fix_tab(void);
+page_tab info_tab(void);
+page_tab more_tab(void);
+// What a tab does with the keys that work on every one of them. True: *next is the tab to go to.
+bool tab_change(page_tab open, page_tab *next);
+
+// Opens a screen from a menu. When it added results: "Upload info?", where key names the action in the report. key
+// NULL: it adds none, or asks by itself.
+void menu_open(void (*open)(void), const char *key);
+void after_action(uint32_t gen, const char *key); // its second half. gen: what A.result_gen was before
+
 // ==== menus/ =====================================================================================
 
-// ---- menus/home.c: the start screen and "More" --------------------------------------------------
-void home_menu(void); // returns when the user leaves DS Medic (A.leave)
-// Opens a screen from a menu. When it added results: "Upload info?", where key
-// names the action in the report. key NULL: it adds none, or asks by itself.
-void menu_open(void (*open)(void), const char *key);
-
-// ---- the menus behind it, each in the file of its name ------------------------------------------
-void tests_menu(void); // All Tests
-void reports_menu(void);
 void about_menu(void); // about.c
 void settings_menu(void);
 
@@ -396,28 +281,36 @@ dm_section *sec_begin(sec_id id); // clears the section and starts its timer
 void sec_end(dm_section *s);      // sec_finish + run time
 // Writes a section again from the same result (after the privacy mode was switched).
 void sec_again(sec_id id, void (*lines)(dm_section *s));
-void run_firmware(void);
-bool run_nand(bool thorough);
+// Each of them leaves a result, and returns false when the user stopped it. deep: takes longer and looks closer.
+bool run_firmware(bool deep);
+bool run_nand(bool deep);
+bool run_storage(bool deep);
+bool run_speed(bool deep);
+bool run_power(bool deep);
+bool run_clock(bool deep);
+bool run_memory(bool deep); // check_memory.c
+// The memory test alone, inside a work screen: tells what came out for each memory (r is NULL when there was no room).
+// all: all of the free main RAM instead of 1 MB. false: the user stopped it.
+typedef void (*memory_tell)(void *ctx, const char *name, const dm_memtest_result *r);
+bool memory_ask(bool all, memory_tell tell, void *ctx);
+bool run_chips(bool deep); // check_chips.c
+bool chips_ask(dm_chip_results *r); // the questions alone, inside a work screen. false: the user stopped it
+bool run_setup(bool deep);
+bool run_slots(bool deep);
 void run_nand_after_repair(void); // the files again. The blocks only when some were bad
 void nand_page(void); // the NAND page of System Info, from the last check
 void run_blocks(void); // checks/check_blocks.c, the second part of run_nand()
-extern const view_opts blocks_button; // opens the map of the blocks from the result
-bool run_storage(bool chkdsk);
+extern const view_extra blocks_button; // opens the map of the blocks from the result
 void storage_again(void); // only writes its section again: the fake card test has a result
 dm_target card_target(void); // what the card is set up for
-bool run_speed(void);
-void run_power(void);
-bool run_clock(void);
 int app_build_year(void); // the year this DS Medic was made
-bool run_memory(bool thorough);
-void run_setup(void);
-void run_slots(void);
 bool app_rtc_sample(dm_rtc_sample *o); // reads the RTC (t_us: when)
 bool app_rtc_time(dm_rtc_sample *o);   // the date and time only: quicker (no status registers)
 
 // ---- checks/health_check.c: many checks in one go, and the report file --------------------------
 void quick_check(void);
 int quick_check_run(int *ids); // runs its checks; returns how many ran (A.quick_stopped: not all)
+void full_checkup(void); // the same, and then every test that needs the user
 void full_report(void);
 bool write_report(void);
 
@@ -428,15 +321,21 @@ uint16_t counts_color(const dm_counts *c);
 int app_worst(uint32_t secs);
 // deep: how thorough their checks were, for "Run again".
 void results_screen(const int *ids, int n, const char *title, bool deep);
-// Shows the result of a check, with "Run again" for those that need nobody.
-void view_check(int sec);
+void results_all(void); // everything that was checked since the start
+void view_check(int sec); // the page of one result, with "Run again"
 // The worst problem in a result, in a few words. False: it has none.
 bool problem_words(const dm_section *s, char *out, size_t len);
 
 // ---- checks/sysinfo.c: System Info --------------------------------------------------------------
-void sysinfo_screen(void);
+void sysinfo_screen(int page); // opens it at A.info[page]
 void build_sysinfo(void);
 void info_name(int page); // gives A.info[page] its id and title
+typedef struct
+{
+    const char *id, *title;
+    const char *about; // for the top screen
+} info_page;
+extern const info_page info_pages[INFO_COUNT];
 
 // ---- checks/card_files.c: the card's files, for the checks in src/core --------------------------
 const dm_vfs *card_files(void); // NULL: there is no card
@@ -459,20 +358,32 @@ void history_screen(void);
 
 // ==== tests/ =====================================================================================
 
-void test_buttons(void);         // buttons.c
-void test_touch_menu(void);      // touch.c
-void test_display(void);         // display.c
-void test_audio(void);           // audio.c
-void test_cameras(void);         // cameras.c
-void test_wifi_scan(void);       // wifi_scan.c
+// Those with a result. They return false when the user stopped them before there was one.
+bool test_buttons(bool deep);    // buttons.c
+bool test_touch(bool deep);      // touch.c: the next three, one after the other
+void touch_accuracy(void);
+void touch_steady(void);
+void touch_paint(void);
+void touch_live(void);
+bool test_display(bool deep);    // display.c
+bool test_hinge(bool deep);      // hinge.c
+bool test_audio(bool deep);      // audio.c
+bool test_loop(bool deep);       // speaker_mic.c
+bool test_cameras(bool deep);    // cameras.c
+bool test_wifi_scan(bool deep);  // wifi_scan.c
 void wifi_scan_again(void);      //   its result again, for the privacy mode
-void test_network(void);         // network_test.c
+bool test_network(bool deep);    // network_test.c
 void net_results_again(void);    //   its result again, for the privacy mode
+bool test_drift(bool deep);      // clock_accuracy.c
+bool test_stress(bool deep);    // stress.c
+// Tools, which do everything by themselves
 void battery_test(void);         // battery.c: how long a full battery lasts
 void battery_load_log(void);     //   the last test's log, when DS Medic starts
 bool power_led_can(void);        // power_led.c: whether this console's power light can be changed
 void power_led_test(void);
-void more_tests_menu(void);      // more_tests.c
+void screen_lab(void);           // screen_lab.c
+void sound_lab(void);            // sound_lab.c
+void live_monitor(void);         // live_monitor.c
 void fake_card_test(void);       // fake_card.c
 void game_card_test(void);       // game_card.c (an unlocked feature)
 void file_check(void);           // file_check.c: the checksums of a file (an unlocked feature)
@@ -483,7 +394,7 @@ void signal_meter(void);         // signal_meter.c: one network's signal, live (
 // ==== repair/ ====================================================================================
 
 // ---- repair/repairmode.c: Repair Mode -----------------------------------------------------------
-void repair_mode(void);
+void repair_mode(void); // the list of problems as a page of its own, from a result. The Fix tab has the same list
 // Problems from the last checks: *fixes have a repair, *tips have advice only.
 void repair_counts(int *fixes, int *tips);
 // After a check run: offers Repair Mode when something can be repaired.
@@ -576,7 +487,7 @@ bool app_try_again(void);
 typedef struct
 {
     char host[64];
-    bool sealed; // everything sent to it is encrypted (core/seal.h)
+    bool sealed; // everything sent to it is encrypted (core/online/seal.h)
     bool own;    // the user's own: server= in DSMedic/settings.ini
 } app_server_info;
 // The server this copy talks to. False when there is none it can use; why
@@ -598,7 +509,7 @@ char *app_server_ask(const char *op, const void *body, size_t n, size_t max, app
 // The address of a file on it ("tools/x.nds"), which DS Medic checks against
 // a list from app_server_call().
 bool app_server_url(const char *name, dm_url *u);
-// The public key that shows what the DS Medic server has signed (core/unlock.h). False for a server of the
+// The public key that shows what the DS Medic server has signed (core/online/unlock.h). False for a server of the
 // user's own, which cannot unlock anything.
 bool app_server_sign_key(uint8_t key[32]);
 // Adds something nobody can predict (key presses, delays; the time is added

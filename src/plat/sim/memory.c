@@ -1,5 +1,5 @@
-// DS Medic in the simulator - registers, the header of the .nds file and video
-// RAM.
+// DS Medic in the simulator - registers, the header of the .nds file and the
+// memories that can be tested.
 // SPDX-License-Identifier: MIT
 #include "sim.h"
 #include "hash.h"
@@ -65,34 +65,35 @@ static const struct
 {
     const char *name;
     uint32_t bytes;
-} k_vram[] = {
-    { "VRAM B (128 KB)", 128 * 1024 }, { "VRAM D (128 KB)", 128 * 1024 }, { "VRAM E (64 KB)", 64 * 1024 },
-    { "VRAM F (16 KB)", 16 * 1024 },   { "VRAM G (16 KB)", 16 * 1024 },   { "VRAM H (32 KB)", 32 * 1024 },
-    { "VRAM I (16 KB)", 16 * 1024 },
+    bool any_width;
+} k_memories[] = {
+    { "VRAM B", 128 * 1024, false }, { "VRAM D", 128 * 1024, false },       { "VRAM E", 64 * 1024, false },
+    { "VRAM F", 16 * 1024, false },  { "VRAM G", 16 * 1024, false },        { "VRAM H", 32 * 1024, false },
+    { "VRAM I", 16 * 1024, false },  { "Palettes", 2 * 1024, false },       { "Sprite memory", 2 * 1024, false },
+    { "Fast memory (ITCM)", 30 * 1024, true }, { "Fast memory (DTCM)", 6 * 1024, true },
 };
-static uint32_t *g_vram[7];
+static uint32_t *g_memory;
 
-int plat_vram_count(void)
+int plat_memory_count(void)
 {
-    return (int)DM_ARRAY_LEN(k_vram);
+    return (int)DM_ARRAY_LEN(k_memories);
 }
 
-const char *plat_vram_name(int i)
+const char *plat_memory_name(int i)
 {
-    return (i >= 0 && i < plat_vram_count()) ? k_vram[i].name : "?";
+    return k_memories[i].name;
 }
 
-volatile uint32_t *plat_vram_map(int i, uint32_t *bytes)
+volatile uint32_t *plat_memory_map(int i, uint32_t *bytes, bool *any_width)
 {
-    if (i < 0 || i >= plat_vram_count())
-        return NULL;
-    if (!g_vram[i])
-        g_vram[i] = malloc(k_vram[i].bytes);
-    *bytes = k_vram[i].bytes;
-    return g_vram[i];
+    *bytes = k_memories[i].bytes;
+    *any_width = k_memories[i].any_width;
+    g_memory = malloc(*bytes);
+    return g_memory;
 }
 
-void plat_vram_unmap(int i)
+void plat_memory_unmap(int i)
 {
     (void)i;
+    free(g_memory);
 }

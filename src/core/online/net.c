@@ -52,6 +52,41 @@ void dm_meter_add(dm_meter *m, int rssi)
     m->v[m->n++] = rssi;
 }
 
+static bool reaches(const dm_ap *ap, int channel)
+{
+    return ap->channel >= channel - DM_CHANNEL_REACH && ap->channel <= channel + DM_CHANNEL_REACH;
+}
+
+int dm_channel_networks(const dm_scan *sc, int channel)
+{
+    int n = 0;
+    for (int i = 0; i < sc->n; i++)
+        n += reaches(&sc->ap[i], channel);
+    return n;
+}
+
+static int strongest_on(const dm_scan *sc, int channel)
+{
+    int best = INT32_MIN;
+    for (int i = 0; i < sc->n; i++)
+        if (reaches(&sc->ap[i], channel))
+            best = DM_MAX(best, sc->ap[i].rssi);
+    return best;
+}
+
+int dm_channel_least_used(const dm_scan *sc)
+{
+    static const int k_clear[] = { 1, 6, 11 };
+    int best = k_clear[0];
+    for (unsigned i = 1; i < DM_ARRAY_LEN(k_clear); i++)
+    {
+        const int c = k_clear[i], n = dm_channel_networks(sc, c), least = dm_channel_networks(sc, best);
+        if (n < least || (n == least && strongest_on(sc, c) < strongest_on(sc, best)))
+            best = c;
+    }
+    return best;
+}
+
 void dm_wifi_scan_report(const dm_scan *sc, dm_section *s, bool privacy)
 {
     if (sc->n == 0)
@@ -68,7 +103,7 @@ void dm_wifi_scan_report(const dm_scan *sc, dm_section *s, bool privacy)
             strongest = i;
     }
     sec_pass(s, "Wi-Fi receives: %d {1?network|networks} found", sc->n);
-    sec_kv(s, ST_NONE, "Joinable here", "%d (%s)", compat, sc->dsi_mode ? "open/WEP/WPA/WPA2" : "open/WEP");
+    sec_kv(s, ST_NONE, "Joinable here", "%d of %d", compat, sc->n);
     char sig[24];
     const dm_ap *best = &sc->ap[strongest];
     dm_signal(sig, sizeof(sig), best->rssi, sc->dsi_mode);
@@ -81,6 +116,12 @@ void dm_wifi_scan_report(const dm_scan *sc, dm_section *s, bool privacy)
             sec_note(s, "In DS mode, Wi-Fi only works with open and WEP networks.");
     }
     sec_kv(s, ST_NONE, "Scan time", "%lu ms", (unsigned long)sc->scan_ms);
+    sec_head(s, "Channels");
+    sec_kv(s, ST_NONE, "Networks on 1, 6, 11", "%d, %d, %d", dm_channel_networks(sc, 1), dm_channel_networks(sc, 6),
+           dm_channel_networks(sc, 11));
+    sec_kv(s, ST_NONE, "Least used", "channel %d", dm_channel_least_used(sc));
+    sec_note(s, "A network also takes four channels on each side of its own, so only 1, 6 and 11 are out of each "
+                "other's way. A router works best where few others are.");
     sec_head(s, "Networks");
     for (int i = 0; i < sc->n && i < 16; i++)
     {

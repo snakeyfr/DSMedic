@@ -42,6 +42,16 @@ void dm_signal(char *out, size_t len, int rssi, bool dsi_mode);
 // The same as a bar from 0 to 100, for the scan's list.
 int dm_signal_bar(int rssi, bool dsi_mode);
 const char *dm_sec_name(dm_sec s);
+
+// The channels of the 2.4 GHz band are 5 MHz apart, and a network takes about 20 MHz. So it reaches into the four
+// channels on each side of its own, and only 1, 6 and 11 are out of each other's way
+// (https://en.wikipedia.org/wiki/List_of_WLAN_channels).
+#define DM_CHANNELS 13
+#define DM_CHANNEL_REACH 4
+int dm_channel_networks(const dm_scan *sc, int channel); // how many reach into this one
+// Of 1, 6 and 11 the one with the fewest networks. When two have as many, the one where the strongest is weaker.
+int dm_channel_least_used(const dm_scan *sc);
+
 void dm_wifi_scan_report(const dm_scan *sc, dm_section *s, bool privacy);
 
 // The Signal Meter: the latest readings of one network

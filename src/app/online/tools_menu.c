@@ -10,10 +10,8 @@
 
 #include <string.h>
 
-static int g_sel;
-
 // ---------------------------------------------------------------------------
-// the menu
+// a tool
 
 static void tool_env(dm_tool_env *e)
 {
@@ -45,14 +43,9 @@ static const char *about(const dm_tool *t)
 
 static void top_tools(void)
 {
-    top_header();
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 66, C_ACC_L, "Install Tools");
-    char lines[6][64];
-    int n = ui_wrap("Tools and replacement files from the DS Medic server. Each file is checked (size and SHA-1) "
-                    "before it goes on the card, and an older copy is kept as .bak.",
-                    38, lines, 6);
-    for (int i = 0; i < n; i++)
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 88 + i * 11, C_TEXT, lines[i]);
+    top_describe("Install Tools", ICO_TOOLBOX, "Install Tools",
+                 "Tools and replacement files from the DS Medic server. Each file is checked (size and SHA-1) before it "
+                 "goes on the card, and an older copy is kept as .bak.", -1);
 }
 
 // A tool that changes the NAND: DS Medic only puts the file on the card (or
@@ -100,67 +93,99 @@ static void link_open(const dm_tool *t)
     top_tools();
 }
 
-static void tool_open(const dm_tool *t)
+// Where the file goes. false: it cannot go on this card, or the user does not want it there.
+static bool place(const dm_tool *t, char *path, size_t len)
 {
-    if (t->url[0])
-    {
-        link_open(t);
-        return;
-    }
     dm_tool_env env;
-    tool_env(&env);
     char why[420];
-    char path[DM_PATH_MAX];
-    dm_strlcpy(path, t->install, sizeof(path));
-    dm_tool_verdict v = dm_tool_check(t, &env, why, sizeof(why));
+    tool_env(&env);
+    dm_strlcpy(path, t->install, len);
+    const dm_tool_verdict v = dm_tool_check(t, &env, why, sizeof(why));
     if (v == DM_TOOL_NEEDS_DSI_SD || v == DM_TOOL_NEEDS_CARD)
     {
-        // the [supported card] way: keep it on this card to copy over with a PC
+        // it can wait on this card, to be copied over with a PC
         if (!ask_yes_no("Not for this card", why, "Save it here", "Back"))
-            return;
-        snprintf(path, sizeof(path), "/DSMedic/Downloads/%s", base_name(t->install));
+            return false;
+        snprintf(path, len, "/DSMedic/Downloads/%s", base_name(t->install));
     }
     else if (v != DM_TOOL_OK)
     {
         msg_box("Can't install here", why);
-        return;
+        return false;
     }
-    if (app_cannot(DM_NEED_WRITE, why, sizeof(why)))
-    {
-        msg_box("Can't install here", why);
-        return;
-    }
-    char sz[16], q[700];
-    dm_tool_size(sz, sizeof(sz), t->size);
-    on_card oc = card_state(path, t->size);
-    if (oc == ON_CARD_SAME_SIZE)
-    {
-        // no need for Wi-Fi when the card already has this exact file
-        work_begin("Install Tools", "Checking the file on the card...");
-        bool same = same_on_card(t, path);
-        work_end();
-        top_tools();
-        if (same)
-        {
-            install_log(t, path, "already there");
-            phrase(q, sizeof(q), "%s%s%s is already on the card at %s, exactly as the server has it (same size and "
-                                 "SHA-1). Nothing to do.",
-                   t->name, t->version[0] ? " " : "", t->version, path);
-            msg_box("Already installed", q);
-            return;
-        }
-    }
-    bool there = oc != ON_CARD_NO;
-    char what[260] = "";
+    if (!app_cannot(DM_NEED_WRITE, why, sizeof(why)))
+        return true;
+    msg_box("Can't install here", why);
+    return false;
+}
+
+// Whether the card has exactly this file. Then Wi-Fi is not needed.
+static bool already_there(const dm_tool *t, const char *path)
+{
+    char m[700];
+    work_begin("Install Tools", "Checking the file on the card...");
+    const bool same = same_on_card(t, path);
+    work_end();
+    top_tools();
+    if (!same)
+        return false;
+    install_log(t, path, "already there");
+    phrase(m, sizeof(m), "%s%s%s is already on the card at %s, exactly as the server has it (same size and SHA-1). "
+                         "Nothing to do.",
+           t->name, t->version[0] ? " " : "", t->version, path);
+    msg_box("Already installed", m);
+    return true;
+}
+
+// there: the card has another version of it.
+static bool agreed(const dm_tool *t, const char *path, bool there)
+{
+    char size[16], q[700], what[260] = "";
+    dm_tool_size(size, sizeof(size), t->size);
     if (!t->writes_nand) // the page with the warning has no room for it: the list shows it
         phrase(what, sizeof(what), "%s\n\n", t->about[0] ? about(t) : "(no description)");
     phrase(q, sizeof(q), "%s%s%s\n\n%sSize %s. It goes to %s%s.%s", t->name, t->version[0] ? " " : "", t->version, what,
-           sz, path, there ? "; the copy there now is kept as .bak" : "",
+           size, path, there ? "; the copy there now is kept as .bak" : "",
            t->installer ? "\nIt is an installer: you run it yourself afterwards." : "");
-    if (t->writes_nand ? !nand_agreed(t, "Install?", q, "Install") : !ask_yes_no("Install?", q, "Install", "Back"))
+    return t->writes_nand ? nand_agreed(t, "Install?", q, "Install") : ask_yes_no("Install?", q, "Install", "Back");
+}
+
+static void say_installed(const dm_tool *t, inst_rc rc, const char *msg)
+{
+    char m[700];
+    switch (rc)
+    {
+        case INST_OK:
+            A.result_gen++;
+            phrase(m, sizeof(m), "%s%s%s", msg, t->note[0] ? "\n\n" : "", t->note);
+            msg_box("Installed", m);
+            break;
+        case INST_SAME:
+            msg_box("Already installed", msg);
+            break;
+        case INST_CANCEL:
+            msg_box("Cancelled", "Nothing was changed.");
+            break;
+        default:
+            app_error("Install %s: %s", t->id, msg);
+            phrase(m, sizeof(m), "%s.\n\nNothing on the card was changed.", msg);
+            msg_box("Not installed", m);
+            break;
+    }
+}
+
+static void install(const dm_tool *t)
+{
+    static const char *const k_log[] = { "installed", "already there", "FAILED", "cancelled" };
+    char path[DM_PATH_MAX], why[420], msg[400];
+    if (!place(t, path, sizeof(path)))
         return;
-    char msg[400];
-    inst_rc rc = INST_FAIL;
+    const on_card now = card_state(path, t->size);
+    if (now == ON_CARD_SAME_SIZE && already_there(t, path))
+        return;
+    if (!agreed(t, path, now != ON_CARD_NO))
+        return;
+    inst_rc rc;
     if (net_up("Install Tools", why, sizeof(why)))
         rc = install_one(t, "tools", path, msg, sizeof(msg));
     else
@@ -170,29 +195,12 @@ static void tool_open(const dm_tool *t)
     }
     net_down();
     top_tools();
-    static const char *const k_log[] = { "installed", "already there", "FAILED", "cancelled" };
     install_log(t, path, rc == INST_FAIL ? msg : k_log[rc]);
-    char out[700];
-    switch (rc)
-    {
-    case INST_OK:
-        A.result_gen++;
-        phrase(out, sizeof(out), "%s%s%s", msg, t->note[0] ? "\n\n" : "", t->note);
-        msg_box("Installed", out);
-        break;
-    case INST_SAME:
-        msg_box("Already installed", msg);
-        break;
-    case INST_CANCEL:
-        msg_box("Cancelled", "Nothing was changed.");
-        break;
-    default:
-        app_error("Install %s: %s", t->id, msg);
-        phrase(out, sizeof(out), "%s.\n\nNothing on the card was changed.", msg);
-        msg_box("Not installed", out);
-        break;
-    }
+    say_installed(t, rc, msg);
 }
+
+// ---------------------------------------------------------------------------
+// the list
 
 static bool get_list(void)
 {
@@ -217,99 +225,123 @@ static bool get_list(void)
     return ok;
 }
 
-void tools_menu(void)
+static struct
+{
+    menu_item item[DM_TOOLS_MAX + 1];
+    int tool[DM_TOOLS_MAX + 1]; // which one each row is, -1: "Get the list again"
+    char size[DM_TOOLS_MAX][16], desc[DM_TOOLS_MAX + 1][420];
+    int n, hidden;
+} L;
+
+// How a file is doing: on this card, or not for it.
+static const char *state_of(const dm_tool *t, dm_tool_verdict v)
+{
+    if (v == DM_TOOL_WRONG_CONSOLE || v == DM_TOOL_NOT_ON_3DS)
+        return "Not for this console";
+    if (v != DM_TOOL_OK)
+        return "For another card";
+    const on_card now = card_state(t->install, t->size);
+    return now == ON_CARD_SAME_SIZE ? "On the card"
+           : now == ON_CARD_OTHER   ? "The card has another version"
+                                    : "Not on the card yet";
+}
+
+static void add_tool(int k, const dm_tool_env *env)
+{
+    const dm_tool *t = &tool_list->t[k];
+    char cant[300];
+    const dm_tool_verdict v = dm_tool_check(t, env, cant, sizeof(cant));
+    const bool wrong = v == DM_TOOL_WRONG_CONSOLE || v == DM_TOOL_NOT_ON_3DS;
+    char *desc = L.desc[L.n], *size = L.size[L.n];
+    const char *nand = t->writes_nand ? "\nEXPERIMENTAL: it changes the NAND." : "";
+    menu_item it = { .label = t->name, .desc = desc, .sec = -1 };
+    if (t->url[0])
+    {
+        phrase(desc, sizeof(L.desc[0]), "%s%s\n%s", about(t), nand,
+               wrong ? "Not for this console." : "Opens on your phone with a QR code.");
+        it.note = wrong ? "Not for this console" : "Opens on your phone";
+        it.icon = ICO_QR;
+    }
+    else
+    {
+        dm_tool_size(size, sizeof(L.size[0]), t->size);
+        phrase(desc, sizeof(L.desc[0]), "%s%s%s", about(t), nand,
+               !t->writes_nand && t->installer ? "\nAn installer: you run it afterwards." : "");
+        it.note = state_of(t, v);
+        it.value = size;
+        it.icon = t->writes_nand ? ICO_RISK : t->installer ? ICO_TOOLBOX : ICO_FILE;
+        it.icon_color = t->writes_nand ? C_WARN : 0;
+    }
+    L.tool[L.n] = k;
+    L.item[L.n++] = it;
+}
+
+// Tools that change the NAND are only listed when they can be used.
+static void list_make(void)
+{
+    dm_tool_env env;
+    tool_env(&env);
+    L.n = L.hidden = 0;
+    for (int k = 0; k < tool_list->n; k++)
+        if (tool_list->t[k].writes_nand && !nand_tools_on())
+            L.hidden++;
+        else
+            add_tool(k, &env);
+    const char *more = "";
+    if (L.hidden && nand_here())
+        more = "\n\nTools that change the NAND are hidden: Settings > Experimental tools.";
+    else if (L.hidden && A.con.dsi_family && !A.con.is_3ds && !DM_DS_ONLY)
+        more = "\n\nTools that change the NAND are only listed in DSi mode.";
+    phrase(L.desc[L.n], sizeof(L.desc[0]), "Downloads the tools list from the server again.%s", more);
+    L.tool[L.n] = -1;
+    L.item[L.n] = (menu_item){ .label = "Get the list again", .desc = L.desc[L.n], .icon = ICO_REPEAT, .sec = -1 };
+    L.n++;
+}
+
+// The list from the server, asked for once per session. false: there is none.
+static bool have_list(void)
 {
     char why[480];
+    if (tool_list && tool_list->n > 0)
+        return true;
+    top_tools();
     if (!have_server(why, sizeof(why)))
     {
-        top_tools();
         msg_box("Install Tools", why);
-        return;
+        return false;
     }
-    if (!tool_list || tool_list->n <= 0)
+    return ask_yes_no("Install Tools",
+                      A.set.unlock == DM_CONSENT_IN
+                          ? "DS Medic downloads the list of tools from its server, with your Wi-Fi settings, and "
+                            "looks for features unlocked for this console.\n\nEvery file is checked against the "
+                            "list before it goes on the card, and an older copy is kept as .bak."
+                          : "DS Medic downloads the list of tools from its server, with your Wi-Fi settings. Only "
+                            "the app's version and build are sent.\n\nEvery file is checked against the list "
+                            "before it goes on the card, and an older copy is kept as .bak.",
+                      "Get the list", "Back") &&
+           get_list() && tool_list->n > 0;
+}
+
+void tools_menu(void)
+{
+    static int sel;
+    while (have_list())
     {
-        top_tools();
-        if (!ask_yes_no("Install Tools",
-                        A.set.unlock == DM_CONSENT_IN
-                            ? "DS Medic downloads the list of tools from its server, with your Wi-Fi settings, and "
-                              "looks for features unlocked for this console.\n\nEvery file is checked against the "
-                              "list before it goes on the card, and an older copy is kept as .bak."
-                            : "DS Medic downloads the list of tools from its server, with your Wi-Fi settings. Only "
-                              "the app's version and build are sent.\n\nEvery file is checked against the list "
-                              "before it goes on the card, and an older copy is kept as .bak.",
-                        "Get the list", "Back"))
-            return;
-        if (!get_list())
-            return;
-    }
-    static menu_item items[DM_TOOLS_MAX + 1];
-    static char labels[DM_TOOLS_MAX][48], descs[DM_TOOLS_MAX][420];
-    int shown[DM_TOOLS_MAX]; // which tool each line is
-    for (;;)
-    {
-        dm_tool_env env;
-        tool_env(&env);
-        int n = 0, hidden = 0;
-        for (int k = 0; k < tool_list->n; k++)
-        {
-            const dm_tool *t = &tool_list->t[k];
-            if (t->writes_nand && !nand_tools_on())
-            {
-                hidden++;
-                continue;
-            }
-            const int i = n++;
-            shown[i] = k;
-            char sz[16], cant[300];
-            dm_tool_size(sz, sizeof(sz), t->size);
-            dm_tool_verdict v = dm_tool_check(t, &env, cant, sizeof(cant));
-            if (t->url[0])
-            {
-                bool wrong = v == DM_TOOL_WRONG_CONSOLE || v == DM_TOOL_NOT_ON_3DS;
-                dm_strlcpy(labels[i], t->name, sizeof(labels[i]));
-                phrase(descs[i], sizeof(descs[i]), "%s%s\n%s", about(t), t->writes_nand ? "\nEXPERIMENTAL: it changes the NAND." : "",
-                       wrong ? "Not for this console." : "Opens on your phone with a QR code.");
-                items[i] = (menu_item){ labels[i], descs[i], -1, false, NULL };
-                continue;
-            }
-            on_card oc = card_state(t->install, t->size);
-            const char *state = v == DM_TOOL_WRONG_CONSOLE || v == DM_TOOL_NOT_ON_3DS ? "Not for this console"
-                                : v != DM_TOOL_OK                                       ? "For another card"
-                                : oc == ON_CARD_SAME_SIZE                              ? "On the card"
-                                : oc == ON_CARD_OTHER                                  ? "The card has another version"
-                                                                                       : "Not on the card yet";
-            phrase(labels[i], sizeof(labels[i]), "%s%s", t->name,
-                   oc == ON_CARD_SAME_SIZE && v == DM_TOOL_OK ? " *" : "");
-            // the box has 6 lines of 39 characters; "Install?" says where the file goes
-            phrase(descs[i], sizeof(descs[i]), "%s\n%s%s. %s.", about(t),
-                   t->writes_nand ? "EXPERIMENTAL: it changes the NAND.\n"
-                   : t->installer ? "An installer: you run it afterwards.\n"
-                                  : "",
-                   sz, state);
-            items[i] = (menu_item){ labels[i], descs[i], -1, false, NULL };
-        }
-        char again[160] = "Downloads the tools list from the server again.";
-        if (hidden && nand_here())
-            dm_strlcpy(again,
-                       "Downloads the tools list from the server again.\n\nTools that change the NAND are hidden: Settings > "
-                       "Experimental tools.",
-                       sizeof(again));
-        else if (hidden && A.con.dsi_family && !A.con.is_3ds && !DM_DS_ONLY)
-            dm_strlcpy(again,
-                       "Downloads the tools list from the server again.\n\nTools that change the NAND are only listed in DSi "
-                       "mode.",
-                       sizeof(again));
-        items[n] = (menu_item){ "Get the list again", again, -1, false, NULL };
-        int c = menu_pick("Install Tools", items, n + 1, &g_sel, NULL);
+        list_make();
+        const int c = menu_pick("Install Tools", L.item, L.n, &sel, NULL);
         if (c < 0)
             return;
-        if (c == n)
+        if (L.tool[c] < 0)
         {
-            if (!get_list() || tool_list->n <= 0)
+            if (!get_list())
                 return;
             continue;
         }
-        tool_open(&tool_list->t[shown[c]]);
+        const dm_tool *t = &tool_list->t[L.tool[c]];
+        if (t->url[0])
+            link_open(t);
+        else
+            install(t);
     }
 }
 

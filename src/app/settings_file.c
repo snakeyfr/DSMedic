@@ -42,9 +42,15 @@ void app_settings_load(void)
     // settings.tmp is the new copy of an interrupted save
     if (app_read_text(path, buf, sizeof(buf)) || app_read_text(tmp, buf, sizeof(buf)))
         dm_settings_parse(&A.set, buf);
-    // "console" was the look everybody started with before the light one came
-    if (!strcmp(A.set.theme, "console") && dm_version_cmp(A.set.last_version, "1.4.0.2") < 0)
-        dm_strlcpy(A.set.theme, "mint", sizeof(A.set.theme));
+    // Who still has the look that everybody started with gets the new one, once. It was "console" up to 1.4.0.1 and
+    // "mint" up to 1.5.
+    const char *before = dm_version_cmp(A.set.last_version, "1.4.0.2") < 0 ? "console" : "mint";
+    if (dm_version_cmp(A.set.last_version, "2.0") < 0 && !strcmp(A.set.theme, before))
+    {
+        dm_settings fresh;
+        dm_settings_defaults(&fresh);
+        dm_strlcpy(A.set.theme, fresh.theme, sizeof(A.set.theme));
+    }
 }
 
 bool app_settings_save(void)

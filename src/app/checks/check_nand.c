@@ -34,7 +34,7 @@ static void nand_none(dm_section *h)
 }
 
 // The partitions and their files. false: stopped, or no memory (A.nand->no_memory).
-static bool nand_files(const dm_blockdev *bd, bool thorough)
+static bool nand_files(const dm_blockdev *bd, bool deep)
 {
     A.nand_done = false; // the result of an earlier check goes now, also when this one is stopped
     memset(A.nand, 0, sizeof(*A.nand));
@@ -42,8 +42,8 @@ static bool nand_files(const dm_blockdev *bd, bool thorough)
     plat_nand_raw(0, A.nand_raw0);
     const dm_nand_opts o = {
         .verify_hashes = true,
-        .include_dsiware = thorough,
-        .run_chkdsk = thorough,
+        .include_dsiware = deep,
+        .run_chkdsk = deep,
         .compare_fats = true,
         .cb = work_progress_cb,
     };
@@ -66,7 +66,7 @@ static void summary(dm_section *h)
 }
 
 // blocks: look for bad blocks too. If not, what is known of them stays.
-static bool nand_check(bool thorough, bool blocks)
+static bool nand_check(bool deep, bool blocks)
 {
     dm_section *h = sec_begin(SEC_NAND);
     const dm_blockdev *bd = app_dsi() ? plat_bd_nand() : NULL;
@@ -84,7 +84,7 @@ static bool nand_check(bool thorough, bool blocks)
     }
     else if (!A.nand)
         sec_skip(h, "Not enough memory");
-    else if (!nand_files(bd, thorough))
+    else if (!nand_files(bd, deep))
     {
         go_on = A.nand->no_memory;
         sec_skip(h, go_on ? "Not enough memory" : "Cancelled");
@@ -110,9 +110,9 @@ static bool nand_check(bool thorough, bool blocks)
     return go_on;
 }
 
-bool run_nand(bool thorough)
+bool run_nand(bool deep)
 {
-    return nand_check(thorough, true);
+    return nand_check(deep, true);
 }
 
 void run_nand_after_repair(void)

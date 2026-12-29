@@ -5,297 +5,166 @@
 // (https://en-americas-support.nintendo.com/app/answers/detail/a_id/...):
 //   4649 dots, 4643 lines, 4642 blotches
 // SPDX-License-Identifier: MIT
-#include "app.h"
 #include "lang.h"
+#include "test_pictures.h"
 
 #include <stdio.h>
 
-typedef void (*pattern_fn)(int scr);
+static const char k_title[] = "Display test";
 
-static void pat_fill(int scr, uint16_t c)
-{
-    ui_clear(scr, c);
-}
-
-static void pat_red(int scr)
-{
-    pat_fill(scr, RGB15C(255, 0, 0));
-}
-
-static void pat_green(int scr)
-{
-    pat_fill(scr, RGB15C(0, 255, 0));
-}
-
-static void pat_blue(int scr)
-{
-    pat_fill(scr, RGB15C(0, 0, 255));
-}
-
-static void pat_white(int scr)
-{
-    pat_fill(scr, C_WHITE);
-}
-
-static void pat_black(int scr)
-{
-    pat_fill(scr, C_BLACK);
-}
-
-static void pat_gray(int scr)
-{
-    pat_fill(scr, RGB15C(128, 128, 128));
-}
-
-static void pat_bars(int scr)
-{
-    static const uint16_t c[8] = {
-        RGB15C(255, 255, 255), RGB15C(255, 255, 0), RGB15C(0, 255, 255), RGB15C(0, 255, 0),
-        RGB15C(255, 0, 255),   RGB15C(255, 0, 0),   RGB15C(0, 0, 255),   RGB15C(0, 0, 0),
-    };
-    for (int i = 0; i < 8; i++)
-        ui_rect(scr, i * 32, 0, 32, SCR_H, c[i]);
-}
-
-static void pat_gradient(int scr)
-{
-    // white, red, green and blue in all the 32 steps that 15-bit colours have
-    for (int x = 0; x < SCR_W; x++)
-    {
-        int v = x * 32 / SCR_W;
-        uint16_t gray = (uint16_t)(v | (v << 5) | (v << 10) | 0x8000);
-        ui_vline(scr, x, 0, 48, gray);
-        ui_vline(scr, x, 48, 48, (uint16_t)(v | 0x8000));
-        ui_vline(scr, x, 96, 48, (uint16_t)((v << 5) | 0x8000));
-        ui_vline(scr, x, 144, 48, (uint16_t)((v << 10) | 0x8000));
-    }
-}
-
-static void pat_checker(int scr)
-{
-    uint16_t *fb = ui_fb(scr);
-    for (int y = 0; y < SCR_H; y++)
-        for (int x = 0; x < SCR_W; x++)
-            fb[y * SCR_W + x] = ((x ^ y) & 1) ? C_WHITE : C_BLACK;
-    ui_mark(scr);
-}
-
-static void pat_border(int scr)
-{
-    ui_clear(scr, C_BLACK);
-    ui_frame(scr, 0, 0, SCR_W, SCR_H, C_WHITE);
-    ui_frame(scr, 2, 2, SCR_W - 4, SCR_H - 4, RGB15C(255, 0, 0));
-    for (int x = 16; x < SCR_W; x += 16)
-        ui_vline(scr, x, 4, SCR_H - 8, RGB15C(64, 64, 64));
-    for (int y = 16; y < SCR_H; y += 16)
-        ui_hline(scr, 4, y, SCR_W - 8, RGB15C(64, 64, 64));
-    ui_line(scr, 0, 0, SCR_W - 1, SCR_H - 1, C_ACC);
-    ui_line(scr, SCR_W - 1, 0, 0, SCR_H - 1, C_ACC);
-}
-
-static const struct
-{
-    const char *name;
-    const char *look;
-    pattern_fn fn;
-} k_patterns[] = {
-    { "Red", "Look for dots in another colour.", pat_red },
-    { "Green", "Look for dots in another colour.", pat_green },
-    { "Blue", "Look for dots in another colour.", pat_blue },
-    { "White", "Look for dark dots, stains and uneven light.", pat_white },
-    { "Black", "Look for dots that are lit.", pat_black },
-    { "Gray", "It should be even, without blotches or bands.", pat_gray },
-    { "Colour bars", "Eight clean bars: white, yellow, cyan, green, magenta, red, blue, black.", pat_bars },
-    { "Gradients", "Four ramps from dark to bright, 32 steps each, without gaps.", pat_gradient },
-    { "Checkerboard", "Black and white dots in turn, without lines. LCDs may flicker a little here.", pat_checker },
-    { "Edges & grid", "The white frame must touch every edge, and the lines must be straight.", pat_border },
+static const test_picture k_patterns[] = {
+    { .name = "Red", .look = "Look for dots in another colour.", .draw = picture_red },
+    { .name = "Green", .look = "Look for dots in another colour.", .draw = picture_green },
+    { .name = "Blue", .look = "Look for dots in another colour.", .draw = picture_blue },
+    { .name = "White", .look = "Look for dark dots, stains and uneven light.", .draw = picture_white },
+    { .name = "Black", .look = "Look for dots that are lit.", .draw = picture_black },
+    { .name = "Gray", .look = "It should be even, without blotches or bands.", .draw = picture_gray },
+    { .name = "Colour bars", .look = "Eight clean bars: white, yellow, cyan, green, magenta, red, blue, black.",
+      .draw = picture_bars },
+    { .name = "Gradients", .look = "Four ramps from dark to bright, 32 steps each, without gaps.",
+      .draw = picture_ramps },
+    { .name = "Checkerboard", .look = "Black and white dots in turn, without lines. LCDs may flicker a little here.",
+      .draw = picture_checkerboard },
+    { .name = "Edges & grid", .look = "The white frame must touch every edge, and the lines must be straight.",
+      .draw = picture_edges },
 };
-#define NPAT ((int)DM_ARRAY_LEN(k_patterns))
 
-static bool show_patterns(void)
-{
-    int i = 0;
-    bool redraw = true;
-    uint32_t shown_at = 0;
-    bool label = true;
-    for (;;)
-    {
-        if (redraw)
-        {
-            k_patterns[i].fn(SCR_TOP);
-            k_patterns[i].fn(SCR_BOT);
-            if (label)
-            {
-                char b[48], look[3][64];
-                int nl = ui_wrap(k_patterns[i].look, 38, look, 3);
-                int y = 161 - nl * 11;
-                ui_round_rect(SCR_BOT, 8, y, 240, 184 - y, C_PANEL);
-                phrase(b, sizeof(b), "%d/%d  %s", i + 1, NPAT, k_patterns[i].name);
-                ui_text(SCR_BOT, &font_bold, 14, y + 2, C_ACC_L, b);
-                for (int k = 0; k < nl; k++)
-                    ui_text(SCR_BOT, &font_small, 14, y + 18 + k * 11, C_TEXT, look[k]);
-            }
-            plat_snapshot(k_patterns[i].name);
-            redraw = false;
-            shown_at = plat_frames();
-        }
-        plat_frame();
-        const plat_input *in = plat_in();
-        // the label hides after 3 s so the whole screen can be inspected
-        if (label && plat_frames() - shown_at > 180)
-        {
-            label = false;
-            redraw = true;
-        }
-        if ((in->down & (K_A | K_RIGHT | K_TOUCH)))
-        {
-            if (++i >= NPAT)
-                return true;
-            label = true;
-            redraw = true;
-        }
-        if ((in->down & K_LEFT) && i > 0)
-        {
-            i--;
-            label = true;
-            redraw = true;
-        }
-        if (in->down & K_Y)
-        {
-            label = !label;
-            redraw = true;
-        }
-        if (in->down & K_B)
-            return false;
-    }
-}
+// ---------------------------------------------------------------------------
+// the backlight
 
-static void big_number(int scr, const char *title, int n, const char *sub)
+typedef struct
 {
-    ui_clear(scr, C_BG);
-    ui_text_center(scr, &font_bold, SCR_W / 2, 60, C_ACC_L, title);
-    char b[8];
-    snprintf(b, sizeof(b), "%d", n);
-    ui_text_center(scr, &font_big, SCR_W / 2, 84, C_TEXT, b);
-    ui_text_center(scr, &font_small, SCR_W / 2, 120, C_DIM, sub);
-}
-
-static bool backlight_test(bool *responded, int *levels_tested)
-{
-    int orig = plat_backlight_get();
-    int levels[6];
-    int nl = 0;
+    int level[6];
+    int n;
     const char *what;
-    if (A.hw.dsi_mode)
+} light_steps;
+
+// A DS Lite has four levels and a DSi has five. A first DS can only be switched on and off.
+static light_steps steps_here(int now)
+{
+    light_steps s = { .what = "backlight off, then on" };
+    const bool lite = !A.hw.dsi_mode && now >= 2 && now <= 5 && A.con.model != DM_MODEL_DS;
+    if (A.hw.dsi_mode || lite)
     {
-        for (int l = 1; l <= 5; l++)
-            levels[nl++] = l;
-        what = "5 brightness levels";
+        for (int l = lite ? 2 : 1; l <= 5; l++)
+            s.level[s.n++] = l;
+        s.what = lite ? "4 brightness levels" : "5 brightness levels";
+        return s;
     }
-    else if (orig >= 2 && orig <= 5 && A.con.model != DM_MODEL_DS)
-    {
-        for (int l = 2; l <= 5; l++)
-            levels[nl++] = l;
-        what = "4 brightness levels";
-    }
-    else
-    {
-        levels[nl++] = 0;
-        levels[nl++] = 5;
-        what = "backlight off, then on";
-    }
+    s.level[s.n++] = 0;
+    s.level[s.n++] = 5;
+    return s;
+}
+
+static void level_draw(int scr, int level)
+{
+    char b[8];
+    ui_page(scr);
+    ui_card(scr, 48, 44, SCR_W - 96, 104);
+    ui_text_center(scr, &font_bold, SCR_W / 2, 56, C_ACC_L, "Backlight level");
+    snprintf(b, sizeof(b), "%d", level);
+    ui_text_center(scr, &font_huge, SCR_W / 2, 76, C_TEXT, b);
+    if (!level)
+        ui_text_center(scr, &font_text, SCR_W / 2, 122, C_DIM, "(off)");
+}
+
+// Returns how many settings were shown, 0 when the user skips it. *ok: each of them could be seen.
+static int backlight(bool *ok)
+{
+    const int before = plat_backlight_get();
+    const light_steps s = steps_here(before);
     char msg[200];
     phrase(msg, sizeof(msg),
            "The screens will step through %s, about one second each.\n\nWatch whether the brightness changes "
            "every time.",
-           what);
+           s.what);
     if (!ask_yes_no("Backlight test", msg, "Start", "Skip"))
-        return false;
-    for (int i = 0; i < nl; i++)
+        return 0;
+    for (int i = 0; i < s.n; i++)
     {
-        big_number(SCR_TOP, "Backlight level", levels[i], levels[i] == 0 ? "(off)" : "");
-        big_number(SCR_BOT, "Backlight level", levels[i], levels[i] == 0 ? "(off)" : "");
+        level_draw(SCR_TOP, s.level[i]);
+        level_draw(SCR_BOT, s.level[i]);
         plat_snapshot("backlight");
         plat_frame();
-        plat_backlight(levels[i]);
-        for (int f = 0; f < (levels[i] == 0 ? 60 : 75); f++)
+        plat_backlight(s.level[i]);
+        for (int f = 0; f < (s.level[i] ? 75 : 60); f++)
             plat_frame();
     }
-    plat_backlight(orig > 0 ? orig : 5);
-    *levels_tested = nl;
-    *responded = ask_yes_no("Backlight test", "Did the brightness change at every step, evenly on both screens?",
-                            "Yes", "No");
-    return true;
+    plat_backlight(before > 0 ? before : 5);
+    *ok = ask_yes_no("Backlight test", "Did the brightness change at every step, evenly on both screens?", "Yes", "No");
+    return s.n;
 }
 
-static void display_run(void)
+// ---------------------------------------------------------------------------
+// the questions
+
+static void ask_dots(dm_section *s)
 {
-    msg_box("Display test",
-            "Both screens will show test patterns.\n\nA or tap: next pattern\nLeft: previous\nY: hide/show the "
-            "label\nB: stop\n\nLook closely for stuck or dark dots, lines, stains and uneven colours.");
-    wait_release();
-    bool completed = show_patterns();
-    wait_release();
-    dm_section *s = sec_begin(SEC_DISPLAY);
-    A.dots = DOTS_NONE;
-    if (!completed)
-    {
-        sec_skip(s, "Pattern test stopped early");
-        sec_end(s);
-        return;
-    }
-    sec_head(s, "What you saw");
-    bool dots = ask_yes_no("Display test", "Did you see dots that stay dark, or lit in one colour, on either screen?",
-                           "Yes", "No");
-    if (dots)
+    const bool seen = ask_yes_no(k_title, "Did you see dots that stay dark, or lit in one colour, on either screen?",
+                                 "Yes", "No");
+    A.dots = seen ? DOTS_SEEN : DOTS_NONE;
+    if (seen)
     {
         sec_warn(s, "Stuck or dark dots reported");
         sec_note(s, "One or two are common on LCD screens and do not get more, says Nintendo.");
     }
     else
         sec_pass(s, "No stuck or dark dots reported");
-    A.dots = dots ? DOTS_SEEN : DOTS_NONE;
-    bool faults = ask_yes_no("Display test",
-                             "Did any pattern show lines, wrong or missing colours, flicker or a shifted image?",
-                             "Yes", "No");
-    if (faults)
+}
+
+static void ask_faults(dm_section *s)
+{
+    if (ask_yes_no(k_title, "Did any pattern show lines, wrong or missing colours, flicker or a shifted image?", "Yes",
+                   "No"))
     {
         sec_fail(s, "Lines, colour or flicker fault reported");
         sec_note(s, "Lines mean that a part of the screen is damaged, usually after a drop or a hit, says Nintendo.");
     }
     else
         sec_pass(s, "Colours, gradients and fine detail look correct");
-    bool stains = ask_yes_no("Display test", "Any stains, dark patches, uneven light or yellow tint?", "Yes", "No");
-    if (stains)
+}
+
+static void ask_stains(dm_section *s)
+{
+    if (ask_yes_no(k_title, "Any stains, dark patches, uneven light or yellow tint?", "Yes", "No"))
     {
         sec_warn(s, "Stains or uneven backlight reported");
         sec_note(s, "Blotches that stay when the console is off mean that the screen is cracked, says Nintendo.");
     }
     else
         sec_pass(s, "Even backlight, no stains reported");
-    sec_head(s, "Backlight");
+}
+
+static void check_backlight(dm_section *s)
+{
     bool ok = false;
-    int nl = 0;
-    if (backlight_test(&ok, &nl))
-    {
-        if (ok)
-            sec_pass(s, nl == 2 ? "Backlight responds to both settings" : "Backlight responds to all %d settings", nl);
-        else
-            sec_warn(s, "Backlight did not respond to every setting");
-    }
-    else
+    const int n = backlight(&ok);
+    if (!n)
         sec_skip(s, "Backlight test skipped");
+    else if (!ok)
+        sec_warn(s, "Backlight did not respond to every setting");
+    else if (n == 2)
+        sec_pass(s, "Backlight responds to both settings");
+    else
+        sec_pass(s, "Backlight responds to all %d settings", n);
+}
+
+bool test_display(bool deep)
+{
+    (void)deep;
+    msg_box(k_title,
+            "Both screens will show test patterns.\n\nA or tap: next pattern\nLeft: previous\nY: hide/show the "
+            "label\nB: stop\n\nLook closely for stuck or dark dots, lines, stains and uneven colours.");
+    if (!pictures_show(k_patterns, DM_ARRAY_LEN(k_patterns)))
+        return false;
+    top_describe(k_title, ICO_EYE, "What you saw", "Only you can see the screens: your answers are the result.", -1);
+    dm_section *s = sec_begin(SEC_DISPLAY);
+    sec_head(s, "What you saw");
+    ask_dots(s);
+    ask_faults(s);
+    ask_stains(s);
+    sec_head(s, "Backlight");
+    check_backlight(s);
     sec_end(s);
-}
-
-static void rerun_display(int idx)
-{
-    (void)idx;
-    display_run();
-}
-
-void test_display(void)
-{
-    display_run();
-    view_section(&A.sec[SEC_DISPLAY], rerun_display);
+    return true;
 }

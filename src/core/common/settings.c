@@ -16,7 +16,7 @@ void dm_settings_defaults(dm_settings *s)
     s->diag_consent = DM_CONSENT_UNSET;
     s->ask_after_tests = true;
     s->unlock = DM_CONSENT_UNSET;
-    dm_strlcpy(s->theme, "mint", sizeof(s->theme));
+    dm_strlcpy(s->theme, "ocean", sizeof(s->theme));
     dm_strlcpy(s->language, "console", sizeof(s->language));
 }
 
@@ -121,9 +121,10 @@ void dm_settings_parse(dm_settings *s, const char *text)
                     bool ok = true;
                     for (int i = 0; i < 16 && ok; i++)
                     {
-                        int hi = hexval(v[i * 2]), lo = hexval(v[i * 2 + 1]);
+                        const int hi = hexval(v[i * 2]), lo = hexval(v[i * 2 + 1]);
                         ok = hi >= 0 && lo >= 0;
-                        sec[i] = (uint8_t)(hi << 4 | lo);
+                        if (ok)
+                            sec[i] = (uint8_t)(hi << 4 | lo);
                     }
                     if (ok)
                     {

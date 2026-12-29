@@ -1,6 +1,5 @@
-// DS Medic - Repair Mode: its screens.
-//
-// The list of problems, the page of one of them, and what came of a repair.
+// DS Medic - Repair Mode: how a problem looks, in the list and on its own page,
+// and what is said when a repair does not start.
 // SPDX-License-Identifier: MIT
 #include "repairmode.h"
 #include "lang.h"
@@ -9,205 +8,45 @@
 #include <stdio.h>
 #include <string.h>
 
-// A preview: text that does not fit ends in "...".
-static void draw_preview(int scr, int x, int y, int cols, int max_lines, uint16_t col, const char *text)
+static ui_icon_id icon_of(const fix_item *it, uint16_t *c)
 {
-    char lines[12][64];
-    int n = ui_wrap_clip(text, cols, lines, max_lines < 12 ? max_lines : 12);
-    for (int i = 0; i < n; i++)
-        ui_text(scr, &font_small, x, y + i * 11, col, lines[i]);
+    const dm_status st = it->kind == FIX_DONE ? ST_PASS : it->st == ST_FAIL || it->st == ST_WARN ? it->st : ST_INFO;
+    *c = ui_status_color(st);
+    return ui_status_icon(st);
 }
 
-// The mark in front of a line: what it is, or how bad.
-static void mark(const fix_item *it, const char **g, uint16_t *c)
-{
-    if (it->kind == FIX_DONE)
-    {
-        *g = G_CHECK;
-        *c = C_PASS;
-    }
-    else if (it->kind > FIX_DONE)
-    {
-        *g = G_RIGHT;
-        *c = C_ACC_L;
-    }
-    else if (it->st == ST_FAIL)
-    {
-        *g = G_CROSS;
-        *c = C_FAIL;
-    }
-    else if (it->st == ST_WARN)
-    {
-        *g = G_WARN;
-        *c = C_WARN;
-    }
-    else
-    {
-        *g = G_INFO;
-        *c = C_INFO;
-    }
-}
-
-// ---------------------------------------------------------------------------
-// the list
-
-// What a line is, in small letters below its title.
-static const char *kind_words(const fix_item *it, uint16_t *c)
+// What a line of the list is, in small letters below its title.
+static const char *kind_words(const fix_item *it)
 {
     switch (it->kind)
     {
-    case FIX_TIP:
-        *c = C_INFO;
-        return "Advice: what you can do";
-    case FIX_DONE:
-        *c = C_PASS;
-        return "Done";
-    case FIX_RECHECK:
-        *c = C_DIM;
-        return "To see what is left";
-    case FIX_MORE:
-        *c = C_DIM;
-        return nand_here() ? "Pixel fixer, backup, online, log" : "Pixel fixer, online, log";
-    case FIX_PIXELS:
-        *c = C_INFO;
-        return "You can try the Stuck Pixel Fixer";
-    case FIX_CARD_JUNK:
-        *c = C_INFO;
-        return "DS Medic can move them away";
-    default:
-        *c = fix_is_experimental(it->kind) ? C_WARN : C_ACC_L;
-        return fix_is_experimental(it->kind) ? "EXPERIMENTAL repair" : "DS Medic can fix this";
+        case FIX_TIP:
+            return "Advice: what you can do";
+        case FIX_DONE:
+            return "Done";
+        case FIX_PIXELS:
+            return "You can try the Stuck Pixel Fixer";
+        case FIX_CARD_JUNK:
+            return "DS Medic can move them away";
+        default:
+            return fix_is_experimental(it->kind) ? "EXPERIMENTAL repair" : "DS Medic can fix this";
     }
 }
 
-static void list_top(const fix_item *it)
+menu_item fix_row(const fix_item *it)
 {
-    int nfix, ntip, ndone;
-    fix_list_count(&nfix, &ntip, &ndone);
-    top_header();
-    char b[64];
-    if (nfix || ntip)
-        phrase(b, sizeof(b), "%d {1?repair|repairs} " G_BULLET " %d {2?tip|tips}", nfix, ntip);
-    else if (ndone)
-        phrase(b, sizeof(b), "Nothing left to repair");
-    else
-        phrase(b, sizeof(b), "No problems found by the checks that ran");
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 58, nfix ? C_ACC_L : C_DIM, b);
-    ui_round_rect(SCR_TOP, 6, 72, SCR_W - 12, 116, C_PANEL);
-    const char *g;
-    uint16_t gc;
-    mark(it, &g, &gc);
-    ui_text(SCR_TOP, &font_small, 12, 78, gc, g);
-    ui_text_fit(SCR_TOP, &font_bold, 22, 76, C_ACC_L, it->title, 36);
-    const char *text = it->problem, *hint = "A: what you can do";
-    if (it->kind == FIX_RECHECK)
-    {
-        text = "Runs the Quick Health Check once more and makes this list anew. Nothing is changed.";
-        hint = "A: start";
-    }
-    else if (it->kind == FIX_MORE)
-    {
-        text = nand_here() ? "The Stuck Pixel Fixer, a backup of the NAND, the newest advice from the internet, and a log of "
-                             "what Repair Mode did."
-                           : "The Stuck Pixel Fixer, the newest advice from the internet, and a log of what Repair Mode did.";
-        hint = "A: open";
-    }
-    else if (it->kind == FIX_DONE)
-    {
-        text = it->plan; // what the repair did
-        hint = "A: details";
-    }
-    else if (it->kind < FIX_REPAIR_END)
-        hint = "A: see the repair";
-    draw_preview(SCR_TOP, 12, 93, 38, 7, C_TEXT, text);
-    ui_text_right(SCR_TOP, &font_small, SCR_W - 12, 175, C_ACC_L, hint);
-}
-
-#define ROWS 6
-#define ROW_H 25
-#define ROW_Y0 21
-
-static void list_draw(int n, int sel, int first)
-{
-    ui_clear(SCR_BOT, C_BG);
-    char right[16];
-    snprintf(right, sizeof(right), "%d/%d", sel + 1, n);
-    bot_title("Repair Mode", right);
-    for (int r = 0; r < ROWS && first + r < n; r++)
-    {
-        const fix_item *it = fix_list_at(first + r);
-        int y = ROW_Y0 + r * ROW_H;
-        bool on = first + r == sel;
-        ui_round_rect(SCR_BOT, 2, y, SCR_W - 10, ROW_H - 1, on ? C_SEL : C_PANEL);
-        const char *g;
-        uint16_t gc, wc;
-        mark(it, &g, &gc);
-        ui_text(SCR_BOT, &font_small, 7, y + 7, gc, g);
-        ui_text_fit(SCR_BOT, &font_bold, 18, y, on ? C_ON_SEL : C_TEXT, it->title, 37);
-        const char *words = kind_words(it, &wc);
-        ui_text(SCR_BOT, &font_small, 18, y + 13, wc, words);
-    }
-    if (n > ROWS)
-    {
-        int track = ROWS * ROW_H;
-        int h = DM_MAX(track * ROWS / n, 8);
-        int y = ROW_Y0 + (track - h) * first / (n - ROWS);
-        ui_rect(SCR_BOT, SCR_W - 5, ROW_Y0, 3, track, C_PANEL2);
-        ui_rect(SCR_BOT, SCR_W - 5, y, 3, h, C_ACC_D);
-    }
-    bot_footer("A/tap: open  B: back  " G_UP G_DOWN ": move");
-}
-
-int fix_pick(int *sel)
-{
-    int n = fix_list_make();
-    int cur = DM_CLAMP(*sel, 0, n - 1), first = 0, choose = -1;
-    bool redraw = true;
-    wait_release();
-    while (choose < 0)
-    {
-        first = DM_CLAMP(first, cur - ROWS + 1, cur); // keeps the chosen line on screen
-        if (redraw)
-        {
-            list_draw(n, cur, first);
-            list_top(fix_list_at(cur));
-            plat_snapshot("repair list");
-        }
-        top_refresh();
-        plat_frame();
-        const plat_input *in = plat_in();
-        int old = cur;
-        if (in->repeat & K_DOWN)
-            cur = (cur + 1) % n;
-        if (in->repeat & K_UP)
-            cur = (cur + n - 1) % n;
-        if (in->repeat & K_RIGHT)
-            cur = DM_MIN(cur + ROWS, n - 1);
-        if (in->repeat & K_LEFT)
-            cur = DM_MAX(cur - ROWS, 0);
-        if (hit(0, ROW_Y0, SCR_W - 8, ROWS * ROW_H))
-        {
-            int i = first + (in->py - ROW_Y0) / ROW_H;
-            if (i < n)
-            {
-                if (i == cur)
-                    choose = i;
-                cur = i;
-            }
-        }
-        if (in->down & K_A)
-            choose = cur;
-        redraw = cur != old;
-        if (in->down & K_B)
-            break;
-    }
-    *sel = cur;
-    wait_release();
-    return choose;
+    menu_item r = { .label = it->title, .note = kind_words(it), .sec = -1 };
+    r.icon = icon_of(it, &r.icon_color);
+    return r;
 }
 
 // ---------------------------------------------------------------------------
-// the page of one problem
+// the top screen: what is wrong
+
+#define LEFT 18
+#define WIDTH (SCR_W - 2 * LEFT)
+#define TEXT_Y 82
+#define CARD_END 185
 
 // What makes it safe, or what to know before.
 static const char *safety_note(fix_kind k)
@@ -231,13 +70,70 @@ static const char *safety_note(fix_kind k)
     return "";
 }
 
-// Lines left for the text on the detail screen's top panel; the safety note (sl, *ns lines) takes its bottom.
-int fix_detail_lines(const fix_item *it, char sl[2][64], int *ns)
+// Where the safety note begins. The problem fills what is above it.
+static int note_y(const fix_item *it)
 {
-    const char *safety = safety_note(it->kind);
-    *ns = safety[0] ? ui_wrap(safety, 38, sl, 2) : 0;
-    int ys = 186 - *ns * 11;
-    return (ys - 4 - 90) / 11;
+    char lines[2][UI_LINE];
+    const char *note = safety_note(it->kind);
+    return CARD_END - 3 - (note[0] ? ui_wrap(&font_small, note, WIDTH, lines, 2) * font_small.step : 0);
+}
+
+static void heading(const fix_item *it, const char *page)
+{
+    uint16_t c;
+    const ui_icon_id icon = icon_of(it, &c);
+    top_page(page);
+    ui_card(SCR_TOP, 8, 25, SCR_W - 16, CARD_END - 25);
+    ui_disc(SCR_TOP, 34, 50, 16, ui_mix(C_PANEL, c, ui_is_light() ? 40 : 70));
+    ui_icon(SCR_TOP, icon, UI_BIG, 22, 38, c);
+    char lines[2][UI_LINE];
+    const int n = ui_wrap_clip(&font_bold, it->title, 180, lines, 2);
+    for (int i = 0; i < n; i++)
+        ui_text_raw(SCR_TOP, &font_bold, 58, 50 - n * 7 + i * font_bold.step, C_TEXT, lines[i]);
+}
+
+void fix_top(const fix_item *it)
+{
+    heading(it, "Repair Mode");
+    ui_hline(SCR_TOP, LEFT, 74, WIDTH, C_LINE);
+    // the text of a repair that is done is what it did
+    ui_text_box(SCR_TOP, LEFT, TEXT_Y - 3, WIDTH, CARD_END - TEXT_Y - 1, C_TEXT,
+                it->kind == FIX_DONE ? it->plan : it->problem);
+}
+
+static void problem_draw(const fix_item *it)
+{
+    const bool done = it->kind == FIX_DONE, fine = it->st == ST_INFO;
+    heading(it, it->kind == FIX_TIP ? "Advice" : done ? "Done" : "Repair");
+    ui_text(SCR_TOP, &font_small, LEFT, 69, done ? C_PASS : fine ? C_INFO : C_FAIL,
+            done ? "Was:" : fine ? "Found:" : "Problem found:");
+    if (fix_is_experimental(it->kind))
+        ui_text_right(SCR_TOP, &font_small, SCR_W - LEFT, 69, C_WARN, G_WARN " EXPERIMENTAL");
+    const int y = note_y(it);
+    ui_text_box(SCR_TOP, LEFT, TEXT_Y, WIDTH, y - TEXT_Y - 4, C_TEXT, it->problem);
+    if (!safety_note(it->kind)[0])
+        return;
+    ui_hline(SCR_TOP, LEFT, y - 3, WIDTH, C_LINE);
+    ui_para(SCR_TOP, &font_small, LEFT, y, WIDTH, 2, C_DIM, safety_note(it->kind));
+}
+
+// ---------------------------------------------------------------------------
+// the bottom screen: what can be done about it
+
+#define PLAN_X 14
+#define PLAN_W (SCR_W - 28)
+#define PLAN_Y 30
+#define PLAN_H (FOOT_Y - 6 - PLAN_Y)
+
+static bool fits(const char *text, int w, int h)
+{
+    static char lines[16][UI_LINE];
+    return ui_wrap(&font_small, text, w, lines, DM_ARRAY_LEN(lines)) * font_small.step <= h;
+}
+
+bool fix_detail_fits(const fix_item *it)
+{
+    return fits(it->problem, WIDTH, note_y(it) - TEXT_Y - 4) && fits(it->plan, PLAN_W, PLAN_H);
 }
 
 // "Search online": a web search for the problem, opened on a phone from a QR
@@ -261,101 +157,55 @@ static void search_online(const fix_item *it)
         msg_box("Search online", "The search could not be turned into a QR code.");
 }
 
-static void draw_detail(const fix_item *it, bool action, bool search)
+static int place_buttons(const fix_item *it, page_button b[3])
 {
-    top_header();
-    ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-    const char *g;
-    uint16_t gc;
-    mark(it, &g, &gc);
-    ui_text(SCR_TOP, &font_small, 12, 63, gc, g);
-    ui_text_fit(SCR_TOP, &font_bold, 22, 61, C_ACC_L, it->title, 36);
-    // the safety note sits at the bottom of the panel, the problem fills the rest
-    char sl[2][64];
-    int ns, nl = fix_detail_lines(it, sl, &ns);
-    int ys = 186 - ns * 11;
-    const bool done = it->kind == FIX_DONE, fine = it->st == ST_INFO;
-    ui_text(SCR_TOP, &font_small, 12, 78, done ? C_PASS : (fine ? C_INFO : C_FAIL),
-            done ? "Was:" : (fine ? "Found:" : "Problem found:"));
-    if (fix_is_experimental(it->kind))
-        ui_text_right(SCR_TOP, &font_small, SCR_W - 12, 78, C_WARN, G_WARN " EXPERIMENTAL");
-    draw_wrapped(SCR_TOP, 12, 90, 38, nl, C_TEXT, it->problem);
-    if (ns)
-    {
-        ui_hline(SCR_TOP, 12, ys - 3, SCR_W - 24, C_LINE);
-        for (int i = 0; i < ns; i++)
-            ui_text(SCR_TOP, &font_small, 12, ys + i * 11, C_DIM, sl[i]);
-    }
+    int n = 0;
+    b[n++] = (page_button)BACK_BUTTON;
+    if (it->kind < FIX_DONE) // problems can be searched for on the web
+        b[n++] = (page_button){ K_Y, "Search online", false };
+    if (it->kind < FIX_REPAIR_END)
+        b[n++] = (page_button){ K_A, it->kind == FIX_PIXELS ? "Start" : it->kind == FIX_CARD_JUNK ? "Move them" : "Repair",
+                                true };
+    return n;
+}
 
-    ui_clear(SCR_BOT, C_BG);
-    bot_title(it->kind == FIX_TIP ? "Advice" : (it->kind == FIX_DONE ? "Done" : "Repair"), "");
-    const char *head = it->kind == FIX_TIP    ? (it->head[0] ? it->head : "What you can do:")
-                       : it->kind == FIX_DONE ? "Result:"
-                                             : "What DS Medic will do:";
-    ui_text(SCR_BOT, &font_bold, 8, 22, C_ACC_L, head);
-    draw_wrapped(SCR_BOT, 8, 38, 40, 9, C_TEXT, it->plan);
-    const char *go = it->kind == FIX_PIXELS ? "A: Start" : (it->kind == FIX_CARD_JUNK ? "A: Move them" : "A: Repair");
-    if (action && search)
-    {
-        btn_draw(BTN_FIRST, go, true);
-        btn_draw(BTN_SECOND, "Y: Search", false);
-        btn_draw(BTN_THIRD, "B: Back", false);
-        bot_footer("A: go ahead  Y: search online  B: back");
-    }
-    else if (action)
-    {
-        btn_draw(BTN_LEFT, go, true);
-        btn_draw(BTN_RIGHT, "B: Back", false);
-        bot_footer("A: go ahead  B: back");
-    }
-    else if (search)
-    {
-        btn_draw(BTN_LEFT, "Y: Search online", false);
-        btn_draw(BTN_RIGHT, "B: Back", true);
-        bot_footer("Y: search online  A/B: back");
-    }
-    else
-    {
-        btn_draw(BTN_MIDDLE, "B: Back", true);
-        bot_footer("A/B: back");
-    }
+static void detail_draw(const fix_item *it, const page_button *b, int n)
+{
+    problem_draw(it);
+    bot_page();
+    ui_card(SCR_BOT, 5, 5, SCR_W - 10, FOOT_Y - 9);
+    ui_text_fit(SCR_BOT, &font_bold, PLAN_X, 9, PLAN_W, C_ACC_L,
+                it->kind == FIX_TIP    ? (it->head[0] ? it->head : "What you can do:")
+                : it->kind == FIX_DONE ? "Result:"
+                                       : "What DS Medic will do:");
+    ui_hline(SCR_BOT, PLAN_X, 26, PLAN_W, C_LINE);
+    ui_text_box(SCR_BOT, PLAN_X, PLAN_Y, PLAN_W, PLAN_H, C_TEXT, it->plan);
+    buttons_draw(b, n);
     plat_snapshot("repair detail");
 }
 
 bool fix_detail(const fix_item *it)
 {
-    bool action = it->kind < FIX_REPAIR_END;
-    // problems (repairs and tips) can be searched for on the web
-    bool search = it->kind < FIX_DONE;
-    btn_place go_at = search ? BTN_FIRST : BTN_LEFT; // as draw_detail() draws them
-    btn_place search_at = action ? BTN_SECOND : BTN_LEFT;
-    btn_place back_at = action ? (search ? BTN_THIRD : BTN_RIGHT) : (search ? BTN_RIGHT : BTN_MIDDLE);
-    draw_detail(it, action, search);
+    page_button b[3];
+    const int n = place_buttons(it, b);
+    detail_draw(it, b, n);
     wait_release();
     for (;;)
     {
         top_refresh();
         plat_frame();
-        const plat_input *in = plat_in();
-        if (action && ((in->down & K_A) || btn_hit(go_at)))
-        {
-            wait_release();
-            return true;
-        }
-        if (search && ((in->down & K_Y) || btn_hit(search_at)))
-        {
-            wait_release();
-            search_online(it);
-            draw_detail(it, action, search);
+        const uint32_t key = buttons_input(b, n);
+        if (!key && !plat_quit_requested())
             continue;
-        }
-        if ((in->down & K_B) || (!action && (in->down & K_A)) || btn_hit(back_at) || plat_quit_requested())
-        {
-            wait_release();
-            return false;
-        }
+        wait_release();
+        if (key != K_Y)
+            return key == K_A;
+        search_online(it);
+        detail_draw(it, b, n);
     }
 }
+
+// ---------------------------------------------------------------------------
 
 bool fix_power_ok(void)
 {

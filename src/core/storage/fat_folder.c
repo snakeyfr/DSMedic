@@ -83,7 +83,7 @@ static int failed(dm_fat_dir *d)
 static int next_cluster(dm_fat_dir *d)
 {
     dm_fat *v = d->v;
-    const uint32_t n = dm_fat_next(v, d->cluster, v->active_copy);
+    const uint32_t n = dm_fat_follow(v, d->cluster);
     if (dm_fat_is_eoc(n))
         return at_end(d);
     // A folder holds at most 65536 entries (2 MB).

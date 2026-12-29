@@ -245,7 +245,7 @@ void nand_backup_check(void)
             char s[16];
             dm_fmt_size(s, sizeof(s), files[i].size);
             snprintf(about[i], sizeof(about[i]), "%.100s\n%s", shown(files[i].path), s);
-            items[i] = (menu_item){ name_of(files[i].path), about[i], -1, false, NULL };
+            items[i] = (menu_item){ .label = name_of(files[i].path), .desc = about[i], .icon = ICO_BACKUP, .sec = -1 };
         }
         sel = menu_pick("Which backup?", items, n, &sel, NULL);
         if (sel < 0)

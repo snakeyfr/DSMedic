@@ -28,6 +28,7 @@ static void about(void)
 {
     dm_section s;
     sec_init(&s, "about", "About DS Medic");
+    s.about = "Version, how it keeps your console safe, where its files are, and thanks.";
     sec_head(&s, "DS Medic %s", DM_VERSION_FULL);
     sec_add(&s, ST_NONE, LN_TEXT, "A health checker and repair tool for the DS, DS Lite, DSi and DSi XL, inspired by "
                                   "WiiMedic. Free and open source.");
@@ -62,8 +63,8 @@ static void about(void)
                                   "with a comment that says what it does. Anybody can build the same app from it.");
     sec_head(&s, "Thanks to");
     sec_add(&s, ST_NONE, LN_TEXT, "Everybody who tests DS Medic and tells us what is wrong with it.");
-    sec_add(&s, ST_NONE, LN_TEXT, "%s with libnds and DSWiFi, the X11 misc-fixed fonts, and the people who documented "
-                                  "these consoles.",
+    sec_add(&s, ST_NONE, LN_TEXT, "%s with libnds and DSWiFi, the font Nunito, the Phosphor icons, and the people who "
+                                  "documented these consoles.",
             DM_SDK_VERSION);
     sec_finish(&s);
     view_section(&s, NULL);
@@ -75,17 +76,13 @@ static void about(void)
 
 static const char *ai_label(void)
 {
-    return "Y: Open on your phone";
+    return "Open on your phone";
 }
 
-static const char *ai_short(void)
-{
-    return N_("phone");
-}
-
-static bool ai_open(int idx)
+static bool ai_open(int page)
 {
     char url[100];
+    (void)page;
     if (website(url, sizeof(url), "/ai"))
         page_qr("AI notice", url,
                 "Point your phone's camera at the top screen to read about AI in DS Medic, or to show it to somebody.");
@@ -96,6 +93,7 @@ static void ai_notice(void)
 {
     dm_section s;
     sec_init(&s, "ai", "AI notice");
+    s.about = "How AI helped to make DS Medic, how it is tested, and what is still experimental.";
     sec_head(&s, "DS Medic was made with the help of AI");
     sec_add(&s, ST_NONE, LN_TEXT, "Claude, an AI assistant, helped write the code, the tests, and the website. A "
                                   "person decides what DS Medic does, and puts out every version.");
@@ -116,10 +114,10 @@ static void ai_notice(void)
     sec_head(&s, "Something wrong?");
     sec_add(&s, ST_NONE, LN_TEXT, "Please tell us with More > Feedback: what DS Medic said, and what you expected.");
     sec_finish(&s);
-    static const view_opts k_phone = { ai_label, ai_short, ai_open };
+    static const view_extra k_phone = { ai_label, ai_open };
     char url[100];
     dm_section *list[1] = { &s };
-    view_sections_opts(list, 1, 0, NULL, website(url, sizeof(url), "") ? &k_phone : NULL);
+    view_sections_ex(list, 1, 0, NULL, website(url, sizeof(url), "") ? &k_phone : NULL);
     sec_free(&s);
 }
 
@@ -131,19 +129,20 @@ void about_menu(void)
     for (;;)
     {
         char site[100] = "";
-        bool has_site = website(site, sizeof(site), "");
+        const bool has_site = website(site, sizeof(site), "");
         const menu_item items[] = {
-            { "About DS Medic", "Version, how it keeps your console safe, where its files are, and thanks.", -1, false,
-              NULL },
-            { "AI notice", "How AI helped to make DS Medic, how it is tested, and what is still experimental.", -1,
-              false, NULL },
-            { "What's New / Changelog", "What changed in each version of DS Medic.", -1, false, NULL },
-            { "Website on your phone",
-              "A QR code that opens the DS Medic website: news, downloads, answers and what happens to your data.", -1,
-              !has_site, "This copy of DS Medic was built without a server, so it does not know the website." },
-            { "GitHub page on your phone",
-              "A QR code that opens the project's page: every version, the source code and a place to report problems.",
-              -1, false, NULL },
+            { .label = "About DS Medic", .icon = ICO_ABOUT, .sec = -1,
+              .desc = "Version, how it keeps your console safe, where its files are, and thanks." },
+            { .label = "AI notice", .icon = ICO_ROBOT, .sec = -1,
+              .desc = "How AI helped to make DS Medic, how it is tested, and what is still experimental." },
+            { .label = "What's New / Changelog", .icon = ICO_LIST, .sec = -1,
+              .desc = "What changed in each version of DS Medic." },
+            { .label = "Website on your phone", .icon = ICO_QR, .sec = -1,
+              .desc = "A QR code that opens the DS Medic website: news, downloads, answers and what happens to your data.",
+              .why = has_site ? NULL : "This copy of DS Medic was built without a server, so it does not know the website." },
+            { .label = "GitHub page on your phone", .icon = ICO_QR, .sec = -1,
+              .desc = "A QR code that opens the project's page: every version, the source code and a place to report "
+                      "problems." },
         };
         switch (menu_pick("About", items, DM_ARRAY_LEN(items), &sel, NULL))
         {

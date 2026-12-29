@@ -12,7 +12,7 @@ static void usage()
             "                   [--sd-size MB] [--max-frames N] [--no-jit] [--log-all]\n"
             "                   [--fw-bad-copy] [--rtc-reset | --rtc-low] [--net PORT | --net6 PORT]\n"
             "                   [--dsi | --nand FILE] [--dsi-files DIR] [--sd-slot | --slot-sd DIR]\n"
-            "                   [--cut-nand-write N]\n"
+            "                   [--cut-nand-write N] [--nand-bad SECTOR:COUNT] [--nand-shaky SECTOR]\n"
             "                   [--boot-nand] [--fw-language N] [--fw-bad-copies] [--save-firmware FILE]\n");
     exit(2);
 }
@@ -77,6 +77,14 @@ Options parse_args(int argc, char **argv)
             o.boot_nand = true;
         else if (a == "--cut-nand-write")
             g.cut_at = std::stol(next());
+        else if (a == "--nand-bad")
+        {
+            const std::string v = next();
+            const size_t colon = v.find(':');
+            g.bad_places.push_back({ (u32)std::stoul(v), colon == v.npos ? 1 : (u32)std::stoul(v.substr(colon + 1)), false });
+        }
+        else if (a == "--nand-shaky")
+            g.bad_places.push_back({ (u32)std::stoul(next()), 1, true });
         else if (a.size() > 1 && a[0] == '-')
             usage();
         else

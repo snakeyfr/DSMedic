@@ -60,16 +60,15 @@ void lang_menu(void)
     static const char k_about[] = "All of DS Medic in this language, whatever the console is set to. The translations "
                                   "were made with the help of AI. Something wrong? Tell us with More > Feedback.";
     menu_item items[1 + DM_LANG_COUNT] = {
-        { own,
-          "DS Medic follows the console's own settings: English, French, German, Italian and Spanish. For any other "
-          "language it uses English.",
-          -1, false, NULL },
+        { .label = own, .icon = ICO_CONSOLE, .sec = -1,
+          .desc = "DS Medic follows the console's own settings: English, French, German, Italian and Spanish. For any "
+                  "other language it uses English." },
     };
     for (int l = 0; l < DM_LANG_COUNT; l++)
-        items[1 + l] = (menu_item){ dm_lang_name((dm_lang)l),
-                                    l == DM_LANG_EN ? "All of DS Medic in English, whatever the console is set to."
-                                                    : k_about,
-                                    -1, false, NULL };
+        items[1 + l] = (menu_item){ .label = dm_lang_name((dm_lang)l), .icon = ICO_LANGUAGE, .sec = -1,
+                                    .desc = l == DM_LANG_EN
+                                                ? "All of DS Medic in English, whatever the console is set to."
+                                                : k_about };
     int sel = chosen() == DM_LANG_COUNT ? 0 : 1 + (int)chosen();
     if (menu_pick("Language", items, 1 + DM_LANG_COUNT, &sel, NULL) < 0)
         return;

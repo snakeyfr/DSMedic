@@ -17,6 +17,7 @@
 #define KB_CW 25 // cell width: ten cells across
 #define KB_RH 31 // row pitch
 #define KB_KH 29 // key height
+#define KEYS_END (KB_Y0 + 5 * KB_RH)
 #define KB_MAX 48
 #define KB_TEXT_MAX 300 // longest text it edits
 
@@ -79,7 +80,7 @@ static void kb_label(const kb_key *k, int layer, bool shift, char *out, size_t l
     switch (k->act)
     {
         case KA_SHIFT:
-            snprintf(out, len, G_UP);
+            dm_strlcpy(out, G_UP, len);
             break;
         case KA_LAYER:
             snprintf(out, len, "%s", layer ? "ABC" : "#+=");
@@ -99,40 +100,43 @@ static void kb_label(const kb_key *k, int layer, bool shift, char *out, size_t l
     }
 }
 
+#define TEXT_LINES 8
+
 // The prompt and the text with a cursor (the last lines when it is long).
 static void draw_text(const char *prompt, const char *buf)
 {
-    ui_round_rect(SCR_TOP, 6, 57, SCR_W - 12, 132, C_PANEL);
-    char lines[16][64];
-    int np = ui_wrap(prompt, 40, lines, 2);
-    for (int i = 0; i < np; i++)
-        ui_text(SCR_TOP, &font_small, 10, 60 + i * 11, C_DIM, lines[i]);
-    ui_hline(SCR_TOP, 10, 84, SCR_W - 20, C_LINE);
-    static char t[KB_TEXT_MAX + 4];
+    static char t[KB_TEXT_MAX + 4], lines[24][UI_LINE];
+    ui_card(SCR_TOP, 6, 25, SCR_W - 12, 160);
+    ui_para(SCR_TOP, &font_small, 14, 29, SCR_W - 28, 2, C_DIM, prompt);
+    ui_hline(SCR_TOP, 14, 55, SCR_W - 28, C_LINE);
     snprintf(t, sizeof(t), "%s_", buf);
-    int nl = ui_wrap_typed(t, 39, lines, 16);
-    int first = nl > 9 ? nl - 9 : 0;
-    for (int i = first; i < nl; i++)
-        ui_textn(SCR_TOP, &font_small, 10, 88 + (i - first) * 11, C_TEXT, lines[i], -1);
+    const int n = ui_wrap_raw(&font_text, t, SCR_W - 28, lines, DM_ARRAY_LEN(lines)), first = DM_MAX(n - TEXT_LINES, 0);
+    for (int i = first; i < n; i++)
+        ui_text_raw(SCR_TOP, &font_text, 14, 60 + (i - first) * font_text.step, C_TEXT, lines[i]);
 }
 
-static void draw_count(const char *title, size_t len, size_t max)
+static void draw_count(size_t len, size_t max)
 {
     char count[16];
     snprintf(count, sizeof(count), "%u/%u", (unsigned)len, (unsigned)max);
-    bot_title(title, count);
+    ui_page_part(SCR_BOT, 0, KB_Y0 - 2);
+    ui_text(SCR_BOT, &font_small, 6, 4, C_DIM, "START: done   SELECT: leave");
+    ui_text_right(SCR_BOT, &font_small, SCR_W - 8, 4, C_DIM, count);
 }
 
 static void draw_key(const kb_key *k, bool hot, int layer, bool shift)
 {
-    bool special = k->act != KA_CHAR;
-    bool on = (k->act == KA_SHIFT && shift);
-    uint16_t bg = hot ? C_ACC : on ? C_ACC_D : special ? C_PANEL : C_PANEL2;
-    ui_box(SCR_BOT, k->x, k->y, k->w - 1, k->h - 1, hot ? C_ACC_L : C_LINE, bg);
+    const bool special = k->act != KA_CHAR, on = k->act == KA_SHIFT && shift;
+    const uint16_t fill = hot ? C_ACC : on ? C_ACC_D : k->act == KA_DONE ? C_SEL : special ? C_PANEL2 : C_PANEL;
+    ui_clip(k->x, k->y, k->w, k->h);
+    ui_page_part(SCR_BOT, k->y, k->h); // below the round corners
+    ui_clip_off();
+    ui_round_edge(SCR_BOT, k->x, k->y, k->w - 1, k->h - 1, 5, hot ? C_ACC_D : C_LINE, fill);
     char l[8];
     kb_label(k, layer, shift, l, sizeof(l));
-    ui_text_center(SCR_BOT, special ? &font_small : &font_bold, k->x + (k->w - 1) / 2, k->y + (k->h - 12) / 2,
-                   hot ? C_ON_ACC : on ? C_WHITE : C_TEXT, l);
+    const ui_font *f = special ? &font_small : &font_bold;
+    ui_text_raw(SCR_BOT, f, k->x + (k->w - ui_width_raw(f, l)) / 2, ui_middle(f, k->y, k->h - 1),
+                hot || on ? C_ON_ACC : C_TEXT, l);
 }
 
 // What changed since the last drawing: only that is drawn again, so typing
@@ -193,19 +197,19 @@ static void draw_changes(keyboard *k)
         return;
     if (k->dirty & KD_ALL)
     {
-        top_header();
+        top_page(k->title);
         draw_text(k->prompt, k->buf);
-        ui_clear(SCR_BOT, C_BG);
-        draw_count(k->title, k->len, k->max);
+        bot_page();
+        draw_count(k->len, k->max);
         draw_keys(k);
-        bot_footer("B:del L/R:shift X:#+= START:done SEL:exit");
+        ui_text_center(SCR_BOT, &font_small, SCR_W / 2, KEYS_END + 2, C_DIM, "B: delete   L/R: Shift   X: #+=");
     }
     else
     {
         if (k->dirty & KD_TEXT)
         {
             draw_text(k->prompt, k->buf);
-            draw_count(k->title, k->len, k->max);
+            draw_count(k->len, k->max);
         }
         if (k->dirty & KD_KEYS)
             draw_keys(k);

@@ -163,7 +163,7 @@ static void test_fixes_find(void)
     CHECK_STR(find_title("nand", ST_FAIL, "anything"), "(none)");
 }
 
-// The DS wrap (src/app/ui/ui.c wrap_lines): lines needed for text at cols columns.
+// How DS Medic 1.5 and older ones, which get these tips from the server too, put a text into lines of cols letters.
 static int ds_lines(const char *s, int cols)
 {
     int n = 0;
@@ -217,7 +217,7 @@ static void test_fixes_builtin(void)
     // every check has advice for any warning
     static const char *const ids[] = { "nand",  "firmware", "storage", "speed", "power",   "clock",
                                        "memory", "touch",   "input",   "display", "audio", "camera",
-                                       "wifi",  "network",  "setup",   "slots" }; // "extra" has one per test
+                                       "wifi",  "network",  "setup",   "slots", "chips", "stress" }; // "extra" has one per test
     for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++)
     {
         const dm_fix *f = dm_fixes_find(&g_fx, ids[i], ST_WARN, "zzz unknown problem zzz");
@@ -317,11 +317,13 @@ static void test_fixes_builtin(void)
         { "display", ST_FAIL, "Lines, colour or flicker fault reported", "Part of the screen is damaged" },
         { "display", ST_WARN, "Stains or uneven backlight reported", "Brightness and blotches" },
         { "display", ST_WARN, "Stuck or dark dots reported", "Dots on the screen" },
-        { "extra", ST_WARN, "The clock loses about 20 s a day", "Set the clock, then time it again" },
-        { "extra", ST_FAIL, "The clock stopped: its seconds did not change", "Set the clock, then time it again" },
-        { "extra", ST_WARN, "No tone reached the microphone", "Listen in the Audio test" },
-        { "extra", ST_WARN, "Only the left speaker reached the microphone", "Listen in the Audio test" },
-        { "extra", ST_FAIL, "A screen flickered while the lid moved", "It may be the hinge cable" },
+        { "drift", ST_WARN, "The clock loses about 20 s a day", "Set the clock, then time it again" },
+        { "drift", ST_FAIL, "The clock stopped: its seconds did not change", "Set the clock, then time it again" },
+        { "loop", ST_WARN, "No tone reached the microphone", "Listen in the Audio test" },
+        { "loop", ST_WARN, "Only the left speaker reached the microphone", "Listen in the Audio test" },
+        { "hinge", ST_FAIL, "A screen flickered while the lid moved", "It may be the hinge cable" },
+        { "chips", ST_WARN, "Divisions: 694 of 695 right", "Run it once more" },
+        { "stress", ST_FAIL, "Memory: 12 times, 1 error", "Run that test by itself" },
 
         // ... and those of versions up to 1.3.2, which download the same list
         { "storage", ST_WARN, "Cluster size 16 KB - 32 KB recommended", "32 KB clusters are recommended" },

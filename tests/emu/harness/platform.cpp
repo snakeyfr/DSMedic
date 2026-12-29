@@ -138,6 +138,8 @@ void FileRewind(FileHandle *file)
 
 u64 FileRead(void *data, u64 size, u64 count, FileHandle *file)
 {
+    if (file == g.nand)
+        nand_chip_reads(FilePosition(file) / 512);
     return fread(data, size, count, as_file(file));
 }
 

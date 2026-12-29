@@ -7,18 +7,29 @@
 #include <stdio.h>
 #include <string.h>
 
-static const char *const k_info_ids[INFO_COUNT] = { "i_console", "i_cpu",  "i_fw",    "i_wifi", "i_power", "i_clock",
-                                                    "i_storage", "i_nand", "i_slots", "i_regs", "i_soft" };
-static const char *const k_info_titles[INFO_COUNT] = {
-    "Console", "CPU & Memory", "Firmware", "Wi-Fi", "Power", "Clock", "Storage", "NAND", "Slots", "Registers",
-    "Software",
+const info_page info_pages[INFO_COUNT] = {
+    [INFO_CONSOLE] = { "i_console", "Console", "Model, motherboard, region, serial number and when it was made." },
+    [INFO_CPUMEM] = { "i_cpu", "CPU & Memory", "Processors, their speed, and every kind of memory." },
+    [INFO_FIRMWARE] = { "i_fw", "Firmware",
+                        "The firmware chip, your name, birthday and colour, and the calibration." },
+    [INFO_WIFI] = { "i_wifi", "Wi-Fi", "The Wi-Fi chip, its address, and the connections saved on this console." },
+    [INFO_POWER] = { "i_power", "Power", "Battery, charger, backlight and what the power chip says." },
+    [INFO_CLOCK] = { "i_clock", "Clock", "Date and time, and the registers of the clock chip." },
+    [INFO_STORAGE] = { "i_storage", "Storage", "The memory card, its partitions, its speed and who made it." },
+    [INFO_NAND] = { "i_nand", "NAND", "The DSi's internal memory: partitions, titles and system files." },
+    [INFO_SLOTS] = { "i_slots", "Slots", "The game card, the card driver, and any GBA cartridge." },
+    [INFO_REGS] = { "i_regs", "Registers", "The raw numbers behind it all, for people who know what they mean." },
+    [INFO_SOFTWARE] = { "i_soft", "Software",
+                        "This copy of DS Medic: version, build, libraries and how it was started." },
 };
 
 void info_name(int page)
 {
     dm_section *s = &A.info[page];
-    dm_strlcpy(s->id, k_info_ids[page], sizeof(s->id));
-    dm_strlcpy(s->title, k_info_titles[page], sizeof(s->title));
+    const info_page *p = &info_pages[page];
+    dm_strlcpy(s->id, p->id, sizeof(s->id));
+    dm_strlcpy(s->title, p->title, sizeof(s->title));
+    s->about = p->about;
 }
 
 static const char *onoff(bool b)
@@ -204,8 +215,7 @@ static void page_storage(dm_section *s)
         dm_storage_describe(A.stor, s);
     }
     else
-        sec_note(s, app_on_dsi_sd() ? "All Tests > SD Card > Check the card adds partition and file system details."
-                                    : "All Tests > Card > Check the card adds partition and file system details.");
+        sec_note(s, "All Tests > Card > Check the card adds partition and file system details.");
     if (A.bench_done && A.bench.ok)
         sec_kv(s, ST_NONE, "Speed", "read %lu KB/s, write %lu KB/s", (unsigned long)A.bench.read_kbs,
                (unsigned long)A.bench.write_kbs);
@@ -282,15 +292,12 @@ void build_sysinfo(void)
 {
     for (int i = 0; i < INFO_COUNT; i++)
     {
-        if (i == INFO_NAND && A.nand_done && A.info[INFO_NAND].ran)
+        if (i != INFO_NAND || !A.nand_done || !A.info[i].ran) // the details of the last scan of the NAND stay
         {
-            // keep the NAND details from the last scan
-            dm_strlcpy(A.info[i].id, k_info_ids[i], sizeof(A.info[i].id));
-            dm_strlcpy(A.info[i].title, k_info_titles[i], sizeof(A.info[i].title));
-            continue;
+            sec_clear(&A.info[i]);
+            sec_init(&A.info[i], "", "");
         }
-        sec_clear(&A.info[i]);
-        sec_init(&A.info[i], k_info_ids[i], k_info_titles[i]);
+        info_name(i);
     }
     page_console(&A.info[INFO_CONSOLE]);
     page_cpu(&A.info[INFO_CPUMEM]);
@@ -319,7 +326,7 @@ void build_sysinfo(void)
             dm_emmc_describe(&A.hw, &A.info[INFO_NAND], A.privacy);
     }
     if (!A.sec[SEC_SLOTS].ran)
-        run_slots();
+        run_slots(false);
     sec_copy_lines(&A.info[INFO_SLOTS], &A.sec[SEC_SLOTS]);
     page_regs(&A.info[INFO_REGS]);
     page_software(&A.info[INFO_SOFTWARE]);
@@ -337,17 +344,12 @@ static void sysinfo_refresh(int idx)
 // The obvious way to see the serial numbers and MAC address: Y in System Info.
 static const char *ids_label(void)
 {
-    return A.privacy ? "Y: Show serials & MAC" : "Y: Hide serials & MAC";
+    return A.privacy ? "Show IDs" : "Hide IDs";
 }
 
-static const char *ids_short(void)
+static bool ids_toggle(int page)
 {
-    return A.privacy ? "show IDs" : "hide IDs";
-}
-
-static bool ids_toggle(int idx)
-{
-    (void)idx;
+    (void)page;
     if (A.privacy)
     {
         bool yes = ask_yes_no("Show IDs?",
@@ -363,12 +365,12 @@ static bool ids_toggle(int idx)
     return true;
 }
 
-void sysinfo_screen(void)
+void sysinfo_screen(int page)
 {
-    build_sysinfo();
+    static const view_extra k_ids = { ids_label, ids_toggle };
     dm_section *list[INFO_COUNT];
+    build_sysinfo();
     for (int i = 0; i < INFO_COUNT; i++)
         list[i] = &A.info[i];
-    static const view_opts k_opts = { ids_label, ids_short, ids_toggle };
-    view_sections_opts(list, INFO_COUNT, 0, sysinfo_refresh, &k_opts);
+    view_sections_ex(list, INFO_COUNT, page, sysinfo_refresh, &k_ids);
 }

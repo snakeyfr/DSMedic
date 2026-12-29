@@ -15,7 +15,7 @@ int32_t dm_fat_read(dm_fat *v, const dm_fat_dirent *f, uint32_t offset, void *bu
     uint32_t cb = v->cluster_bytes;
     for (uint32_t i = 0; i < offset / cb; i++)
     {
-        c = dm_fat_next(v, c, v->active_copy);
+        c = dm_fat_follow(v, c);
         if (!dm_fat_clus_ok(v, c))
             return -1;
     }
@@ -54,7 +54,7 @@ int32_t dm_fat_read(dm_fat *v, const dm_fat_dirent *f, uint32_t offset, void *bu
         if (pos >= cb && done < len)
         {
             pos = 0;
-            c = dm_fat_next(v, c, v->active_copy);
+            c = dm_fat_follow(v, c);
         }
     }
     return (int32_t)done;
@@ -95,7 +95,7 @@ int32_t dm_fat_fread(dm_fat_file *f, void *buf, uint32_t len)
         uint32_t in_clus = f->pos % v->cluster_bytes;
         if (in_clus == 0 && f->pos > 0)
         {
-            uint32_t n = dm_fat_next(v, f->cluster, v->active_copy);
+            uint32_t n = dm_fat_follow(v, f->cluster);
             if (!dm_fat_clus_ok(v, n))
             {
                 f->error = true;

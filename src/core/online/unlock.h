@@ -1,6 +1,6 @@
 // DS Medic - unlocked features: what whoever runs the DS Medic server lets
 // single consoles use before everybody gets it. server/PROTOCOL.md has the
-// messages, and server/src/testers.js is the other side.
+// messages, and server/src/store/testers.js is the other side.
 //
 // When DS Medic is online anyway, it says who it is. A DSi goes by a code made
 // from its serial number. A DS or DS Lite has its number on the label only,

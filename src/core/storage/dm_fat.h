@@ -110,9 +110,9 @@ typedef struct
     bool cache_valid;
     uint8_t cache[DM_FAT_CACHE_SECTORS * 512];
     uint32_t io_errors;
-    // FAT copy used to follow cluster chains (0 normally). The repair
-    // planner checks the volume once per copy to pick the better one.
+    // The copy of the FAT that dm_fat_follow() reads: 0, or the next one when that could not be read.
     uint8_t active_copy;
+    bool one_copy; // stay with active_copy: a repair looks at each of them alone
 } dm_fat;
 
 typedef struct
@@ -179,6 +179,9 @@ static inline void dm_fat_drop_cache(dm_fat *v)
 // FAT entry for a cluster, normalised to FAT32 values (EOC = DM_FAT_EOC,
 // bad = DM_FAT_BAD). copy selects the FAT copy. DM_FAT_ERR on read error.
 uint32_t dm_fat_next(dm_fat *v, uint32_t cluster, int copy);
+// The same, to follow a file from cluster to cluster. When the FAT cannot be read there, the next copy takes over, which
+// is what the copies are for (Microsoft, FAT32 File System Specification, "BPB_NumFATs"), and stays in use.
+uint32_t dm_fat_follow(dm_fat *v, uint32_t cluster);
 static inline bool dm_fat_is_eoc(uint32_t n)
 {
     return n >= 0x0FFFFFF8u && n != DM_FAT_ERR;

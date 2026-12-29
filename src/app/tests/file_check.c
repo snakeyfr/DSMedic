@@ -13,6 +13,8 @@
 #include "filecheck.h"
 #include "lang.h"
 
+static const char k_title[] = "File Check";
+
 #define ENTRIES 600
 #define NAMES 32768
 #define SEEN 8 // files checked before that are remembered
@@ -30,8 +32,6 @@ static struct
     entry e[ENTRIES];
     int n;
     bool more; // there are more entries than are shown
-    menu_item items[ENTRIES];
-    char labels[ENTRIES][40];
 } *g;
 
 static struct
@@ -103,38 +103,71 @@ static bool read_dir(void)
     }
     closedir(d);
     qsort(g->e, (size_t)g->n, sizeof(g->e[0]), by_name);
-    for (int i = 0; i < g->n; i++)
-    {
-        size_t len = sizeof(g->labels[i]) - 2;
-        show_name(g->names + g->e[i].name, g->labels[i], len);
-        if (g->e[i].dir)
-            strcat(g->labels[i], "/");
-        g->items[i] = (menu_item){ g->labels[i], NULL, -1, false, NULL };
-    }
     return true;
 }
 
-static void draw_top(int idx)
+// ---------------------------------------------------------------------------
+// the folder
+
+static void top_draw(int i)
 {
-    top_header();
-    ui_round_rect(SCR_TOP, 6, 60, SCR_W - 12, 128, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 14, 64, C_ACC_L, "File Check");
-    char t[300], lines[4][64];
-    snprintf(t, sizeof(t), "%s", g->dir[0] ? g->dir : "/");
-    show_name(t, lines[0], 34);
-    ui_textf(SCR_TOP, &font_small, 14, 80, C_DIM, "In %s", lines[0]);
-    if (idx < g->n)
-    {
-        show_name(g->names + g->e[idx].name, t, 148);
-        int n = ui_wrap(t, 38, lines, 4);
-        for (int i = 0; i < n; i++)
-            ui_text(SCR_TOP, &font_small, 14, 96 + i * 11, C_TEXT, lines[i]);
-        ui_text(SCR_TOP, &font_small, 14, 146, C_ACC_L,
-                g->e[idx].dir ? "A: open this folder" : "A: check this file");
-    }
-    ui_text(SCR_TOP, &font_small, 14, 158, C_DIM, g->dir[0] ? "B: one folder up" : "B: back");
+    enum { X = 16, W = SCR_W - 2 * X };
+    char t[300], shown[148], lines[4][UI_LINE];
+    top_page(k_title);
+    ui_card(SCR_TOP, 6, 24, SCR_W - 12, 163);
+    show_name(g->dir[0] ? g->dir : "/", shown, 60);
+    ui_icon(SCR_TOP, ICO_FOLDER, UI_NORMAL, X, 30, C_ACC_L);
+    ui_text_fit_raw(SCR_TOP, &font_bold, X + 22, 31, W - 22, C_ACC_L, shown);
+    ui_hline(SCR_TOP, X, 51, W, C_LINE);
+    show_name(g->names + g->e[i].name, shown, sizeof(shown));
+    const int n = ui_wrap_raw(&font_text, shown, W, lines, 4);
+    for (int k = 0; k < n; k++)
+        ui_text_raw(SCR_TOP, &font_text, X, 58 + k * font_text.step, C_TEXT, lines[k]);
+    ui_text(SCR_TOP, &font_small, X, 124, C_DIM, g->e[i].dir ? "A: open this folder" : "A: check this file");
     if (g->more)
-        ui_textf(SCR_TOP, &font_small, 14, 173, C_WARN, "Only %d entries are shown", ENTRIES);
+    {
+        phrase(t, sizeof(t), "Only %d entries are shown", ENTRIES);
+        ui_text(SCR_TOP, &font_small, X, 168, C_WARN, t);
+    }
+}
+
+static void entry_row(void *ctx, int i, list_row *r)
+{
+    static char name[56];
+    (void)ctx;
+    show_name(g->names + g->e[i].name, name, sizeof(name));
+    r->raw = true;
+    r->label = name;
+    r->icon = g->e[i].dir ? ICO_FOLDER : ICO_FILE;
+}
+
+// Lets the user choose an entry. LIST_NONE: one folder up.
+static int choose(int sel)
+{
+    static const page_button k_up[] = { { K_B, "One folder up", false } }, k_back[] = { BACK_BUTTON };
+    const page_button *button = g->dir[0] ? k_up : k_back;
+    ui_list list;
+    bot_page();
+    buttons_draw(button, 1);
+    list_open(&list, g->n, entry_row, NULL, 0, FOOT_Y - 2, sel);
+    list_draw(&list);
+    top_draw(list.sel);
+    plat_snapshot(k_title);
+    wait_release();
+    while (!plat_quit_requested())
+    {
+        top_refresh();
+        plat_frame();
+        if (buttons_input(button, 1))
+            break;
+        const int before = list.sel, i = list_input(&list);
+        list_draw(&list);
+        if (list.sel != before)
+            top_draw(list.sel);
+        if (i != LIST_NONE)
+            return i;
+    }
+    return LIST_NONE;
 }
 
 // ---------------------------------------------------------------------------
@@ -145,18 +178,15 @@ static const char *g_sum_name;
 
 static const char *qr_label(void)
 {
-    return "Y: Show it as a QR code";
+    return "QR code";
 }
-static const char *qr_short(void)
+
+static bool qr_open(int page)
 {
-    return "QR";
-}
-static bool qr_open(int idx)
-{
-    (void)idx;
+    (void)page;
     char t[500];
     if (dm_filesum_text(&g_sum, g_sum_name, t, sizeof(t)))
-        qr_screen("File Check", t,
+        qr_screen(k_title, t,
                   "Point your phone's camera at the top screen. It reads the size and the checksums of the file, to "
                   "compare or search for them there.",
                   "");
@@ -178,7 +208,7 @@ static bool sum_file(const char *full, const char *shown, char *why, size_t wl)
         long size = ftell(f);
         fseek(f, 0, SEEK_SET);
         dm_filesum_init(&g_sum);
-        work_begin("File Check", shown);
+        work_begin(k_title, shown);
         size_t n;
         while (ok && (n = fread(buf, 1, 32768, f)) > 0)
         {
@@ -221,7 +251,7 @@ static void check_file(const char *name)
         if (!memcmp(g_seen[i].sha256, g_sum.sha256, 32))
             same = i;
     dm_section s;
-    sec_init(&s, "file", "File Check");
+    sec_init(&s, "file", k_title);
     dm_filesum_report(&g_sum, shown, same >= 0 && strcmp(g_seen[same].path, path) != 0 ? g_seen[same].path : NULL, &s);
     sec_finish(&s);
     if (same < 0)
@@ -230,61 +260,79 @@ static void check_file(const char *name)
         dm_strlcpy(g_seen[i].path, path, sizeof(g_seen[i].path));
         memcpy(g_seen[i].sha256, g_sum.sha256, 32);
     }
-    static const view_opts k_qr = { qr_label, qr_short, qr_open };
+    static const view_extra k_qr = { qr_label, qr_open };
     dm_section *list[1] = { &s };
     g_sum_name = shown;
-    view_sections_opts(list, 1, 0, NULL, &k_qr);
+    view_sections_ex(list, 1, 0, NULL, &k_qr);
     sec_free(&s);
+}
+
+// Where a folder is in the list, 0 when it is not there.
+static int entry_named(const char *name)
+{
+    for (int i = 0; name[0] && i < g->n; i++)
+        if (!strcmp(g->names + g->e[i].name, name))
+            return i;
+    return 0;
+}
+
+static void folder_open(const char *name)
+{
+    const size_t n = strlen(g->dir);
+    if (n + 1 + strlen(name) < sizeof(g->dir))
+        snprintf(g->dir + n, sizeof(g->dir) - n, "/%s", name);
+    else
+        msg_box(k_title, "The path of this folder is too long.");
+}
+
+// Lets the user look around in the open folder. Returns the folder to open, LIST_NONE: one up.
+static int browse(int sel)
+{
+    if (!read_dir())
+        msg_box(k_title, "This folder could not be read. Run the storage check to see whether the card has a problem.");
+    else if (!g->n)
+        msg_box(k_title, "There is nothing in this folder.");
+    else
+        while ((sel = choose(sel)) != LIST_NONE)
+        {
+            if (g->e[sel].dir)
+                return sel;
+            check_file(g->names + g->e[sel].name);
+        }
+    return LIST_NONE;
 }
 
 void file_check(void)
 {
     if (!plat_root()[0])
     {
-        msg_box("File Check", "No card was found that DS Medic can read files from.");
+        msg_box(k_title, "No card was found that DS Medic can read files from.");
         return;
     }
     g = calloc(1, sizeof(*g));
     if (!g)
     {
-        msg_box("File Check", "Not enough memory.");
+        msg_box(k_title, "Not enough memory.");
         return;
     }
-    char from[256] = ""; // the folder that was left: the cursor goes back to it
-    bool ok = read_dir();
+    char from[256] = ""; // the folder that was left: the list goes back to it
+    int sel = 0;
     for (;;)
     {
-        int sel = 0, c = -1;
-        for (int i = 0; from[0] && i < g->n; i++)
-            if (!strcmp(g->names + g->e[i].name, from))
-                sel = i;
-        from[0] = 0;
-        if (!ok)
-            msg_box("File Check", "This folder could not be read. Run the storage check to see whether the card has a "
-                                  "problem.");
-        else if (!g->n)
-            msg_box("File Check", "There is nothing in this folder.");
-        else
-            while ((c = menu_pick("File Check", g->items, g->n, &sel, draw_top)) >= 0 && !g->e[c].dir)
-                check_file(g->names + g->e[c].name);
-        size_t n = strlen(g->dir);
-        if (c >= 0)
+        const int i = browse(sel);
+        sel = 0;
+        if (i != LIST_NONE)
         {
-            const char *name = g->names + g->e[c].name;
-            if (n + 1 + strlen(name) < sizeof(g->dir))
-                snprintf(g->dir + n, sizeof(g->dir) - n, "/%s", name);
-            else
-                msg_box("File Check", "The path of this folder is too long.");
+            folder_open(g->names + g->e[i].name);
+            continue;
         }
-        else if (n)
-        {
-            char *slash = strrchr(g->dir, '/');
-            dm_strlcpy(from, slash + 1, sizeof(from));
-            *slash = 0;
-        }
-        else
+        char *slash = strrchr(g->dir, '/');
+        if (!slash || plat_quit_requested())
             break;
-        ok = read_dir();
+        dm_strlcpy(from, slash + 1, sizeof(from));
+        *slash = 0;
+        if (read_dir())
+            sel = entry_named(from);
     }
     free(g);
     g = NULL;

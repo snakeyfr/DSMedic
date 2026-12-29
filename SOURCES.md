@@ -50,7 +50,7 @@ switches off, and compare the hours. They depend on the brightness and on what r
 | What it checks | Source | How it was checked |
 | --- | --- | --- |
 | Partitions, encryption, file system | GBATEK, "DSi SD/MMC Partition Table", "DSi SD/MMC Filesystem"; [DSiBrew, Bootloader](https://dsibrew.org/wiki/Stage2) | See below |
-| Bad blocks | [JESD84-A43](https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/27039/1/JESD84-A43.pdf), the MMC standard: "Block read", "Card status"; GBATEK, "DSi SD/MMC Internal NAND Layout"; Linux, [drivers/mmc/core/block.c](https://github.com/torvalds/linux/blob/master/drivers/mmc/core/block.c) | Blocks that cannot be read: in the simulator only. A NAND without any: in the emulator, too. See below |
+| Bad blocks | [JESD84-A43](https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/27039/1/JESD84-A43.pdf), the MMC standard: "Block read", "Card status"; GBATEK, "DSi SD/MMC Internal NAND Layout"; Linux, [drivers/mmc/core/block.c](https://github.com/torvalds/linux/blob/master/drivers/mmc/core/block.c) | In the emulator, with and without bad blocks. Its chip fails the way the standard says. Not on a real DSi with bad blocks yet. See below |
 | `/sys/cert.sys` | GBATEK, "DSi SD/MMC Firmware dev.kp and cert.sys Certificate Files"; [WiiBrew, Certificate chain](https://wiibrew.org/wiki/Certificate_chain) | Unit tests with made-up certificates; see below |
 | System files, settings files, titles, tickets | GBATEK, "DSi SD/MMC Files", "DSi SD/MMC DSiware Files"; [DSiBrew, Title metadata](https://dsibrew.org/wiki/TMD) | See below |
 | Unlaunch and homebrew titles | [Unlaunch](https://problemkaputt.de/unlaunch.htm), the source of the [newer installer](https://github.com/edo9300/unlaunch-installer), [NAND Title Manager](https://github.com/Epicpkmn11/NTM), [dsi.cfw.guide](https://dsi.cfw.guide/) | 20 kinds of installs, see below |
@@ -78,8 +78,17 @@ for chips of this kind). Newer chips can say how many spare blocks are used up. 
 
 What DS Medic counts are the blocks that the chip cannot give back any more. It reads all of them, 128 KB at a time. When
 the chip cannot correct a block, it stops sending data and reports the error in its next answer. A block counts as bad when
-that happens twice in a row. A bad block without a file on it does no harm: when something is written there, the
-controller can take a spare one for it.
+that happens twice in a row for the same part of it. A bad block without a file on it does no harm: when something is written
+there, the controller can take a spare one for it.
+
+The console waits about a second for each part that does not come (2^24 clocks of the chip's bus: `SD_OPTION_DEFAULT_TIMINGS`
+in libnds, "Timeout Notes" in GBATEK). So the other parts of a bad block are read only once, and only where something is stored,
+and after 50 bad blocks DS Medic stops. In the emulator, that took under three minutes. The speed and the slowest block are
+those of the blocks that came at the first try.
+
+The DSi keeps two copies of each partition's file table. When the first one cannot be read, DS Medic looks the files up in
+the second one and says so. The DSi's own menu uses the first one: it did not start when that was empty, and started when only
+the second one was (see "Repairs").
 
 How many of these matter? We found no source that says it for a DSi. So the line is our own, and a mild one: one or two are
 called normal, and leave the block health at 98% or more. From three on there is a small warning, and the advice to make a

@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define DM_VERSION_STR "1.5.0"
+#define DM_VERSION_STR "2.0.0"
 // Goes up whenever this version is built again for others to use, also as a beta. DS Medic compares the full number,
 // so 1.4.0.2 is an update for a copy of 1.4.0 that was built before it.
 #define DM_BUILD "1"
@@ -116,6 +116,16 @@ static inline bool dm_bd_write(const dm_blockdev *bd, uint32_t sector, uint32_t 
 
 // Monotonic microsecond clock, provided by the platform layer.
 uint64_t dm_time_us(void);
+
+// The next random number after x, never 0 when x is not 0. For tests that need the same "random" numbers twice. George
+// Marsaglia, "Xorshift RNGs" (https://doi.org/10.18637/jss.v008.i14), with his shifts of 13, 17 and 5.
+static inline uint32_t dm_next_random(uint32_t x)
+{
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return x;
+}
 
 // Format helpers (all write NUL-terminated strings).
 void dm_fmt_size(char *out, size_t outlen, uint64_t bytes);       // "31.9 GB"

@@ -67,13 +67,21 @@ uint32_t dm_fat_next(dm_fat *v, uint32_t c, int copy)
     return r;
 }
 
+uint32_t dm_fat_follow(dm_fat *v, uint32_t c)
+{
+    uint32_t next;
+    while ((next = dm_fat_next(v, c, v->active_copy)) == DM_FAT_ERR && !v->one_copy && v->active_copy + 1 < v->num_fats)
+        v->active_copy++;
+    return next;
+}
+
 bool dm_fat_count(dm_fat *v, dm_fat_usage *u, dm_progress_fn cb, void *ctx)
 {
     memset(u, 0, sizeof(*u));
     uint32_t last = v->num_clusters + 2;
     for (uint32_t c = 2; c < last; c++)
     {
-        uint32_t n = dm_fat_next(v, c, v->active_copy);
+        uint32_t n = dm_fat_follow(v, c);
         if (n == DM_FAT_ERR)
         {
             u->io_error = true;

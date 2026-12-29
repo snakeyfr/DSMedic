@@ -86,7 +86,7 @@ static uint32_t walk_chain(checker *k, uint32_t start, const char *dir, const ch
             problem(k, &r->loops, dir, name, "cluster chain loops");
             return len;
         }
-        uint32_t n = dm_fat_next(v, c, v->active_copy);
+        uint32_t n = dm_fat_follow(v, c);
         if (n == DM_FAT_ERR)
         {
             r->dir_errors++;
@@ -264,7 +264,7 @@ static void count_lost_chains(checker *k, const uint8_t *pointed_to)
     {
         if (bit(k->used, c) || bit(pointed_to, c))
             continue;
-        uint32_t n = dm_fat_next(k->v, c, k->v->active_copy);
+        uint32_t n = dm_fat_follow(k->v, c);
         if (n != 0 && n != DM_FAT_BAD && n != DM_FAT_ERR && !reserved(n))
             k->r->lost_chains++;
     }
@@ -278,7 +278,7 @@ static void find_lost(checker *k)
     uint8_t *pointed_to = calloc(1, (end + 7) / 8);
     for (uint32_t c = 2; c < end; c++)
     {
-        uint32_t n = dm_fat_next(v, c, v->active_copy);
+        uint32_t n = dm_fat_follow(v, c);
         if (n == DM_FAT_ERR)
             break;
         if (n == DM_FAT_BAD)

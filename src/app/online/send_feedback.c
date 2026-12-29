@@ -20,13 +20,14 @@ static char g_text[DM_FB_TEXT_MAX + 1]; // the draft, kept until it is sent or s
 static int g_kind_sel, g_rate_sel;
 
 static const menu_item k_kinds[DM_FB_KINDS] = {
-    { "Report a problem",
-      "Something did not work, froze, or gave a result that looks wrong.\n\nNext you rate DS Medic and type a short "
-      "message on the touch screen. You read it before anything is sent.",
-      -1, false, NULL },
-    { "Suggest an idea", "A test, a repair or a feature you would like DS Medic to have.", -1, false, NULL },
-    { "Something was confusing", "A screen, a word or a step that was hard to understand.", -1, false, NULL },
-    { "Say what you like", "What works well for you. Thank you!", -1, false, NULL },
+    { .label = "Report a problem", .icon = ICO_BUG, .sec = -1,
+      .desc = "Something did not work, froze, or gave a result that looks wrong.\n\nNext you rate DS Medic and type a "
+              "short message on the touch screen. You read it before anything is sent." },
+    { .label = "Suggest an idea", .icon = ICO_LED, .sec = -1,
+      .desc = "A test, a repair or a feature you would like DS Medic to have." },
+    { .label = "Something was confusing", .icon = ICO_QUESTION, .sec = -1,
+      .desc = "A screen, a word or a step that was hard to understand." },
+    { .label = "Say what you like", .icon = ICO_HEART, .sec = -1, .desc = "What works well for you. Thank you!" },
 };
 
 static const char *const k_prompts[DM_FB_KINDS] = {
@@ -37,12 +38,16 @@ static const char *const k_prompts[DM_FB_KINDS] = {
 };
 
 static const menu_item k_rates[] = {
-    { G_HEART G_HEART G_HEART G_HEART G_HEART "  Great", "5 of 5: DS Medic did what you needed.", -1, false, NULL },
-    { G_HEART G_HEART G_HEART G_HEART "  Good", "4 of 5: it helped, with a few rough edges.", -1, false, NULL },
-    { G_HEART G_HEART G_HEART "  OK", "3 of 5: some of it helped.", -1, false, NULL },
-    { G_HEART G_HEART "  Poor", "2 of 5: it did not help much.", -1, false, NULL },
-    { G_HEART "  Bad", "1 of 5: it did not help, or something went wrong.", -1, false, NULL },
-    { "Skip the rating", "Send your message without a rating.", -1, false, NULL },
+    { .label = "Great", .value = G_HEART G_HEART G_HEART G_HEART G_HEART, .icon = ICO_HEART, .sec = -1,
+      .desc = "5 of 5: DS Medic did what you needed." },
+    { .label = "Good", .value = G_HEART G_HEART G_HEART G_HEART, .icon = ICO_HEART, .sec = -1,
+      .desc = "4 of 5: it helped, with a few rough edges." },
+    { .label = "OK", .value = G_HEART G_HEART G_HEART, .icon = ICO_HEART, .sec = -1,
+      .desc = "3 of 5: some of it helped." },
+    { .label = "Poor", .value = G_HEART G_HEART, .icon = ICO_HEART, .sec = -1, .desc = "2 of 5: it did not help much." },
+    { .label = "Bad", .value = G_HEART, .icon = ICO_HEART, .sec = -1,
+      .desc = "1 of 5: it did not help, or something went wrong." },
+    { .label = "Skip the rating", .icon = ICO_SKIPPED, .sec = -1, .desc = "Send your message without a rating." },
 };
 
 // 1..5, 0 = no rating, -1 = back
@@ -65,35 +70,28 @@ static int tests_ran(void)
 // The review: the message as it will be sent, with what goes with it.
 static void top_review(const dm_feedback *f)
 {
-    top_header();
-    ui_round_rect(SCR_TOP, 6, 56, SCR_W - 12, 134, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 10, 58, C_ACC_L, dm_fb_kind_name(f->kind));
-    if (f->rating)
-    {
-        char h[8] = "";
-        for (int i = 0; i < f->rating && i < 5; i++)
-            h[i] = G_HEART[0];
-        h[f->rating < 5 ? f->rating : 5] = 0;
-        ui_text_right(SCR_TOP, &font_small, SCR_W - 10, 60, C_FAIL, h);
-    }
+    enum { X = 14, W = SCR_W - 2 * X, MESSAGE_Y = 45, END = 185 };
     // what goes with the message, at the bottom (up to 3 lines); the message gets the rest
-    char info[200], il[3][64], lines[9][64];
-    char tests[32] = "";
+    char info[200], below[3][UI_LINE], lines[12][UI_LINE], tests[32] = "";
     if (f->nresults)
         phrase(tests, sizeof(tests), ", %d test {1?result|results}", f->nresults);
     phrase(info, sizeof(info), "Also sent: DS Medic %s %s, %s%s%s (%s mode)%s%s%s", DM_VERSION_FULL,
            DM_EDITION_SHORT, f->model ? f->model : "console", f->system_version ? " " : "",
            f->system_version ? f->system_version : "", f->mode, f->flashcart ? ", " : "",
            f->flashcart ? f->flashcart : "", tests);
-    int ni = ui_wrap_clip(info, 39, il, 3);
-    int yi = 188 - ni * 11;
-    int room = (yi - 3 - 72) / 11;
-    int n = ui_wrap_typed(f->text[0] ? f->text : tr("(no message)"), 39, lines, room < 9 ? room : 9);
+    top_page("Send Feedback");
+    ui_card(SCR_TOP, 6, 24, SCR_W - 12, 164);
+    ui_text(SCR_TOP, &font_bold, X, 28, C_ACC_L, dm_fb_kind_name(f->kind));
+    for (int i = 0; i < f->rating; i++)
+        ui_icon(SCR_TOP, ICO_HEART, UI_SMALL, SCR_W - 27 - i * 14, 29, C_FAIL);
+    const int nbelow = ui_wrap_clip(&font_small, info, W, below, 3), y = END - nbelow * font_small.step;
+    const int room = DM_MIN((y - 4 - MESSAGE_Y) / font_small.step, (int)DM_ARRAY_LEN(lines));
+    const int n = ui_wrap_clip_raw(&font_small, f->text[0] ? f->text : tr("(no message)"), W, lines, room);
     for (int i = 0; i < n; i++)
-        ui_textn(SCR_TOP, &font_small, 10, 72 + i * 11, f->text[0] ? C_TEXT : C_DIM, lines[i], -1);
-    ui_hline(SCR_TOP, 10, yi - 3, SCR_W - 20, C_LINE);
-    for (int i = 0; i < ni; i++)
-        ui_text(SCR_TOP, &font_small, 10, yi + i * 11, C_DIM, il[i]);
+        ui_text_raw(SCR_TOP, &font_small, X, MESSAGE_Y + i * font_small.step, f->text[0] ? C_TEXT : C_DIM, lines[i]);
+    ui_hline(SCR_TOP, X, y - 3, W, C_LINE);
+    for (int i = 0; i < nbelow; i++)
+        ui_text_raw(SCR_TOP, &font_small, X, y + i * font_small.step, C_DIM, below[i]);
 }
 
 static void when_now(char *out, size_t len)

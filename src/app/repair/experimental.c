@@ -38,22 +38,19 @@ bool nand_tools_on(void)
 static void warning_draw(void)
 {
     const char *title = "Experimental tools";
-    ui_clear(SCR_TOP, C_BG);
-    ui_box(SCR_TOP, 4, 4, SCR_W - 8, SCR_H - 8, C_WARN, C_PANEL);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 14, C_WARN, title);
-    char big[3][64];
-    int n = ui_wrap(k_untested, 25, big, 3);
-    for (int i = 0; i < n; i++)
-        ui_text_center(SCR_TOP, &font_big, SCR_W / 2, 38 + i * 24, C_TEXT, big[i]);
-    draw_wrapped(SCR_TOP, 14, 118, 38, 6, C_TEXT,
+    top_page(title);
+    ui_round_edge(SCR_TOP, 6, 25, SCR_W - 12, 162, 8, C_WARN, C_PANEL);
+    ui_icon(SCR_TOP, ICO_FLASK, UI_BIG, SCR_W / 2 - 12, 31, C_WARN);
+    ui_para_center(SCR_TOP, &font_big, SCR_W / 2, 56, SCR_W - 24, 3, C_TEXT, k_untested);
+    ui_text_box(SCR_TOP, 16, 122, SCR_W - 32, 64, C_DIM,
                  nand_here() ? "These tools write straight to the NAND, the DSi's internal storage, or to the card's file "
                                "system. So far they have only run on simulated consoles and in an emulator."
                              : "These repairs write straight to the card's file system or to the chip with the console's "
                                "settings. So far they have only run on simulated consoles and in an emulator.");
 
-    ui_clear(SCR_BOT, C_BG);
-    bot_title(title, "");
-    draw_wrapped(SCR_BOT, 8, 26, 40, 10, C_TEXT,
+    bot_page();
+    ui_card(SCR_BOT, 5, 5, SCR_W - 10, FOOT_Y - 9);
+    ui_text_box(SCR_BOT, 14, 11, SCR_W - 28, FOOT_Y - 20, C_TEXT,
                  nand_here() ? "If something goes wrong, the DSi may not start any more, or files on the card are lost. We "
                                "recommend leaving these tools off.\n\nEach one still asks first. To write to the NAND, it "
                                "also needs the battery at 70% or more (or the charger) and a NAND backup that DS Medic has "

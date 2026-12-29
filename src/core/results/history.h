@@ -14,7 +14,7 @@
 #include "dm_common.h"
 #include "report.h"
 
-#define DM_HIST_PARTS 20
+#define DM_HIST_PARTS 24
 #define DM_HIST_HEAD "date,check,parts\r\n"
 
 typedef struct

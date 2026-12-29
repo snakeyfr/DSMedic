@@ -143,7 +143,7 @@ static void test_net(void)
     sec_finish(&s);
     CHECK_EQ(tt_find(&s, "Wi-Fi receives: 3 networks found"), ST_PASS);
     CHECK(tt_find(&s, "WPAnet ch 1, 80 of 255") >= 0); // the strongest one
-    CHECK(tt_find(&s, "Joinable here: 1 (open/WEP)") >= 0);
+    CHECK(tt_find(&s, "Joinable here: 1 of 3") >= 0);
     CHECK_EQ(s.n_warn, 0);
     sec_free(&s);
     sc.ap[2].compatible = false;
@@ -166,6 +166,33 @@ static void test_net(void)
     CHECK_EQ(dm_signal_bar(300, false), 100);
 }
 
+static void test_channels(void)
+{
+    dm_scan sc = { .n = 0 };
+    CHECK_EQ(dm_channel_networks(&sc, 6), 0);
+    CHECK_EQ(dm_channel_least_used(&sc), 1); // nobody is anywhere
+    static const struct
+    {
+        int channel, rssi;
+    } k_aps[] = { { 1, -50 }, { 3, -60 }, { 11, -80 }, { 13, -70 } };
+    sc.n = DM_ARRAY_LEN(k_aps);
+    for (int i = 0; i < sc.n; i++)
+    {
+        sc.ap[i].channel = (uint8_t)k_aps[i].channel;
+        sc.ap[i].rssi = k_aps[i].rssi;
+    }
+    CHECK_EQ(dm_channel_networks(&sc, 1), 2);
+    CHECK_EQ(dm_channel_networks(&sc, 6), 1); // the one on 3 reaches up to 7
+    CHECK_EQ(dm_channel_networks(&sc, 11), 2);
+    CHECK_EQ(dm_channel_least_used(&sc), 6);
+    sc.ap[1].channel = 11; // now 1 and 6 have one and none
+    CHECK_EQ(dm_channel_least_used(&sc), 6);
+    sc.ap[1].channel = 6; // 1: two, 6: one, 11: two
+    CHECK_EQ(dm_channel_networks(&sc, 6), 1);
+    sc.n = 3; // one on each, and the weakest is on 11
+    CHECK_EQ(dm_channel_least_used(&sc), 11);
+}
+
 const tt_case net_tests[] = {
-    TT_CASE(test_net), TT_CASE(test_meter), { NULL, NULL },
+    TT_CASE(test_net), TT_CASE(test_meter), TT_CASE(test_channels), { NULL, NULL },
 };

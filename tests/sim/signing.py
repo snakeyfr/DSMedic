@@ -1,5 +1,5 @@
 """Simulator and emulator tests: a console that the DS Medic server has unlocked something for. Its card has
-DSMedic/unlocked_<DS Medic ID>.txt, signed as server/src/sign.js does it.
+DSMedic/unlocked_<DS Medic ID>.txt, signed as server/src/shared/sign.js does it.
 
 The signature is Ed25519, written after RFC 8032, 5.1, with nothing but Python. That is slow, and leaks the key to
 whoever measures how long it takes. For a made-up key in a test neither matters.

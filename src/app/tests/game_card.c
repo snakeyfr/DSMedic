@@ -1,4 +1,4 @@
-// DS Medic - All Tests > System > Game Card Test (beta): reads the title page
+// DS Medic - All Tests > Slots > Game Card Test (beta): reads the title page
 // of the card in the game card slot again and again to find dirty contacts.
 // It only reads, and it never touches the saved game.
 //
@@ -83,7 +83,7 @@ void game_card_test(void)
         if (!read_card(&g))
             continue;
         A.gamecard = g;
-        run_slots();
+        run_slots(false);
         tell(&g);
     }
 }

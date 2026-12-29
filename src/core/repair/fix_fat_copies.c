@@ -51,9 +51,11 @@ bool fix_check_copy(dm_fat *v, int copy, dm_chk_result *r, uint8_t **refmap, dm_
     o.ctx = ctx;
     o.keep_refmap = refmap;
     v->active_copy = (uint8_t)copy;
+    v->one_copy = true;
     dm_fat_drop_cache(v);
     bool ok = dm_fat_check(v, &o, r);
     v->active_copy = 0;
+    v->one_copy = false;
     dm_fat_drop_cache(v);
     return ok && !r->cancelled;
 }

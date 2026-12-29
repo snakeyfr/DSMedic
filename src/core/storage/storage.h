@@ -61,6 +61,7 @@ typedef struct
     uint32_t rand_iops; // reads of 4 KB per second, all over the file
     bool verify_ok;
     uint32_t mismatch_at;
+    uint32_t longest_read_us; // the longest wait for one of the small reads
     bool cancelled;
     char error[64];
 } dm_bench;

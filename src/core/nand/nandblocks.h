@@ -77,7 +77,10 @@ typedef struct
     bool gave_up;        // after DM_BLOCKS_GIVE_UP bad ones, or when not even the first ones could be read
     bool in_parts;       // whole blocks did not work on this console: read 16 KB at a time
     bool no_memory;      // nothing was read
-    uint64_t us;         // that reading took
+    uint32_t timed;      // blocks that came at the first try ...
+    uint64_t us;         // ... and how long they took together
+    uint32_t slowest;    // the one of them that took the longest ...
+    uint32_t slowest_us; // ... and how long
     uint8_t state[DM_BLOCKS_MAX]; // dm_block_state of each
     dm_bad_block list[DM_BLOCKS_GIVE_UP]; // the bad ones
 } dm_blocks;

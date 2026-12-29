@@ -38,97 +38,46 @@ static int pf_scr(const pf_opts *o)
     return o->screen == 1 ? SCR_BOT : SCR_TOP;
 }
 
+static const char k_title[] = "Stuck Pixel Fixer";
+
+// Waits for one of the buttons on the bottom screen.
+static uint32_t wait_for(const page_button *b, int n)
+{
+    uint32_t key;
+    wait_release();
+    do
+        plat_frame();
+    while (!(key = buttons_input(b, n)) && !plat_quit_requested());
+    wait_release();
+    return key;
+}
+
 static bool pf_warning(void)
 {
-    top_header();
-    ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 61, C_FAIL, G_WARN " Photosensitivity warning " G_WARN);
-    draw_wrapped(SCR_TOP, 12, 80, 38, 9, C_TEXT,
-                 "The Stuck Pixel Fixer flashes bright colours many times a second. Do not use it if you, or anyone "
-                 "who can see the screen, has epilepsy or is sensitive to flashing lights.\n\nDo not watch it while "
-                 "it runs: put the console down with the screens facing away. Stop at once if you feel unwell.");
-
-    ui_clear(SCR_BOT, C_BG);
-    bot_title("Stuck Pixel Fixer", "");
-    draw_wrapped(SCR_BOT, 8, 24, 40, 10, C_TEXT,
-                 "This flashes quickly changing colours over a dot that is stuck in one colour. Some people say that it "
-                 "freed theirs, but there is no proof that it helps.\n\nNothing on the console is changed.");
-    btn_draw(BTN_LEFT, "A: I understand", true);
-    btn_draw(BTN_RIGHT, "B: Back", false);
-    bot_footer("A: continue  B: back");
+    static const page_button k_buttons[] = { BACK_BUTTON, { K_A, "I understand", true } };
+    top_page(k_title);
+    ui_card(SCR_TOP, 6, 25, SCR_W - 12, 160);
+    ui_icon(SCR_TOP, ICO_WARNING, UI_BIG, 14, 32, C_FAIL);
+    ui_text_fit(SCR_TOP, &font_bold, 44, 37, SCR_W - 60, C_FAIL, "Photosensitivity warning");
+    ui_text_box(SCR_TOP, 16, 62, SCR_W - 32, 120, C_TEXT,
+                "The Stuck Pixel Fixer flashes bright colours many times a second. Do not use it if you, or anyone "
+                "who can see the screen, has epilepsy or is sensitive to flashing lights.\n\nDo not watch it while "
+                "it runs: put the console down with the screens facing away. Stop at once if you feel unwell.");
+    bot_page();
+    ui_card(SCR_BOT, 5, 5, SCR_W - 10, FOOT_Y - 9);
+    ui_text_box(SCR_BOT, 14, 14, SCR_W - 28, FOOT_Y - 24, C_TEXT,
+                "This flashes quickly changing colours over a dot that is stuck in one colour. Some people say that it "
+                "freed theirs, but there is no proof that it helps.\n\nNothing on the console is changed.");
+    buttons_draw(k_buttons, DM_ARRAY_LEN(k_buttons));
     plat_snapshot("pixel warning");
-    wait_release();
-    for (;;)
-    {
-        plat_frame();
-        const plat_input *in = plat_in();
-        if ((in->down & K_A) || btn_hit(BTN_LEFT))
-        {
-            wait_release();
-            return true;
-        }
-        if ((in->down & K_B) || btn_hit(BTN_RIGHT))
-        {
-            wait_release();
-            return false;
-        }
-    }
+    return wait_for(k_buttons, DM_ARRAY_LEN(k_buttons)) == K_A;
 }
 
-#define PS_Y0 30
-#define PS_ROW 26
-
-static void pf_settings_draw(const pf_opts *o, int row)
-{
-    top_header();
-    ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 12, 61, C_ACC_L, "Stuck Pixel Fixer");
-    const char *help;
-    if (row == 0)
-        help = "Choose the screen with the stuck pixel. Both screens flash at once if you are not sure.";
-    else if (row == 1)
-        help = "Whole screen is the easiest. Small square flashes only a 16x16 square that you place over the "
-               "pixel; the rest of the screen stays dark.";
-    else
-        help = "How long it runs. Nobody knows how long is enough, or if it helps at all. You can stop at any time "
-               "with B or START.";
-    draw_wrapped(SCR_TOP, 12, 80, 38, 6, C_TEXT, help);
-    draw_wrapped(SCR_TOP, 12, 152, 38, 3, C_DIM, "Look away from the screens while it runs.");
-
-    ui_clear(SCR_BOT, C_BG);
-    bot_title("Stuck Pixel Fixer", "Settings");
-    static const char *const labels[3] = { "Screen", "Area", "Time" };
-    for (int r = 0; r < 3; r++)
-    {
-        int y = PS_Y0 + r * PS_ROW;
-        bool on = r == row;
-        if (on)
-            ui_round_rect(SCR_BOT, 4, y - 3, SCR_W - 8, 20, C_SEL);
-        ui_text(SCR_BOT, &font_bold, 12, y, on ? C_ON_SEL : C_TEXT, labels[r]);
-        char v[32];
-        if (r == 0)
-            snprintf(v, sizeof(v), "%s", k_screen_names[o->screen]);
-        else if (r == 1)
-            snprintf(v, sizeof(v), "%s", k_area_names[o->area]);
-        else
-            phrase(v, sizeof(v), "%d minutes", k_minutes[o->time]);
-        ui_text(SCR_BOT, &font_small, 96, y + 2, on ? C_ACC_L : C_DIM, G_LEFT);
-        ui_text_center(SCR_BOT, &font_small, 170, y + 2, on ? C_ON_SEL : C_TEXT, v);
-        ui_text(SCR_BOT, &font_small, 238, y + 2, on ? C_ACC_L : C_DIM, G_RIGHT);
-    }
-    btn_draw(BTN_LEFT, "A: Start", true);
-    btn_draw(BTN_RIGHT, "B: Back", false);
-    bot_footer(G_UP G_DOWN ": choose  " G_LEFT G_RIGHT ": change  A: start");
-    plat_snapshot("pixel settings");
-}
-
-static void pf_change(pf_opts *o, int row, int d)
+// The next choice of a row.
+static void pf_change(pf_opts *o, int row)
 {
     if (row == 0)
-    {
-        int n = o->area == 1 ? 2 : 3; // a small square goes on one screen
-        o->screen = (o->screen + d + n) % n;
-    }
+        o->screen = (o->screen + 1) % (o->area == 1 ? 2 : 3); // a small square goes on one screen
     else if (row == 1)
     {
         o->area = !o->area;
@@ -136,159 +85,126 @@ static void pf_change(pf_opts *o, int row, int d)
             o->screen = 0;
     }
     else
-        o->time = (o->time + d + 4) % 4;
+        o->time = (o->time + 1) % (int)DM_ARRAY_LEN(k_minutes);
 }
 
 static bool pf_settings(pf_opts *o)
 {
-    int row = 0;
-    bool redraw = true;
-    wait_release();
+    static const page_button k_start = { K_START, "Start", true };
+    static int sel;
     for (;;)
     {
-        if (redraw)
-        {
-            pf_settings_draw(o, row);
-            redraw = false;
-        }
-        plat_frame();
-        const plat_input *in = plat_in();
-        if (in->repeat & K_DOWN)
-            row = (row + 1) % 3, redraw = true;
-        if (in->repeat & K_UP)
-            row = (row + 2) % 3, redraw = true;
-        if (in->repeat & K_RIGHT)
-            pf_change(o, row, 1), redraw = true;
-        if (in->repeat & K_LEFT)
-            pf_change(o, row, -1), redraw = true;
-        if ((in->down & K_TOUCH) && in->py >= PS_Y0 - 3 && in->py < PS_Y0 - 3 + 3 * PS_ROW)
-        {
-            int r = (in->py - (PS_Y0 - 3)) / PS_ROW;
-            if (r == row)
-                pf_change(o, row, in->px < 128 ? -1 : 1);
-            row = r;
-            redraw = true;
-        }
-        if ((in->down & K_A) || btn_hit(BTN_LEFT))
-        {
-            wait_release();
-            return true;
-        }
-        if ((in->down & K_B) || btn_hit(BTN_RIGHT))
-        {
-            wait_release();
-            return false;
-        }
+        char minutes[32];
+        phrase(minutes, sizeof(minutes), "%d minutes", k_minutes[o->time]);
+        const menu_item items[] = {
+            { .label = "Screen", .icon = ICO_DISPLAY, .sec = -1, .value = k_screen_names[o->screen],
+              .desc = "Choose the screen with the stuck pixel. Both screens flash at once if you are not sure." },
+            { .label = "Area", .icon = ICO_PIXEL, .sec = -1, .value = k_area_names[o->area],
+              .desc = "Whole screen is the easiest. Small square flashes only a 16x16 square that you place over the "
+                      "pixel; the rest of the screen stays dark." },
+            { .label = "Time", .icon = ICO_CLOCK, .sec = -1, .value = minutes,
+              .desc = "How long it runs. Nobody knows how long is enough, or if it helps at all. You can stop at any time "
+                      "with B or START." },
+        };
+        const int i = menu_pick_ex(k_title, items, DM_ARRAY_LEN(items), &sel, NULL, &k_start);
+        if (i < 0)
+            return i == MENU_BUTTON;
+        pf_change(o, i);
     }
+}
+
+// The screen without the square says what to do.
+static void place_help(int scr, int bg)
+{
+    static const page_button k_buttons[] = { BACK_BUTTON, { K_X, "Colour", false }, { K_A, "Start", true } };
+    char t[260];
+    phrase(t, sizeof(t),
+           scr == SCR_TOP ? "Move the frame on the bottom screen over the stuck pixel: touch it, or use the D-pad "
+                            "(hold R to move faster).\n\nX: background colour (%s), to see the pixel better.\nA: start  "
+                            "B: back"
+                          : "Move the frame on the top screen over the stuck pixel with the D-pad (hold R to move "
+                            "faster), or touch here at the same place.\n\nX: background colour (%s), to see the pixel "
+                            "better.",
+           k_find_names[bg]);
+    if (scr == SCR_TOP)
+    {
+        top_describe(k_title, ICO_PIXEL, "Place the square", t, -1);
+        return;
+    }
+    bot_page();
+    ui_card(SCR_BOT, 5, 5, SCR_W - 10, FOOT_Y - 9);
+    ui_text(SCR_BOT, &font_bold, 14, 10, C_ACC_L, "Place the square");
+    ui_text_box(SCR_BOT, 14, 30, SCR_W - 28, FOOT_Y - 40, C_TEXT, t);
+    buttons_draw(k_buttons, DM_ARRAY_LEN(k_buttons));
+}
+
+// Moves the square with the D-pad or the stylus.
+static void place_move(pf_opts *o, bool square_at_top)
+{
+    const plat_input *in = plat_in();
+    const int step = (in->held & K_R) ? 8 : 1;
+    if (in->repeat & K_LEFT)
+        o->sx -= step;
+    if (in->repeat & K_RIGHT)
+        o->sx += step;
+    if (in->repeat & K_UP)
+        o->sy -= step;
+    if (in->repeat & K_DOWN)
+        o->sy += step;
+    if ((in->held & K_TOUCH) && !(square_at_top && in->py >= FOOT_Y)) // not on the buttons
+    {
+        o->sx = in->px - SQ / 2;
+        o->sy = in->py - SQ / 2;
+    }
+    o->sx = DM_CLAMP(o->sx, 0, SCR_W - SQ);
+    o->sy = DM_CLAMP(o->sy, 0, SCR_H - SQ);
 }
 
 // Lets the user put the small square over the stuck pixel.
 static bool pf_place(pf_opts *o)
 {
-    int scr = pf_scr(o), other = scr == SCR_TOP ? SCR_BOT : SCR_TOP;
-    int bg = 0;
-    bool redraw = true;
-    uint32_t f = 0;
+    const int scr = pf_scr(o), other = scr == SCR_TOP ? SCR_BOT : SCR_TOP;
+    int bg = 0, shown = -1;
     wait_release();
-    for (;;)
+    for (uint32_t f = 0;; f++)
     {
-        o->sx = DM_CLAMP(o->sx, 0, SCR_W - SQ);
-        o->sy = DM_CLAMP(o->sy, 0, SCR_H - SQ);
-        if (redraw)
-        {
-            if (other == SCR_TOP)
-            {
-                top_header();
-                ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-                ui_text(SCR_TOP, &font_bold, 12, 61, C_ACC_L, "Place the square");
-                char b[200];
-                phrase(b, sizeof(b),
-                       "Move the frame on the bottom screen over the stuck pixel: touch it, or use the D-pad "
-                       "(hold R to move faster).\n\nX: background colour (%s), to see the pixel better.\nA: start  "
-                       "B: back",
-                       k_find_names[bg]);
-                draw_wrapped(SCR_TOP, 12, 80, 38, 9, C_TEXT, b);
-            }
-            else
-            {
-                ui_clear(SCR_BOT, C_BG);
-                bot_title("Place the square", "");
-                char b[220];
-                phrase(b, sizeof(b),
-                       "Move the frame on the top screen over the stuck pixel with the D-pad (hold R to move "
-                       "faster), or touch here at the same place.\n\nX: background colour (%s), to see the pixel "
-                       "better.",
-                       k_find_names[bg]);
-                draw_wrapped(SCR_BOT, 8, 24, 40, 8, C_TEXT, b);
-                btn_draw(BTN_LEFT, "A: Start", true);
-                btn_draw(BTN_RIGHT, "B: Back", false);
-                bot_footer("D-pad/touch: move  X: colour  A: start");
-            }
-            redraw = false;
-        }
+        if (bg != shown)
+            place_help(other, bg);
+        shown = bg;
         ui_clear(scr, k_find_bg[bg]);
-        uint16_t fc = (f / 16) % 2 ? C_ACC : (bg == 1 ? C_BLACK : C_WHITE);
-        ui_frame(scr, o->sx - 1, o->sy - 1, SQ + 2, SQ + 2, fc);
+        ui_frame(scr, o->sx - 1, o->sy - 1, SQ + 2, SQ + 2, f / 16 % 2 ? C_ACC : bg == 1 ? C_BLACK : C_WHITE);
         if (f == 0)
             plat_snapshot("pixel place");
         plat_frame();
-        f++;
+        place_move(o, scr == SCR_TOP);
         const plat_input *in = plat_in();
-        int step = (in->held & K_R) ? 8 : 1;
-        if (in->repeat & K_LEFT)
-            o->sx -= step;
-        if (in->repeat & K_RIGHT)
-            o->sx += step;
-        if (in->repeat & K_UP)
-            o->sy -= step;
-        if (in->repeat & K_DOWN)
-            o->sy += step;
-        if (in->down & K_X)
-        {
+        const bool tap = other == SCR_BOT && (in->down & K_TOUCH) && in->py >= FOOT_Y; // on a button
+        if ((in->down & K_X) || (tap && in->px >= 85 && in->px < 171))
             bg = (bg + 1) % (int)DM_ARRAY_LEN(k_find_bg);
-            redraw = true;
-        }
-        bool on_buttons = other == SCR_BOT && in->py >= 140;
-        if ((in->held & K_TOUCH) && !on_buttons)
-        {
-            o->sx = in->px - SQ / 2;
-            o->sy = in->py - SQ / 2;
-        }
-        if ((in->down & K_A) || (other == SCR_BOT && btn_hit(BTN_LEFT)))
+        const bool go = (in->down & K_A) || (tap && in->px >= 171);
+        if (go || (in->down & K_B) || (tap && in->px < 85))
         {
             wait_release();
-            return true;
-        }
-        if ((in->down & K_B) || (other == SCR_BOT && btn_hit(BTN_RIGHT)))
-        {
-            wait_release();
-            return false;
+            return go;
         }
     }
 }
 
 static void pf_status(int scr, const pf_opts *o, uint32_t left_s)
 {
+    char b[64];
     if (scr == SCR_TOP)
-    {
-        top_header();
-        ui_round_rect(SCR_TOP, 6, 58, SCR_W - 12, 130, C_PANEL);
-    }
+        top_page(k_title);
     else
-    {
-        ui_clear(SCR_BOT, C_BG);
-        bot_title("Stuck Pixel Fixer", "");
-        bot_footer("B or START: stop");
-    }
-    int y = scr == SCR_TOP ? 66 : 34;
-    ui_text_center(scr, &font_bold, SCR_W / 2, y, C_ACC_L, "Stuck Pixel Fixer running");
-    char b[48];
-    phrase(b, sizeof(b), "%02lu:%02lu left", (unsigned long)(left_s / 60), (unsigned long)(left_s % 60));
-    ui_text_center(scr, &font_big, SCR_W / 2, y + 22, C_TEXT, b);
+        bot_page();
+    ui_card(scr, 14, 30, SCR_W - 28, 130);
+    ui_text_center(scr, &font_bold, SCR_W / 2, 38, C_ACC_L, "Stuck Pixel Fixer running");
+    snprintf(b, sizeof(b), "%02lu:%02lu", (unsigned long)(left_s / 60), (unsigned long)(left_s % 60));
+    ui_text_center(scr, &font_huge, SCR_W / 2, 58, C_TEXT, b);
     phrase(b, sizeof(b), "%s, %s", k_screen_names[o->screen], o->area ? "small square" : "whole screen");
-    ui_text_center(scr, &font_small, SCR_W / 2, y + 50, C_DIM, b);
-    ui_text_center(scr, &font_small, SCR_W / 2, y + 64, C_DIM, "Look away from the flashing screen.");
-    ui_text_center(scr, &font_small, SCR_W / 2, y + 78, C_DIM, "B or START: stop");
+    ui_text_center(scr, &font_small, SCR_W / 2, 98, C_DIM, b);
+    ui_text_center(scr, &font_text, SCR_W / 2, 114, C_WARN, "Look away from the flashing screen.");
+    ui_text_center(scr, &font_small, SCR_W / 2, 136, C_DIM, "B or START: stop");
 }
 
 // Flashes until the time is up (true) or the user stops it (false).

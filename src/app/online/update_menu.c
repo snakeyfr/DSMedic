@@ -16,21 +16,24 @@
 // What changed, on the top screen, while the bottom screen asks.
 static void top_notes(const dm_update *up)
 {
-    top_header();
-    char t[48];
+    char t[48], lines[4][UI_LINE];
+    int y = 50;
+    top_page("Updates");
+    ui_card(SCR_TOP, 6, 25, SCR_W - 12, 162);
     phrase(t, sizeof(t), "What's new in %s", up->version);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 58, C_ACC_L, t);
-    int y = 78;
-    for (int i = 0; i < up->nnotes && y <= 172; i++)
+    ui_text(SCR_TOP, &font_bold, 16, 30, C_ACC_L, t);
+    ui_hline(SCR_TOP, 16, 47, SCR_W - 32, C_LINE);
+    for (int i = 0; i < up->nnotes; i++, y += 3)
     {
-        char b[112], lines[4][64];
-        phrase(b, sizeof(b), G_BULLET " %s", up->notes[i]);
-        int n = ui_wrap(b, 38, lines, 4);
-        for (int j = 0; j < n && y <= 172; j++, y += 11)
-            ui_text(SCR_TOP, &font_small, 10 + (j ? 8 : 0), y, C_TEXT, lines[j]);
+        const int n = ui_wrap(&font_small, up->notes[i], SCR_W - 44, lines, 4);
+        if (y + n * font_small.step > 184)
+            break;
+        ui_disc(SCR_TOP, 19, y + 6, 2, C_ACC);
+        for (int j = 0; j < n; j++, y += font_small.step)
+            ui_text_raw(SCR_TOP, &font_small, 27, y, C_TEXT, lines[j]);
     }
     if (!up->nnotes)
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 84, C_DIM, "(the server gives no notes)");
+        ui_text(SCR_TOP, &font_small, 16, y, C_DIM, "(the server gives no notes)");
 }
 
 typedef enum
@@ -179,16 +182,17 @@ static void check(void)
 
 static const struct
 {
-    const char *about, *question; // the question comes before the first switch to it
+    ui_icon_id icon;
+    const char *note, *about, *question; // the question comes before the first switch to it
 } k_branches[DM_BRANCH_COUNT] = {
-    [DM_BRANCH_MAIN] = { "Finished versions. The right choice for almost everybody.",
+    [DM_BRANCH_MAIN] = { ICO_SHIELD, "finished versions", "Finished versions. The right choice for almost everybody.",
                          "Main has the finished versions of DS Medic.\n\nIf this copy is newer than the newest one there, "
                          "you can keep it or go back." },
-    [DM_BRANCH_BETA] = { "What comes next, before it is finished. Something in it may not work yet, and you can go back "
+    [DM_BRANCH_BETA] = { ICO_FLASK, "what comes next", "What comes next, before it is finished. Something in it may not work yet, and you can go back "
                          "to Main at any time.",
                          "Beta has the next version of DS Medic before it is finished. Fewer people have tried it, so "
                          "something in it may not work yet.\n\nYou can go back to Main here at any time." },
-    [DM_BRANCH_TESTER] = { "Test versions, for the consoles on the list of testers, before anybody else gets them.",
+    [DM_BRANCH_TESTER] = { ICO_BUG, "test versions", "Test versions, for the consoles on the list of testers, before anybody else gets them.",
                            "Tester has versions that hardly anybody has tried yet. Please tell us with More > Feedback "
                            "what does not work.\n\nYou can go back to Main here at any time." },
 };
@@ -219,34 +223,16 @@ static void open_better(void)
         build_get(better, name);
 }
 
-// One line of the list.
-typedef struct
-{
-    char label[40];
-    const char *about, *sent; // sent: what the server gets to know, for the lines that ask it
-    void (*open)(void);
-    dm_branch branch;
-} entry;
+#define ROWS (DM_BRANCH_COUNT + 2)
 
-static entry g_list[DM_BRANCH_COUNT + 2];
-
-static void top_list(int i)
+static struct
 {
-    const entry *e = &g_list[i];
-    char t[64];
-    top_header();
-    phrase(t, sizeof(t), "You have DS Medic %s", DM_VERSION_FULL);
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 55, C_TEXT, t);
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 67, C_DIM, DM_EDITION_NAME);
-    phrase(t, sizeof(t), "Updates come from %s", dm_branch_name(update_branch()));
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 77, C_DIM, t);
-    top_panel(e->label, e->about);
-    if (e->sent)
-    {
-        ui_hline(SCR_TOP, 12, 158, SCR_W - 24, C_LINE);
-        draw_wrapped(SCR_TOP, 14, 162, 39, 2, C_DIM, e->sent);
-    }
-}
+    menu_item item[ROWS];
+    char desc[ROWS][420];
+    void (*open[ROWS])(void);
+    dm_branch branch[ROWS];
+    int n;
+} L;
 
 static const char *what_is_sent(dm_branch b)
 {
@@ -257,49 +243,55 @@ static const char *what_is_sent(dm_branch b)
     return "Asks the DS Medic server over Wi-Fi. Only the version and build are sent.";
 }
 
-static int fill_list(void)
+// sent: what the server gets to know, NULL when it is not asked.
+static void add(menu_item it, const char *about, const char *sent, void (*open)(void), dm_branch branch)
 {
-    int n = 0;
-    for (int b = 0; b < DM_BRANCH_COUNT; b++)
-    {
-        if (b == DM_BRANCH_TESTER && !unlocked(DM_FEAT_UPDATES))
-            continue;
-        entry *e = &g_list[n++];
-        *e = (entry){ "", k_branches[b].about, what_is_sent((dm_branch)b), open_branch, (dm_branch)b };
-        phrase(e->label, sizeof(e->label), (dm_branch)b == update_branch() ? "%s " G_CHECK : "%s",
-               dm_branch_name((dm_branch)b));
-    }
+    char *desc = L.desc[L.n];
+    phrase(desc, sizeof(L.desc[0]), sent ? "%s\n\n%s" : "%s", about, sent);
+    it.sec = -1;
+    it.desc = desc;
+    L.item[L.n] = it;
+    L.open[L.n] = open;
+    L.branch[L.n++] = branch;
+}
+
+static void list_make(void)
+{
+    static char have[64], get[40];
     const char *name;
+    L.n = 0;
+    phrase(have, sizeof(have), "You have DS Medic %s", DM_VERSION_FULL);
+    add((menu_item){ .label = have, .head = true }, "", NULL, NULL, DM_BRANCH_MAIN);
+    for (dm_branch b = DM_BRANCH_MAIN; b < DM_BRANCH_COUNT; b++)
+        if (b != DM_BRANCH_TESTER || unlocked(DM_FEAT_UPDATES))
+            add((menu_item){ .label = dm_branch_name(b), .note = k_branches[b].note, .icon = k_branches[b].icon,
+                             .value = b == update_branch() ? "in use " G_CHECK : NULL },
+                k_branches[b].about, what_is_sent(b), open_branch, b);
     if (build_better(&name))
     {
-        entry *e = &g_list[n++];
-        *e = (entry){ "",
-                      app_on_dsi_sd()   ? "For the console's own SD card there is the TWiLight Menu++ build of DS Medic, "
-                                          "which checks more here."
-                      : A.fc.dsi_mode ? "Your card is a DSpico. It has its own build of DS Medic, which checks more here."
-                                      : "If your card is a DSpico, it has its own build of DS Medic, which checks more here.",
-                      what_is_sent(update_branch()), open_better, DM_BRANCH_MAIN };
-        phrase(e->label, sizeof(e->label), "Get the %s", name);
+        phrase(get, sizeof(get), "Get the %s", name);
+        add((menu_item){ .label = get, .icon = ICO_DOWNLOAD },
+            app_on_dsi_sd() ? "For the console's own SD card there is the TWiLight Menu++ build of DS Medic, which "
+                              "checks more here."
+            : A.fc.dsi_mode ? "Your card is a DSpico. It has its own build of DS Medic, which checks more here."
+                            : "If your card is a DSpico, it has its own build of DS Medic, which checks more here.",
+            what_is_sent(update_branch()), open_better, DM_BRANCH_MAIN);
     }
-    g_list[n++] = (entry){ "All versions", "The releases page on GitHub, as a QR code for your phone: every version, what "
-                                           "changed in it, and the files.",
-                           NULL, releases_qr, DM_BRANCH_MAIN };
-    return n;
+    add((menu_item){ .label = "All versions", .icon = ICO_QR },
+        "The releases page on GitHub, as a QR code for your phone: every version, what changed in it, and the files.",
+        NULL, releases_qr, DM_BRANCH_MAIN);
 }
 
 void update_menu(void)
 {
-    int sel = (int)update_branch(); // the branches stand first, in their order
+    int sel = 1 + (int)update_branch(); // below the heading, in their order
     while (!A.leave)
     {
-        menu_item items[DM_ARRAY_LEN(g_list)];
-        int n = fill_list();
-        for (int i = 0; i < n; i++)
-            items[i] = (menu_item){ g_list[i].label, g_list[i].about, -1, false, NULL };
-        int c = menu_pick("Updates", items, n, &sel, top_list);
+        list_make();
+        const int c = menu_pick("Updates", L.item, L.n, &sel, NULL);
         if (c < 0)
             return;
-        g_follow = g_list[c].branch;
-        menu_open(g_list[c].open, NULL);
+        g_follow = L.branch[c];
+        menu_open(L.open[c], NULL);
     }
 }

@@ -36,11 +36,16 @@ enum
     DM_MT_ADDRESS = 8,
     DM_MT_RANDOM = 16,
     DM_MT_BYTES = 32, // byte/halfword lanes (not for VRAM)
-    DM_MT_ALL = 63,
+    DM_MT_MARCH = 64,
+    DM_MT_ALL = 127,
 };
 
 bool dm_memtest_run(volatile uint32_t *base, uint32_t bytes, int tests, const dm_mem_ops *ops, dm_progress_fn cb,
                     void *ctx, dm_memtest_result *r);
+// For cells that lose what they hold: fills the memory, leaves it alone for so long, and looks again. Once with every
+// bit 1 and once with every bit 0. Adds to the result r of dm_memtest_run().
+bool dm_memtest_keep(volatile uint32_t *base, uint32_t bytes, uint32_t wait_ms, const dm_mem_ops *ops,
+                     dm_progress_fn cb, void *ctx, dm_memtest_result *r);
 void dm_memtest_report(const dm_memtest_result *r, dm_section *s, const char *region);
 
 #endif // DM_MEMTEST_H

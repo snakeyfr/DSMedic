@@ -9,6 +9,7 @@
 #define DM_PLAT_H
 
 #include "carts.h"
+#include "chiptest.h"
 #include "dm_common.h"
 #include "hwinfo.h"
 #include "net.h"
@@ -138,18 +139,29 @@ const char *plat_wifi_lib_version(void);
 // Prepares a malloc'ed block for a RAM test: flushes it from the data cache
 // and returns an uncached alias, so the test hits the RAM chips.
 volatile uint32_t *plat_uncached(void *p, uint32_t len);
-// Returns an uncached pointer to a free VRAM bank mapped for CPU access, or
-// NULL. Banks: 0..n-1 (bank names via plat_vram_name).
-int plat_vram_count(void);
-const char *plat_vram_name(int i);
-volatile uint32_t *plat_vram_map(int i, uint32_t *bytes);
-void plat_vram_unmap(int i);
+// The other memories that are free for a test: video memory that shows nothing
+// now, and the unused part of the small ones. NULL: not possible right now.
+// *any_width: can be written byte by byte. What was in it is back after the
+// unmap.
+int plat_memory_count(void);
+const char *plat_memory_name(int i);
+volatile uint32_t *plat_memory_map(int i, uint32_t *bytes, bool *any_width);
+void plat_memory_unmap(int i);
+
+// ---- Chip Test ----------------------------------------------------------------
+// Puts the questions of core/tests/chiptest.h to one unit of the main chip.
+dm_answers plat_chip_ask(dm_unit unit);
+uint32_t plat_frame_ns(void); // how long a frame takes. Measures for a second
 
 // ---- audio --------------------------------------------------------------------
 void plat_tone(int freq, int vol, int pan); // freq 0 stops
 bool plat_mic_start(void);
 // Peak and RMS (0..32767) of the audio captured since the last call.
 bool plat_mic_level(int *peak, int *rms);
+// The newest piece of sound itself, 16 bits and MIC_RATE times a second. Returns how many samples: 0 when there is
+// nothing new.
+#define MIC_RATE 16000
+int plat_mic_samples(int16_t *out, int max);
 void plat_mic_stop(void);
 
 // ---- cameras (DSi mode) --------------------------------------------------------

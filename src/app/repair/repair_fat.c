@@ -155,9 +155,9 @@ void fix_look_again(const fix_item *it)
         run_storage(chk);
     }
     else if (it->kind == FIX_FW_USERCOPY)
-        run_firmware();
+        run_firmware(false);
     else if (it->kind == FIX_CLOCK)
-        run_clock();
+        run_clock(false);
 }
 
 static void damaged_help(const fix_target *t, char *out, size_t len)

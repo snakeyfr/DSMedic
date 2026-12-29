@@ -108,7 +108,7 @@ static const char *check_name(const dm_hist_entry *e)
 static void change_line(char *t, size_t len, const char *id, dm_status now, dm_status before)
 {
     phrase(t, len, "%s: %s (it was: %s)", part_name(id), dm_plain_word(now), dm_plain_word(before));
-    if (ui_text_width(&font_small, t) > SCR_W - 20) // from 12 to the edge of the panel
+    if (ui_width(&font_small, t) > SCR_W - 32)
         phrase(t, len, "%s: %s", part_name(id), dm_plain_word(now));
 }
 
@@ -134,13 +134,13 @@ typedef struct
 
 static void add_change(change_list *l, uint16_t color, const char *t)
 {
-    if (l->y > 165)
+    if (l->y > 160)
     {
         l->left++;
         return;
     }
-    ui_text(SCR_TOP, &font_small, 12, l->y, color, t);
-    l->y += 11;
+    ui_text(SCR_TOP, &font_small, 16, l->y, color, t);
+    l->y += font_small.step;
 }
 
 // The top screen for the check that is highlighted: how it ended, and what
@@ -149,17 +149,18 @@ static void draw_changes(int idx)
 {
     int cur = g_n - 1 - idx;
     const dm_hist_entry *e = &g_h[cur];
-    top_header();
-    ui_round_rect(SCR_TOP, 4, 57, SCR_W - 8, 132, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 12, 60, C_ACC_L, check_name(e));
-    ui_text_right(SCR_TOP, &font_small, SCR_W - 12, 62, C_DIM, e->when);
+    top_page("Health History");
+    ui_card(SCR_TOP, 6, 24, SCR_W - 12, 163);
+    ui_text(SCR_TOP, &font_bold, 16, 29, C_ACC_L, check_name(e));
+    ui_text_right(SCR_TOP, &font_small, SCR_W - 16, 31, C_DIM, e->when);
     char t[80];
     dm_counts c = dm_hist_counts(e);
     dm_plain_result(&c, false, t, sizeof(t));
-    ui_text(SCR_TOP, &font_bold, 12, 76, counts_color(&c), t);
-    ui_hline(SCR_TOP, 12, 94, SCR_W - 24, C_LINE);
+    ui_text(SCR_TOP, &font_bold, 16, 46, counts_color(&c), t);
+    ui_hline(SCR_TOP, 16, 64, SCR_W - 32, C_LINE);
 
-    change_list l = { 99, 0 };
+    enum { FIRST = 69 };
+    change_list l = { FIRST, 0 };
     const int bad = e->bad_blocks, bad_before = bad_blocks_before(cur);
     if (bad >= 0 && bad_before >= 0 && bad != bad_before)
     {
@@ -177,10 +178,10 @@ static void draw_changes(int idx)
     if (l.left)
     {
         phrase(t, sizeof(t), "and %d more", l.left);
-        ui_text(SCR_TOP, &font_small, 12, l.y, C_DIM, t);
+        ui_text(SCR_TOP, &font_small, 16, l.y, C_DIM, t);
     }
-    else if (l.y == 99)
-        ui_text(SCR_TOP, &font_small, 12, l.y, C_DIM,
+    else if (l.y == FIRST)
+        ui_text(SCR_TOP, &font_small, 16, l.y, C_DIM,
                 cur            ? "Nothing changed since the check before."
                 : g_n < SHOWN ? "This is the first one."
                               : "This is the oldest one shown.");
@@ -192,6 +193,7 @@ static void show_entry(int cur)
     const dm_hist_entry *e = &g_h[cur];
     dm_section s;
     sec_init(&s, "history", "Health History");
+    s.about = "What this check found, and what the one before it said when that was something else.";
     sec_head(&s, "%s: %s", e->when, check_name(e));
     for (int i = 0; i < e->n; i++)
     {
@@ -216,7 +218,7 @@ static void show_entry(int cur)
 
 void history_screen(void)
 {
-    static const menu_footer k_delete = { "Y: Delete the history", K_Y };
+    static const page_button k_delete = { K_Y, "Delete the history", false };
     int sel = 0;
     load();
     for (;;)
@@ -229,19 +231,18 @@ void history_screen(void)
             break;
         }
         static menu_item items[SHOWN];
-        static char labels[SHOWN][44];
         for (int i = 0; i < g_n; i++)
         {
             const dm_hist_entry *e = &g_h[g_n - 1 - i];
-            dm_counts c = dm_hist_counts(e);
-            snprintf(labels[i], sizeof(labels[i]), "%-16s  %-8s %s", e->when, tr(e->check),
-                     ui_status_glyph(c.bad ? ST_FAIL : c.look ? ST_WARN : ST_PASS));
-            items[i] = (menu_item){ labels[i], NULL, -1, false, NULL };
+            const dm_counts c = dm_hist_counts(e);
+            const dm_status st = c.bad ? ST_FAIL : c.look ? ST_WARN : ST_PASS;
+            items[i] = (menu_item){ .label = e->when, .value = e->check, .icon = ui_status_icon(st),
+                                    .icon_color = ui_status_color(st), .sec = -1 };
         }
-        int c = menu_pick_ex("Health History", items, g_n, &sel, draw_changes, &k_delete);
+        const int c = menu_pick_ex("Health History", items, g_n, &sel, draw_changes, &k_delete);
         if (c >= 0)
             show_entry(g_n - 1 - c);
-        else if (c != MENU_FOOTER)
+        else if (c != MENU_BUTTON)
             break;
         else if (ask_yes_no("Delete the history", "This deletes every line of the Health History from the card.",
                             "Delete", "Back"))
@@ -250,8 +251,7 @@ void history_screen(void)
             if (repair_path("history.csv", path, sizeof(path)))
                 remove(path);
             load();
-            top_header();
-            top_identity(58);
+            top_console();
         }
     }
     free(g_h);

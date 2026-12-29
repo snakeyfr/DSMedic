@@ -17,7 +17,7 @@ typedef struct
 
 static bool cluster_used(dm_fat *v, uint32_t c)
 {
-    uint32_t next = dm_fat_next(v, c, 0);
+    uint32_t next = dm_fat_follow(v, c);
     return next != 0 && next != DM_FAT_BAD && next != DM_FAT_ERR;
 }
 

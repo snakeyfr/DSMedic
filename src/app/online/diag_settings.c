@@ -217,24 +217,22 @@ void diag_settings_menu(void)
     static int sel;
     for (;;)
     {
-        bool on = A.set.diag_consent == DM_CONSENT_IN;
-        char l0[40], l1[40];
-        phrase(l0, sizeof(l0), "Diagnostics: %s", on ? "ON" : "OFF");
-        phrase(l1, sizeof(l1), "Ask after tests: %s", A.set.ask_after_tests && on ? "ON" : "OFF");
+        const bool on = A.set.diag_consent == DM_CONSENT_IN;
         const menu_item items[] = {
-            { l0,
-              "ON: DS Medic may ask to upload results after a test, to help improve the app. Nothing is sent "
-              "without your OK, and the data is never shared or used against you.",
-              -1, false, NULL },
-            { l1, "ON: after a test, DS Medic asks \"Upload info?\". OFF: send them yourself, from Reports.",
-              -1, !on, "Turn Diagnostics on first." },
-            { "Where your data goes",
-              "The server, your device ID, how many reports were sent and how many wait on the card.", -1,
-              false, NULL },
-            { "View data", "Everything a report holds right now, exactly as it is sent.", -1, false, NULL },
-            { "Delete my data",
-              "Deletes every report this console sent to the DS Medic server, and the ones waiting on this card.", -1,
-              false, NULL },
+            { .label = "Diagnostics", .icon = ICO_SEND, .sec = -1, .toggle = on ? LIST_ON : LIST_OFF,
+              .desc = "ON: DS Medic may ask to upload results after a test, to help improve the app. Nothing is sent "
+                      "without your OK, and the data is never shared or used against you." },
+            { .label = "Ask after tests", .icon = ICO_BELL, .sec = -1,
+              .toggle = on && A.set.ask_after_tests ? LIST_ON : LIST_OFF, .why = on ? NULL : "Turn Diagnostics on first.",
+              .desc = "ON: after a test, DS Medic asks \"Upload info?\". OFF: send them yourself, with SELECT on the "
+                      "Check tab." },
+            { .label = "Where your data goes", .icon = ICO_QUESTION, .sec = -1,
+              .desc = "The server, your device ID, how many reports were sent and how many wait on the card." },
+            { .label = "View data", .icon = ICO_EYE, .sec = -1,
+              .desc = "Everything a report holds right now, exactly as it is sent." },
+            { .label = "Delete my data", .icon = ICO_TRASH, .sec = -1,
+              .desc = "Deletes every report this console sent to the DS Medic server, and the ones waiting on this "
+                      "card." },
         };
         switch (menu_pick("Diagnostics", items, (int)DM_ARRAY_LEN(items), &sel, NULL))
         {

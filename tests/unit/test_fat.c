@@ -296,6 +296,23 @@ static void test_fat_corruption(void)
     CHECK(r.dir_errors >= 1);
     img.bad_lo = img.bad_hi = 0;
 
+    // ... and of the first FAT: the second one takes over, unless somebody asks for this one alone
+    img.bad_lo = v->fat_lba;
+    img.bad_hi = v->fat_lba + 1;
+    dm_fat_drop_cache(v);
+    CHECK_EQ(dm_fat_next(v, many.cluster, 0), DM_FAT_ERR);
+    v->one_copy = true;
+    CHECK_EQ(dm_fat_follow(v, many.cluster), DM_FAT_ERR);
+    CHECK_EQ(v->active_copy, 0);
+    v->one_copy = false;
+    CHECK(dm_fat_clus_ok(v, dm_fat_follow(v, many.cluster)) || dm_fat_is_eoc(dm_fat_follow(v, many.cluster)));
+    CHECK_EQ(v->active_copy, 1);
+    CHECK(dm_fat_check(v, NULL, &r));
+    CHECK_EQ(r.dir_errors + r.bad_chains, 0);
+    img.bad_lo = img.bad_hi = 0;
+    v->active_copy = 0;
+    dm_fat_drop_cache(v);
+
     // 9. a file entry pointing outside the volume
     // locate README's directory entry in the root and patch its cluster
     uint8_t *root = img.mem + (uint64_t)v->root_lba * 512;

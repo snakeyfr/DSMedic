@@ -99,7 +99,9 @@ std::unique_ptr<NDS> make_dsi(NDSArgs &&args, const Options &o, std::optional<FA
         if (o.sd_slot)
             d.DSiSDCard->InjectFile(romname, copy.data(), (u32)copy.size());
     }
-    return std::make_unique<DSi>(std::move(d));
+    auto dsi = std::make_unique<DSi>(std::move(d));
+    nand_chip_start(*dsi);
+    return dsi;
 }
 
 // What a loader leaves in memory for a program that it started from the DSi's SD card: its path.

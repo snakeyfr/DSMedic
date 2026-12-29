@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "ds.h"
 
+#include <string.h>
+
 static int g_tone_id = -1;
 
 void plat_tone(int freq, int vol, int pan)
@@ -28,10 +30,12 @@ static int16_t g_mic_buf[MIC_SAMPLES * 2] __attribute__((aligned(32)));
 static volatile int g_mic_peak;
 static volatile uint64_t g_mic_sumsq;
 static volatile uint32_t g_mic_n;
+static const int16_t *volatile g_mic_new; // the half that was filled last, until it is fetched
 
 static void mic_callback(void *completed, int length)
 {
     DC_InvalidateRange(completed, (uint32_t)length);
+    g_mic_new = completed;
     const int16_t *s = completed;
     int n = length / 2;
     int peak = g_mic_peak;
@@ -60,8 +64,20 @@ bool plat_mic_start(void)
     g_mic_peak = 0;
     g_mic_sumsq = 0;
     g_mic_n = 0;
+    g_mic_new = NULL;
     DC_FlushRange(g_mic_buf, sizeof(g_mic_buf));
-    return soundMicRecord(g_mic_buf, sizeof(g_mic_buf), MicFormat_12Bit, 16000, mic_callback) != 0;
+    return soundMicRecord(g_mic_buf, sizeof(g_mic_buf), MicFormat_12Bit, MIC_RATE, mic_callback) != 0;
+}
+
+int plat_mic_samples(int16_t *out, int max)
+{
+    const int16_t *from = g_mic_new;
+    const int n = DM_MIN(max, MIC_SAMPLES);
+    if (!from)
+        return 0;
+    g_mic_new = NULL;
+    memcpy(out, from, (size_t)n * 2); // the other half fills up meanwhile
+    return n;
 }
 
 bool plat_mic_level(int *peak, int *rms)

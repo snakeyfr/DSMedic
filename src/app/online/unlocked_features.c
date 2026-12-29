@@ -205,34 +205,32 @@ bool unlock_blocked(const char *op, char *why, size_t wl)
 // ---------------------------------------------------------------------------
 // saying what changed
 
-// The list of what is unlocked. Returns where the space below it starts.
-static int top_unlocked(const char *title)
+// The list of what is unlocked, and below it what the chosen entry of the menu does.
+static void top_unlocked(const char *below)
 {
-    int n = 0;
-    for (int i = 0; i < DM_FEAT_COUNT; i++)
-        n += unlocked(i);
-    const int top = n > 5 ? 58 : 92, h = DM_MAX(62, 23 + n * 10); // many: they need the console's place, too
-    top_header();
-    if (n <= 5)
-        top_identity(58);
-    ui_round_rect(SCR_TOP, 6, top, SCR_W - 12, h, C_PANEL);
-    ui_text(SCR_TOP, &font_bold, 14, top + 4, C_ACC_L, title);
-    int y = top + 20;
+    int y = 45;
+    top_page("Unlocked features");
+    ui_card(SCR_TOP, 6, 24, SCR_W - 12, 163);
+    ui_icon(SCR_TOP, ICO_LOCK, UI_SMALL, 14, 30, C_ACC_L);
+    ui_text(SCR_TOP, &font_bold, 30, 28, C_ACC_L, "Unlocked on this console");
     for (int i = 0; i < DM_FEAT_COUNT; i++)
         if (unlocked(i))
         {
             ui_text(SCR_TOP, &font_small, 14, y, C_PASS, G_CHECK);
-            ui_text(SCR_TOP, &font_small, 24, y, C_TEXT, dm_feature_name(i));
+            ui_text(SCR_TOP, &font_small, 26, y, C_TEXT, dm_feature_name(i));
             ui_text_right(SCR_TOP, &font_small, SCR_W - 14, y, C_DIM, dm_feature_where(i));
-            y += 10;
+            y += font_small.step;
         }
-    if (n == 0)
+    if (y == 45)
         ui_text(SCR_TOP, &font_small, 14, y, C_DIM,
                 A.set.blocked                   ? "Blocked from the DS Medic server."
                 : A.set.unlock != DM_CONSENT_IN ? "Off: nothing is asked or shown."
                 : g_tester                      ? "Nothing new at the moment."
                                                 : "Nothing at the moment.");
-    return top + h;
+    if (!below)
+        return;
+    ui_hline(SCR_TOP, 14, 155, SCR_W - 28, C_LINE);
+    ui_text_box(SCR_TOP, 14, 158, SCR_W - 28, 28, C_DIM, below);
 }
 
 // One line for each, or one paragraph if there are many: a message has room for 11 lines. The top screen has the list,
@@ -267,7 +265,7 @@ bool unlock_tell(void)
     if (g_tell_block)
     {
         g_tell_block = false;
-        top_unlocked("Unlocked on this console");
+        top_unlocked(NULL);
         msg_box("Blocked", "This console is blocked from the DS Medic server. Updates, tips, tools, reports and feedback "
                            "do not work here.\n\nThe checks and repairs still do. If you think this is a mistake, open an "
                            "issue on the GitHub page.");
@@ -277,7 +275,7 @@ bool unlock_tell(void)
         phrase(t, sizeof(t), "Not unlocked for this console any more:\n\n");
         list_features(t, sizeof(t), gone, false);
         phrase_add(t, sizeof(t), "\nFiles that they made stay on the card.");
-        top_unlocked("Unlocked on this console");
+        top_unlocked(NULL);
         msg_box("Unlocked features", t);
     }
     if (come)
@@ -286,17 +284,14 @@ bool unlock_tell(void)
         list_features(t, sizeof(t), come, true);
         phrase_add(t, sizeof(t), "\nNot everybody has them yet, so they may still change. You can turn them off in "
                                  "Settings.");
-        top_unlocked("Unlocked on this console");
+        top_unlocked(NULL);
         msg_box("Features unlocked", t);
     }
     if (g_message.msg_id)
     {
         A.set.last_message = g_message.msg_id;
         app_settings_save();
-        top_header();
-        top_identity(62);
-        ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 110, C_ACC_L, "A message from the makers");
-        ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 126, C_DIM, "of DS Medic");
+        top_describe(NULL, ICO_SPEECH, "A message from the makers", "of DS Medic", -1);
         g_message.msg_id = 0;
         msg_box(g_message.msg_title, g_message.msg);
     }
@@ -337,7 +332,7 @@ static void check_now(void)
         g_tell_block = A.set.blocked; // said each time that somebody asks
         if (unlock_tell())
             return;
-        top_unlocked("Unlocked on this console");
+        top_unlocked(NULL);
         msg_box("Checked", usable() ? "Nothing has changed since the last time."
                            : g_tester
                                ? "This console is on the list of testers. There is nothing new to try at the moment."
@@ -346,7 +341,7 @@ static void check_now(void)
                                  "ID\".\n\nA tester's other or newly formatted memory card needs that, too.");
         return;
     }
-    top_unlocked("Unlocked on this console");
+    top_unlocked(NULL);
     if (cr == -2 || !strcmp(why, "Cancelled"))
     {
         msg_box("Cancelled", "What is unlocked stays as it was.");
@@ -385,7 +380,7 @@ static void who_screen(void)
                    : "This console has its serial number on the label only, where no program can read it. So features "
                      "are unlocked for this ID. With another card it is another one.");
     }
-    top_unlocked("Unlocked on this console");
+    top_unlocked(NULL);
     if (ask_yes_no("Serial number and ID", t, "QR code", "Back"))
         qr_screen("Serial number and ID", qr,
                   "Point your phone's camera at the top screen, then copy the text.\n\nWhoever runs the DS Medic server "
@@ -393,15 +388,15 @@ static void who_screen(void)
                   "");
 }
 
-static const char *g_labels[3], *g_descs[3];
+static const char *const k_about[] = {
+    "ON: when DS Medic is online anyway, it asks what is unlocked for this console.",
+    "Goes online and asks the DS Medic server what is unlocked here.",
+    "What features are unlocked for. Whoever runs the DS Medic server needs it.",
+};
 
-static void draw_top(int idx)
+static void draw_top(int i)
 {
-    int y = top_unlocked("Unlocked on this console");
-    char lines[2][64];
-    int n = ui_wrap(g_descs[idx], 40, lines, 2);
-    for (int i = 0; i < n; i++)
-        ui_text(SCR_TOP, &font_small, 8, y + 4 + i * 11, C_DIM, lines[i]);
+    top_unlocked(k_about[i]);
 }
 
 void unlock_menu(void)
@@ -409,19 +404,13 @@ void unlock_menu(void)
     static int sel;
     for (;;)
     {
-        bool on = A.set.unlock == DM_CONSENT_IN;
-        g_labels[0] = on ? "Unlocked features: ON" : "Unlocked features: OFF";
-        g_descs[0] = "ON: when DS Medic is online anyway, it asks what is unlocked for this console.";
-        g_labels[1] = "Check now";
-        g_descs[1] = "Goes online and asks the DS Medic server what is unlocked here.";
-        g_labels[2] = "Serial number and ID";
-        g_descs[2] = "What features are unlocked for. Whoever runs the DS Medic server needs it.";
-        menu_item items[3];
-        for (int i = 0; i < 3; i++)
-            items[i] = (menu_item){ g_labels[i], g_descs[i], -1, false, NULL };
-        items[1].disabled = !on;
-        items[1].why = "Turn Unlocked features on first.";
-        switch (menu_pick("Unlocked features", items, 3, &sel, draw_top))
+        const bool on = A.set.unlock == DM_CONSENT_IN;
+        const menu_item items[] = {
+            { .label = "Unlocked features", .icon = ICO_LOCK, .sec = -1, .toggle = on ? LIST_ON : LIST_OFF },
+            { .label = "Check now", .icon = ICO_NETWORK, .sec = -1, .why = on ? NULL : "Turn Unlocked features on first." },
+            { .label = "Serial number and ID", .icon = ICO_QR, .sec = -1 },
+        };
+        switch (menu_pick("Unlocked features", items, DM_ARRAY_LEN(items), &sel, draw_top))
         {
         case 0:
             A.set.unlock = on ? DM_CONSENT_OUT : DM_CONSENT_IN;

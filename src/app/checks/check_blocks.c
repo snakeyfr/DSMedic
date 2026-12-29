@@ -12,7 +12,7 @@
 // The map: one square of the screen for each block.
 #define SQUARE 4 // pixels, one of them is the gap
 #define COLUMNS (SCR_W / SQUARE)
-#define MAP_Y 68
+#define MAP_Y 50
 
 static uint32_t g_colored; // so many blocks have their colour
 
@@ -39,8 +39,8 @@ static void square(uint32_t i, dm_block_state st)
 
 static void map_head(void)
 {
-    top_header();
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 56, C_DIM, "One square is one block of 128 KB");
+    top_page("Map of the NAND's blocks");
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 28, C_DIM, "One square is one block of 128 KB");
 }
 
 static bool show(void *ctx, int pct, const char *what)
@@ -65,7 +65,7 @@ void run_blocks(void)
         return;
     g_colored = 0;
     map_head();
-    work_begin_part("NAND Health", "Reading every block...");
+    work_begin_part("NAND Health", "Reading every block...", "Skip", NULL);
     dm_blocks_read(A.blocks, A.nand, plat_nand_chip_read, show, A.blocks);
     plat_snapshot("blocks");
     for (int i = 0; i < 30; i++) // the finished map stays for half a second
@@ -80,43 +80,37 @@ static void legend(int y, dm_block_state st, const char *what, uint32_t n)
 {
     char t[16];
     snprintf(t, sizeof(t), "%lu", (unsigned long)n);
-    ui_rect(SCR_BOT, 30, y + 1, 7, 7, color_of(st));
-    ui_text(SCR_BOT, &font_small, 44, y, C_TEXT, what);
-    ui_text_right(SCR_BOT, &font_small, SCR_W - 30, y, C_TEXT, t);
+    ui_round(SCR_BOT, 20, y + 3, 10, 10, 2, color_of(st));
+    ui_text(SCR_BOT, &font_text, 38, y, C_TEXT, what);
+    ui_text_right(SCR_BOT, &font_bold, SCR_W - 20, y, C_TEXT, t);
 }
 
-static bool map_screen(int idx)
+static bool map_screen(int page)
 {
-    (void)idx;
+    static const page_button k_back[] = { BACK_BUTTON };
     const dm_blocks *b = A.blocks;
+    (void)page;
     map_head();
     for (uint32_t i = 0; i < b->total; i++)
         square(i, b->state[i]);
-    ui_clear(SCR_BOT, C_BG);
-    bot_title("Map of the NAND's blocks", "");
-    ui_round_rect(SCR_BOT, 16, 36, SCR_W - 32, 84, C_PANEL);
-    legend(48, DM_BLOCK_GOOD, "Good", b->done - b->bad - b->second_try);
-    legend(66, DM_BLOCK_SECOND_TRY, "Good at the second try", b->second_try);
-    legend(84, DM_BLOCK_BAD, "Bad", b->bad);
-    legend(102, DM_BLOCK_UNREAD, "Not read", b->total - b->done);
-    bot_button(70, 138, SCR_W - 140, 34, "Back", false);
-    bot_footer("B: back");
+    bot_page();
+    ui_card(SCR_BOT, 8, 30, SCR_W - 16, 104);
+    legend(40, DM_BLOCK_GOOD, "Good", b->done - b->bad - b->second_try);
+    legend(63, DM_BLOCK_SECOND_TRY, "Good at the second try", b->second_try);
+    legend(86, DM_BLOCK_BAD, "Bad", b->bad);
+    legend(109, DM_BLOCK_UNREAD, "Not read", b->total - b->done);
+    buttons_draw(k_back, 1);
     plat_snapshot("block map");
     do
         plat_frame();
-    while (!(plat_in()->down & (K_A | K_B | K_Y)) && !hit(70, 138, SCR_W - 140, 34) && !plat_quit_requested());
+    while (!(plat_in()->down & (K_A | K_Y)) && !buttons_input(k_back, 1) && !plat_quit_requested());
     wait_release();
     return true; // draw the result again
 }
 
 static const char *map_label(void)
 {
-    return A.blocks && A.blocks->total ? "Y: Map of the blocks" : NULL;
+    return A.blocks && A.blocks->total ? "Map" : NULL;
 }
 
-static const char *map_short(void)
-{
-    return N_("map");
-}
-
-const view_opts blocks_button = { map_label, map_short, map_screen };
+const view_extra blocks_button = { map_label, map_screen };

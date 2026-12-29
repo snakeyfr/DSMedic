@@ -190,7 +190,70 @@ static void test_report_file(void)
     sec_free(&d);
 }
 
+// Every tag that needs an end has one, in the right order. Returns how many tags there are, or -1.
+static int tags_in_order(const char *html)
+{
+    static const char *const k_no_end[] = { "!DOCTYPE", "meta", "tr", "td" };
+    char open[16][16];
+    int depth = 0, tags = 0;
+    for (const char *p = html; (p = strchr(p, '<')) != NULL; tags++)
+    {
+        const bool end = *++p == '/';
+        p += end;
+        char name[16] = "";
+        const size_t n = strcspn(p, " >\n");
+        if (n == 0 || n >= sizeof(name))
+            return -1;
+        memcpy(name, p, n);
+        name[n] = '\0';
+        bool alone = false;
+        for (size_t i = 0; i < DM_ARRAY_LEN(k_no_end); i++)
+            alone |= strcmp(name, k_no_end[i]) == 0;
+        if (alone)
+            continue;
+        if (!end && depth < 16)
+            strcpy(open[depth++], name);
+        else if (!end || depth == 0 || strcmp(open[--depth], name) != 0)
+            return -1;
+    }
+    return depth == 0 ? tags : -1;
+}
+
+static void test_report_page(void)
+{
+    dm_section a, b;
+    sec_init(&a, "files", "File check");
+    sec_head(&a, "Names");
+    sec_kv(&a, ST_FAIL, "Bad", "</td><script>alert(\"1\")</script> & more");
+    sec_note(&a, "a <b>note</b>");
+    sec_head(&a, "Space");
+    sec_bar(&a, ST_WARN, 95, "Used");
+    sec_pass(&a, "fine");
+    sec_finish(&a);
+    sec_init(&b, "net", "Network"); // not run
+    dm_section *secs[2] = { &a, &b };
+    char *buf = NULL;
+    size_t len = 0;
+    FILE *f = open_memstream(&buf, &len);
+    const dm_report_meta m = { .edition = "DSpico build", .console = "Nintendo DS <Lite>", .mode = "DS mode",
+                               .datetime = "2026-12-28 12:00", .privacy = true };
+    CHECK(dm_report_write_page(f, &m, secs, 2));
+    fclose(f);
+    CHECK(tags_in_order(buf) > 20);
+    CHECK(strstr(buf, "Nintendo DS &lt;Lite&gt;, DS mode") != NULL);
+    CHECK(strstr(buf, "&lt;/td&gt;&lt;script&gt;alert(&quot;1&quot;)&lt;/script&gt; &amp; more") != NULL);
+    CHECK(strstr(buf, "<script") == NULL);
+    CHECK(strstr(buf, "http://") == NULL && strstr(buf, "https://") == NULL); // it loads nothing
+    CHECK(strstr(buf, "<b class=\"FAIL\">FAIL</b><td>Bad<td>") != NULL);
+    CHECK(strstr(buf, "value=\"95\"") != NULL);
+    CHECK(strstr(buf, "1 with a problem, 0 to check, 0 fine") != NULL);
+    CHECK(strstr(buf, "Network") == NULL); // it did not run
+    free(buf);
+    sec_free(&a);
+    sec_free(&b);
+}
+
 const tt_case report_tests[] = {
     TT_CASE(test_section_summary), TT_CASE(test_section_stopped), TT_CASE(test_section_set_kv),
-    TT_CASE(test_report_file), { NULL, NULL },
+    TT_CASE(test_report_file),     TT_CASE(test_report_page),     { NULL, NULL },
 };

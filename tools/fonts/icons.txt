@@ -1,0 +1,92 @@
+# The icons of DS Medic: its name in the code, and the icon's name in Phosphor (https://phosphoricons.com).
+# After a change: python3 tools/fonts/cut.py, then make assets.
+#
+# the five tabs
+HEART        heartbeat
+TESTS        list-checks
+WRENCH       wrench
+INFO         info
+MORE         dots-three-circle
+# what can be started
+CHECKUP      clipboard-text
+STRESS       infinity
+SEND         paper-plane-tilt
+PLAY         play-circle
+REPEAT       repeat
+REPORT       file-text
+HISTORY      clock-counter-clockwise
+QR           qr-code
+# the parts of a console
+CONSOLE      game-controller
+NAND         hard-drives
+SD           sim-card
+FIRMWARE     circuitry
+CHIP         cpu
+MEMORY       memory
+BATTERY      battery-full
+POWER        lightning
+CLOCK        clock
+TOUCH        hand-tap
+BUTTONS      joystick
+DISPLAY      monitor
+AUDIO        speaker-high
+MIC          microphone
+CAMERA       camera
+WIFI         wifi-high
+NETWORK      globe
+SETUP        puzzle-piece
+CARDSLOT     cards
+LED          lightbulb
+HINGE        book-open
+# tests
+SCREENLAB    swatches
+SOUNDLAB     waveform
+GRAPHICS     cube
+SIGNAL       cell-signal-high
+CHANNELS     chart-bar
+SPEED        gauge
+FAKE         magnifying-glass
+FILE         file-magnifying-glass
+READ         scan
+SPACE        chart-pie-slice
+LIVE         pulse
+LOOP         ear
+TARGET       crosshair
+HOLD         target
+DRAW         signature
+# repair
+BANDAGE      bandaids
+PIXEL        dots-nine
+LOG          notepad
+PHOTOS       images
+BACKUP       archive
+SHIELD       shield-check
+RISK         shield-warning
+FLASK        flask
+FOLDER       folder
+# the rest
+TOOLBOX      toolbox
+DOWNLOAD     download-simple
+UPDATE       arrows-clockwise
+GEAR         gear-six
+SPEECH       chat-circle-dots
+ABOUT        star
+EXIT         sign-out
+PALETTE      palette
+LANGUAGE     translate
+LOCK         lock-key
+ROBOT        robot
+EYE          eye
+SUN          sun
+MOON         moon
+TRASH        trash
+BELL         bell
+BUG          bug
+LIST         list
+STACK        stack
+# how something went
+OK           check-circle
+WARNING      warning
+FAILED       x-circle
+SKIPPED      minus-circle
+QUESTION     question

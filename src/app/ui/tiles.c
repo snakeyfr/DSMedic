@@ -1,145 +1,97 @@
-// DS Medic - menus of big buttons with icons: all on one screen, and one tap
-// opens one.
+// DS Medic - tiles: big buttons with an icon. The D-pad goes from one to the
+// next, a tap or A opens one.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 
-#define TILE_Y0 21
-#define TILE_GAP 2
-#define TILE_MAX_H 52
-#define WIDE_H 34
+#define ROUND 8
 
-typedef struct
+// A tile with a note is a card: the icon in a box at the left, both texts beside it.
+static void card_draw(const ui_tile *t, uint16_t fill, uint16_t text, uint16_t icon)
 {
-    int x, y, w, h;
-} tile_rect;
-
-static tile_rect tile_at(int i, int n, int cols, bool wide, bool footer)
-{
-    int y0 = TILE_Y0, bottom = footer ? FOOT_Y - 3 : SCR_H - 15;
-    if (wide)
-    {
-        if (i == 0)
-            return (tile_rect){ 4, y0, SCR_W - 8, WIDE_H };
-        y0 += WIDE_H + TILE_GAP;
-        i--;
-        n--;
-    }
-    int rows = (n + cols - 1) / cols;
-    int w = (SCR_W - 8 + TILE_GAP) / cols, h = DM_MIN((bottom - y0 + TILE_GAP) / rows, TILE_MAX_H);
-    return (tile_rect){ 4 + i % cols * w, y0 + i / cols * h, w - TILE_GAP, h - TILE_GAP };
+    const bool big = t->h >= 44;
+    const int box = big ? 34 : 24, px = big ? 24 : 16, gap_x = big ? 8 : 5;
+    const int x = t->x + gap_x, y = t->y + (t->h - box) / 2;
+    ui_round(SCR_BOT, x, y, box, box, 7, t->main ? ui_mix(fill, C_ON_ACC, 46) : ui_mix(fill, C_ACC, 46));
+    ui_icon(SCR_BOT, t->icon, big ? UI_BIG : UI_NORMAL, x + (box - px) / 2, y + (box - px) / 2, icon);
+    const int tx = x + box + gap_x, w = t->x + t->w - 3 - tx;
+    const ui_font *f = big && ui_width(&font_big, t->label) <= w ? &font_big : &font_bold;
+    const int gap = big ? 1 : 0, top = t->y + (t->h - f->h - font_small.h - gap) / 2;
+    ui_text_fit(SCR_BOT, f, tx, top, w, text, t->label);
+    ui_text_fit(SCR_BOT, &font_small, tx, top + f->h + gap, w, t->main ? ui_mix(fill, C_ON_ACC, 215) : C_DIM, t->note);
 }
 
-static void tile_draw(const app_tile *t, tile_rect r, bool wide, bool on)
+static void tile_draw(const ui_tile *t, bool on)
 {
-    // the wide one is what to do first: it is in the accent colour
-    uint16_t bg = wide ? (on ? C_ACC : C_ACC_D) : on ? C_SEL : C_PANEL;
-    uint16_t text = wide ? (on ? C_ON_ACC : C_WHITE) : t->why ? C_DIMMER : on ? C_ON_SEL : C_TEXT;
-    ui_box(SCR_BOT, r.x, r.y, r.w, r.h, on ? C_ACC_L : wide ? C_ACC : C_LINE, bg);
-    uint16_t ico = wide || t->why ? text : C_ACC_L;
-    int sec = app_worst(t->secs);
-    if (!t->why && sec >= 0) // how it went: the colour, and a sign for whoever can't tell the colours apart
-    {
-        ico = ui_status_color(A.sec[sec].status);
-        ui_text(SCR_BOT, &font_small, r.x + r.w - 10, r.y + 3, ico, ui_status_glyph(A.sec[sec].status));
-    }
-    if (r.w < 90) // three columns: the icon above the label
-    {
-        int y = r.y + (r.h - UI_ICON - font_bold.h) / 2;
-        ui_icon(SCR_BOT, t->icon, r.x + (r.w - UI_ICON) / 2, y, ico, bg);
-        ui_text_inside(SCR_BOT, &font_bold, r.x, r.w, y + UI_ICON, text, t->label);
-        return;
-    }
-    ui_icon(SCR_BOT, t->icon, r.x + 6, r.y + (r.h - UI_ICON) / 2, ico, bg);
-    const ui_font *f = wide ? &font_big : &font_bold;
-    int x = r.x + 12 + UI_ICON, h = f->h + (t->note ? font_small.h : 0), y = r.y + (r.h - h) / 2;
-    ui_text(SCR_BOT, f, x, y, text, t->label);
+    const uint16_t fill = t->main ? C_ACC : on ? C_SEL : C_PANEL;
+    const uint16_t edge = t->main ? C_ACC_D : on ? C_ACC : C_LINE;
+    const uint16_t text = t->main ? C_ON_ACC : t->off ? C_DIMMER : on ? C_ON_SEL : C_TEXT;
+    const uint16_t icon = t->main ? C_ON_ACC : t->off ? C_DIMMER : C_ACC_L;
+    const int e = on ? 2 : 1;
+    if (ui_is_light()) // a soft shadow
+        ui_round(SCR_BOT, t->x, t->y + 1, t->w, t->h, ROUND, ui_mix(C_BG2, edge, 170));
+    ui_round(SCR_BOT, t->x, t->y, t->w, t->h, ROUND, edge);
+    ui_round(SCR_BOT, t->x + e, t->y + e, t->w - 2 * e, t->h - 2 * e, ROUND - e, fill);
     if (t->note)
-        ui_text(SCR_BOT, &font_small, x, y + f->h, wide || on ? text : C_DIM, t->note);
+        card_draw(t, fill, text, icon);
+    else
+    {
+        ui_icon(SCR_BOT, t->icon, UI_BIG, t->x + (t->w - 24) / 2, t->y + (t->h - 24 - 13) / 2, icon);
+        ui_text_inside(SCR_BOT, &font_small, t->x + 1, t->y + t->h - 16, t->w - 2, 12, text, t->label);
+    }
+    if (t->mark != ST_NONE)
+        ui_icon(SCR_BOT, ui_status_icon(t->mark), UI_SMALL, t->x + t->w - 16, t->y + 4, ui_status_color(t->mark));
 }
 
-// Where the d-pad goes from tile cur.
-static int tile_move(int cur, uint32_t keys, int n, int cols, bool wide)
+void tiles_draw(const ui_tile *t, int n, int sel)
 {
-    int lead = wide ? 1 : 0, count = n - lead, i = cur - lead;
-    if (i < 0) // the wide tile is above all columns
-        return keys & (K_DOWN | K_RIGHT) ? lead : keys & (K_UP | K_LEFT) ? n - 1 : cur;
-    if (keys & K_RIGHT)
-        return cur + 1 < n ? cur + 1 : 0;
-    if (keys & K_LEFT)
-        return cur > 0 ? cur - 1 : n - 1;
-    if (keys & K_DOWN)
-        return i + cols < count ? cur + cols : wide ? 0 : i % cols;
-    if (keys & K_UP)
-    {
-        if (i >= cols)
-            return cur - cols;
-        if (wide)
-            return 0;
-        int last = (count - 1) / cols * cols + i;
-        return last < count ? last : last - cols;
-    }
-    return cur;
+    for (int i = 0; i < n; i++)
+        tile_draw(&t[i], i == sel);
 }
 
-int tiles_pick(const char *title, const app_tile *tiles, int n, int cols, bool wide, int *sel,
-               void (*draw_top)(int idx), const menu_footer *ft)
+// How far two ranges are apart, 0 when they overlap.
+static int apart(int a, int a_len, int b, int b_len)
 {
-    int cur = DM_CLAMP(*sel, 0, n - 1);
-    bool redraw = true;
-    wait_release();
-    for (;;)
+    return DM_MAX(DM_MAX(a, b) - DM_MIN(a + a_len, b + b_len), 0);
+}
+
+// The tile that is the next one in this direction, or i itself. One that is
+// straight ahead comes before all others, also when it is further away.
+static int neighbour(const ui_tile *t, int n, int i, int dx, int dy)
+{
+    enum { NOT_AHEAD = 1000 }; // more than a screen is wide
+    const int cx = t[i].x + t[i].w / 2, cy = t[i].y + t[i].h / 2;
+    int best = i, best_way = 1 << 20;
+    for (int k = 0; k < n; k++)
     {
-        if (redraw)
+        const int along = (t[k].x + t[k].w / 2 - cx) * dx + (t[k].y + t[k].h / 2 - cy) * dy;
+        const int across = dx ? apart(t[i].y, t[i].h, t[k].y, t[k].h) : apart(t[i].x, t[i].w, t[k].x, t[k].w);
+        const int way = along + (across ? NOT_AHEAD + 3 * across : 0);
+        if (along >= 10 && way < best_way)
         {
-            draw_top(cur);
-            ui_clear(SCR_BOT, C_BG);
-            bot_title(title, wide ? DM_VERSION_STR : "");
-            for (int i = 0; i < n; i++)
-                tile_draw(&tiles[i], tile_at(i, n, cols, wide, ft), wide && i == 0, i == cur);
-            if (ft)
-                bot_button(FOOT_X, FOOT_Y, FOOT_W, FOOT_H, ft->label, false);
-            else
-                bot_footer("A/tap: open  B: back");
-            plat_snapshot(title);
-            redraw = false;
+            best = k;
+            best_way = way;
         }
-        top_refresh();
-        plat_frame();
-        const plat_input *in = plat_in();
-        if (in->down)
-            app_entropy(in, sizeof(*in));
-        if (ft && ((in->down & ft->key) || hit(FOOT_X, FOOT_Y, FOOT_W, FOOT_H)))
-        {
-            *sel = cur;
-            wait_release();
-            return MENU_FOOTER;
-        }
-        int old = cur, choose = in->down & K_A ? cur : -1;
-        cur = tile_move(cur, in->repeat, n, cols, wide);
-        for (int i = 0; i < n; i++)
-        {
-            tile_rect r = tile_at(i, n, cols, wide, ft);
-            if (hit(r.x, r.y, r.w, r.h))
-                choose = cur = i;
-        }
-        if (cur != old)
-        {
-            redraw = true;
-            if (choose >= 0) // show what was tapped
-            {
-                tile_draw(&tiles[old], tile_at(old, n, cols, wide, ft), wide && old == 0, false);
-                tile_draw(&tiles[cur], tile_at(cur, n, cols, wide, ft), wide && cur == 0, true);
-            }
-        }
-        if (choose < 0 && !(in->down & K_B))
-            continue;
-        *sel = cur;
-        wait_release();
-        if (choose < 0)
-            return -1;
-        if (!tiles[choose].why)
-            return choose;
-        msg_box(tiles[choose].name ? tiles[choose].name : tiles[choose].label, tiles[choose].why);
-        redraw = true;
     }
+    return best;
+}
+
+int tiles_input(const ui_tile *t, int n, int *sel)
+{
+    const plat_input *in = plat_in();
+    if (in->down)
+        app_entropy(in, sizeof(*in));
+    for (int i = 0; i < n; i++)
+        if (hit(t[i].x, t[i].y, t[i].w, t[i].h))
+            return *sel = i;
+    if (in->down & K_A)
+        return *sel;
+    if (in->repeat & K_LEFT)
+        *sel = neighbour(t, n, *sel, -1, 0);
+    else if (in->repeat & K_RIGHT)
+        *sel = neighbour(t, n, *sel, 1, 0);
+    else if (in->repeat & K_UP)
+        *sel = neighbour(t, n, *sel, 0, -1);
+    else if (in->repeat & K_DOWN)
+        *sel = neighbour(t, n, *sel, 0, 1);
+    return LIST_NONE;
 }

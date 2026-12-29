@@ -1,91 +1,207 @@
-// DS Medic - the Wi-Fi scan: the networks nearby, how strong they are and
-// which of them this console can join.
+// DS Medic - the Wi-Fi scan: the networks nearby, how strong they are, which
+// channels they take and which of them this console can join.
 // SPDX-License-Identifier: MIT
 #include "app.h"
 #include "lang.h"
 
 #include <stdio.h>
+#include <string.h>
 
-#define SCAN_ROWS 9
+static const char k_title[] = "Wi-Fi Scan";
 
-static void scan_sort(const dm_scan *sc, int *order)
-{
-    for (int i = 0; i < sc->n; i++)
-        order[i] = i;
-    // insertion sort by signal strength, strongest first
-    for (int i = 1; i < sc->n; i++)
-    {
-        int v = order[i], j = i - 1;
-        while (j >= 0 && sc->ap[order[j]].rssi < sc->ap[v].rssi)
-        {
-            order[j + 1] = order[j];
-            j--;
-        }
-        order[j + 1] = v;
-    }
-}
+#define SCAN_FRAMES 480 // about 8 seconds: every channel is visited several times
+#define LOOK_FRAMES 20
 
-static void scan_draw(const dm_scan *sc, int first, uint32_t ms, bool live)
+// ---------------------------------------------------------------------------
+// the list, the strongest network first
+
+typedef struct
 {
     int order[DM_MAX_APS];
-    scan_sort(sc, order);
-    top_header();
-    ui_text_center(SCR_TOP, &font_bold, SCR_W / 2, 60, C_ACC_L, live ? "Scanning for networks..." : "Scan complete");
-    char b[64];
-    phrase(b, sizeof(b), "%d {1?network|networks} found " G_BULLET " %lu.%lu s", sc->n, (unsigned long)(ms / 1000),
-           (unsigned long)(ms % 1000 / 100));
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 78, C_TEXT, b);
-    phrase(b, sizeof(b), "Mode: %s", sc->dsi_mode ? "DSi Wi-Fi (open/WEP/WPA/WPA2)" : "DS Wi-Fi (open/WEP only)");
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 92, C_DIM, b);
-    // how many there are on each channel
-    int used[14] = { 0 };
-    for (int i = 0; i < sc->n; i++)
-        if (sc->ap[i].channel >= 1 && sc->ap[i].channel <= 13)
-            used[sc->ap[i].channel]++;
-    int maxu = 1;
-    for (int c = 1; c <= 13; c++)
-        maxu = DM_MAX(maxu, used[c]);
-    ui_text(SCR_TOP, &font_small, 16, 108, C_DIM, "Networks per channel");
-    for (int c = 1; c <= 13; c++)
-    {
-        int x = 16 + (c - 1) * 17;
-        int h = used[c] * 44 / maxu;
-        ui_rect(SCR_TOP, x, 164 - h, 13, h, C_ACC);
-        char n[4];
-        snprintf(n, sizeof(n), "%d", c);
-        ui_text_center(SCR_TOP, &font_small, x + 6, 168, C_DIM, n);
-    }
+    ui_list list;
+} networks;
 
-    ui_clear(SCR_BOT, C_BG);
-    bot_title("Wi-Fi Scan", live ? "scanning" : "done");
-    ui_text(SCR_BOT, &font_small, 6, 20, C_DIMMER, "Network");
-    ui_text_right(SCR_BOT, &font_small, 150, 20, C_DIMMER, "Ch");
-    ui_text(SCR_BOT, &font_small, 156, 20, C_DIMMER, "Signal");
-    ui_text(SCR_BOT, &font_small, 196, 20, C_DIMMER, "Security");
-    for (int r = 0; r < SCAN_ROWS && first + r < sc->n; r++)
+static void sort(networks *w)
+{
+    for (int i = 0; i < A.scan.n; i++)
     {
-        const dm_ap *ap = &sc->ap[order[first + r]];
-        int y = 32 + r * 15;
-        uint16_t col = ap->compatible ? C_TEXT : C_DIMMER;
-        ui_textn(SCR_BOT, &font_small, 6, y, col, ap->ssid[0] ? ap->ssid : tr("(hidden)"), 21);
-        char ch[4];
-        snprintf(ch, sizeof(ch), "%d", ap->channel);
-        ui_text_right(SCR_BOT, &font_small, 150, y, C_DIM, ch);
-        ui_bar(SCR_BOT, 156, y + 2, 34, 6, dm_signal_bar(ap->rssi, sc->dsi_mode), C_ACC, C_PANEL2);
-        ui_text(SCR_BOT, &font_small, 196, y, ap->security == DM_SEC_OPEN ? C_WARN : C_DIM, dm_sec_name(ap->security));
+        int j = i;
+        for (; j > 0 && A.scan.ap[w->order[j - 1]].rssi < A.scan.ap[i].rssi; j--)
+            w->order[j] = w->order[j - 1];
+        w->order[j] = i;
     }
-    if (sc->n > SCAN_ROWS)
-    {
-        int track = SCAN_ROWS * 15;
-        int h = DM_MAX(track * SCAN_ROWS / sc->n, 8);
-        int y = 32 + (track - h) * first / (sc->n - SCAN_ROWS);
-        ui_rect(SCR_BOT, SCR_W - 4, 32, 3, track, C_PANEL2);
-        ui_rect(SCR_BOT, SCR_W - 4, y, 3, h, C_ACC_D);
-    }
-    bot_footer(live ? "A: finish now  B: cancel  " G_UP G_DOWN ": scroll" : "A: report  B: back  " G_UP G_DOWN ": scroll");
 }
 
-static bool g_scan_lines; // the section holds the last scan's result (not "cancelled")
+static uint16_t strength_color(const dm_ap *ap)
+{
+    const int bar = dm_signal_bar(ap->rssi, A.scan.dsi_mode);
+    return bar >= 60 ? C_PASS : bar >= 25 ? C_ACC_L : C_WARN;
+}
+
+static void network_row(void *ctx, int i, list_row *r)
+{
+    static char note[64], value[24];
+    const networks *w = ctx;
+    const dm_ap *ap = &A.scan.ap[w->order[i]];
+    phrase(note, sizeof(note), ap->compatible ? "Channel %d, %s" : "Channel %d, %s: not for this mode", ap->channel,
+           dm_sec_name(ap->security));
+    dm_signal(value, sizeof(value), ap->rssi, A.scan.dsi_mode);
+    r->raw = true; // the name is somebody's, and the rest is in the console's language already
+    r->label = ap->ssid[0] ? ap->ssid : tr("(hidden)");
+    r->note = tr(note);
+    r->value = tr(value);
+    r->icon = ICO_WIFI;
+    r->icon_color = strength_color(ap);
+    r->off = !ap->compatible;
+}
+
+// ---------------------------------------------------------------------------
+// the graph of the channels
+
+#define BASE 170   // y of the axis
+#define TALL 88    // a full signal
+#define STEP 15    // from one channel to the next
+#define FIRST 38   // x of channel 1
+
+// A network as a hill: as high as its signal, and as wide as the channels that it takes.
+static void hill_draw(const dm_ap *ap, uint16_t c, bool filled)
+{
+    enum { HALF = 2 * STEP }; // 20 MHz are two channels on each side
+    if (ap->channel < 1 || ap->channel > DM_CHANNELS)
+        return;
+    const int cx = FIRST + (ap->channel - 1) * STEP;
+    const int h = DM_MAX(dm_signal_bar(ap->rssi, A.scan.dsi_mode) * TALL / 100, 3);
+    int last = BASE;
+    for (int dx = -HALF; dx <= HALF; dx++)
+    {
+        const int y = BASE - h * (HALF * HALF - dx * dx) / (HALF * HALF);
+        if (filled)
+            ui_vline(SCR_TOP, cx + dx, y, BASE - y, ui_mix(C_PANEL, c, 110));
+        ui_line(SCR_TOP, cx + dx - (dx > -HALF), last, cx + dx, y, c);
+        last = y;
+    }
+}
+
+static void graph_draw(const networks *w)
+{
+    char t[8];
+    for (int c = 1; c <= DM_CHANNELS; c++)
+    {
+        snprintf(t, sizeof(t), "%d", c);
+        ui_text_center(SCR_TOP, &font_small, FIRST + (c - 1) * STEP, BASE + 2, C_DIM, t);
+    }
+    const dm_ap *chosen = A.scan.n ? &A.scan.ap[w->order[w->list.sel]] : NULL;
+    if (chosen)
+        hill_draw(chosen, C_ACC, true);
+    for (int i = 0; i < A.scan.n; i++)
+        if (&A.scan.ap[i] != chosen)
+            hill_draw(&A.scan.ap[i], ui_mix(C_PANEL, C_DIM, 170), false);
+    ui_hline(SCR_TOP, 14, BASE, SCR_W - 28, C_DIMMER);
+}
+
+static void top_draw(const networks *w, bool live)
+{
+    char b[64];
+    top_page(k_title);
+    ui_card(SCR_TOP, 6, 23, SCR_W - 12, 164);
+    ui_text_fit(SCR_TOP, &font_bold, 14, 27, 150, C_ACC_L, live ? "Scanning for networks..." : "Scan complete");
+    phrase(b, sizeof(b), "%d {1?network|networks} found", A.scan.n);
+    ui_text(SCR_TOP, &font_small, 14, 43, C_TEXT, b);
+    ui_text_right(SCR_TOP, &font_small, SCR_W - 14, 29, C_DIM, A.scan.dsi_mode ? "DSi mode" : "DS mode");
+    if (A.scan.n && !live)
+    {
+        phrase(b, sizeof(b), "Least used: channel %d", dm_channel_least_used(&A.scan));
+        ui_text_right(SCR_TOP, &font_small, SCR_W - 14, 43, C_DIM, b);
+    }
+    graph_draw(w);
+}
+
+// ---------------------------------------------------------------------------
+// scanning
+
+static void bottom_empty(void)
+{
+    ui_rect(SCR_BOT, 0, 0, SCR_W, FOOT_Y - 2, C_PANEL);
+    ui_text_center(SCR_BOT, &font_text, SCR_W / 2, 70, C_DIM, A.scan_done ? "No networks were found." : "Listening...");
+}
+
+static void show(networks *w, bool live)
+{
+    sort(w);
+    list_update(&w->list, A.scan.n);
+    if (A.scan.n)
+        list_draw(&w->list);
+    else
+        bottom_empty();
+    top_draw(w, live);
+}
+
+// Moves in the list. The graph shows the chosen one.
+static void browse(networks *w, bool live)
+{
+    const int before = w->list.sel;
+    list_input(&w->list);
+    if (A.scan.n)
+        list_draw(&w->list);
+    if (w->list.sel != before)
+        top_draw(w, live);
+}
+
+// Listens for some seconds. False: the user cancelled it.
+static bool scan(networks *w)
+{
+    static const page_button k_live[] = { { K_B, "Cancel", false }, { K_A, "Finish now", true } };
+    const uint64_t t0 = dm_time_us();
+    uint32_t key = 0;
+    bot_page();
+    buttons_draw(k_live, 2);
+    for (int f = 0; f < SCAN_FRAMES && !key; f++)
+    {
+        plat_frame();
+        if (f % LOOK_FRAMES == 0)
+        {
+            plat_wifi_scan_get(&A.scan);
+            show(w, true);
+            if (f == 0)
+                plat_snapshot("wifi_scanning");
+        }
+        key = buttons_input(k_live, 2);
+        if (!key)
+            browse(w, true);
+    }
+    plat_wifi_scan_get(&A.scan);
+    A.scan.scan_ms = (uint32_t)((dm_time_us() - t0) / 1000);
+    plat_wifi_off();
+    return key != K_B;
+}
+
+// The finished list, until the user leaves it. True: for the report.
+static bool look(networks *w)
+{
+    static const page_button k_done[] = { BACK_BUTTON, { K_A, "Report", true } };
+    bot_page();
+    show(w, false);
+    buttons_draw(k_done, 2);
+    plat_snapshot("wifi_scan");
+    wait_release();
+    for (;;)
+    {
+        top_refresh();
+        plat_frame();
+        const uint32_t key = buttons_input(k_done, 2);
+        if (key || plat_quit_requested())
+        {
+            wait_release();
+            return key == K_A;
+        }
+        browse(w, false);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// the result
+
+static bool g_lines; // the section holds the last scan's result
 
 static void scan_lines(dm_section *s)
 {
@@ -96,98 +212,40 @@ static void scan_lines(dm_section *s)
 
 void wifi_scan_again(void)
 {
-    if (g_scan_lines)
+    if (g_lines)
         sec_again(SEC_WIFI, scan_lines);
 }
 
-static void scan_run(void)
+bool test_wifi_scan(bool deep)
 {
-    g_scan_lines = false;
+    networks w = { 0 };
+    (void)deep;
     dm_section *s = sec_begin(SEC_WIFI);
-    work_begin("Wi-Fi Scan", "Starting the wireless hardware...");
-    bool ok = plat_wifi_init();
+    g_lines = A.scan_done = false;
+    memset(&A.scan, 0, sizeof(A.scan));
+    work_begin(k_title, "Starting the wireless hardware...");
+    const bool on = plat_wifi_init();
     work_end();
-    if (!ok)
+    if (!on)
     {
         sec_fail(s, "The Wi-Fi hardware did not start");
         sec_note(s, "Switch the console off and on again, then try once more. If it stays like this, the Wi-Fi board "
                     "may be loose or broken.");
         sec_end(s);
-        return;
+        return true;
     }
+    list_open(&w.list, 0, network_row, &w, 0, FOOT_Y - 2, 0);
     plat_wifi_scan_start();
-    A.scan_done = false; // System Info's "Last scan": a finished one
-    uint64_t t0 = dm_time_us();
-    int first = 0;
-    bool cancelled = false;
-    // scan for ~8 seconds (all channels are visited several times)
-    for (int f = 0; f < 480; f++)
-    {
-        plat_frame();
-        const plat_input *in = plat_in();
-        if (f % 20 == 0 || (in->repeat & (K_UP | K_DOWN)))
-        {
-            plat_wifi_scan_get(&A.scan);
-            if (in->repeat & K_DOWN)
-                first++;
-            if (in->repeat & K_UP)
-                first--;
-            first = DM_CLAMP(first, 0, DM_MAX(A.scan.n - SCAN_ROWS, 0));
-            scan_draw(&A.scan, first, (uint32_t)((dm_time_us() - t0) / 1000), true);
-            if (f == 0)
-                plat_snapshot("wifi_scanning");
-        }
-        if (in->down & K_A)
-            break;
-        if (in->down & K_B)
-        {
-            cancelled = true;
-            break;
-        }
-    }
-    plat_wifi_scan_get(&A.scan);
-    A.scan.scan_ms = (uint32_t)((dm_time_us() - t0) / 1000);
-    plat_wifi_off();
-    if (cancelled)
+    if (!scan(&w))
     {
         sec_skip(s, "Scan cancelled");
         sec_end(s);
-        return;
+        return false;
     }
     A.scan_done = true;
-    // let the user browse the final list
-    scan_draw(&A.scan, first, A.scan.scan_ms, false);
-    plat_snapshot("wifi_scan");
-    wait_release();
-    for (;;)
-    {
-        top_refresh();
-        plat_frame();
-        const plat_input *in = plat_in();
-        int old = first;
-        if (in->repeat & K_DOWN)
-            first++;
-        if (in->repeat & K_UP)
-            first--;
-        first = DM_CLAMP(first, 0, DM_MAX(A.scan.n - SCAN_ROWS, 0));
-        if (first != old)
-            scan_draw(&A.scan, first, A.scan.scan_ms, false);
-        if (in->down & (K_A | K_B))
-            break;
-    }
+    const bool report = look(&w);
     scan_lines(s);
-    g_scan_lines = true;
+    g_lines = true;
     sec_end(s);
-}
-
-static void rerun_scan(int idx)
-{
-    (void)idx;
-    scan_run();
-}
-
-void test_wifi_scan(void)
-{
-    scan_run();
-    view_section(&A.sec[SEC_WIFI], rerun_scan);
+    return report;
 }

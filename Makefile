@@ -66,17 +66,19 @@ CORE_INC := $(addprefix -I,$(sort $(patsubst %/,%,$(dir $(wildcard src/core/*/*.
 THIRD     := src/third_party
 THIRD_INC := $(patsubst %/,-I%,$(sort $(dir $(wildcard $(THIRD)/*/*.h))))
 THIRD_SRC := $(sort $(wildcard $(THIRD)/*/*.c))
+# KISS FFT counts in whole numbers of 32 bits: the DS has no unit for others
+THIRD_DEF := -DFIXED_POINT=32
 
 # ---- flags -----------------------------------------------------------------
 WARN     := -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -Werror
 COMMON   := -std=gnu11 -O2 -g -ffunction-sections -fdata-sections $(WARN) \
-            -D__NDS__ -D__BLOCKSDS__ '-DDM_SDK_VERSION="BlocksDS $(SDK_VERSION)"'
+            -D__NDS__ -D__BLOCKSDS__ $(THIRD_DEF) '-DDM_SDK_VERSION="BlocksDS $(SDK_VERSION)"'
 ARM9ARCH := -mthumb -mcpu=arm946e-s+nofp -specs=$(BLOCKSDS)/sys/crts/ds_arm9.specs
 ARM7ARCH := -mthumb -mcpu=arm7tdmi -specs=$(BLOCKSDS)/sys/crts/ds_arm7.specs
 INC      := -isystem $(BLOCKSDS)/libs/libnds/include -isystem $(BLOCKSDS)/libs/dswifi/include \
             $(CORE_INC) -Isrc/app -Isrc/plat $(THIRD_INC)
 LIBDIRS  := -L$(BLOCKSDS)/libs/libnds/lib -L$(BLOCKSDS)/libs/dswifi/lib
-LIBS9    := -Wl,--start-group -ldswifi9 -lnds9 -lc -Wl,--end-group
+LIBS9    := -Wl,--start-group -ldswifi9 -lnds9 -lc -lm -Wl,--end-group
 LIBS7    := -Wl,--start-group -ldswifi7 -lnds7 -lc -Wl,--end-group
 
 # ---- sources ---------------------------------------------------------------
@@ -145,7 +147,7 @@ build/$(1)/obj/src/app/online/server.o: build/server.txt
 build/$(1)/obj/$(THIRD)/%.o: COMMON += -w
 
 # ARM instructions multiply 32 x 32 to 64 bits at once and rotate for nothing, Thumb ones do not
-build/$(1)/obj/$(THIRD)/monocypher/%.o build/$(1)/obj/src/core/common/hash.o: ARM9ARCH += -marm
+build/$(1)/obj/$(THIRD)/monocypher/%.o build/$(1)/obj/$(THIRD)/kissfft/%.o build/$(1)/obj/src/core/common/hash.o: ARM9ARCH += -marm
 
 build/$(1)/arm9.elf: $$($(1)_OBJ)
 	$$(CC) $$(ARM9ARCH) -Wl,--gc-sections $(addprefix -Wl$(,)--wrap=,$(ARM9_WRAP)) -Wl,-Map,build/$(1)/arm9.map $$^ $$(LIBDIRS) $$(LIBS9) -o $$@
@@ -197,20 +199,22 @@ fixes:
 	$(PYTHON) tools/gen_fixes.py
 
 # ---- host tests -----------------------------------------------------------------------
-HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-format-truncation -Wno-unused-parameter \
+HOST_CFLAGS := -std=gnu11 -g -O1 -Wall -Wextra -Wno-format-truncation -Wno-unused-parameter $(THIRD_DEF) \
                -fsanitize=address,undefined -fno-omit-frame-pointer
 HOST_INC    := $(CORE_INC) $(THIRD_INC) -Itests/unit
 
 # One compiler run per file, so that make -j uses every core and only what
 # changed is built again.
-UNIT_OBJ := $(patsubst %.c,build/host/unit/%.o,$(CORE_SRC) $(LANG_SRC) $(THIRD_SRC) $(sort $(wildcard tests/unit/*.c)))
+UNIT_OBJ := $(patsubst %.c,build/host/unit/%.o,$(CORE_SRC) $(LANG_SRC) $(THIRD_SRC) src/app/ui/look.c \
+              $(sort $(wildcard tests/unit/*.c)))
+build/host/unit/src/app/ui/look.o build/host/unit/tests/unit/test_look.o: HOST_INC += -Isrc/app -Isrc/plat
 
 build/host/unit/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(HOSTCC) $(HOST_CFLAGS) $(HOST_INC) -MMD -MP -c $< -o $@
 
 build/host/unittest: $(UNIT_OBJ)
-	$(HOSTCC) $(HOST_CFLAGS) $^ -o $@
+	$(HOSTCC) $(HOST_CFLAGS) $^ -lm -o $@
 
 -include $(UNIT_OBJ:.o=.d)
 
@@ -224,12 +228,13 @@ test: build/host/unittest testimg
 		cat build/host/unittest.txt; exit $$rc
 	@$(PYTHON) tests/tools/check_texts.py
 	@$(PYTHON) tests/tools/check_docs.py
+	@$(PYTHON) tests/tools/check_built_in.py
 	@$(PYTHON) tools/lang.py check
 
 # Tests with broken data (tests/fuzz/fuzz.h): needs clang with its libFuzzer. FUZZ_SECONDS: how long each part runs.
 FUZZ_CC      ?= clang
 FUZZ_SECONDS ?= 30
-FUZZ_CFLAGS  := -std=gnu11 -g -O2 -Wall -Wextra -Wno-unused-parameter -fno-omit-frame-pointer \
+FUZZ_CFLAGS  := -std=gnu11 -g -O2 -Wall -Wextra -Wno-unused-parameter -fno-omit-frame-pointer $(THIRD_DEF) \
                 -fsanitize=address,undefined -fno-sanitize-recover=undefined
 FUZZ_OBJ := $(patsubst %.c,build/host/fuzz/%.o,$(CORE_SRC) $(LANG_SRC) $(THIRD_SRC) tests/unit/helpers.c tests/unit/rig.c \
               $(sort $(wildcard tests/fuzz/*.c)))
@@ -239,7 +244,7 @@ build/host/fuzz/%.o: %.c
 	$(FUZZ_CC) $(FUZZ_CFLAGS) -fsanitize=fuzzer-no-link $(HOST_INC) -MMD -MP -c $< -o $@
 
 build/host/fuzzer: $(FUZZ_OBJ)
-	$(FUZZ_CC) $(FUZZ_CFLAGS) -fsanitize=fuzzer $^ -o $@
+	$(FUZZ_CC) $(FUZZ_CFLAGS) -fsanitize=fuzzer $^ -lm -o $@
 
 -include $(FUZZ_OBJ:.o=.d)
 
@@ -263,7 +268,7 @@ $$(filter build/host/sim_$(1)/src/app/% build/host/sim_$(1)/src/core/%,$$(SIM_$(
 build/host/sim_$(1)/src/core/common/hash.o: HOST_CFLAGS += -O2 -fno-sanitize=all
 
 build/host/dsmedic_sim_$(1): $$(SIM_$(1)_OBJ)
-	$$(HOSTCC) $$(HOST_CFLAGS) $$^ -o $$@
+	$$(HOSTCC) $$(HOST_CFLAGS) $$^ -lm -o $$@
 
 -include $$(SIM_$(1)_OBJ:.o=.d)
 endef
@@ -332,6 +337,8 @@ build/emu/harness/%.o: tests/emu/harness/%.cpp $(MELONDS_LIB) build/emu/bios_sha
 	$(HOSTCXX) -std=gnu++17 -O2 -fwrapv -Wall -Wextra -Wno-unused-parameter $(MELONDS_DEF) $(MELONDS_INC) -Ibuild/emu \
 		-MMD -MP -c $< -o $@
 
+build/emu/harness/nandchip.o: MELONDS_DEF += -fno-access-control # it works inside melonDS's SD controller
+
 build/emu/emu_harness: $(HARNESS_OBJ) build/emu/Net_Slirp.o $(MELONDS_LIB)
 	$(HOSTCXX) $^ $(EMU_LIBS) -o $@
 
@@ -360,7 +367,7 @@ build/armtest/obj/%.o: %.c Makefile
 	$(CC) $(COMMON) $(ARM9ARCH) -Wno-error -DARM9 -Itests/arm -Itests/unit $(INC) -MMD -MP -c $< -o $@
 
 build/armtest/obj/$(THIRD)/%.o: COMMON += -w
-build/armtest/obj/$(THIRD)/monocypher/%.o build/armtest/obj/src/core/common/hash.o: ARM9ARCH += -marm
+build/armtest/obj/$(THIRD)/monocypher/%.o build/armtest/obj/$(THIRD)/kissfft/%.o build/armtest/obj/src/core/common/hash.o: ARM9ARCH += -marm
 
 build/armtest.nds: $(ARMTEST_OBJ) build/arm7/arm7.elf $(ICON_TWL)
 	$(CC) $(ARM9ARCH) -Wl,--gc-sections $(ARMTEST_OBJ) $(LIBDIRS) $(LIBS9) -o build/armtest/arm9.elf

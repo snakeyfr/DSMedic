@@ -150,6 +150,15 @@ static bool match_contains(const char *contains, const char *line)
     }
 }
 
+// Up to version 1.5, three tests shared the section "extra". The list on the server is also for those versions.
+static bool same_section(const char *in_list, const char *section)
+{
+    if (!strcmp(in_list, "extra"))
+        return !strcmp(section, "extra") || !strcmp(section, "drift") || !strcmp(section, "loop") ||
+               !strcmp(section, "hinge");
+    return !strcmp(in_list, section);
+}
+
 const dm_fix *dm_fixes_find(const dm_fixes *fx, const char *section, dm_status st, const char *line)
 {
     if (!fx || (unsigned)st > ST_FAIL)
@@ -164,7 +173,7 @@ const dm_fix *dm_fixes_find(const dm_fixes *fx, const char *section, dm_status s
         if (!(f->status_mask & (1u << st)))
             continue;
         bool any = strcmp(f->section, "*") == 0;
-        if (!any && (!section || strcmp(f->section, section) != 0))
+        if (!any && (!section || !same_section(f->section, section)))
             continue;
         if (f->contains[0] && !match_contains(f->contains, line))
             continue;

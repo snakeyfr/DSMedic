@@ -78,7 +78,7 @@ static uint8_t *server_file(const char *rel, size_t *n)
     return b;
 }
 
-// What this console may use, as server/src/testers.js says it. me: what it said about itself.
+// What this console may use, as server/src/store/testers.js says it. me: what it said about itself.
 static uint8_t *hello_answer(const char *me, size_t *n)
 {
     static char t[1400];
