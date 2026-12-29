@@ -10,6 +10,8 @@ you need no account. What people find on their own consoles gets fixed first. Pl
 
 * which console you have, and how you start DS Medic: from TWiLight Menu++, Unlaunch or a flashcart
 * the version of DS Medic
+* the DS Medic ID, which is under **More > Settings > Unlocked features > Serial number and ID**. With it, the reports
+  that your console sent can be found
 * what it said, and what you expected
 
 The report that DS Medic saves on your card (`DSMedic/DSMedic_Report.txt`) has most of this. Serial

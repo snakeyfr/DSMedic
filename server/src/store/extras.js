@@ -9,6 +9,7 @@ import { LIMITS, day } from '../shared/limits.js';
 import { linesOf, plain } from '../shared/text.js';
 import { checkMessage, nextNumber, textLines } from './letters.js';
 import { fixesList, toolFile, tools, toolsList } from './lists.js';
+import { updateLink } from './outdated.js';
 
 const count = (store, table) => store.db.one(`SELECT count(*) AS n FROM ${table}`).n;
 
@@ -28,7 +29,7 @@ export function saveNews(store, { id, title, text, site, app }, now) {
     store.db.run('UPDATE news SET title = ?, text = ?, site = ?, app = ? WHERE id = ?', title, text, site ? 1 : 0, app, Number(id));
     return;
   }
-  store.db.run('INSERT INTO news VALUES (?, ?, ?, ?, ?, ?)', nextNumber(store), now, title, text, site ? 1 : 0, app);
+  store.db.run('INSERT INTO news VALUES (?, ?, ?, ?, ?, ?)', nextNumber(store, now), now, title, text, site ? 1 : 0, app);
 }
 
 export const removeNews = (store, id) => store.db.run('DELETE FROM news WHERE id = ?', Number(id));
@@ -151,10 +152,12 @@ const ownTools = (store) => store.db.all('SELECT * FROM uploads WHERE tool IS NO
 export const someTools = (store) => tools.some((f) => store.files.has(f)) || ownTools(store).length > 0;
 export const ownTool = (store, name) => ownTools(store).find((f) => f.name === name) || null;
 
-// The tools list for consoles, with the own ones at the end.
-export function toolsFor(store) {
+// The tools list for a console, with the own ones at the end. version: of the DS Medic that asks.
+export function toolsFor(store, version) {
   const own = ownTools(store).map(({ name, size, sha1, tool: t }) => ['', '[tool]',
     `id = own-${sha1.slice(0, 8)}`, `name = ${t.title}`, `file = ${name}`, `size = ${size}`, `sha1 = ${sha1}`,
     `install = ${t.install}`, `console = ${t.console}`, `nand = ${t.nand ? 'yes' : 'no'}`, `about = ${t.about}`, ''].join('\n'));
-  return toolsList((f) => store.files.has(f)) + own.join('');
+  const list = toolsList((f) => store.files.has(f)) + own.join('');
+  const first = list.indexOf('\n\n[') + 1;
+  return list.slice(0, first) + updateLink(store, version) + list.slice(first);
 }

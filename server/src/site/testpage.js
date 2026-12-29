@@ -7,7 +7,7 @@
 // (testers.js), with the newest version for this tester. Its file is copied to
 // the card once. Then DS Medic gets the next ones by itself.
 // SPDX-License-Identifier: MIT
-import { day, filesAt, ways } from './home.js';
+import { day, filesAt, isAhead, ways } from './home.js';
 import { html, page } from '../shared/html.js';
 import { FOOT, NAV, PROJECT } from './pages.js';
 
@@ -29,13 +29,17 @@ ${ways(filesAt(release, where))}`;
 const REPORT = html`<li>Something is wrong or could be better? Choose <b>More &gt; Feedback</b> in the app, or <a href="${PROJECT}/issues">open an issue on GitHub</a>. Say which
 version it was.</li>`;
 
-// release: { version, date, notes, files }, or null when there is no beta that
-// is newer than Main.
-export const betaPage = (release) => page('Beta - DS Medic', html`${release ? version(release, 'beta', 'Newer than the finished version, and tried by fewer people.', '/get/beta/')
-    : html`<p class="card">There is no beta right now. <a href="/#download">The normal download</a> has the newest version.</p>`}
+const noBeta = (release) => html`<div class="card"><p class="big">There is no beta right now</p>
+<p>${isAhead(release) ? html`The next one is version 2.0, with a new look and more tests. <a href="/#features">The pictures on the home page</a> show it. `
+    : ''}It shows up on this page as soon as it is out.</p>
+<p><a class="button" href="/#download">Get ${release ? release.version : 'the finished version'}</a> <a class="button plain" href="${PROJECT}/releases">All versions on GitHub</a></p></div>`;
+
+// release: the finished version. beta: a newer one, or null. Both are { version, date, notes, files }.
+export const betaPage = ({ release, beta }) => page('Beta - DS Medic', html`${beta
+  ? version(beta, 'beta', 'Newer than the finished version, and tried by fewer people.', '/get/beta/') : noBeta(release)}
 <h2>Good to know</h2>
 <ul class="news">
-<li>From version 1.4.0 on, you can also get it in the app: choose <b>More &gt; Updates</b>, then <b>Beta</b>.</li>
+<li>From version 1.4.0 on, you can also get betas in the app: choose <b>More &gt; Updates</b>, then <b>Beta</b>.</li>
 <li>You can go back at any time: choose <b>Main</b> there, or copy <a href="/#download">the normal download</a> over it. Your settings stay.</li>
 ${REPORT}
 </ul>`,

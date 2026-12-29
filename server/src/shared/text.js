@@ -50,6 +50,10 @@ export function notesFrom(markdown) {
     .map((x) => cut(x, NOTE)).slice(0, NOTES);
 }
 
+// The ID of a report or of feedback without the words that an old version of DS Medic showed behind it
+// (store/outdated.js).
+export const withoutNote = (typed) => typed.replace(/^\s*(DM-[2-9A-Z]{4}-[2-9A-Z]{4})_[\w-]*\s*$/i, '$1');
+
 // ---- version numbers ---------------------------------------------------------------------------
 //
 // 1.4.0 is the version. The fourth number, as in 1.4.0.2, says which build of

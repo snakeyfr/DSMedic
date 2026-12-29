@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { DEVICE_ID, SERIAL, refuse } from '../shared/check.js';
 import { html } from '../shared/html.js';
+import { withoutNote } from '../shared/text.js';
 import { isSerial, ownerOf, whoIs } from '../store/consoles.js';
 import { sectionName } from '../store/extras.js';
 import { MESSAGE, MESSAGE_ROOM, letter, lettersTo, removeLetter, writeLetter } from '../store/letters.js';
@@ -108,7 +109,7 @@ function searchPage(c) {
   const report = reportId(q);
   const consoles = q ? readConsoles(store, `WHERE who IN (SELECT who FROM sent WHERE n IN (SELECT n FROM reports
     WHERE id = ? OR serial = ? OR device = ? OR ${has(['model', 'serial', 'device', 'board', 'sysver', 'flashcart', 'version'])})) ORDER BY n DESC LIMIT 20`, report, who, who, q) : [];
-  const feedback = q ? store.db.all(`SELECT * FROM feedback WHERE id = ? OR ${has(['text', 'model', 'note'])} ORDER BY n DESC LIMIT 20`, q.toUpperCase(), q) : [];
+  const feedback = q ? store.db.all(`SELECT * FROM feedback WHERE id = ? OR ${has(['text', 'model', 'note'])} ORDER BY n DESC LIMIT 20`, withoutNote(q).toUpperCase(), q) : [];
   const nothing = !testers.length && !blocked.length && !consoles.length && !feedback.length;
   return show('Search', html`<h1>${q ? `Search: ${q}` : 'Search'}</h1>
 ${nothing && html`<p class="quiet">${q ? 'Nothing found.' : 'Type a serial number, a DS Medic ID, the ID of a report or a message, a name, or a word.'}</p>`}

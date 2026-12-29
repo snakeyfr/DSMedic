@@ -27,7 +27,8 @@ ${form(c, 'news-save', html`${old && hidden({ id: old.id })}
 ${field(c, 'title', 'Title', { or: old?.title, maxlength: 80, required: true, autocomplete: 'off' })}
 ${area(c, 'text', 'Text', { or: old?.text, rows: 5, hint: 'Links that start with https:// work on the website.' })}
 ${tick(c, 'site', 'Show it on the home page', old ? old.site === 1 : true)}
-${choice(c, 'app', 'Show it in DS Medic to', APP, old?.app || 'nobody', `Each console shows it once, the next time it goes online. ${MESSAGE_ROOM}`)}
+${choice(c, 'app', 'Show it in DS Medic to', APP, old?.app || 'nobody', `Each console shows it once, the next time it goes online. ${MESSAGE_ROOM}
+A DS Medic that is not the newest one shows it for a week, below the words that an update is available.`)}
 ${saveButton(old, 'Publish', '/admin/website')}`, 'card form')}
 <h2>All news</h2>
 ${all.map((x) => html`<article class="card"><p><b>${x.title}</b> <span class="quiet">${ago(x.at, c.now)}</span></p>

@@ -54,7 +54,8 @@ export async function hello(store, text, address, now) {
   if (isBlocked(store, me, now)) return '[unlocked]\ntester = no\nblocked = yes\n';
   const t = testerLine(store, me, now);
   if (t) store.db.run('UPDATE testers SET seen = ?, version = ?, edition = ? WHERE who = ?', now, me.version, me.edition, t.who);
-  return (await signedAnswer(store, t, me)) + messageFor(store, t, me.device, now);
+  const branch = me.branch === 'tester' && !mayUse(store, t, 'updates') ? 'main' : me.branch;
+  return (await signedAnswer(store, t, me)) + messageFor(store, t, { ...me, branch }, now);
 }
 
 // What this console may use, signed. The DS Medic ID and the code of the serial

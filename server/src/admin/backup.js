@@ -101,7 +101,7 @@ function putSettings(store, from) {
 export async function putBack(store, bytes, now) {
   const b = read(bytes);
   // consoles remember the highest number that they showed, so the numbers go on above it
-  const last = Number.isInteger(b.lastMessage) && b.lastMessage > 0 && b.lastMessage < 1e9 ? b.lastMessage : 0;
+  const last = Number.isInteger(b.lastMessage) && b.lastMessage > 0 && b.lastMessage < 2 ** 32 ? b.lastMessage : 0;
   store.db.setMeta('news.last', Math.max(last, Number(store.db.meta('news.last') || 0)));
   const blocked = await putBlocked(store, b.blocked, now);
   const testers = await putTesters(store, b.testers, now);

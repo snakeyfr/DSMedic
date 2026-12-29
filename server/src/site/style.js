@@ -8,18 +8,11 @@ import { VISITORS } from './style/visitors.js';
 export { FONT_URL };
 export const STYLE = BASE + VISITORS + PRIVATE;
 
-// An open DS with a cross and a heartbeat, as in the app (tools/gen_assets.py).
-export const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
-<defs><linearGradient id="a" x2="0" y2="1"><stop stop-color="#2f7fe0"/><stop offset="1" stop-color="#0c4aa0"/></linearGradient>
-<linearGradient id="b" x2="0" y2="1"><stop stop-color="#1f5fb4"/><stop offset="1" stop-color="#0e2654"/></linearGradient></defs>
-<rect width="36" height="36" rx="8.5" fill="url(#a)"/>
-<g transform="translate(4 2)">
-<rect x="3.6" y="13.8" width="20.8" height="4.4" rx="1" fill="#bedcff"/>
-<rect width="28" height="15" rx="3.4" fill="#fff"/><rect y="17" width="28" height="15" rx="3.4" fill="#fff"/>
-<rect x="5.4" y="3.4" width="17.2" height="8.6" rx=".8" fill="url(#b)"/><rect x="5.4" y="20.4" width="17.2" height="8.6" rx=".8" fill="url(#b)"/>
-<path d="M12.7 4.1h2.6v2.3h2.3V9h-2.3v2.3h-2.6V9h-2.3V6.4h2.3z" fill="#fff"/>
-<path d="M6.2 25h3.4l1.6-2.8 2.4 5.4 2-5 1.4 2.4h4.8" fill="none" stroke="#8ce0ff" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
-</g></svg>
+// The logo: a green square with a white cross and a heartbeat, as in the app (tools/gen_assets.py).
+export const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<rect x="1" y="1" width="30" height="30" rx="7" fill="#088656"/>
+<path d="M13 5h6v7h7v6h-7v7h-6v-7H6v-6h7z" fill="#fff"/>
+<path d="M4 26h8l2-4 3 6 2-2h9" fill="none" stroke="#bfe6d4" stroke-width="2" stroke-linejoin="round"/></svg>
 `;
 
 // What changes gets a new address. Browsers keep the old one for a while, and

@@ -22,6 +22,7 @@ import { ai, icon, notFound, privacy, robots, style } from './site/pages.js';
 import { statusPage } from './site/status.js';
 import { betaPage, testPage } from './site/testpage.js';
 import { BUTTONS, latest } from './store/lists.js';
+import { NO_UPDATES, cannotUpdate, versionIn } from './store/outdated.js';
 import { Store } from './store/store.js';
 
 export { Store };
@@ -33,6 +34,7 @@ const text = (status, message, headers = {}) =>
 const theStore = (env) => env.STORE.get(env.STORE.idFromName('main'));
 const askStore = (env, what) => ask(() => theStore(env), what);
 const addressOf = (request) => request.headers.get('CF-Connecting-IP');
+const versionOf = (request) => versionIn(request.headers.get('User-Agent')); // of the DS Medic that asks
 
 // ---- for consoles --------------------------------------------------------------------------------
 
@@ -41,7 +43,7 @@ async function box({ request, env }) {
   const bytes = await readBytes(request, LIMITS.box);
   if (!bytes) return text(413, 'Too large.');
   if (!looksSealed(bytes)) return text(421, 'This was not sealed for this server.'); // the store need not see it
-  const r = await askStore(env, (store) => store.box(bytes, addressOf(request)));
+  const r = await askStore(env, (store) => store.box(bytes, addressOf(request), versionOf(request)));
   if (!r.sealed) return text(r.status, r.text);
   return new Response(r.sealed, { headers: { 'Content-Type': 'application/octet-stream', ...NO_STORE } });
 }
@@ -50,6 +52,7 @@ async function box({ request, env }) {
 // this repository and of the admin page work, so this cannot be used to fetch
 // anything else. Browsers save it, whatever it is: they never open it here.
 async function download({ request, env }, kind, name) {
+  if (kind === 'updates' && cannotUpdate(versionOf(request))) return text(403, NO_UPDATES);
   const head = request.method === 'HEAD';
   const r = await askStore(env, (store) => store.download(kind, name, addressOf(request), head));
   if (r.status) return text(r.status, r.text);
@@ -135,7 +138,7 @@ const PLAIN = [ // DS consoles have no https, so these work without it as well
 const PAGES = [
   ['*', /^\/admin(?:\/.*)?$/, ({ request, env }) => theStore(env).fetch(request)],
   ['GET', /^\/$/, async ({ url, env }) => home(url.origin, await front(env))],
-  ['GET', /^\/beta$/, async ({ env }) => betaPage((await front(env)).beta)],
+  ['GET', /^\/beta$/, async ({ env }) => betaPage(await front(env))],
   ['GET', /^\/get\/(beta\/)?(\w+\.nds)$/, button],
   ['GET', /^\/test\/([0-9a-f]{24})(?:\/([\w.-]{1,40}))?$/, forTester],
   ['GET', /^\/feedback$/, feedback],

@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 import { DEVICE_ID, SERIAL, refuse } from '../shared/check.js';
 import { html } from '../shared/html.js';
+import { withoutNote } from '../shared/text.js';
 import { IN, cardsOf } from '../store/cards.js';
 import { BY_CONSOLE, isSerial, ownerOf } from '../store/consoles.js';
 import { SECTIONS, sectionName, tipSection } from '../store/extras.js';
@@ -50,8 +51,11 @@ export const devicesOf = (store, who) =>
   store.db.all(`${BY_CONSOLE} SELECT device, max(n) FROM sent WHERE who = ? GROUP BY device ORDER BY 2 DESC`, who).map((r) => r.device);
 export const countOf = (store, who) => store.db.one(`SELECT count(*) AS n FROM reports WHERE ${OF_CONSOLE}`, who).n;
 
-// The report that somebody means with this ID, also when an old DS Medic showed a note behind it (store/outdated.js).
-export const reportId = (q) => /^\s*(DM-[2-9A-Z]{4}-[2-9A-Z]{4})(?:_[\w-]*)?\s*$/i.exec(q)?.[1].toUpperCase() || null;
+// What was typed, when it is the ID of a report. Else null.
+export function reportId(typed) {
+  const id = withoutNote(typed).trim().toUpperCase();
+  return /^DM-[2-9A-Z]{4}-[2-9A-Z]{4}$/.test(id) ? id : null;
+}
 
 // Rows with a box to tick, and the button for the ticked ones.
 export const withPicks = (rows, name, values) => rows.map(([first, ...cells], i) =>

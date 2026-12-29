@@ -188,7 +188,12 @@ test('a version goes to Tester first, then to Main, and can be taken back', asyn
 test('Beta is for everybody who asks for it, in the app and on the website', async () => {
   const text = async (path) => (await s.get(path)).text();
   assert.match(await text('/beta'), /There is no beta right now/);
-  assert.match(await text('/'), /There is no beta right now: Main has the newest version\./);
+  assert.match(await text('/beta'), /href="\/#download">Get 9\.0\.0</, 'and what to take instead');
+  const first = await text('/');
+  assert.match(first, /There is no beta right now: Main has the newest version\./);
+  assert.match(first, /href="\/beta">Go to the beta builds</);
+  for (const what of ['TWiLight Menu\\+\\+', 'DSpico', 'flashcarts']) assert.match(first, new RegExp(`>Download 9\\.0\\.0 for ${what} <span>`));
+  assert.match(first, /class="button betas" href="\/beta">Beta builds </);
   assert.equal((await get('/get/beta/' + FILES[0])).where, `${DOWNLOAD}v9.0.0/${FILES[0]}`, 'so an old link still leads to a good file');
 
   await upload(files('9.1.1.2'));
@@ -206,6 +211,9 @@ test('Beta is for everybody who asks for it, in the app and on the website', asy
   const home = await text('/');
   assert.match(home, /Version 9\.0\.0/);
   assert.match(home, /href="\/beta">Get the beta <span>DS Medic 9\.1\.1 beta 2</);
+  assert.match(home, /href="\/beta">Beta builds <span>DS Medic 9\.1\.1 beta 2</);
+  assert.match(home, />Download 9\.0\.0 <span>DSMedic_TWL\.nds/);
+  assert.match(page, />Download 9\.1\.1 beta 2 <span>DSMedic_TWL\.nds/);
   const website = async () => (await (await s.store()).downloads()).website;
   const was = await website();
   assert.equal((await get('/get/beta/' + FILES[1])).where, '/update/9.1.1.2/' + FILES[1]);

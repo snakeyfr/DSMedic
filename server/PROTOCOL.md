@@ -13,6 +13,7 @@ each other and against the values at the end of this page.
 
 ```
 POST <server>box
+User-Agent: DSMedic/1.5.0.1 (Nintendo DS)
 Content-Type: application/octet-stream
 ```
 
@@ -87,7 +88,7 @@ Medic never uses anything else from an answer that is not encrypted.
 |---|---|
 | 200 | Done |
 | 400 | The body is not what it should be |
-| 403 | `get tester.txt` from a console that is not on the testers' list, or anything from a [blocked](#unlocked-features) one |
+| 403 | `get tester.txt` from a console that is not on the testers' list, anything from a [blocked](#unlocked-features) one, or `get update.txt` from a [version that cannot update itself](#old-versions) |
 | 404 | There is no such list, or no such operation |
 | 413 | The report is too large (48 KB) |
 | 429 | Enough from this console or address for now |
@@ -126,6 +127,23 @@ leave the build out where it does not matter.
 DS Medic up to 1.3.2 and the first build of 1.4.0 know only `update.txt`. The first build of 1.4.0 says
 who asks, and when that is a tester with test versions unlocked, the server answers with the Tester
 list, marked `test = yes`.
+
+### Old versions
+
+Up to 1.5.0, DS Medic only looks for a newer version when somebody opens **Updates**. A copy that is out
+there cannot be changed any more, so the server tells it, in a way that each version can show. It knows
+the version from the `User-Agent` line. While there is a newer version on the branch of the console:
+
+| Version | What it gets |
+|---|---|
+| 1.3.0, 1.3.1 | 403 for `get update.txt` and for the files of updates, with the sentence "Please get 1.3.2+ for updates to function as intended." On networks with IPv6 only the first connection works in these versions, so their updates fail |
+| up to 1.3.2 | The tools list begins with a link to the releases page, called "DS Medic 1.5.0 is out" |
+| up to 1.3.2 | The ID of a report has words behind it: `DM-7K3F-9QXC_UPDATE-1-5-0` |
+| from 1.4.0 on | A [message](#unlocked-features) that says so, once a day, with the news of the last week below it |
+| all of them | The ID of feedback has the same words behind it |
+
+The server does not keep who was told. From 2.0 on, DS Medic asks for its list whenever it is online, and
+lets people choose: Yes, No, or Don't ask again.
 
 ## Files
 
@@ -226,9 +244,10 @@ deletes these.
 The answer replaces what DS Medic knew before. So a feature that was taken away is gone after the next
 answer, and stays until then. DS Medic ignores features that it does not know.
 
-The message is optional. It is news for many consoles, or a letter to this one, which the server finds by the
-device ID and never by a serial number alone. DS Medic shows a message only when its `id` is higher than the
-last one it showed, so all of them share one row of numbers.
+The message is optional. It is news for many consoles, a letter to this one, which the server finds by the
+device ID and never by a serial number alone, or the word that there is [an update](#old-versions). DS Medic
+shows a message only when its `id` is higher than the last one it showed, so all of them share one row of
+numbers: the time in seconds since 1970, or the next number when that one is taken.
 
 ### One serial number, one console
 

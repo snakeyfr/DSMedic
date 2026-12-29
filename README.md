@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.png" width="440" alt="DS Medic, system diagnostic"></p>
+
 # DS Medic
 
 **A health check for the Nintendo DSi, DSi XL, DS and DS Lite** (and a 3DS or 2DS running DS software). It is homebrew,
@@ -21,9 +23,9 @@ can do about it, and saves a report that you can show when you ask for help. For
 </p>
 <p align="center">The pictures show version 2.0, which comes out as a <a href="#reports-feedback-and-updates">beta</a> first.</p>
 
-**[Download DS Medic](https://github.com/snakeyfr/DSMedic/releases/latest)** and see
+**[Download DS Medic 1.5.0](https://github.com/snakeyfr/DSMedic/releases/latest)** and see
 [which file you need](#which-file-do-i-need). The [website](https://dsmedic.excellent-lavender.workers.dev) shows how to
-start it.
+start it, and has the [beta builds](https://dsmedic.excellent-lavender.workers.dev/beta).
 
 <p align="center">
   <a href="https://dsmedic.excellent-lavender.workers.dev/#download"><img src="https://dsmedic.excellent-lavender.workers.dev/downloads.svg" alt="Download counter: all downloads, those on GitHub and on the website, and updates on a DS"></a>

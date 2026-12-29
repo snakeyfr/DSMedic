@@ -192,7 +192,7 @@ function waysOf(page) {
   const ways = page.slice(page.indexOf('id="download"'), page.indexOf('id="features"'));
   return Object.fromEntries([...ways.matchAll(/<section class="card">\s*<h3>([^<]+)<\/h3>(.*?)<\/section>/gs)].map(([, console, card]) => {
     const [, note, other] = /<div class="also"><h4>(.*?)<\/p>.*?<a class="button plain" href="\/get\/([^"]+)"/s.exec(card) || [];
-    return [console, { file: /<ol>\s*<li><a class="button" href="\/get\/([^"]+)" rel="nofollow">Download <span>\1, 646 KB<\/span>/.exec(card)?.[1], note, other }];
+    return [console, { file: /<ol>\s*<li><a class="button" href="\/get\/([^"]+)" rel="nofollow">Download [\d.]+ <span>\1, 646 KB<\/span>/.exec(card)?.[1], note, other }];
   }));
 }
 
@@ -256,7 +256,7 @@ test('a release without a file for the DSpico: the one for flashcarts is right f
   try {
     const page = await (await h.get('/')).text();
     assert.match(page, />Version 9\.0\.0<\/a>/);
-    assert.ok(!page.includes(FILES[1]) && !page.includes('Download for DSpico') && page.includes('DSi, 3DS, 2DS: DSpico only'));
+    assert.ok(!page.includes(FILES[1]) && !page.includes('for DSpico <span>') && page.includes('DSi, 3DS, 2DS: DSpico only'));
     const ways = waysOf(page);
     assert.deepEqual(Object.values(ways).map((w) => [w.file, w.other]), [[two[0], two[1]], [two[1], undefined], [two[0], two[1]]]);
     // somebody has the address all the same

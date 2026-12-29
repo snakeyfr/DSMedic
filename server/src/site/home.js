@@ -15,6 +15,7 @@ const ABOUT =
 
 // The version that the pictures show. Until it is the finished one, the page says so.
 const SHOWN = '2.0.0';
+export const isAhead = (release) => !release || compareVersions(release.version, SHOWN) < 0;
 const NEW = html`<span class="badge new">New in 2.0</span>`;
 
 const shot = (name) => `/screenshots/${name}.png?v=${PICTURES}`;
@@ -96,9 +97,10 @@ ${all.map(([sign, what, about, fresh]) => html`<li>${icon(sign)}<b>${what}${mark
 // flashcarts is right for it.
 export function filesAt(release, where) {
   const all = {};
+  const version = release ? release.name || release.version : '';
   for (const [name, edition] of Object.entries(BUTTONS)) {
     const f = release?.files.find((x) => x.edition === edition);
-    all[edition] = { name, url: where + name, size: f ? `${Math.round(f.size / 1024)} KB` : '' };
+    all[edition] = { name, version, url: where + name, size: f ? `${Math.round(f.size / 1024)} KB` : '' };
   }
   if (release && !all.dspico.size) all.dspico = all.flashcart;
   return all;
@@ -133,7 +135,7 @@ const ONLY_PICO = html`<h4>On a flashcart</h4>
 <p class="quiet">Only compatible with the <b>DSpico</b>. Copy it to its microSD card and start it from its menu.</p>`;
 const OWN_PICO = html`<h4>On a DSpico</h4>
 <p class="quiet">This card has a file of its own, which checks the card's menu files too.</p>`;
-const button = (file, look = 'button') => html`<a class="${look}" href="${file.url}" rel="nofollow">Download <span>${file.name}${file.size && `, ${file.size}`}</span></a>`;
+const button = (file, look = 'button') => html`<a class="${look}" href="${file.url}" rel="nofollow">Download ${file.version} <span>${file.name}${file.size && `, ${file.size}`}</span></a>`;
 export const ways = (all) => html`<div class="two ways">
 ${start(all).map(([console, about, file, steps, note, also, other]) => html`<section class="card">
 <h3>${console}</h3>
@@ -181,13 +183,13 @@ DM-7K3F-9QXC) in the <a href="/feedback">feedback form</a>.`],
 <a href="${PROJECT}/issues">ask on GitHub</a> with the report that DS Medic saved on your card.`],
 ];
 
-// Where the beta is, while there is one that is newer than Main.
+// The way to the beta builds. The page behind it also says when there is none that is newer than Main.
 const betaCard = (beta) => html`<div class="card beta">
 <div><h2 id="beta">Want new things sooner?</h2>
 <p>The files above are finished versions: the <b>Main</b> branch. The <b>Beta</b> branch has what comes next, tried by fewer people. Everybody
 can use it: choose <b>Beta</b> under <b>More &gt; Updates</b> in the app, and go back to <b>Main</b> at any time.</p>
-<p>${beta ? html`<a class="button" href="/beta">Get the beta <span>DS Medic ${beta.name}</span></a>`
-    : html`<span class="quiet">There is no beta right now: Main has the newest version.</span>`}</p></div>
+${!beta && html`<p class="quiet">There is no beta right now: Main has the newest version.</p>
+`}<p><a class="button" href="/beta">${beta ? html`Get the beta <span>DS Medic ${beta.name}</span>` : 'Go to the beta builds'}</a></p></div>
 <img src="${shot('03_tests')}" width="256" height="390" loading="lazy" alt="All Tests, the second tab of DS Medic: a tile for each part of the console">
 </div>`;
 
@@ -224,16 +226,18 @@ export function home(origin, { release, beta, downloads, news = [], files: more 
   const three = dspico !== flashcart;
   const changes = release?.notes.length > 0; // the same words that DS Medic shows before it updates itself
   const version = release && `Version ${release.version}`;
-  const ahead = !release || compareVersions(release.version, SHOWN) < 0; // the pictures are of a newer version
+  const number = release ? release.version + ' ' : '';
+  const ahead = isAhead(release); // the pictures are of a newer version
   const top = html`<div class="hero">
 <div>
 ${beta && html`<a class="pill" href="/beta">New: DS Medic ${beta.name} ${icon('arrow-right')}</a>
 `}<h1>A health check for your DSi and DS</h1>
 <p class="lead">DS Medic is a free homebrew app for the Nintendo DSi, DSi XL, DS and DS Lite. It tests your console from the
 memory to the cameras, says in plain words what it found, and helps you to fix it.</p>
-<p class="get"><a class="button" href="${twl.url}" rel="nofollow">Download for TWiLight Menu++ <span>DSi, DSi XL, 3DS and 2DS</span></a>
-${three && html`<a class="button" href="${dspico.url}" rel="nofollow">Download for DSpico <span>All DS, DSi and 3DS models</span></a>
-`}<a class="button" href="${flashcart.url}" rel="nofollow">Download for flashcarts <span>DS and DS Lite${three ? '' : '. DSi, 3DS, 2DS: DSpico only'}</span></a></p>
+<p class="get"><a class="button" href="${twl.url}" rel="nofollow">Download ${number}for TWiLight Menu++ <span>DSi, DSi XL, 3DS and 2DS</span></a>
+${three && html`<a class="button" href="${dspico.url}" rel="nofollow">Download ${number}for DSpico <span>All DS, DSi and 3DS models</span></a>
+`}<a class="button" href="${flashcart.url}" rel="nofollow">Download ${number}for flashcarts <span>DS and DS Lite${three ? '' : '. DSi, 3DS, 2DS: DSpico only'}</span></a>
+<a class="button betas" href="/beta">Beta builds <span>${beta ? `DS Medic ${beta.name}` : 'What comes next, before it is finished'}</span></a></p>
 <p class="under">${release && html`${release.tag ? html`<a href="${PROJECT}/releases/tag/${release.tag}">${version}</a>` : version}, ${day(release.date)}. `}${changes
 && html`<a href="#new">What's new?</a> `}<a href="#download">Which file do I need?</a></p>
 <p class="notice"><b>AI notice:</b> DS Medic was made with the help of AI. <a href="/ai">How it is checked, and what that means for you</a></p>

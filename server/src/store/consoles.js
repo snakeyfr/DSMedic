@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: MIT
 import { concat, digest, hex, unhex, utf8 } from '../shared/bytes.js';
 import { DEVICE_ID, Refused, SERIAL, VERSION } from '../shared/check.js';
+import { withoutNote } from '../shared/text.js';
 
 // The ID in a console's reports, from the 32-byte token that only this console
 // can make. Whoever has the token may delete the reports, so no report has it.
@@ -76,7 +77,7 @@ export function senderOf(store, id) {
 // Who is meant: by serial number, by DS Medic ID, or by the ID of a report
 // that the console sent. Null when it is none of them.
 export function whoIs(store, given) {
-  const s = given.toUpperCase().replace(/[^0-9A-Z-]+/g, ''); // some labels have the last digit in brackets
+  const s = withoutNote(given).toUpperCase().replace(/[^0-9A-Z-]+/g, ''); // some labels have the last digit in brackets
   if (s.startsWith('DM-')) {
     const r = senderOf(store, s);
     return r && (r.serial || r.device);

@@ -9,6 +9,7 @@
 //   inbox.js      reports and feedback       releases.js   which version each branch gets
 //   files.js      the files for consoles     counter.js    the download counter
 //   testers.js    who gets new features      extras.js     news, tips and files of the admin page
+//   letters.js    messages in the app        outdated.js   what older versions are told about the newest one
 // SPDX-License-Identifier: MIT
 import { DurableObject } from 'cloudflare:workers';
 import { admin } from '../admin/admin.js';
@@ -81,7 +82,8 @@ export class Store extends DurableObject {
 
   // One sealed request: { sealed } or, when it cannot be opened, a plain
   // { status, text }.
-  async box(bytes, ip) {
+  // version: of the DS Medic that asks, or null.
+  async box(bytes, ip, version = null) {
     const now = Date.now();
     const address = addressKey(ip);
     if (!this.limiter.take('box', address, now)) return { status: 429, text: 'Too many requests. Wait a few minutes.' };
@@ -91,7 +93,7 @@ export class Store extends DurableObject {
     let status = 200;
     let body;
     try {
-      body = await handle(this, got.op, fromUtf8(got.body), { e: got.e, address, now });
+      body = await handle(this, got.op, fromUtf8(got.body), { e: got.e, address, now, version });
     } catch (e) {
       if (!(e instanceof Refused)) this.db.wrong('box');
       status = e instanceof Refused ? e.status : 503;
