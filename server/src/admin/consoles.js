@@ -3,9 +3,11 @@
 import { DEVICE_ID, SERIAL, refuse } from '../shared/check.js';
 import { html } from '../shared/html.js';
 import { withoutNote } from '../shared/text.js';
+import { applicant } from '../store/applicants.js';
 import { isSerial, ownerOf, whoIs } from '../store/consoles.js';
 import { sectionName } from '../store/extras.js';
 import { MESSAGE, MESSAGE_ROOM, letter, lettersTo, removeLetter, writeLetter } from '../store/letters.js';
+import { applicantCard } from './applicants.js';
 import { feedbackCards } from './feedback.js';
 import { PER_PAGE, address, ago, area, badge, button, facts, field, form, found, hidden, many, notHere, show, table, when } from './pieces.js';
 import { CONSOLE_HEAD, consoleRows, countOf, deleteChosen, devicesOf, readConsoles, reportId, reportsOf, standing, withPicks } from './reports.js';
@@ -75,11 +77,13 @@ function consolePage(c, id) {
   const cards = devicesOf(store, who);
   const versions = [...new Set(rows.map((r) => r.version))];
   const tester = store.db.one('SELECT who FROM testers WHERE who = ? OR who = ?', who, last.device);
+  const asks = cards.map((x) => applicant(store, x)).filter(Boolean);
   const differs = changes(rows);
   if (more) rows.pop();
   return show(who, html`<h1><code>${who}</code> ${found(last)}</h1>
 <p class="quiet">${last.model}. Everything that this console sent. "Delete my data" in the app deletes all of it.</p>
 ${standing(c, { ...last, serial: isSerial(who) ? who : null })}
+${asks.length > 0 && html`<h2>Would like to be a tester</h2>${asks.map((a) => applicantCard(c, a))}`}
 <h2>${many(all, 'report')}</h2>
 ${table(['Report', 'Found', 'DS Medic', 'Sent', ...(cards.length > 1 ? ['DS Medic ID'] : [])],
     withPicks(reportRows(c, rows, cards.length > 1), 'id', rows.map((r) => r.id)), '')}

@@ -9,6 +9,7 @@
 import { hex, unhex } from '../shared/bytes.js';
 import { Refused, checkFeedback } from '../shared/check.js';
 import { LIMITS } from '../shared/limits.js';
+import { applyFromApp, forgetApplicant } from './applicants.js';
 import { forgetTries } from './blocked.js';
 import { deviceOf } from './consoles.js';
 import { fixesFor, someTools, toolsFor } from './extras.js';
@@ -22,6 +23,10 @@ const NOT_YET = 'The server is still getting its files. Try again in a few minut
 const OPERATIONS = {
   upload: sendReport,
   feedback: sendFeedback,
+  async apply(store, text, { address, now }) { // to be a tester
+    await applyFromApp(store, text, address, now);
+    return { ok: true };
+  },
   forget,
   updated,
   hello(store, text, { address, now }) {
@@ -78,6 +83,7 @@ async function forget(store, text, { e, address, now }) {
   const deleted = deleteReports(store, 'device = ?', device);
   forgetSeen(store, device);
   forgetTries(store, device);
+  forgetApplicant(store, device);
   store.db.count('forget', now);
   return { ok: true, deleted };
 }

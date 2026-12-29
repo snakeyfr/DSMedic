@@ -232,6 +232,9 @@ you need no account.
 | **Beta** | What comes next, for everybody who wants to try it. On the releases page these are marked as pre-release |
 | **Tester** | Test versions, for the consoles on the testers' list. Nobody else sees this branch in the app |
 
+**Would you like to be a tester?** [Ask here](https://dsmedic.excellent-lavender.workers.dev/tester). Testers get new tools
+and versions first, and say how they do on their console.
+
 DS Medic shows what changed in a newer version, downloads the file of your build and checks it. Only then does it replace
 the copy that you are running, and the old one is kept as `.bak`. It then tells the server the new version and build,
 which adds one to the download counter on this page.
@@ -247,7 +250,7 @@ needs it.
 * **It is encrypted.** A DS cannot open `https://` pages, so DS Medic encrypts everything it sends by itself, for this server
   only. Others on the network can see that a console talks to the server and which tools or updates it downloads, but not
   what it sends.
-* **It keeps little.** Reports and feedback, for 180 days. It does not store internet addresses. For the download counter it
+* **It keeps little.** Reports and feedback, for 180 days, and requests to be a tester until they are answered. It does not store internet addresses. For the download counter it
   keeps numbers, and nothing about who downloads.
 * **Unlocked features.** While DS Medic is online for something that you chose, it asks whether your console is on the
   testers' list. For that it sends its version, build and update branch, the secret number behind the device ID and, on a

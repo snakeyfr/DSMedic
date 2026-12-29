@@ -12,6 +12,7 @@ const rows = (s) => [
   ['Diagnostics reports', s.reports, s.reports ? '' : 'Consoles keep their reports on the card until this is on again'],
   ['Feedback from consoles', s.feedback, ''],
   ['Feedback from this website', s.site_feedback, ''],
+  ['Requests to be a tester', s.applicants, ''],
 ];
 
 // s: what the store says (store/store.js, status), or null when it does not answer.

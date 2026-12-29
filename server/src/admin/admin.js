@@ -14,6 +14,7 @@ import { Refused, passwordProblem } from '../shared/check.js';
 import { fields, fromHere, pageBefore } from '../shared/forms.js';
 import { html } from '../shared/html.js';
 import { LIMITS, addressKey } from '../shared/limits.js';
+import * as applicants from './applicants.js';
 import * as blocked from './blocked.js';
 import * as consoles from './consoles.js';
 import * as data from './data.js';
@@ -28,7 +29,7 @@ import * as testers from './testers.js';
 import * as updates from './updates.js';
 import * as website from './website.js';
 
-const PARTS = [overview, reports, consoles, feedback, testers, blocked, updates, website, insights, data, settings];
+const PARTS = [overview, reports, consoles, feedback, testers, applicants, blocked, updates, website, insights, data, settings];
 const all = (kind) => Object.assign({}, ...PARTS.map((part) => part[kind]));
 const [PAGES, ONE, ACTIONS, UPLOADS] = ['pages', 'one', 'actions', 'uploads'].map(all);
 const own = (list, key) => (Object.hasOwn(list, key) ? list[key] : null);

@@ -90,7 +90,7 @@ Open `https://<the server>/admin` in a browser.
 | **Overview** | What is new, what needs a look, and what went wrong on the server |
 | **Reports** | One line for each console, with its serial number or DS Medic ID and how many reports it sent. A click on the number opens the page of that console, with all its reports, what changed between them, and a form to send it a message. One click makes a console a tester |
 | **Feedback** | What people wrote, in the app and with the form on the website. Mark what is dealt with as done, and add a note for yourself |
-| **Testers** | The consoles that get features before everybody else, and who gets which feature |
+| **Testers** | People who ask to be testers, the consoles that get features before everybody else, and who gets which feature |
 | **Blocked** | The consoles that you have shut out of the server |
 | **Updates** | Push a new version to Tester, Beta or Main, and take it back |
 | **Website** | News for the home page and the app, files to download, and tips for Repair Mode |
@@ -105,8 +105,10 @@ Visitors have a page as well that says whether the server works: `/status`. It i
 
 ### Let a console try new features
 
-1. Open **Reports** and choose **Make tester** next to the console. Or open **Testers** and type its
-   serial number. A DS or DS Lite cannot tell its serial number to software, so it goes by its **DS
+1. Open **Testers**. People who would like to help ask in the app, under **Settings > Ask to be a tester**
+   (from 2.0 on), or on the website under `/tester`, and stand on top of the page: choose **Accept** or
+   **Decline**, and the console gets a message about it. You can also choose **Make tester** in **Reports**,
+   or type a serial number under **Testers**. A DS or DS Lite cannot tell its serial number to software, so it goes by its **DS
    Medic ID**. The console shows both under **Settings > Unlocked features**.
 2. The next time the console goes online, DS Medic unlocks the features. **Check now** on the same page
    of the app does it at once.
@@ -338,6 +340,7 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `store/letters.js` | Messages in the app: news for many consoles, and letters for a single one |
 | `store/consoles.js` | Which console it is: serial numbers, DS Medic IDs and what a console says about itself |
 | `store/testers.js`, `store/cards.js` | Which console gets which feature, and the lock on a tester's serial number: only one console and card can use it |
+| `store/applicants.js` | People who would like to be testers |
 | `store/blocked.js` | The consoles that may not use the server |
 | `store/lists.js`, `store/files.js`, `store/releases.js` | The lists that consoles get, the files behind them, and which version is out on GitHub |
 | `store/pushed.js`, `store/rom.js` | The three branches with the versions pushed on the admin page, and the look into a file whether it is DS Medic |
@@ -347,7 +350,7 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `store/wait.js` | How long a console may have to wait for GitHub |
 | **`site/`** | **The pages for visitors** |
 | `site/home.js`, `site/pages.js`, `site/status.js` | The home page, the pages about privacy and AI, and the one that says whether the server works |
-| `site/feedback.js`, `site/testpage.js` | The feedback form, and the download pages for Beta and for each tester |
+| `site/feedback.js`, `site/apply.js`, `site/testpage.js` | The feedback form, the one that asks to be a tester, and the download pages for Beta and for each tester |
 | `site/counter.js` | The download counter, as a row of numbers and as a picture |
 | `site/style/`, `site/look.js`, `site/icons.js` | What all pages look like, the dark colours, and the icons |
 | **`admin/`** | **The private pages**, one file for each, with what its buttons do |

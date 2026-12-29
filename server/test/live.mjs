@@ -127,6 +127,9 @@ if (newest) {
   say(message.includes(`DS Medic ${newest} is out. You have 1.4.1.`), `1.4.1 gets a message: ${message.trim().replaceAll('\n', ', ').slice(0, 160)}`);
 }
 
+const applied = await ask('apply', `version = 2.0.0.1\nedition = twl\ntoken = ${token.toString('hex')}\nmodel = Server check\nname = Server check\ntext = Made up, and deleted again\n`);
+say(applied.status === 200 || applied.status === 503, `a request to be a tester: ${applied.status} ${applied.text.trim()}, ${applied.what}`);
+
 let sent = 0;
 try {
   for (const [name, doc] of [['a small report', report(1, 2)], ['the biggest report', report(38, 9)]]) {

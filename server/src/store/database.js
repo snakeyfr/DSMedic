@@ -92,6 +92,9 @@ export const STEPS = [
    CREATE TABLE letters (id INTEGER PRIMARY KEY, who TEXT NOT NULL, at INTEGER NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL,
      sent INTEGER);
    CREATE INDEX letters_who ON letters (who);`,
+  // people who would like to be testers. site: 1 when the request came from the website
+  `CREATE TABLE applicants (device TEXT PRIMARY KEY, at INTEGER NOT NULL, serial TEXT, name TEXT NOT NULL, text TEXT NOT NULL,
+     model TEXT, version TEXT, edition TEXT, site INTEGER NOT NULL) WITHOUT ROWID;`,
 ];
 
 export class Database {

@@ -44,7 +44,7 @@ test('a new database gets every step once', () => {
   assert.equal(db.meta('steps'), String(STEPS.length));
   const tables = tablesOf(db);
   assert.deepEqual(tables.filter((t) => !t.name.includes('_')).map((t) => t.name),
-    ['acts', 'blocked', 'cards', 'codes', 'counts', 'downloads', 'feedback', 'kept', 'letters', 'links', 'meta', 'news', 'reports', 'testers', 'tips', 'uploads', 'used', 'versions']);
+    ['acts', 'applicants', 'blocked', 'cards', 'codes', 'counts', 'downloads', 'feedback', 'kept', 'letters', 'links', 'meta', 'news', 'reports', 'testers', 'tips', 'uploads', 'used', 'versions']);
   new Database(s).build(); // the next start
   assert.deepEqual(tablesOf(db), tables);
 });

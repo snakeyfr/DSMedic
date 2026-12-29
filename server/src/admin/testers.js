@@ -9,6 +9,7 @@ import { IN, OUT, WAITING, cardsOf, setCard } from '../store/cards.js';
 import { isSerial, ownerOf, senderOf, whoIs } from '../store/consoles.js';
 import { EDITIONS } from '../store/rom.js';
 import { FEATURES, STATES, changeTester, linkOf, newLink, putTester, removeTester, stateOf } from '../store/testers.js';
+import { applicantsPart } from './applicants.js';
 import { letterPart } from './consoles.js';
 import { ago, badge, button, facts, field, form, hidden, many, notHere, show, table, whoField } from './pieces.js';
 import { readConsoles } from './reports.js';
@@ -49,6 +50,7 @@ function listPage(c) {
   return show('Testers', html`<h1>Testers</h1>
 <p>Consoles on this list get features and versions before everybody else. DS Medic asks each time it goes online, so what you change here
 reaches a console the next time it connects.</p>
+${applicantsPart(c)}
 <h2>Add a tester</h2>
 ${form(c, 'tester-add', html`
 ${whoField(c)}

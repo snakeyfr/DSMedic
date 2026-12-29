@@ -18,7 +18,7 @@ export const PUBLIC = { 'Cache-Control': 'public, max-age=300' };
 export const NAV = html`<nav class="site" aria-label="DS Medic"><a href="/#download">Download</a><a class="wide" href="/beta">Beta</a><a class="wide" href="/#features">What it does</a><a href="/#questions">Questions</a><a
 href="/feedback">Feedback</a><a class="wide" href="/privacy">Privacy</a><a href="${PROJECT}">GitHub</a></nav>`;
 export const FOOT = html`<footer><div>
-<p><a href="/feedback">Send feedback</a> <a href="${PROJECT}">Source code</a> <a href="/privacy">Your data and privacy</a> <a href="/status">Is the server working?</a></p>
+<p><a href="/feedback">Send feedback</a> <a href="/tester">Become a tester</a> <a href="${PROJECT}">Source code</a> <a href="/privacy">Your data and privacy</a> <a href="/status">Is the server working?</a></p>
 <p>DS Medic is free and open source, this website and its server included. It was <a href="/ai">made with the help of AI</a>.
 It is a homebrew project and has nothing to do with Nintendo.</p>
 </div></footer>
@@ -60,6 +60,11 @@ notes when a blocked console last tried, and with which DS Medic version. <b>Del
 <li>The answer can hold a message for your console, for example a question about a report that it sent. The server keeps such a message with the console's
 device ID for ${LIMITS.keepDays} days at most, and <b>Delete my data</b> deletes it at once.</li>
 </ul>
+<h2 id="testers">When you ask to be a tester</h2>
+<p>That is only sent when you ask for it, in the settings of the app (from version 2.0 on) or <a href="/tester">on this website</a>. It holds the name and the words that you typed,
+your DS Medic ID (which is the device ID) and your console. The app also sends its version and, on a DSi, the serial number, because the list of testers goes by it. The server keeps
+this until the people who run DS Medic have said yes or no, and for ${LIMITS.keepDays} days at most. <b>Delete my data</b> deletes it at once. With a yes, the serial number or the ID and
+your name go on the list. E-mail and other addresses in the text are taken out before it is stored.</p>
 <h2>What DS Medic never sends</h2>
 <p>Wi-Fi names and passwords, IP and MAC addresses, the DSi's console ID, your nickname, birthday and message, photos,
 saves and other files.</p>

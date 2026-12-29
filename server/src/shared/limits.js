@@ -18,6 +18,8 @@ export const LIMITS = {
   bytesDay: 60 * 1024 * 1024, // and their size
   feedbackDay: 500, // feedback from all consoles in a day
   siteFeedbackDay: 200, // and from the website
+  applicants: 300, // people who wait for an answer whether they can be testers
+  applicantsDay: 60, // and how many can ask in a day
   downloadsDay: 10_000, // for the download counter. Files are handed out all the same
   storage: 800 * 1024 * 1024, // above this new reports are refused, old ones stay
   usedForgets: 100_000, // delete requests remembered, so that none works twice
@@ -32,6 +34,7 @@ export const LIMITS = {
     box: [60, 10 * MINUTE], // everything sealed
     upload: [20, HOUR],
     feedback: [6, HOUR], // also from the website
+    apply: [4, HOUR], // to be a tester
     forget: [6, HOUR],
     hello: [40, HOUR], // what is unlocked for a console
     file: [20, 10 * MINUTE], // tools and updates
@@ -45,6 +48,7 @@ export const SWITCHES = {
   reports: 'Take diagnostics reports',
   feedback: 'Take feedback from consoles',
   site_feedback: 'Take feedback from the website',
+  applicants: 'Take requests to be a tester',
   updates: 'Offer updates',
   tools: 'Offer tools',
   files: 'Offer the files of the website',
