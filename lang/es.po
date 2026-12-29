@@ -2619,7 +2619,7 @@ msgstr "Consola (%-s)"
 
 #: src/app/menus/language_menu.c
 msgid "The console's language (%-s)"
-msgstr "El idioma de la consola (%-s)"
+msgstr "Como la consola (%-s)"
 
 #: src/app/menus/language_menu.c
 msgid "All of DS Medic in this language, whatever the console is set to. The translations were made with the help of AI. Something wrong? Tell us with More > Feedback."
@@ -7901,12 +7901,8 @@ msgid "Not sure (no result)"
 msgstr "No lo sé (sin resultado)"
 
 #: src/app/tests/live_monitor.c
-msgid "not set"
-msgstr "sin ajustar"
-
-#: src/app/tests/live_monitor.c
 msgid "Open for"
-msgstr "Abierto desde hace"
+msgstr "Abierto"
 
 #: src/app/tests/live_monitor.c
 msgid "Pictures"
@@ -13389,7 +13385,7 @@ msgstr "Copia todo lo que puedas a un PC y usa otra tarjeta. Una falsa pierde lo
 
 #: tools/fixes.txt
 msgid "The file system is too big"
-msgstr "Sistema de archivos demasiado grande"
+msgstr "Sistema de archivos muy grande"
 
 #: tools/fixes.txt
 msgid "It says that it is bigger than the card or its partition. This happens with fake cards, and with an image copied from a bigger card. Copy the files to a PC, test the card there with H2testw or F3 and format it again."
@@ -13397,7 +13393,7 @@ msgstr "Dice ser mayor que la tarjeta o su partición. Pasa con tarjetas falsas 
 
 #: tools/fixes.txt
 msgid "32 KB clusters are recommended"
-msgstr "Se recomiendan clústeres de 32 KB"
+msgstr "Mejor con clústeres de 32 KB"
 
 #: tools/fixes.txt
 msgid "dsi.cfw.guide recommends FAT32 with 32 KB clusters for cards over 32 GB, and TWiLight Menu++ says to try them when a card makes trouble. If everything works, leave the card as it is. To change it, copy the files to a PC, format the card and copy them back."
@@ -13413,7 +13409,7 @@ msgstr "La tarjeta dice ser FAT32, pero tiene muy pocos clústeres, y el homebre
 
 #: tools/fixes.txt
 msgid "FAT16 is right for small cards"
-msgstr "FAT16 va bien en tarjetas pequeñas"
+msgstr "FAT16 para tarjetas pequeñas"
 
 #: tools/fixes.txt
 msgid "Cards up to 2 GB are FAT16 when they are formatted the usual way, and DS homebrew can read that. A bigger card should be FAT32: copy the files to a PC, format the card and copy them back."
@@ -13773,7 +13769,7 @@ msgstr "Acércate al router y busca otra vez. Las paredes y el metal debilitan l
 
 #: tools/fixes.txt
 msgid "A login page is in the way"
-msgstr "Hay una página de acceso en medio"
+msgstr "Hay una página de acceso"
 
 #: tools/fixes.txt
 msgid "This network (hotel, school or cafe Wi-Fi) wants a login in a browser first, and DS Medic has none. Use a home network or a phone's hotspot."

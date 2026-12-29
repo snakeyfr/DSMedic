@@ -2619,7 +2619,7 @@ msgstr "Console (%-s)"
 
 #: src/app/menus/language_menu.c
 msgid "The console's language (%-s)"
-msgstr "La lingua della console (%-s)"
+msgstr "Come la console (%-s)"
 
 #: src/app/menus/language_menu.c
 msgid "All of DS Medic in this language, whatever the console is set to. The translations were made with the help of AI. Something wrong? Tell us with More > Feedback."
@@ -7901,10 +7901,6 @@ msgid "Not sure (no result)"
 msgstr "Non lo so (nessun risultato)"
 
 #: src/app/tests/live_monitor.c
-msgid "not set"
-msgstr "non impostato"
-
-#: src/app/tests/live_monitor.c
 msgid "Open for"
 msgstr "Aperto da"
 
@@ -8400,7 +8396,7 @@ msgstr "Sinistra"
 
 #: src/app/tests/sound_lab.c
 msgid "Both"
-msgstr "Tutti e due"
+msgstr "Entrambi"
 
 #: src/app/tests/sound_lab.c
 #: src/app/tests/sound_parts.c
@@ -13693,7 +13689,7 @@ msgstr "Consiglio di Nintendo: spegni la console, tienila con lo schermo in bass
 
 #: tools/fixes.txt
 msgid "Part of the screen is damaged"
-msgstr "Una parte dello schermo è rovinata"
+msgstr "Parte dello schermo rovinata"
 
 #: tools/fixes.txt
 msgid "Lines mean that a part of the screen is damaged, often after a drop, says Nintendo. iFixit names the screen's ribbon cable too. Either way it needs a repair. Lines that slowly fade after you turn the console off are normal."
@@ -13741,7 +13737,7 @@ msgstr "Se la foto non si vede neanche lì, una o entrambe le fotocamere sono gu
 
 #: tools/fixes.txt
 msgid "Joining Wi-Fi in DS mode"
-msgstr "Connettersi al Wi-Fi in modalità DS"
+msgstr "Connessione Wi-Fi in modalità DS"
 
 #: tools/fixes.txt
 msgid "DS mode only joins open networks and WEP, DSi mode also WPA and WPA2. Most home networks use WPA2, so a DS or DS Lite cannot join them. An open guest network works, but everybody nearby can use it too."

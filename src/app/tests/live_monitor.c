@@ -25,8 +25,14 @@ static void battery_rows(int x, int w, int y)
     dm_battery b;
     char t[24];
     dm_battery_decode(plat_battery_raw(), A.hw.dsi_mode, &b);
-    y = value_row(SCR_TOP, x, y, w, "Battery", dm_battery_words(&b));
-    y = value_row(SCR_TOP, x, y, w, "Charger", b.charging ? "connected" : "no");
+    if (b.ds_style)
+        dm_strlcpy(t, dm_battery_words(&b), sizeof(t));
+    else if (b.bars >= 0)
+        snprintf(t, sizeof(t), "%d/4", b.bars);
+    else
+        dm_strlcpy(t, "?", sizeof(t)); // while it charges, a DSi does not say it
+    y = value_row(SCR_TOP, x, y, w, "Battery", t);
+    y = value_row(SCR_TOP, x, y, w, "Charger", b.charging ? "yes" : "no");
     const int light = plat_backlight_get();
     snprintf(t, sizeof(t), light >= 0 ? "%d" : "?", light);
     value_row(SCR_TOP, x, y, w, "Backlight", t);
@@ -39,7 +45,7 @@ static void time_rows(const monitor *m, int x, int w, int y)
     if (now)
         snprintf(t, sizeof(t), "%02d:%02d:%02d", (int)(now / 3600 % 24), (int)(now / 60 % 60), (int)(now % 60));
     else
-        dm_strlcpy(t, "not set", sizeof(t));
+        dm_strlcpy(t, "?", sizeof(t));
     y = value_row(SCR_TOP, x, y, w, "Clock", t);
     snprintf(t, sizeof(t), "%lu:%02lu", (unsigned long)(m->second / 60), (unsigned long)(m->second % 60));
     y = value_row(SCR_TOP, x, y, w, "Open for", t);

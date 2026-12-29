@@ -282,6 +282,53 @@ def _(c):
     c.shot_text("repair_list", r"loses about 78 s a day|Set the clock")
 
 
+@scenario("twl_live_monitor", "twl", "dsi", card_twl,
+          desc="The Live Monitor on a DSi: the battery's bars until it charges, buttons, the stylus, and B held to leave")
+def _(s):
+    s.boot().menu("live").until("live monitor").wait(100).shot("battery")
+    s.add("charger on").wait(100).shot("charging").press("A+X", 40).shot("buttons").tap(100, 60, 40).shot("touch")
+    s.press("B", 40).wait(100).shot("still_there").press("B", 130)  # let go too early the first time
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("battery", r"Battery 4/4 .*Charger no .*Backlight \d")
+    c.shot_text("charging", r"Battery \? .*Charger yes")
+    c.shot_text("still_there", r"Hold to leave")
+
+
+@scenario("pico_live_monitor", "pico", "dslite", card_pico, basic=True,
+          desc="The Live Monitor on a DS Lite that charges, until the clock's minute changes: the time in the title bar "
+               "is drawn again beside the charger's sign")
+def _(s):
+    s.add("charger on").boot().menu("live").until("live monitor").wait(3700).shot("a_minute_later").press("B", 130)
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("a_minute_later", r"Live Monitor 10:01 Battery OK .*Charger yes")
+    c.shot_text("a_minute_later", r"Touch chip \d+\.\d")
+
+
+@scenario("twl_steady_not_steady", "twl", "dsi", card_twl,
+          desc="Steady hold with a stylus that wanders over the whole screen and is lifted again and again")
+def _(s):
+    s.boot().menu("steady").until("touch_jitter").add("drag 5 5 250 180 40")
+    for _ in range(6):
+        s.wait(8).add("drag 250 10 6 185 10")
+    return s.until("touch_jitter_result").shot("result").press("A").until("touch").press("B").exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("result", r"Spread \d{3} x \d{3} px, touch lost \d+ times")
+
+
 @scenario("twl_touch_redone", "twl", "dsi", card_twl,
           desc="Touch tests done again but stopped with B leave the earlier results alone")
 def _(s):

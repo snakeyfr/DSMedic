@@ -219,6 +219,12 @@ static void tone_draw(int hz, int pan, bool on)
     buttons_draw((page_button[]){ BACK_BUTTON, { K_A, on ? "Stop" : "Play", true } }, 2);
 }
 
+// Times the 12th root of 2, or divided by it. Below 200 Hz a step up has to be one Hz at least.
+static int semitone(int hz, bool up)
+{
+    return (int)(up ? hz * 1059463LL / 1000000 + (hz < 200) : hz * 943874LL / 1000000);
+}
+
 static void tone_generator(void)
 {
     static int hz = 440, pan = 1;
@@ -241,9 +247,9 @@ static void tone_generator(void)
             break;
         const int was = hz;
         if (in->repeat & K_RIGHT)
-            hz = hz * 1059463 / 1000000 + (hz < 200); // up a semitone: times the 12th root of 2
+            hz = semitone(hz, true);
         if (in->repeat & K_LEFT)
-            hz = hz * 943874 / 1000000;
+            hz = semitone(hz, false);
         if (in->repeat & (K_UP | K_DOWN))
             hz += in->repeat & K_UP ? 10 : -10;
         if (in->touching && in->py > SLIDER_Y - 14 && in->py < SLIDER_Y + 24)

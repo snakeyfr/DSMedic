@@ -49,12 +49,15 @@ static void touch_top(ui_icon_id icon, const char *name, const char *text)
     ui_text_box(SCR_TOP, 18, 74, SCR_W - 36, 66, C_TEXT, text);
 }
 
-// The line below it changes while the test runs.
+// The line below it changes while the test runs. A long one is set smaller, on two lines.
 static void status(const char *text, uint16_t c)
 {
     ui_page_part(SCR_TOP, 146, SCR_H - 146);
     ui_card(SCR_TOP, 8, 148, SCR_W - 16, 36);
-    ui_text_inside(SCR_TOP, &font_bold, 12, 148, SCR_W - 24, 35, c, text);
+    if (ui_width(&font_bold, text) <= SCR_W - 28)
+        ui_text_inside(SCR_TOP, &font_bold, 12, 148, SCR_W - 24, 35, c, text);
+    else
+        ui_para_center(SCR_TOP, &font_small, SCR_W / 2, 154, SCR_W - 28, 2, c, text);
 }
 
 static void crosshair(int x, int y, uint16_t c)

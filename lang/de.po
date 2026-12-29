@@ -2619,7 +2619,7 @@ msgstr "Konsole (%-s)"
 
 #: src/app/menus/language_menu.c
 msgid "The console's language (%-s)"
-msgstr "Die Sprache der Konsole (%-s)"
+msgstr "Wie die Konsole (%-s)"
 
 #: src/app/menus/language_menu.c
 msgid "All of DS Medic in this language, whatever the console is set to. The translations were made with the help of AI. Something wrong? Tell us with More > Feedback."
@@ -7899,10 +7899,6 @@ msgstr "Ja, einer hat geflackert"
 #: src/app/tests/hinge.c
 msgid "Not sure (no result)"
 msgstr "Nicht sicher (kein Ergebnis)"
-
-#: src/app/tests/live_monitor.c
-msgid "not set"
-msgstr "nicht gesetzt"
 
 #: src/app/tests/live_monitor.c
 msgid "Open for"
@@ -13465,7 +13461,7 @@ msgstr "Manche Stellen der Karte waren nicht lesbar. Kopiere alles, was geht, au
 
 #: tools/fixes.txt
 msgid "Take the card out and put it back"
-msgstr "Karte herausnehmen und einstecken"
+msgstr "Karte raus- und reinstecken"
 
 #: tools/fixes.txt
 msgid "Take the card out, look at its contacts and push it in until it clicks. With a flashcart, do the same with its microSD card. If a PC cannot read the card either, it is broken or has no file system."
@@ -13657,7 +13653,7 @@ msgstr "Ein Teil des Firmware-Chips ist beschädigt. DS Medic schreibt dort nich
 
 #: tools/fixes.txt
 msgid "Save the settings again"
-msgstr "Einstellungen noch einmal speichern"
+msgstr "Einstellungen erneut speichern"
 
 #: tools/fixes.txt
 msgid "Change any setting in the console's own menu and save it: that writes the settings in this chip anew. DS Medic does not change the other parts of the chip. Ask for help with your DS Medic report if one of them is damaged."
@@ -13741,7 +13737,7 @@ msgstr "Ist das Foto dort auch nicht zu sehen, sind eine oder beide Kameras defe
 
 #: tools/fixes.txt
 msgid "Joining Wi-Fi in DS mode"
-msgstr "Mit dem WLAN verbinden im DS-Modus"
+msgstr "WLAN-Verbindung im DS-Modus"
 
 #: tools/fixes.txt
 msgid "DS mode only joins open networks and WEP, DSi mode also WPA and WPA2. Most home networks use WPA2, so a DS or DS Lite cannot join them. An open guest network works, but everybody nearby can use it too."
@@ -13789,7 +13785,7 @@ msgstr "Der Router hat der Konsole keine Adresse gegeben. Schalte DHCP im Router
 
 #: tools/fixes.txt
 msgid "The internet did not answer"
-msgstr "Das Internet hat nicht geantwortet"
+msgstr "Das Internet antwortet nicht"
 
 #: tools/fixes.txt
 msgid "The console joined the router, but a test address did not answer. Check that other devices can get online. If they can, set DNS to Auto in the connection settings and look at the router's firewall and parental controls."
@@ -13849,7 +13845,7 @@ msgstr "Kopiere den Ordner _pico der neuesten Version von Pico Launcher in den H
 
 #: tools/fixes.txt
 msgid "Give DS Medic the card's driver"
-msgstr "DS Medic braucht den Kartentreiber"
+msgstr "Kartentreiber für DS Medic"
 
 #: tools/fixes.txt
 msgid "A program needs the driver (DLDI) of your flashcart to read and write its card. Many flashcarts put it in when their menu starts a program. If yours does not, patch the DS Medic file on a PC: chishm.com/DLDI has the drivers and the tools. Some drivers can only read."
@@ -13873,7 +13869,7 @@ msgstr "Kopiere die neueste Version deines Loaders (TWiLight Menu++ oder Pico La
 
 #: tools/fixes.txt
 msgid "Open System Settings once"
-msgstr "Einmal Systemeinstellungen öffnen"
+msgstr "Systemeinstellungen öffnen"
 
 #: tools/fixes.txt
 msgid "The DSi has its settings in two files. Open System Settings in its own menu once: it then writes both files anew. If both are damaged, the DSi starts its first-time setup instead. Games and photos stay."
@@ -14009,7 +14005,7 @@ msgstr "Findet der Speichertest auch Fehler, ist der Speicher der Konsole defekt
 
 #: tools/fixes.txt
 msgid "It may be the hinge cable"
-msgstr "Vielleicht ist es das Scharnierkabel"
+msgstr "Eventuell das Scharnierkabel"
 
 #: tools/fixes.txt
 msgid "The cable of the top screen runs through the hinge. If the picture is steady while the lid stays still and flickers when it moves, that cable is the likely cause. That needs a repair, and on a DS Lite the cable comes with the screen."

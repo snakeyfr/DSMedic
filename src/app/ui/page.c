@@ -60,11 +60,10 @@ static void battery_draw(int x, int y)
     const uint16_t c = C_ON_BAR;
     ui_round_edge(SCR_TOP, x, y, 18, 9, 2, c, C_BAR);
     ui_rect(SCR_TOP, x + 18, y + 3, 1, 3, c);
-    const int bars = T.battery.bars;
-    for (int i = 0; i < bars; i++)
+    if (T.battery.charging) // a DSi does not say how full it is then
+        ui_icon(SCR_TOP, ICO_POWER, UI_SMALL, x + 3, y - 1, c);
+    for (int i = 0; i < T.battery.bars && !T.battery.charging; i++)
         ui_rect(SCR_TOP, x + 2 + i * 4 - (i > 2), y + 2, 3, 5, c);
-    if (T.battery.charging)
-        ui_icon(SCR_TOP, ICO_POWER, UI_SMALL, x + (bars < 0 ? 3 : -11), y - 1, c);
 }
 
 static void status_draw(void)
@@ -73,8 +72,7 @@ static void status_draw(void)
     if (T.known)
         battery_draw(SCR_W - 25, 4);
     if (T.clock[0])
-        ui_text_right(SCR_TOP, &font_bold, SCR_W - (T.battery.charging && T.battery.bars >= 0 ? 38 : 30),
-                      ui_middle(&font_bold, 0, BAR_H), C_ON_BAR, T.clock);
+        ui_text_right(SCR_TOP, &font_bold, SCR_W - 30, ui_middle(&font_bold, 0, BAR_H), C_ON_BAR, T.clock);
     T.shown = true;
     T.sum = status_sum();
 }

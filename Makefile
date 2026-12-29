@@ -25,7 +25,7 @@
 # The day of this version, whose number is in src/core/common/dm_common.h. DS Medic shows it as the day it was built,
 # instead of the real one: so whoever builds the same source with the same BlocksDS gets the same files, byte for byte
 # (BUILDING.md).
-VERSION_DATE := 2026-12-28
+VERSION_DATE := 2026-12-29
 
 # ---- toolchain -------------------------------------------------------------
 WONDERFUL_TOOLCHAIN ?= /opt/wonderful

@@ -2,6 +2,7 @@
 
     consoles.py           the Quick, Basic and Full checks on every console, with good cards and broken ones
     hardware_tests.py     the tests that need the user: touch screen, buttons, display, sound, battery, ...
+    labs.py               Screen Lab, Sound Lab, Chip Test, Stress Test and the Full Check-Up
     wifi.py               the network test when something is wrong between the console and the internet
     card_tests.py         the fake card test and the Game Card Test
     stopped.py            checks and tests that are stopped with B
@@ -23,6 +24,6 @@
 
 SPDX-License-Identifier: MIT
 """
-from . import (consoles, hardware_tests, wifi, card_tests, stopped, trouble, nand_blocks, nand_repair,  # noqa: F401
+from . import (consoles, hardware_tests, labs, wifi, card_tests, stopped, trouble, nand_blocks, nand_repair,  # noqa: F401
                nand_tools, card_repair, other_repairs, diagnostics, public_server, tips_and_tools, updates, feedback,
                unlocked_features, views, builds, doc_pictures)
