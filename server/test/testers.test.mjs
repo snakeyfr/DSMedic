@@ -244,7 +244,7 @@ test('a report from another console that names the number is not taken for one o
   const [real, fake] = [await send(tokenOf(serial)), await send(token())];
   assert.match((await b.get('/admin/reports/' + real)).text, /This console is a tester: <a/);
   assert.match((await b.get('/admin/reports/' + fake)).text, /comes from another console or memory card: <a/);
-  assert.equal((await b.get('/admin/reports?q=' + serial)).text.split('not its console').length - 1, 1);
+  assert.equal((await b.get('/admin/reports?q=' + serial)).text.split('not its console').length - 1, 1, 'the newest one is not');
   await b.act({ act: 'tester-remove', who: serial });
 });
 

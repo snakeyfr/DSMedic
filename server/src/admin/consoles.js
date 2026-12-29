@@ -1,21 +1,19 @@
-// DS Medic server, private pages: everything about one console, and the search.
-//
-// A console goes by its DS Medic ID here, because every console has one.
+// DS Medic server, private pages: everything about one console with all of its reports, and the search.
 // SPDX-License-Identifier: MIT
-import { DEVICE_ID, refuse } from '../shared/check.js';
+import { DEVICE_ID, SERIAL, refuse } from '../shared/check.js';
 import { html } from '../shared/html.js';
-import { whoIs } from '../store/consoles.js';
+import { isSerial, ownerOf, whoIs } from '../store/consoles.js';
 import { sectionName } from '../store/extras.js';
 import { MESSAGE, MESSAGE_ROOM, letter, lettersTo, removeLetter, writeLetter } from '../store/letters.js';
 import { feedbackCards } from './feedback.js';
-import { ago, area, badge, button, facts, field, form, found, hidden, many, notHere, show, table, when } from './pieces.js';
-import { REPORT_HEAD, readReports, reportRows, standing, whoOf } from './reports.js';
+import { PER_PAGE, address, ago, area, badge, button, facts, field, form, found, hidden, many, notHere, show, table, when } from './pieces.js';
+import { CONSOLE_HEAD, consoleRows, countOf, deleteChosen, devicesOf, readConsoles, reportId, reportsOf, standing, withPicks } from './reports.js';
 
 // ---- messages to one console -----------------------------------------------------------------------
 
-// who: a line of the testers' list, or a DS Medic ID.
-export function letterPart(c, who, name) {
-  const all = lettersTo(c.store, who);
+// who: a line of the testers' list, or a DS Medic ID. cards: other DS Medic IDs of the same console, to show their letters.
+export function letterPart(c, who, name, cards = []) {
+  const all = lettersTo(c.store, who, ...cards);
   return html`<h2 id="letters">Send a message</h2>
 ${form(c, 'letter', html`${hidden({ to: who })}
 ${field(c, 'title', 'Title', { maxlength: MESSAGE.title, required: true, autocomplete: 'off' })}
@@ -47,36 +45,55 @@ const changeCard = (c, { r, came, went }) => html`<article class="card"><p><a hr
 
 // ---- the page of a console -------------------------------------------------------------------------
 
+// The first problem of a report as the console wrote it, a failure before a warning, and how many more there are.
+function problemWords(r) {
+  const lines = JSON.parse(r.body).results.flatMap((x) => x.lines.map(([status, text]) => ({ status, text: `${sectionName(x.id)}: ${text}` })));
+  const all = ['FAIL', 'WARN'].flatMap((status) => lines.filter((x) => x.status === status));
+  return all.length > 0 && html` <span class="quiet more">${all[0].text}${all.length > 1 && ` and ${all.length - 1} more`}</span>`;
+}
+function reportRows(c, rows, cards) {
+  return rows.map((r) => [
+    html`<a class="name" href="/admin/reports/${r.id}"><b>${when(r.at)}</b></a> <span class="quiet more">${r.id}${r.mode && `, ${r.mode}`}</span>`,
+    html`${found(r)}${problemWords(r)}`, r.version, ago(r.at, c.now), ...(cards ? [html`<code>${r.device}</code>`] : [])]);
+}
+
+// id: a serial number or a DS Medic ID. Both show the same page when they belong together.
 function consolePage(c, id) {
-  const { store } = c;
-  const device = id.toUpperCase();
-  if (!DEVICE_ID.test(device)) return notHere(c, `${id} is no DS Medic ID.`);
-  const rows = store.db.all('SELECT * FROM reports WHERE device = ? ORDER BY n DESC LIMIT 30', device);
-  const [last] = rows;
+  const { store, url } = c;
+  const given = id.toUpperCase();
+  if (!DEVICE_ID.test(given) && !SERIAL.test(given)) return notHere(c, `${id} is no serial number and no DS Medic ID.`);
+  const who = ownerOf(store, given);
+  const [last] = reportsOf(store, who, 'ORDER BY n DESC LIMIT 1');
   if (!last) {
-    const listed = store.db.one('SELECT who FROM testers WHERE who = ? OR who IN (SELECT who FROM cards WHERE device = ?)', device, device);
-    return listed ? `/admin/testers/${listed.who}` : notHere(c, `There is no report from ${device}. It may have been deleted.`);
+    const listed = store.db.one('SELECT who FROM testers WHERE who = ? OR who IN (SELECT who FROM cards WHERE device = ?)', given, given);
+    return listed ? `/admin/testers/${listed.who}` : notHere(c, `There is no report from ${given}. It may have been deleted.`);
   }
-  const all = store.db.one('SELECT count(*) AS n, min(at) AS first FROM reports WHERE device = ?', device);
-  const others = last.serial ? store.db.all('SELECT DISTINCT device FROM reports WHERE serial = ? AND device <> ?', last.serial, device) : [];
+  const before = Number(url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
+  const rows = reportsOf(store, who, `AND n < ? ORDER BY n DESC LIMIT ${PER_PAGE + 1}`, before);
+  const [more, all] = [rows.length > PER_PAGE, countOf(store, who)];
+  const cards = devicesOf(store, who);
   const versions = [...new Set(rows.map((r) => r.version))];
-  const tester = store.db.one('SELECT who FROM testers WHERE who = ? OR who = ?', last.serial, device);
+  const tester = store.db.one('SELECT who FROM testers WHERE who = ? OR who = ?', who, last.device);
   const differs = changes(rows);
-  return show(whoOf(last), html`<h1>${last.model} ${found(last)}</h1>
-<p class="quiet">Everything that this console sent. "Delete my data" in the app deletes all of it.</p>
-${standing(c, last)}
+  if (more) rows.pop();
+  return show(who, html`<h1><code>${who}</code> ${found(last)}</h1>
+<p class="quiet">${last.model}. Everything that this console sent. "Delete my data" in the app deletes all of it.</p>
+${standing(c, { ...last, serial: isSerial(who) ? who : null })}
+<h2>${many(all, 'report')}</h2>
+${table(['Report', 'Found', 'DS Medic', 'Sent', ...(cards.length > 1 ? ['DS Medic ID'] : [])],
+    withPicks(reportRows(c, rows, cards.length > 1), 'id', rows.map((r) => r.id)), '')}
+<div class="choices">${deleteChosen(c, 'delete-chosen', 'Delete the chosen ones')}
+${button(c, 'delete-consoles', `Delete all ${all}`, { who }, 'small bad')}</div>
+${more && html`<p><a class="button" href="${address(`/admin/consoles/${who}`, { before: rows[rows.length - 1].n })}">Older reports</a></p>`}
 ${facts([
-    ['Serial number', last.serial && html`<code>${last.serial}</code>`], ['DS Medic ID', html`<code>${device}</code>`],
-    ['Motherboard', last.board], ['System version', last.sysver], ['Flashcart', last.flashcart],
-    ['DS Medic', versions.join(', ')], ['Reports', `${many(all.n, 'report')}, the first one on ${when(all.first)} UTC`],
-    ['Also as', others.length > 0 && html`${others.map((x) => html`<a href="/admin/consoles/${x.device}"><code>${x.device}</code></a> `)}<span class="quiet more">The same serial
-number with another DS Medic ID: another memory card, or somebody who only types the number.</span>`],
+    ['Serial number', isSerial(who) && html`<code>${who}</code>`],
+    ['DS Medic ID', html`${cards.map((x) => html`<div><code>${x}</code></div>`)}${cards.length > 1 && html`<span class="quiet">More than one: other memory cards of this
+console, or somebody who only types its number.</span>`}`],
+    ['Console', last.model], ['Motherboard', last.board], ['System version', last.sysver], ['Flashcart', last.flashcart], ['DS Medic', versions.join(', ')],
   ])}
-<h2>Reports</h2>
-${table(REPORT_HEAD, reportRows(c, rows), '')}
 ${rows.length > 1 && html`<h2>What changed</h2>
 ${differs.length ? differs.slice(0, 10).map((x) => changeCard(c, x)) : html`<p class="quiet">Nothing: all of them found the same.</p>`}`}
-${letterPart(c, tester ? tester.who : device, 'this console')}`, { ...c, here: '/reports' });
+${letterPart(c, tester ? tester.who : last.device, cards.length > 1 ? `the DS Medic ID ${tester ? tester.who : last.device}` : 'this console', cards)}`, { ...c, here: '/reports' });
 }
 
 // ---- the search ------------------------------------------------------------------------------------
@@ -88,17 +105,20 @@ function searchPage(c) {
   const has = (columns) => `instr(lower(${columns.map((x) => `ifnull(${x}, '')`).join(" || ' ' || ")}), lower(?)) > 0`;
   const testers = q ? store.db.all(`SELECT * FROM testers WHERE who = ? OR ${has(['who', 'name'])} LIMIT 20`, who, q) : [];
   const blocked = q ? store.db.all(`SELECT * FROM blocked WHERE who = ? OR ${has(['who', 'why'])} LIMIT 20`, who, q) : [];
-  const reports = q ? readReports(store, `WHERE id = ? OR serial = ? OR device = ? OR ${has(['model', 'serial', 'device', 'board', 'sysver', 'flashcart', 'version'])}
-    ORDER BY n DESC LIMIT 20`, q.toUpperCase(), who, who, q) : [];
+  const report = reportId(q);
+  const consoles = q ? readConsoles(store, `WHERE who IN (SELECT who FROM sent WHERE n IN (SELECT n FROM reports
+    WHERE id = ? OR serial = ? OR device = ? OR ${has(['model', 'serial', 'device', 'board', 'sysver', 'flashcart', 'version'])})) ORDER BY n DESC LIMIT 20`, report, who, who, q) : [];
   const feedback = q ? store.db.all(`SELECT * FROM feedback WHERE id = ? OR ${has(['text', 'model', 'note'])} ORDER BY n DESC LIMIT 20`, q.toUpperCase(), q) : [];
-  const nothing = !testers.length && !blocked.length && !reports.length && !feedback.length;
+  const nothing = !testers.length && !blocked.length && !consoles.length && !feedback.length;
   return show('Search', html`<h1>${q ? `Search: ${q}` : 'Search'}</h1>
 ${nothing && html`<p class="quiet">${q ? 'Nothing found.' : 'Type a serial number, a DS Medic ID, the ID of a report or a message, a name, or a word.'}</p>`}
 ${testers.length > 0 && html`<h2>Testers</h2>${table(['Name', 'Console', 'Last online'], testers.map((t) => [
     html`<a class="name" href="/admin/testers/${t.who}"><b>${t.name || 'No name yet'}</b></a>`, html`<code>${t.who}</code>`, t.seen ? ago(t.seen, c.now) : 'not yet']), '')}`}
 ${blocked.length > 0 && html`<h2>Blocked</h2>${table(['Console', 'Why', 'Blocked'], blocked.map((b) => [
     html`<a href="/admin/blocked"><code>${b.who}</code></a>`, b.why || '-', ago(b.at, c.now)]), '')}`}
-${reports.length > 0 && html`<h2>Reports</h2>${table(REPORT_HEAD, reportRows(c, reports), '')}`}
+${consoles.length > 0 && html`<h2>Consoles with reports</h2>
+${report && html`<p>This is the report <a href="/admin/reports/${report}">${report}</a>.</p>`}
+${table(CONSOLE_HEAD, consoleRows(c, consoles), '')}`}
 ${feedback.length > 0 && html`<h2>Feedback</h2>${feedbackCards(c, feedback)}`}`, { ...c, here: null });
 }
 

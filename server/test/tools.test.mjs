@@ -106,7 +106,7 @@ test('the page of a console says what changed from report to report', async () =
   // another memory card in the same console has another ID
   const second = await deviceId(token());
   await send(report(second, lines(['PASS', 'Fine'])));
-  assert.match(await page('/admin/consoles/' + second), new RegExp(`Also as</th><td><a href="/admin/consoles/${id}">`));
+  assert.match(await page('/admin/consoles/' + second), new RegExp(`DS Medic ID</th><td><div><code>${second}</code></div><div><code>${id}</code></div><span class="quiet">More than one`));
 });
 
 test('the inbox: done, open again, and a note that only the admin page has', async () => {
@@ -134,7 +134,7 @@ test('one search finds consoles, names and words', async () => {
   await b.act({ act: 'block', who: 'TW5555555555', why: 'Only sends junk' });
   const find = async (q) => {
     const text = await page('/admin/search?q=' + encodeURIComponent(q));
-    return [`/admin/testers/TW4444444444"`, `<code>TW5555555555</code>`, `/admin/reports/${r}"`].map((x) => text.includes(x));
+    return [`/admin/testers/TW4444444444"`, `<code>TW5555555555</code>`, `<a class="name" href="/admin/consoles/TW4444444444"`].map((x) => text.includes(x));
   };
   assert.deepEqual(await find('tw4444444444'), [true, false, true]);
   assert.deepEqual(await find(id), [true, false, true], 'its reports say which serial number it has');
@@ -156,7 +156,7 @@ test('Insights: how often a check finds something, by version, and numbers for e
   ];
   const app = (version) => ({ name: 'DS Medic', version, edition: 'TWiLight' });
   for (const [version, status] of [['1.5.0.1', 'PASS'], ['1.5.0.1', 'WARN'], ['1.5.0.1', 'PASS'], ['1.5.0.1', 'PASS'], ['2.0.0.1', 'WARN'], ['2.0.0.1', 'WARN']])
-    await send(report(await deviceId(token()), { app: app(version), results: checks(status) }));
+    await send(report(await deviceId(token()), { serial: null, app: app(version), results: checks(status) }));
   const text = await page('/admin/insights');
   assert.match(text, /<th>Check<\/th><th>2\.0\.0\.1<\/th><th>1\.5\.0\.1<\/th>/, 'the newest version first');
   assert.match(text, /<b>Clock accuracy<\/b><\/div><\/td><td data-th="2\.0\.0\.1"><div><a href="\/admin\/reports\?check=drift&amp;version=2\.0\.0\.1">2 of 2<\/a>[^]*?<td data-th="1\.5\.0\.1"><div><a href="[^"]+">1 of 4<\/a>/);
@@ -166,7 +166,7 @@ test('Insights: how often a check finds something, by version, and numbers for e
   const link = /href="(\/admin\/reports\?check=drift&amp;version=2\.0\.0\.1)"/.exec(text)[1].replace('&amp;', '&');
   const list = await page(link);
   assert.match(list, /With a problem in Clock accuracy\. From DS Medic 2\.0\.0\.1\./);
-  assert.equal((list.match(/name="id" value="DM-/g) || []).length, 2);
+  assert.equal((list.match(/form="pick" name="who" value="/g) || []).length, 2, 'the two consoles');
   // the charts
   await store.all("INSERT INTO counts VALUES (?, 'downloads.console', 37)", new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10));
   const charts = await page('/admin/insights');

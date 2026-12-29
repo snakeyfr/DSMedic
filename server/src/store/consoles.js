@@ -46,8 +46,32 @@ export const lineById = (store, list, device) => store.db.one(`SELECT * FROM ${l
 
 export const isSerial = (who) => !DEVICE_ID.test(who);
 
+// ---- whose report it is ------------------------------------------------------------------------
+//
+// A DSi in DS mode sends no serial number, because no program can read it there. Its DS Medic ID is the
+// same in both modes, so such a report belongs to the number that came with the ID another time.
+
+// The columns of a report without the long ones.
+const SHORT = ['n', 'id', 'at', 'device', 'serial', 'model', 'board', 'sysver', 'mode', 'version', 'edition', 'fails', 'warns'];
+
+// The start of a query: "sent" has a row for each report, with its console as "who", and "consoles" one
+// for each console, with the columns of its newest report, and as "reports" how many there are.
+// (SQLite takes them all from the row that has the max(): sqlite.org/lang_select.html#bareagg)
+export const BY_CONSOLE = `WITH numbers AS (SELECT device, max(serial) AS number FROM reports WHERE serial IS NOT NULL GROUP BY device),
+  sent AS (SELECT ${SHORT.map((x) => 'r.' + x).join(', ')}, coalesce(r.serial, numbers.number, r.device) AS who
+    FROM reports r LEFT JOIN numbers ON numbers.device = r.device),
+  consoles AS (SELECT max(n) AS n, count(*) AS reports, who, ${SHORT.slice(1).join(', ')} FROM sent GROUP BY who)`;
+
+// The console with this serial number or DS Medic ID, as "who" has it.
+export const ownerOf = (store, given) =>
+  (isSerial(given) ? given : store.db.one('SELECT max(serial) AS number FROM reports WHERE device = ?', given).number || given);
+
 // The console that sent the report with this ID: { serial, device }, or null.
-export const senderOf = (store, id) => store.db.one('SELECT serial, device FROM reports WHERE id = ?', id);
+export function senderOf(store, id) {
+  const r = store.db.one('SELECT device FROM reports WHERE id = ?', id);
+  const who = r && ownerOf(store, r.device);
+  return r && { serial: isSerial(who) ? who : null, device: r.device };
+}
 
 // Who is meant: by serial number, by DS Medic ID, or by the ID of a report
 // that the console sent. Null when it is none of them.
