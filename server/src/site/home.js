@@ -240,7 +240,10 @@ ${changes && html`
 ${release.notes.slice(0, 4).map((what) => html`<li>${what}</li>
 `)}</ul>
 ${release.tag && html`<p class="quiet"><a href="${PROJECT}/releases/tag/${release.tag}">Everything that is new</a></p>
-`}`}`,
+`}`}
+<div class="card" id="help"><h3>It keeps getting better</h3>
+<p>What people find on their own consoles gets fixed first. Is something wrong or missing?</p>
+<p><a class="button" href="/feedback">Send feedback</a></p></div>`,
   { headers: { 'Cache-Control': 'no-cache' }, nav: NAV, top, foot: FOOT, // no-cache: the counter goes on
     head: preview(origin, '/', 'A health check for your DSi and DS', ABOUT, PICTURE) });
 }
