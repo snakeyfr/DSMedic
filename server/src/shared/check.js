@@ -194,9 +194,14 @@ const written = (v) =>
 
 export const SITE_TEXT = 2000; // characters of a message from the website
 
+// A form of the website has a field that only robots see.
+export function checkSiteForm(form) {
+  if (form.website) throw new Refused(400, 'There was something in the field that has to stay empty. Only robots fill it in.');
+}
+
 // Feedback from the website's form (feedback.js), stored like a console's.
 export function checkSiteFeedback(form) {
-  if (form.website) throw new Refused(400, 'There was something in the field that has to stay empty. Only robots fill it in.');
+  checkSiteForm(form);
   if (!/^[0-9a-f]{32}$/.test(form.once)) throw new Refused(400, 'Please send it once more.');
   const kind = oneOf(form.kind, KINDS);
   if (!kind) throw new Refused(400, 'Please choose what it is about.');
@@ -211,6 +216,18 @@ export function checkSiteFeedback(form) {
     device: { model: text(form.console, 40), system_version: null, mode: null, flashcart: null },
     results: null,
   };
+}
+
+export const APPLICATION = { name: 40, text: 1000 }; // characters
+
+// What somebody typed who would like to be a tester, on a console or on the website.
+export function checkApplication(typed) {
+  const [name, words] = [written(typed.name).replace(/\s+/g, ' '), written(typed.text)];
+  if (!name) throw new Refused(400, 'Please write a name first. A nickname is fine.');
+  if (!words) throw new Refused(400, 'Please write a few words first.');
+  if (name.length > APPLICATION.name) throw new Refused(400, `The name is too long: ${APPLICATION.name} characters fit here.`);
+  if (words.length > APPLICATION.text) throw new Refused(400, `That is too long: ${APPLICATION.text} characters fit here.`);
+  return { name, text: words, model: text(typed.model, 40) };
 }
 
 // Why a password is not good enough for the admin page, or null.

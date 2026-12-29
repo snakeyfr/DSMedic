@@ -14,6 +14,7 @@ import { ask } from './ask.js';
 import { readBytes } from './shared/bytes.js';
 import { LIMITS } from './shared/limits.js';
 import { looksSealed } from './shared/seal.js';
+import { applyPage, sendApplication } from './site/apply.js';
 import { counterPicture } from './site/counter.js';
 import { feedbackPage, sendFeedback } from './site/feedback.js';
 import { home } from './site/home.js';
@@ -120,6 +121,10 @@ const feedback = async ({ url, env }) => feedbackPage(url, await soon(askStore(e
 const takeFeedback = ({ request, url, env }) =>
   sendFeedback(request, url, (typed) => askStore(env, (store) => store.siteFeedback(typed, addressOf(request))));
 
+const apply = async ({ url, env }) => applyPage(url, await soon(askStore(env, (store) => store.takesApplications())));
+const takeApplication = ({ request, url, env }) =>
+  sendApplication(request, url, (typed) => askStore(env, (store) => store.application(typed, addressOf(request))));
+
 // ---- which address does what ---------------------------------------------------------------------
 //
 // [methods, address, what it does]. The first one that fits counts. What is
@@ -143,6 +148,8 @@ const PAGES = [
   ['GET', /^\/test\/([0-9a-f]{24})(?:\/([\w.-]{1,40}))?$/, forTester],
   ['GET', /^\/feedback$/, feedback],
   ['POST', /^\/feedback$/, takeFeedback],
+  ['GET', /^\/tester$/, apply],
+  ['POST', /^\/tester$/, takeApplication],
   ['GET', /^\/status$/, async ({ env }) => statusPage(await soon(askStore(env, (store) => store.status())))],
   ['GET', /^\/downloads\.svg$/, async ({ env }) => counterPicture((await front(env)).downloads)],
   ['GET', /^\/privacy$/, privacy],

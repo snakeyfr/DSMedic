@@ -4,6 +4,7 @@
 import { html } from '../shared/html.js';
 import { DAY, LIMITS, SWITCHES } from '../shared/limits.js';
 import { newOnGitHub } from '../store/pushed.js';
+import { howManyAsk } from './applicants.js';
 import { feedbackCards } from './feedback.js';
 import { activity, many, num, show, size, table } from './pieces.js';
 import { CONSOLE_HEAD, consoleRows, readConsoles } from './reports.js';
@@ -20,6 +21,8 @@ function notes(c) {
     full > 80 && html`<p class="note bad">The storage is ${full}% full. New reports are refused when it is full: delete old ones under <a href="/admin/data">Data</a>.</p>`,
     wrongFiles(store),
     newOnGitHub(store).map(({ tag }) => html`<p class="note">${tag} is on GitHub, but no console gets it yet. <a href="/admin/updates">Push it</a></p>`),
+    howManyAsk(store) > 0 && html`<p class="note">${many(howManyAsk(store), 'person', 'people')} would like to be ${howManyAsk(store) === 1 ? 'a tester' : 'testers'}.
+<a href="/admin/testers#requests">Accept or decline</a></p>`,
     waitingFor(store).map((t) => html`<p class="note">Another console, or another memory card, named the serial number of the tester ${t.name || t.who}.
 <a href="/admin/testers/${t.who}#cards">Let it in or keep it out</a></p>`),
     off.length > 0 && html`<p class="note">Turned off in <a href="/admin/settings">Settings</a>: ${off.map((k) => SWITCHES[k]).join(', ')}.</p>`,

@@ -310,7 +310,8 @@ export function browser(server, ip = `203.0.114.${++browsers}`) {
 // Turns the database of a test server into one from before the numbered steps
 // (src/store/database.js): what the later steps added goes, and so does their number.
 export async function asBeforeSteps(store) {
-  for (const x of ['ALTER TABLE feedback DROP COLUMN done', 'ALTER TABLE feedback DROP COLUMN note', 'DROP TABLE letters', "DELETE FROM meta WHERE k = 'steps'"])
+  for (const x of ['ALTER TABLE feedback DROP COLUMN done', 'ALTER TABLE feedback DROP COLUMN note', 'DROP TABLE letters', 'DROP TABLE applicants',
+    "DELETE FROM meta WHERE k = 'steps'"])
     await store.all(x);
 }
 

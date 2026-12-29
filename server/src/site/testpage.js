@@ -42,6 +42,7 @@ export const betaPage = ({ release, beta }) => page('Beta - DS Medic', html`${be
 <li>From version 1.4.0 on, you can also get betas in the app: choose <b>More &gt; Updates</b>, then <b>Beta</b>.</li>
 <li>You can go back at any time: choose <b>Main</b> there, or copy <a href="/#download">the normal download</a> over it. Your settings stay.</li>
 ${REPORT}
+<li>Testers get new things even before a beta. <a href="/tester">Ask to be one</a>.</li>
 </ul>`,
 { headers: { 'Cache-Control': 'no-cache' }, nav: NAV, foot: FOOT, top: html`<h1>DS Medic Beta</h1>
 <p class="lead">What comes next, before it is finished. Everybody can try it, and what you find gets fixed before the version is out.</p>` });

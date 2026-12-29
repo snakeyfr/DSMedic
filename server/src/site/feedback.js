@@ -20,7 +20,7 @@ const ID = /^DM-[2-9A-Z]{4}-[2-9A-Z]{4}$/;
 // the same words as in the app (src/app/online/send_feedback.c)
 const ABOUT = { problem: 'Report a problem', idea: 'Suggest an idea', confusing: 'Something was confusing', praise: 'Say what you like' };
 // the names that DS Medic sends for them, so that a search finds both
-const CONSOLES = ['Nintendo DSi', 'Nintendo DSi XL', 'Nintendo DS Lite', 'Nintendo DS', 'Nintendo 3DS or 2DS'];
+export const CONSOLES = ['Nintendo DSi', 'Nintendo DSi XL', 'Nintendo DS Lite', 'Nintendo DS', 'Nintendo 3DS or 2DS'];
 
 const show = (title, lead, body, more) => page('Send feedback - DS Medic', html`<div class="text">${body}</div>`,
   { headers: NO_STORE, nav: NAV, foot: FOOT, top: html`<h1>${title}</h1>${lead && html`<p class="lead">${lead}</p>`}`, ...more });

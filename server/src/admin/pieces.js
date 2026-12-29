@@ -40,9 +40,12 @@ const NAV = [['', 'Overview', 'squares-four'], ['/reports', 'Reports', 'file-tex
   ['/data', 'Data', 'database'], ['/settings', 'Settings', 'gear-six']];
 
 const menu = (store, here) => {
-  const open = store.db.one('SELECT count(*) AS n FROM feedback WHERE done IS NULL').n;
+  const open = { // what waits for an answer
+    '/feedback': store.db.one('SELECT count(*) AS n FROM feedback WHERE done IS NULL').n,
+    '/testers': store.db.one('SELECT count(*) AS n FROM applicants').n,
+  };
   return html`<nav class="side" aria-label="Admin">${NAV.map(([to, name, sign]) => html`<a href="/admin${to}"${here === to ? html` aria-current="page"` : ''}>${icon(sign)}${name}${
-    to === '/feedback' && open > 0 && html` <span class="open">${num(open)}</span>`}</a>`)}</nav>`;
+    open[to] > 0 && html` <span class="open">${num(open[to])}</span>`}</a>`)}</nav>`;
 };
 const finder = (url) => html`<form class="find" action="/admin/search" role="search"><input name="q" type="search" maxlength="60" aria-label="Search everything"
 placeholder="Serial number, ID, name or word" value="${url?.pathname === '/admin/search' ? url.searchParams.get('q') : ''}"></form>`;

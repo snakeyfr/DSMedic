@@ -177,8 +177,9 @@ NAND could not be read, or the System Menu is damaged. "An error has occurred. P
 what comes next, for everybody who wants to try it. <b>Tester</b> is for the few consoles on the testers' list, and only they see it in the app. You can
 go back to Main at any time.`],
   ['What are unlocked features?', html`New things that a few testers try before everybody gets them. The people who run DS Medic unlock them for one console, and they
-work only there. The app looks for them when it goes online. If you want to help testing, send a report from the app and write its ID (it looks like
-DM-7K3F-9QXC) in the <a href="/feedback">feedback form</a>.`],
+work only there. The app looks for them when it goes online.`],
+  ['How do I become a tester?', html`<a href="/tester">Ask here</a>, with the DS Medic ID that the app shows in its settings. From version 2.0 on, the app can ask by itself:
+<b>More &gt; Settings &gt; Ask to be a tester</b>.`],
   ['It found a problem. Who can help?', html`Repair Mode has a repair or a tip for most problems, and <b>Search online</b> opens a search on your phone. You can also
 <a href="${PROJECT}/issues">ask on GitHub</a> with the report that DS Medic saved on your card.`],
 ];
@@ -189,7 +190,8 @@ const betaCard = (beta) => html`<div class="card beta">
 <p>The files above are finished versions: the <b>Main</b> branch. The <b>Beta</b> branch has what comes next, tried by fewer people. Everybody
 can use it: choose <b>Beta</b> under <b>More &gt; Updates</b> in the app, and go back to <b>Main</b> at any time.</p>
 ${!beta && html`<p class="quiet">There is no beta right now: Main has the newest version.</p>
-`}<p><a class="button" href="/beta">${beta ? html`Get the beta <span>DS Medic ${beta.name}</span>` : 'Go to the beta builds'}</a></p></div>
+`}<p><a class="button" href="/beta">${beta ? html`Get the beta <span>DS Medic ${beta.name}</span>` : 'Go to the beta builds'}</a>
+<a class="button plain" href="/tester">Become a tester</a></p></div>
 <img src="${shot('03_tests')}" width="256" height="390" loading="lazy" alt="All Tests, the second tab of DS Medic: a tile for each part of the console">
 </div>`;
 

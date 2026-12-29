@@ -17,6 +17,11 @@ you need no account. What people find on their own consoles gets fixed first. Pl
 The report that DS Medic saves on your card (`DSMedic/DSMedic_Report.txt`) has most of this. Serial
 numbers and network names are hidden in it, unless you chose Show IDs. Please do not post those.
 
+## You would like to try new things first
+
+[Ask to be a tester](https://dsmedic.excellent-lavender.workers.dev/tester). You get new tools and versions before everybody
+else, and say how they do on your console.
+
 ## A translation sounds wrong
 
 The French, German, Italian and Spanish texts were made with the help of AI, so people who speak these languages will

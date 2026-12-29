@@ -27,6 +27,7 @@ export function refuseBlocked(store, me, now) {
 export async function block(store, who, why, now) {
   await putCodes(store, who);
   for (const table of ['testers', 'links', 'cards', 'letters']) store.db.run(`DELETE FROM ${table} WHERE who = ?`, who);
+  store.db.run('DELETE FROM applicants WHERE device = ? OR serial = ?', who, who);
   store.db.run('INSERT INTO blocked (who, why, at) VALUES (?, ?, ?)', who, why, now);
 }
 

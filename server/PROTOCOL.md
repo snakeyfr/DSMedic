@@ -82,6 +82,7 @@ Medic never uses anything else from an answer that is not encrypted.
 | `get beta.txt` | | The newest version on the Beta branch |
 | `get tester.txt` | Who asks | The newest version on the Tester branch |
 | `hello` | Who asks ([below](#unlocked-features)) | What is unlocked for this console, and a message |
+| `apply` | Who would like to be a tester ([below](#asking-to-be-a-tester)), from 2.0 on | `ok` |
 | `updated` | The version and the build that were installed, such as `1.3.1 twl` | `ok` |
 
 | Status | Meaning |
@@ -90,6 +91,7 @@ Medic never uses anything else from an answer that is not encrypted.
 | 400 | The body is not what it should be |
 | 403 | `get tester.txt` from a console that is not on the testers' list, anything from a [blocked](#unlocked-features) one, or `get update.txt` from a [version that cannot update itself](#old-versions) |
 | 404 | There is no such list, or no such operation |
+| 409 | `apply` from a console that is on the testers' list already |
 | 413 | The report is too large (48 KB) |
 | 429 | Enough from this console or address for now |
 | 503 | Turned off on the admin page, enough for today, or the server is still getting its files |
@@ -248,6 +250,29 @@ The message is optional. It is news for many consoles, a letter to this one, whi
 device ID and never by a serial number alone, or the word that there is [an update](#old-versions). DS Medic
 shows a message only when its `id` is higher than the last one it showed, so all of them share one row of
 numbers: the time in seconds since 1970, or the next number when that one is taken.
+
+### Asking to be a tester
+
+**Settings > Ask to be a tester** sends the lines of a `hello`, and these:
+
+```
+apply
+version = 2.0.0.1
+...
+number = <the serial number, only when DS Medic knows it>
+model = Nintendo DSi XL
+name = Kim
+text = I have two DSi XL and would like to test the Wi-Fi.
+```
+
+Here the serial number itself goes out, because a DSi is on the testers' list with it. The server only takes
+it when it belongs to the code in `serial`. There is one request for each device ID, and a new one takes the
+place of the one before. The [form of the website](https://dsmedic.excellent-lavender.workers.dev/tester) makes
+the same kind of request from a device ID that somebody typed. It never replaces one that came from the app.
+
+Whoever runs the server accepts or declines the request on the admin page. Then the console gets a message,
+and the request is deleted. The same happens with `forget`, and after 180 days without an answer. This is the
+only thing that the server keeps about a console that is not on the list, and only because its owner asks.
 
 ### One serial number, one console
 

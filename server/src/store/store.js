@@ -10,15 +10,17 @@
 //   files.js      the files for consoles     counter.js    the download counter
 //   testers.js    who gets new features      extras.js     news, tips and files of the admin page
 //   letters.js    messages in the app        outdated.js   what older versions are told about the newest one
+//   applicants.js people who would like to be testers
 // SPDX-License-Identifier: MIT
 import { DurableObject } from 'cloudflare:workers';
 import { admin } from '../admin/admin.js';
 import { fromUtf8, hex, unhex, utf8 } from '../shared/bytes.js';
-import { Refused, checkSiteFeedback } from '../shared/check.js';
+import { Refused, checkSiteFeedback, checkSiteForm } from '../shared/check.js';
 import { DAY, HOUR, LIMITS, RateLimiter, addressKey, day } from '../shared/limits.js';
 import { keysFromSeed, openBox, sealAnswer } from '../shared/seal.js';
 import { signerFromSeed } from '../shared/sign.js';
 import { nameOf, withoutBuild } from '../shared/text.js';
+import { applyFromSite } from './applicants.js';
 import { forgetStrangers } from './cards.js';
 import { Counter } from './counter.js';
 import { Database } from './database.js';
@@ -143,6 +145,23 @@ export class Store extends DurableObject {
     }
   }
 
+  // The same for the form that asks to be a tester (site/apply.js): {} when it was taken.
+  takesApplications() {
+    return this.db.on('applicants');
+  }
+  application(form, ip) {
+    const now = Date.now();
+    try {
+      checkSiteForm(form);
+      if (!this.limiter.take('apply', addressKey(ip), now)) throw new Refused(429, 'Too many requests at once. Please try again in an hour.');
+      applyFromSite(this, form, now);
+      return {};
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      return { status: e.status, text: e.message };
+    }
+  }
+
   // For the home page and the picture of the counter. When GitHub is slow,
   // people see what it said the last time.
   async front() {
@@ -188,6 +207,7 @@ export class Store extends DurableObject {
     const on = (k) => this.db.on(k);
     return {
       updates: on('updates'), tools: on('tools'), reports: on('reports') && this.db.size < LIMITS.storage, feedback: on('feedback'), site_feedback: on('site_feedback'),
+      applicants: on('applicants'),
       main: main && nameOf(main.version), beta: beta?.who === 'beta' ? nameOf(beta.version, true) : null,
       github: Number(this.db.meta('github.answered')) || null,
     };
@@ -219,6 +239,7 @@ export class Store extends DurableObject {
     deleteReports(this, 'at < ?', old);
     db.run('DELETE FROM feedback WHERE at < ?', old);
     db.run('DELETE FROM letters WHERE at < ?', old);
+    db.run('DELETE FROM applicants WHERE at < ?', old);
     db.run('DELETE FROM acts WHERE at < ?', old);
     forgetStrangers(this, now);
     db.run('DELETE FROM counts WHERE day < ?', day(now - 2 * 365 * DAY));
