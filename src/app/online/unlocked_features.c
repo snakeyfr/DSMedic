@@ -39,6 +39,11 @@ bool unlocked(dm_feature f)
     return usable() >> f & 1;
 }
 
+bool unlock_is_tester(void)
+{
+    return g_tester && A.set.unlock == DM_CONSENT_IN;
+}
+
 // ---------------------------------------------------------------------------
 // what is kept on the card
 
@@ -323,7 +328,10 @@ static void check_now(void)
         work_tick(-1, "Asking the DS Medic server...");
         ok = ask(AGAIN_ALWAYS, why, sizeof(why));
         if (ok)
+        {
             update_tell_late();
+            update_along("hello");
+        }
     }
     app_wifi_off();
     work_end();
@@ -336,9 +344,9 @@ static void check_now(void)
         msg_box("Checked", usable() ? "Nothing has changed since the last time."
                            : g_tester
                                ? "This console is on the list of testers. There is nothing new to try at the moment."
-                               : "Nothing is unlocked for this console at the moment.\n\nWhoever runs the DS Medic "
-                                 "server can unlock features for it. They need the number under \"Serial number and "
-                                 "ID\".\n\nA tester's other or newly formatted memory card needs that, too.");
+                               : "Nothing is unlocked for this console at the moment.\n\nWould you like to try new "
+                                 "things first? Settings > Ask to be a tester.\n\nA tester's other or newly formatted "
+                                 "memory card has to ask, too.");
         return;
     }
     top_unlocked(NULL);

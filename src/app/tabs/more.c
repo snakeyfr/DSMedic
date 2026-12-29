@@ -1,6 +1,9 @@
 // DS Medic - the last tab: what is not about this console's health.
 // SPDX-License-Identifier: MIT
 #include "app.h"
+#include "lang.h"
+
+#include <string.h>
 
 static void leave(void)
 {
@@ -9,6 +12,7 @@ static void leave(void)
 
 page_tab more_tab(void)
 {
+    enum { UPDATES = 1 };
     static const menu_item k_items[] = {
         { .label = "Install Tools", .note = "homebrew apps", .icon = ICO_TOOLBOX, .sec = -1,
           .desc = "Tools and replacement files from the DS Medic server. Each file is checked before it goes on the card. "
@@ -36,7 +40,15 @@ page_tab more_tab(void)
     };
     static int sel;
     page_tab next;
-    const int i = tab_pick(TAB_MORE, "More", k_items, DM_ARRAY_LEN(k_items), &sel, NULL, &next);
+    menu_item items[DM_ARRAY_LEN(k_items)];
+    char out[40];
+    memcpy(items, k_items, sizeof(items));
+    if (update_found())
+    {
+        phrase(out, sizeof(out), "%s is out", update_found());
+        items[UPDATES].note = out;
+    }
+    const int i = tab_pick(TAB_MORE, "More", items, DM_ARRAY_LEN(items), &sel, NULL, &next);
     if (i == LIST_NONE)
         return next;
     menu_open(k_open[i].open, k_open[i].key);

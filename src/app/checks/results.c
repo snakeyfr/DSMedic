@@ -90,7 +90,7 @@ static void run_again(int page)
 {
     const check_info *c = catalog_of(g_page.sec);
     (void)page;
-    c->run(g_page.from_list ? g_page.deep : A.thorough || g_page.sec == SEC_MEMORY);
+    c->run(g_page.from_list ? g_page.deep : A.set.thorough || g_page.sec == SEC_MEMORY);
 }
 
 void view_check(int sec)
@@ -191,7 +191,7 @@ void results_all(void)
         if (A.sec[i].ran)
             ids[n++] = i;
     if (n)
-        results_screen(ids, n, "Results", A.thorough);
+        results_screen(ids, n, "Results", A.set.thorough);
     else
         msg_box("Results", "Nothing has been checked yet since DS Medic was started.\n\nStart with the health check, or "
                            "test one part on the Tests tab.");

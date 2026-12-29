@@ -11,7 +11,9 @@ enum
     HEAD_PRIVACY,
     PRIVACY,
     DIAGNOSTICS,
+    HEAD_NEW,
     UNLOCK,
+    TESTER,
     HEAD_CHECKS,
     THOROUGH,
     EXPERIMENTAL,
@@ -48,14 +50,18 @@ static int choose(int *sel)
         [DIAGNOSTICS] = { .label = "Diagnostics", .value = on_off_word(A.set.diag_consent), .icon = ICO_SEND, .sec = -1,
                           .desc = "Reports that help improve DS Medic: turn them on or off, see what they hold and where "
                                   "they go, or delete what this console sent." },
+        [HEAD_NEW] = { .label = "New things first", .head = true, .sec = -1 },
         [UNLOCK] = { .label = "Unlocked features", .value = on_off_word(A.set.unlock), .icon = ICO_LOCK, .sec = -1,
                      .desc = "New features before everybody gets them, when the DS Medic server has unlocked them for "
                              "this console. Turn them off here, or see the number they go by." },
+        [TESTER] = { .label = "Ask to be a tester", .value = tester_state(), .icon = ICO_FLASK, .sec = -1,
+                     .desc = "Testers get new tools and versions before everybody else, and say how they do. You type a "
+                             "name and a few words, and the answer comes as a message." },
         [HEAD_CHECKS] = { .label = "Checks and repairs", .head = true, .sec = -1 },
-        [THOROUGH] = { .label = "Thorough checks", .icon = ICO_TARGET, .sec = -1, .toggle = on_off(A.thorough),
+        [THOROUGH] = { .label = "Thorough checks", .icon = ICO_TARGET, .sec = -1, .toggle = on_off(A.set.thorough),
                        .desc = "ON: the NAND and card checks also walk through every folder, follow every file and verify "
                                "every installed title. That takes longer. The Full Report asks each time." },
-        [EXPERIMENTAL] = { .label = "Experimental tools", .icon = ICO_FLASK, .sec = -1,
+        [EXPERIMENTAL] = { .label = "Experimental tools", .icon = ICO_WARNING, .sec = -1,
                            .toggle = on_off(A.set.experimental),
                            .desc = "Repairs and tools that write straight to the NAND, the card's file system or the "
                                    "firmware chip. Nobody has tried them on a real console yet, so they are hidden while "
@@ -85,8 +91,12 @@ void settings_menu(void)
             case UNLOCK:
                 unlock_menu();
                 break;
+            case TESTER:
+                tester_ask();
+                break;
             case THOROUGH:
-                A.thorough = !A.thorough;
+                A.set.thorough = !A.set.thorough;
+                app_settings_save();
                 break;
             case EXPERIMENTAL:
                 experimental_switch();

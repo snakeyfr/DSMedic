@@ -2,10 +2,12 @@
 // server, as plain text for a copy on the card, and as a link that opens a
 // new issue on the project's GitHub page (a phone reads it from a QR code).
 //
-// Feedback carries no serial number, device ID, MAC address, network name or
-// user name: only its kind, the rating, the text the user typed and reviewed,
-// the DS Medic version and edition, the console model and system version and,
-// when the user agrees, how each test that ran ended.
+// Feedback carries no serial number, MAC address, network name or user name:
+// only its kind, the rating, the text the user typed and reviewed, the DS Medic
+// version and edition, the console model and system version and, when the user
+// agrees, how each test that ran ended. What people post on GitHub also has
+// the DS Medic ID, to find the reports of this console. The server does not get
+// it with feedback.
 // SPDX-License-Identifier: MIT
 #ifndef DM_FEEDBACK_H
 #define DM_FEEDBACK_H
@@ -41,6 +43,7 @@ typedef struct
     const char *system_version;  // "1.4.5U", NULL when unknown
     const char *mode;            // "DSi" / "DS"
     const char *flashcart;       // NULL when none
+    const char *device;          // the DS Medic ID, "1A2B-3C4D-5E6F-7081"; only for GitHub
     const dm_fb_result *results; // NULL when left out
     int nresults;
 } dm_feedback;

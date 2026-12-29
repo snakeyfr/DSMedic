@@ -28,6 +28,12 @@ static const char *const k_v200[] = {
     "Live Monitor: battery, charger, clock, memory, microphone, buttons and touch at a glance, as they change.",
     "Wi-Fi Scan says how many networks are on the channels 1, 6 and 11, and which of the three has the least company.",
     "The report is also saved as a web page, DSMedic_Report.html, which is easier to read on a phone or a PC.",
+    "Would you like to try new things first? Settings > Ask to be a tester sends your request, and the answer comes as a "
+    "message.",
+    "When DS Medic is online and there is a newer version, it asks whether you want it: Yes, No or Don't ask again.",
+    "Fewer questions: \"Upload info?\" comes once each time you start DS Medic, and no longer after every test.",
+    "Thorough checks stay on once you turn them on. After an update DS Medic asks if you want them.",
+    "The QR code for a GitHub issue has your DS Medic ID in it, so that reports from your console can be found.",
     "This is a beta: it has run on simulated consoles and in an emulator, and not on a real console yet.",
     NULL,
 };
@@ -280,6 +286,7 @@ static const struct
     { "2.0.0", G_BULLET " A completely new look. The green colours are in Settings > Colours." },
     { "2.0.0", G_BULLET " New: Chip Test, Stress Test, Screen Lab, Sound Lab and Live Monitor." },
     { "2.0.0", G_BULLET " The report is saved as a web page too." },
+    { "2.0.0", G_BULLET " Settings > Ask to be a tester." },
     { "1.5.0", G_BULLET " NAND Health counts bad blocks." },
 };
 
@@ -321,6 +328,27 @@ static void tell_online(const char *from)
         msg_box("What goes online", t);
 }
 
+// Whether the checks may take longer and look closer.
+static void ask_thorough(void)
+{
+    if (A.set.thorough || !A.set.ask_thorough)
+        return;
+    const int c = ask_choice3("Thorough checks",
+                              app_dsi() ? "Would you like to turn on Thorough checks?\n\nThe NAND and card checks then "
+                                          "also walk through every folder, follow every file and verify every installed "
+                                          "title. That finds more and takes a few minutes longer.\n\nSettings can change "
+                                          "it at any time."
+                                        : "Would you like to turn on Thorough checks?\n\nThe card check then also walks "
+                                          "through every folder and follows every file. That finds more and takes longer, "
+                                          "a few minutes on a full card.\n\nSettings can change it at any time.",
+                              "Turn on", "Don't ask again", "Not now");
+    if (c < 0)
+        return;
+    A.set.thorough = c == 0;
+    A.set.ask_thorough = false;
+    app_settings_save();
+}
+
 void whats_new_startup(void)
 {
     if (!strcmp(A.set.last_version, DM_VERSION_FULL))
@@ -336,4 +364,5 @@ void whats_new_startup(void)
     tell_news(from);
     tell_online(from);
     tell_testers();
+    ask_thorough();
 }

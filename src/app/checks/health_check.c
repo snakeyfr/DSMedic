@@ -109,7 +109,7 @@ void full_checkup(void)
     top_describe("Full Check-Up", ICO_CHECKUP, "Full Check-Up", "Every part of the console, one after another.", -1);
     if (!ask_yes_no("Full Check-Up", text, "Start", "Back"))
         return;
-    A.quick_stopped = !run_all(ids, nquick, A.thorough, &done);
+    A.quick_stopped = !run_all(ids, nquick, A.set.thorough, &done);
     int n = done;
     for (int i = 0; i < nguided && !A.quick_stopped && !A.leave; i++)
     {
@@ -124,7 +124,7 @@ void full_checkup(void)
     if (!A.quick_stopped)
         history_add("Full");
     repair_offer();
-    results_screen(ids, n, "Full Check-Up", A.thorough);
+    results_screen(ids, n, "Full Check-Up", A.set.thorough);
 }
 
 // ---------------------------------------------------------------------------

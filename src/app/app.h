@@ -145,7 +145,6 @@ typedef struct
     dm_flashcart fc; // the card DS Medic runs from
     bool basic;      // stripped-down health check: DS mode, or the Flashcart build
     bool privacy;    // mask identifiers in the report
-    bool thorough;   // chkdsk / hashes of every title in the full report
     uint64_t boot_us;
 
     dm_section sec[SEC_COUNT];
@@ -441,7 +440,7 @@ void app_error(const char *fmt, ...) DM_PRINTF(1, 2);
 // First start: the diagnostics question. After an update from a DS Medic that
 // had no server: once, where reports go now. Else nothing.
 void diag_startup(void);
-// After a menu action that added results: "Upload info?". key names the action.
+// After a menu action that added results: "Upload info?", once after each start. key names the action.
 void diag_after_test(const char *key);
 // "Send device diagnostics info?", the button on the first tab.
 void diag_menu(void);
@@ -532,7 +531,12 @@ bool unlock_blocked(const char *op, char *why, size_t wl);
 // Says what was unlocked or taken away, and shows the server's message. False:
 // there was nothing to say.
 bool unlock_tell(void);
-void unlock_menu(void); // Settings > Unlocked features
+bool unlock_is_tester(void); // this console is on the server's list of testers
+void unlock_menu(void);      // Settings > Unlocked features
+
+// ---- online/ask_tester.c ------------------------------------------------------------------------
+void tester_ask(void);          // Settings > Ask to be a tester
+const char *tester_state(void); // for its line there: "sent", ... or NULL
 
 // ---- online/send_feedback.c ---------------------------------------------------------------------
 void feedback_menu(void);
@@ -543,6 +547,12 @@ void tools_menu(void);
 // for the newest version there and puts it over this copy after checking it;
 // with no server, a QR code opens the releases page on a phone.
 void update_menu(void);
+// The server has answered op: asks it along whether there is a newer DS Medic, once after each start.
+void update_along(const char *op);
+// "Update available", when it found one that the user was not asked about yet.
+void update_offer(void);
+// The newer version that it found, or NULL.
+const char *update_found(void);
 // The build of DS Medic that does more than this one here ("twl", "dspico"),
 // and its name. NULL: there is none. Only the Flashcart build has one, on a
 // DSpico, in DSi mode or on the console's own SD card.

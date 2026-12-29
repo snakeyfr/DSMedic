@@ -17,6 +17,9 @@ typedef struct
 {
     int diag_consent;      // dm_consent
     bool ask_after_tests;  // "Upload info?" after a test
+    bool ask_updates;      // "Update available" when DS Medic is online and there is a newer one
+    bool thorough;         // the NAND and card checks look closer, and take longer
+    bool ask_thorough;     // whether to turn that on, after an update
     char server[160];      // optional: a server of one's own instead of the one built into DS Medic
     char server_key[72];   // optional: that server's public key (64 hex digits); requests to it are sealed
     bool told_server;      // has read that reports now go to the DS Medic server

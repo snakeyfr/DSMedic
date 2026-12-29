@@ -295,7 +295,7 @@ uint32_t part_results(part_id p)
 static void run_and_show(const check_info *c)
 {
     // the memory test has a short version only for the health checks
-    if (c->run(A.thorough || c->sec == SEC_MEMORY) && A.sec[c->sec].ran)
+    if (c->run(A.set.thorough || c->sec == SEC_MEMORY) && A.sec[c->sec].ran)
         view_check(c->sec);
 }
 

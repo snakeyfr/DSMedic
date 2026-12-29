@@ -72,6 +72,28 @@ static answer ask_update(const dm_update *up, const char *path, const char *size
     return c < 0 ? LEAVE_IT : c ? SAVE : REPLACE;
 }
 
+// The same, when DS Medic was online for something else and found it by itself.
+static answer ask_by_itself(const dm_update *up, const char *path, const char *size)
+{
+    char q[480];
+    phrase(q, sizeof(q), "DS Medic %-s is out. You have %-s.\n\nUpdate now?", up->version, DM_VERSION_FULL);
+    if (path[0])
+        phrase_add(q, sizeof(q), " It takes the place of %-s (%-s, checked first). The old copy is kept as .bak.", path, size);
+    else
+        phrase_add(q, sizeof(q), " DS Medic cannot tell which file it was started from, so it saves the new one (%-s) in "
+                                 "DSMedic/Downloads for you to copy over.", size);
+    top_notes(up);
+    const int c = ask_choice3("Update available", q, "Yes", "Don't ask again", "No");
+    if (c == 1)
+    {
+        A.set.ask_updates = false;
+        app_settings_save();
+        msg_box("Update available", "DS Medic will not ask about updates any more.\n\nMore > Updates still has them, and "
+                                    "can turn the question back on.");
+    }
+    return c ? LEAVE_IT : path[0] ? REPLACE : SAVE;
+}
+
 // This copy is newer than anything on the branch, as after a switch from Beta
 // to Main.
 static answer ask_back(const dm_update *up, const char *path, const char *size)
@@ -119,15 +141,15 @@ static void say_result(inst_rc rc, answer how, const char *version, const char *
     }
 }
 
-// Asks about the version that the server has for this copy, and installs it.
-static void offer(const dm_update *up, const dm_update_file *f)
+// Asks about the version that the server has for this copy, and installs it. by_itself: nobody had looked for it.
+static void offer(const dm_update *up, const dm_update_file *f, bool by_itself)
 {
     char path[DM_PATH_MAX], size[16], why[200], msg[400];
     bool back = dm_version_cmp(up->version, DM_VERSION_FULL) < 0;
     dm_tool_size(size, sizeof(size), f->size);
     if (!self_path(path, sizeof(path)))
         path[0] = 0;
-    answer how = back ? ask_back(up, path, size) : ask_update(up, path, size);
+    answer how = by_itself ? ask_by_itself(up, path, size) : back ? ask_back(up, path, size) : ask_update(up, path, size);
     top_update();
     bool cannot = how != LEAVE_IT && app_cannot(DM_NEED_WRITE, why, sizeof(why));
     if (how == LEAVE_IT || cannot)
@@ -174,7 +196,22 @@ static void check(void)
         msg_box("No file for this build", t);
     }
     else
-        offer(&up, f);
+        offer(&up, f, false);
+}
+
+void update_offer(void)
+{
+    const dm_update *up = update_unasked();
+    if (!up || A.leave)
+        return;
+    update_asked();
+    offer(up, dm_update_file_for(up, DM_EDITION_KEY), true);
+}
+
+static void switch_question(void)
+{
+    A.set.ask_updates = !A.set.ask_updates;
+    app_settings_save();
 }
 
 // ---------------------------------------------------------------------------
@@ -223,7 +260,7 @@ static void open_better(void)
         build_get(better, name);
 }
 
-#define ROWS (DM_BRANCH_COUNT + 2)
+#define ROWS (DM_BRANCH_COUNT + 4) // the heading, another build, all versions, the question
 
 static struct
 {
@@ -280,6 +317,10 @@ static void list_make(void)
     add((menu_item){ .label = "All versions", .icon = ICO_QR },
         "The releases page on GitHub, as a QR code for your phone: every version, what changed in it, and the files.",
         NULL, releases_qr, DM_BRANCH_MAIN);
+    add((menu_item){ .label = "Ask about updates", .icon = ICO_BELL, .toggle = A.set.ask_updates ? LIST_ON : LIST_OFF },
+        "ON: when DS Medic is online for something else and there is a newer version, it asks whether you want it. Once "
+        "each time you start it, at most.",
+        NULL, switch_question, update_branch());
 }
 
 void update_menu(void)

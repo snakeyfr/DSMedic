@@ -3,8 +3,9 @@
 // Medic server, as a QR code that opens a new GitHub issue on a phone, or into
 // a file on the card.
 //
-// Feedback is anonymous: no serial number, device ID, MAC address, network
-// or user name goes with it, and the message itself is scrubbed of them.
+// Feedback is anonymous: no serial number, MAC address, network or user name
+// goes with it, and the message itself is scrubbed of them. The DS Medic ID is
+// only in what the user posts on GitHub (the QR code and the file on the card).
 // SPDX-License-Identifier: MIT
 #include "app.h"
 
@@ -15,6 +16,7 @@
 
 #include "feedback.h"
 #include "lang.h"
+#include "seal.h"
 
 static char g_text[DM_FB_TEXT_MAX + 1]; // the draft, kept until it is sent or saved
 static int g_kind_sel, g_rate_sel;
@@ -188,8 +190,8 @@ static bool fb_qr(const dm_feedback *f)
     char explain[480];
     phrase(explain, sizeof(explain),
            "Point your phone's camera at the top screen. It opens a new issue on DS Medic's GitHub page with your "
-           "feedback filled in: read it and post it (a free GitHub account is needed).%s\n\nNothing is sent from "
-           "the DS.",
+           "feedback filled in: read it and post it (a free GitHub account is needed).%s\n\nYour DS Medic ID is in it, "
+           "to find reports from this console. It is made from a random number. Nothing is sent from the DS.",
            cut ? "\n\nYour message is too long for the code, so its end is cut: finish it on your phone." : "");
     if (!n || !qr_screen("Feedback QR code", url, explain, NULL))
     {
@@ -224,6 +226,11 @@ static int fb_review(int kind, int rating, const char *clean, bool with_results)
     f.flashcart = (A.fc.present && !app_on_dsi_sd()) ? A.fc.name : NULL;
     f.results = nres ? res : NULL;
     f.nresults = nres;
+    uint8_t token[32];
+    char device[20];
+    app_device_token(token, NULL);
+    dm_device_id(token, device);
+    f.device = device;
 
     char t[480], why[96], id[40], name[24], to[200];
     bool server = app_server_where(to, sizeof(to));

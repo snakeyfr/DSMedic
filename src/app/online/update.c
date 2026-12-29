@@ -68,6 +68,10 @@ void update_tell_late(void)
 
 #define UPDATE_LIST_MAX (16 * 1024)
 
+static dm_update g_found; // a newer version that update_along() found; version "": none
+static bool g_looked;     // the server was asked since the start
+static bool g_asked;      // and so was the user
+
 dm_branch update_branch(void)
 {
     if (A.set.branch == DM_BRANCH_TESTER && !unlocked(DM_FEAT_UPDATES))
@@ -118,21 +122,32 @@ bool can_update(const dm_update *up, const char *edition)
     return (same_build ? cmp != 0 : cmp >= 0) && dm_update_file_for(up, edition) != NULL;
 }
 
+// Asks the server for the list of this copy's branch, with the network up. NULL: why says why not.
+static char *ask_list(app_again tries, size_t *len, int *st, char *why, size_t wl)
+{
+    static const char *const k_lists[DM_BRANCH_COUNT] = { "get update.txt", "get beta.txt", "get tester.txt" };
+    const dm_branch branch = update_branch();
+    char who[320];
+    // only testers have to say who they are
+    const size_t n = branch == DM_BRANCH_TESTER ? unlock_hello(who, sizeof(who)) : 0;
+    char *text = tries == AGAIN_NEVER
+                     ? app_server_ask(k_lists[branch], n ? who : NULL, n, UPDATE_LIST_MAX, tries, len, st, why, wl)
+                     : app_server_call(k_lists[branch], n ? who : NULL, n, UPDATE_LIST_MAX, len, st, why, wl);
+    return text;
+}
+
 // Asks what is new on the branch of this copy. false: why says why not. When
 // there is something for this copy, the connection stays up for its download.
 bool fetch_update(dm_update *up, const char *title, const char *edition, char *why, size_t wl)
 {
-    static const char *const k_lists[DM_BRANCH_COUNT] = { "get update.txt", "get beta.txt", "get tester.txt" };
-    dm_branch branch = update_branch();
     size_t len = 0;
     int st = 0;
-    char *text = NULL, who[320];
+    char *text = NULL;
+    g_looked = true; // the user sees what comes out
     if (net_up(title, why, wl))
     {
         work_tick(-1, "Asking the DS Medic server...");
-        // only testers have to say who they are
-        size_t n = branch == DM_BRANCH_TESTER ? unlock_hello(who, sizeof(who)) : 0;
-        text = app_server_call(k_lists[branch], n ? who : NULL, n, UPDATE_LIST_MAX, &len, &st, why, wl);
+        text = ask_list(AGAIN_ALWAYS, &len, &st, why, wl);
         if (st == 200)
             update_tell_late();
     }
@@ -151,6 +166,51 @@ bool fetch_update(dm_update *up, const char *title, const char *edition, char *w
     else
         net_down();
     return ok;
+}
+
+// ---------------------------------------------------------------------------
+// a newer version, found on the way
+//
+// Once after each start, when DS Medic is online for something else, it asks along what is new on its branch. The
+// request for Main and Beta does not say which console asks.
+
+const char *update_found(void)
+{
+    return g_found.version[0] ? g_found.version : NULL;
+}
+
+const dm_update *update_unasked(void)
+{
+    return g_found.version[0] && !g_asked ? &g_found : NULL;
+}
+
+void update_asked(void)
+{
+    g_asked = true;
+}
+
+void update_along(const char *op)
+{
+    app_server_info s;
+    char what[80], why[200];
+    if (g_looked || !A.set.ask_updates || A.set.blocked || !app_server(&s, why, sizeof(why)) || s.own)
+        return;
+    // Feedback has no name on it, and a tester's question for updates has.
+    if (update_branch() == DM_BRANCH_TESTER && (!strcmp(op, "feedback") || !strcmp(op, "forget")))
+        return;
+    g_looked = true; // also when it does not work: the user is waiting for something else
+    dm_strlcpy(what, work_what(), sizeof(what));
+    if (work_tick(-1, "Looking for a newer DS Medic..."))
+    {
+        size_t len = 0;
+        int st = 0;
+        char *text = ask_list(AGAIN_NEVER, &len, &st, why, sizeof(why));
+        if (st != 200 || !dm_update_parse(&g_found, text, len) || dm_version_cmp(g_found.version, DM_VERSION_FULL) <= 0 ||
+            !dm_update_file_for(&g_found, DM_EDITION_KEY))
+            g_found.version[0] = 0;
+        free(text);
+    }
+    work_tick(-1, what);
 }
 
 // Whether there is a server to ask. If not, the phone can look instead.

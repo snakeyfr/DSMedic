@@ -17,6 +17,7 @@ void after_action(uint32_t gen, const char *key)
     if (A.result_gen != gen && key)
         diag_after_test(key);
     unlock_tell(); // what the server has unlocked, when it said so on the way
+    update_offer(); // and whether there is a newer DS Medic
 }
 
 void menu_open(void (*open)(void), const char *key)
@@ -48,6 +49,7 @@ void start_screen(void)
     static page_tab (*const k_tabs[TAB_COUNT])(void) = { check_tab, tests_tab, fix_tab, info_tab, more_tab };
     page_tab open = TAB_CHECK;
     unlock_tell();
+    update_offer();
     while (!A.leave)
         open = k_tabs[open]();
 }

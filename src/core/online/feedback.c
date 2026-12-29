@@ -169,6 +169,8 @@ size_t dm_fb_text(const dm_feedback *f, const char *when, const char *project_ur
     tput(&t, "Console: %s\n", con);
     if (nz(f->flashcart))
         tput(&t, "Flashcart: %s\n", f->flashcart);
+    if (nz(f->device))
+        tput(&t, "DS Medic ID: %s\n", f->device);
     if (f->results && f->nresults > 0)
     {
         tput(&t, "\nTest results:\n");
@@ -252,6 +254,8 @@ static void issue_meta(const dm_feedback *f, bool problems, char *out, size_t le
          con);
     if (nz(f->flashcart))
         tput(&t, "\nFlashcart: %s", f->flashcart);
+    if (nz(f->device))
+        tput(&t, "\nDS Medic ID: %s", f->device);
     if (!f->results || f->nresults <= 0)
         return;
     int pass = 0, warn = 0, fail = 0;

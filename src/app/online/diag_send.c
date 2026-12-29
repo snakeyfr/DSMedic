@@ -301,7 +301,8 @@ out:
 
 void diag_after_test(const char *key)
 {
-    if (A.set.diag_consent != DM_CONSENT_IN || !A.set.ask_after_tests)
+    static bool asked; // once after each start is enough: SELECT on the Check tab sends everything at any time
+    if (asked || A.set.diag_consent != DM_CONSENT_IN || !A.set.ask_after_tests)
         return;
     char trig[48];
     snprintf(trig, sizeof(trig), "after-test:%s", key);
@@ -310,6 +311,7 @@ void diag_after_test(const char *key)
     int nres = dm_diag_count_lines(&diag_now.in, &prob);
     if (!nres)
         return;
+    asked = true;
     top_diag_info();
     char t[300];
     phrase(t, sizeof(t),

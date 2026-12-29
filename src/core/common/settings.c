@@ -14,7 +14,7 @@ void dm_settings_defaults(dm_settings *s)
 {
     memset(s, 0, sizeof(*s));
     s->diag_consent = DM_CONSENT_UNSET;
-    s->ask_after_tests = true;
+    s->ask_after_tests = s->ask_updates = s->ask_thorough = true;
     s->unlock = DM_CONSENT_UNSET;
     dm_strlcpy(s->theme, "ocean", sizeof(s->theme));
     dm_strlcpy(s->language, "console", sizeof(s->language));
@@ -84,6 +84,12 @@ void dm_settings_parse(dm_settings *s, const char *text)
                     s->diag_consent = b ? DM_CONSENT_IN : DM_CONSENT_OUT;
                 else if (!strcmp(k, "ask_after_tests") && parse_bool(v, &b))
                     s->ask_after_tests = b;
+                else if (!strcmp(k, "ask_updates") && parse_bool(v, &b))
+                    s->ask_updates = b;
+                else if (!strcmp(k, "thorough") && parse_bool(v, &b))
+                    s->thorough = b;
+                else if (!strcmp(k, "ask_thorough") && parse_bool(v, &b))
+                    s->ask_thorough = b;
                 else if (!strcmp(k, "dsi_mode_notice") && parse_bool(v, &b))
                     s->no_build_notice = !b;
                 else if (!strcmp(k, "experimental") && parse_bool(v, &b))
@@ -154,6 +160,9 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      "; diagnostics: on = OK, off = opted out\r\n"
                      "diagnostics=%s\r\n"
                      "ask_after_tests=%s\r\n"
+                     "ask_updates=%s\r\n"
+                     "thorough=%s\r\n"
+                     "ask_thorough=%s\r\n"
                      "theme=%s\r\n"
                      "language=%s\r\n"
                      "last_version=%s\r\n"
@@ -167,7 +176,9 @@ size_t dm_settings_format(const dm_settings *s, char *out, size_t len)
                      "%s%s%s"
                      "%s%s%s"
                      "%s%s%s",
-                     consent_word(s->diag_consent), s->ask_after_tests ? "on" : "off", s->theme, s->language,
+                     consent_word(s->diag_consent), s->ask_after_tests ? "on" : "off",
+                     s->ask_updates ? "on" : "off", s->thorough ? "on" : "off", s->ask_thorough ? "on" : "off",
+                     s->theme, s->language,
                      s->last_version, (unsigned long)s->uploads, (unsigned long)s->reports,
                      s->told_server ? "yes" : "no", dm_branch_id((dm_branch)s->branch), consent_word(s->unlock),
                      (unsigned long)s->last_message, s->no_build_notice ? "dsi_mode_notice=off\r\n" : "",

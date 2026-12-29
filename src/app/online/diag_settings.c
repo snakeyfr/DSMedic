@@ -224,8 +224,8 @@ void diag_settings_menu(void)
                       "without your OK, and the data is never shared or used against you." },
             { .label = "Ask after tests", .icon = ICO_BELL, .sec = -1,
               .toggle = on && A.set.ask_after_tests ? LIST_ON : LIST_OFF, .why = on ? NULL : "Turn Diagnostics on first.",
-              .desc = "ON: after a test, DS Medic asks \"Upload info?\". OFF: send them yourself, with SELECT on the "
-                      "Check tab." },
+              .desc = "ON: after the first test, DS Medic asks \"Upload info?\", once each time you start it. OFF: send "
+                      "them yourself, with SELECT on the Check tab." },
             { .label = "Where your data goes", .icon = ICO_QUESTION, .sec = -1,
               .desc = "The server, your device ID, how many reports were sent and how many wait on the card." },
             { .label = "View data", .icon = ICO_EYE, .sec = -1,
