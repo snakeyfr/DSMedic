@@ -78,24 +78,16 @@ ${[1, 2, 3, 4, 5].map((n) => `#tab${n}:checked ~ .half img:nth-of-type(${n}) { o
 /* the files */
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; margin: 0 0 18px; }
 .two .card { margin: 0; padding: 22px 24px; }
-.two .small { margin-top: auto; }
-section.card { display: flex; flex-direction: column; }
-.ways h3 { font-size: 22px; font-weight: 900; }
-.ways ol { margin: 14px 0; counter-reset: list-item 0; }
-.ways li:first-child { list-style: none; margin: 0 0 14px -24px; counter-increment: list-item 0; }
+.two.ways { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.ways h3 { font-size: 21px; font-weight: 900; margin: 0 0 12px; }
 .ways .button { display: block; padding: 11px 16px 12px; margin: 0; }
-@supports (grid-template-rows: subgrid) {
-  .ways section { display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 0; }
-}
-.also { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 16px; }
-.also p { margin: 0 0 12px; font-size: 16px; }
+.ways p { margin: 12px 0 0; font-size: 16px; }
 .more td { padding: 10px 12px 10px 0; }
 .more td:last-child { overflow-wrap: anywhere; }
 .card.beta { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 40px; align-items: center; margin: 18px 0 0; padding: 26px 30px; }
 .beta h2 { margin: 0 0 10px; }
 .beta p:last-child { margin: 0; }
 .beta p { max-width: 640px; }
-.beta img { width: 200px; height: 305px; border: 5px solid var(--frame); border-radius: 12px; background: var(--frame); }
 
 /* pictures of it, cut to the upper or the lower screen */
 .shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; list-style: none; margin: 18px 0 0; padding: 0; }
@@ -111,6 +103,8 @@ section.card { display: flex; flex-direction: column; }
 article h3 span { font-weight: 500; font-size: 15px; margin-left: 6px; }
 .questions { max-width: 860px; }
 .questions details { margin-bottom: 10px; }
+.inside { padding: 0 20px 20px; }
+.inside h3 { margin: 26px 0 0; }
 
 footer { background: var(--bar); color: var(--on-bar-quiet); }
 footer > div { max-width: 1140px; margin: 0 auto; padding: 28px 20px 44px; }
@@ -150,7 +144,6 @@ footer p:first-child a { margin-right: 20px; white-space: nowrap; }
   .count div:first-child dt { font-size: 18px; }
   .count div:not(:first-child) dd { font-size: 23px; }
   .card.beta { grid-template-columns: minmax(0, 1fr); padding: 22px 20px; }
-  .beta img { justify-self: center; }
   .shots { grid-template-columns: minmax(0, 1fr); }
   .shots .wide { grid-column: auto; }
   .shots .wide .pictures { flex-direction: column; }

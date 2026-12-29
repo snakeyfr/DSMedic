@@ -15,12 +15,11 @@ export const PICTURES = '3dc2f0e1';
 export const PUBLIC = { 'Cache-Control': 'public, max-age=300' };
 
 // At the top and the bottom of every page for visitors.
-export const NAV = html`<nav class="site" aria-label="DS Medic"><a href="/#download">Download</a><a class="wide" href="/beta">Beta</a><a class="wide" href="/#features">What it does</a><a href="/#questions">Questions</a><a
-href="/feedback">Feedback</a><a class="wide" href="/privacy">Privacy</a><a href="${PROJECT}">GitHub</a></nav>`;
+export const NAV = html`<nav class="site" aria-label="DS Medic"><a href="/#download">Download</a><a href="/beta">Beta</a><a href="/#questions">Questions</a><a
+href="/feedback">Feedback</a><a href="${PROJECT}">GitHub</a></nav>`;
 export const FOOT = html`<footer><div>
-<p><a href="/feedback">Send feedback</a> <a href="/tester">Become a tester</a> <a href="${PROJECT}">Source code</a> <a href="/privacy">Your data and privacy</a> <a href="/status">Is the server working?</a></p>
-<p>DS Medic is free and open source, this website and its server included. It was <a href="/ai">made with the help of AI</a>.
-It is a homebrew project and has nothing to do with Nintendo.</p>
+<p><a href="/privacy">Privacy</a> <a href="/ai">AI notice</a> <a href="/tester">Become a tester</a> <a href="/status">Server status</a> <a href="${PROJECT}">Source code</a></p>
+<p>Free and open source. A homebrew project that has nothing to do with Nintendo.</p>
 </div></footer>
 `;
 
