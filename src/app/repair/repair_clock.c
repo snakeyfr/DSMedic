@@ -84,7 +84,7 @@ static void build_date(int *y, int *m, int *d)
 // the editor: year, month, day, hour, minute
 
 #define FIELDS 5
-static const int k_x[FIELDS] = { 14, 86, 131, 176, 216 }, k_w[FIELDS] = { 64, 37, 37, 34, 34 };
+static const int k_x[FIELDS] = { 12, 83, 127, 171, 210 }, k_w[FIELDS] = { 63, 36, 36, 33, 33 };
 static const char *const k_names[FIELDS] = { "Year", "Month", "Day", "Hour", "Minute" };
 
 static void draw_top(const char *note)
@@ -126,10 +126,10 @@ static void draw_fields(const int v[FIELDS], int chosen)
         button_draw(k_x[i], PLUS_Y, k_w[i], STEP_H, NULL, "+", false);
         button_draw(k_x[i], MINUS_Y, k_w[i], STEP_H, NULL, "-", false);
     }
-    const int y = ui_middle(&font_bold, FIELD_Y, FIELD_H);
-    ui_text(SCR_BOT, &font_bold, 80, y, C_DIM, "-");
-    ui_text(SCR_BOT, &font_bold, 125, y, C_DIM, "-");
-    ui_text(SCR_BOT, &font_bold, 212, y, C_DIM, ":");
+    static const char *const k_between[FIELDS - 1] = { "-", "-", " ", ":" }; // 2026-12-28 12:00
+    for (int i = 0; i < FIELDS - 1; i++)
+        ui_text_center(SCR_BOT, &font_bold, (k_x[i] + k_w[i] + k_x[i + 1]) / 2, ui_middle(&font_bold, FIELD_Y, FIELD_H),
+                       C_DIM, k_between[i]);
     buttons_draw(k_buttons, DM_ARRAY_LEN(k_buttons));
 }
 

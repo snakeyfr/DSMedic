@@ -112,6 +112,13 @@ SHOTS = [
     ("sim/twl_server_lists/*_qr_twilight.png", "62_install_tools_web_page.png"),
     ("emu/out/flash_dslite_feedback/*_typed.png", "58_dslite_send_feedback_melonDS.png"),
     ("emu/out/flash_dslite_feedback/*_issue_qr.png", "59_dslite_feedback_qr_melonDS.png"),
+    # the test tools of 2.0
+    ("sim/twl_full_checkup/*_question_1.png", "64_full_check_up.png"),
+    ("sim/doc_tests/*_10_screen_lab.png", "65_screen_lab.png"),
+    ("sim/doc_tests/*_11_sound_lab.png", "66_sound_lab.png"),
+    ("sim/doc_tests/*_12_chip_test.png", "67_chip_test.png"),
+    ("sim/doc_tests/*_13_live_monitor.png", "68_live_monitor.png"),
+    ("sim/doc_tests/*_14_stress_test.png", "69_stress_test.png"),
 ]
 
 REPORTS = [

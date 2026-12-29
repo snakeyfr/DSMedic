@@ -13,7 +13,7 @@ static const char k_style[] =
     "@media(prefers-color-scheme:dark){:root{--bg:#0b1626;--panel:#13233a;--line:#2b4464;--text:#e6eefa;"
     "--dim:#a9bcd6;--pass:#6fd58d;--warn:#f0b45c;--fail:#ff9187;--info:#74cde4;--skip:#a4b0c4}}\n"
     "body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}\n"
-    "header{background:var(--bar);color:#fff;padding:20px 16px}\n"
+    "header{background:var(--bar);color:#fff;padding:20px max(16px,calc(50% - 410px))}\n"
     "header h1{margin:0;font-size:1.4em}\n"
     "header p{margin:4px 0 0}\n"
     "main{max-width:820px;margin:auto;padding:8px 16px 32px}\n"
