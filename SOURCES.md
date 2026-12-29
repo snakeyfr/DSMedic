@@ -11,8 +11,8 @@ Three things to know first:
   ([tests/sim](tests/sim)). "Tested in the emulator" means the released `.nds` files in melonDS ([tests/emu](tests/emu)).
   Neither is a real console.
 * Confirmed on real consoles so far: the app starts on a DSi and sends a report over Wi-Fi, and updates were installed.
-  A whole health check of a DSi with version 1.4.1 came in as a bug report. The block check of version 1.5.0 has not run
-  on a real DSi yet.
+  A whole health check of a DSi with version 1.4.1 came in as a bug report. The block check of version 1.5.0 and
+  everything that is new in 2.0 have not run on a real console yet.
   **The repairs that write to the NAND, to the card's file system and to the firmware chip have not been tried on a
   real console.** That is why they are off until you turn on Settings > Experimental tools.
 * A result says what was measured or read. DS Medic gives no scores. The one number in percent, the block health of a
@@ -163,12 +163,17 @@ without an error. For that, File Check shows a file's checksum, to compare it wi
 
 | Test | Source | How it was checked |
 | --- | --- | --- |
-| Memory | The patterns are Michael Barr's, [Software-Based Memory Testing](https://barrgroup.com/embedded-systems/how-to/memory-test-suite-c), and random numbers after [Marsaglia](https://doi.org/10.18637/jss.v008.i14) | Each kind of fault in unit tests |
+| Memory | The first patterns are Michael Barr's, [Software-Based Memory Testing](https://barrgroup.com/embedded-systems/how-to/memory-test-suite-c), and random numbers after [Marsaglia](https://doi.org/10.18637/jss.v008.i14). March C- for cells that disturb each other: [Using march tests to test SRAMs](https://doi.org/10.1109/54.199799). Whether cells keep their contents: the bit fade test of [MemTest86](https://www.memtest86.com/tech_individual-test-descr.html). Sizes and places of the memories: GBATEK, "DS Memory Maps" and "DS Memory Control" | Each kind of fault in unit tests, and the whole test in the emulator |
+| Chip Test | GBATEK: "DS Maths", "DS Timers", "DS DMA Transfers", "DS Interrupts", "DS 3D Video". Each part gets work whose result is known, and the answers are compared | Unit tests, and the emulator. An answer that DS Medic did not expect is shown as "not sure", because no real console has run this yet |
+| Stress Test | It repeats the memory, chip, firmware, card and NAND checks above | Simulator and emulator |
+| Screen Lab | The kinds of pictures are those of the [Lagom LCD monitor test](http://www.lagom.nl/lcd-test/), drawn anew for these screens. You say what you see | |
+| Sound Lab | A Fourier transform ([KISS FFT](https://github.com/mborgerding/kissfft)) of what the microphone hears. The tones of the speaker range are the third-octave steps of ISO 266 | Known tones in unit tests |
 | Touch screen | GBATEK, "DS Touch Screen Controller" | Emulator |
 | Buttons: double contacts | Switch data sheets allow 5 to 10 ms of bouncing: [Omron B3F](https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf), [C&K PTS645](https://www.farnell.com/datasheets/2631234.pdf) | Simulator |
 | Lid | GBATEK, "DS Keypad": a magnetic sensor | Simulator |
 | Display | Nintendo on [dots](https://en-americas-support.nintendo.com/app/answers/detail/a_id/4649), [lines](https://en-americas-support.nintendo.com/app/answers/detail/a_id/4643) and [blotches](https://en-americas-support.nintendo.com/app/answers/detail/a_id/4642). You say what you see | |
 | Cameras | GBATEK, "DSi Cameras" | Emulator, 15 pictures per second |
+| Channels 1, 6 and 11 | A network also takes the channels next to its own, so only these three do not overlap: [MetaGeek](https://www.metageek.com/training/resources/why-channels-1-6-11/), [Cisco](https://www.cisco.com/c/en/us/td/docs/wireless/controller/9800/technical-reference/wireless-rf-reference-guide.pdf) | Unit tests |
 | Wi-Fi | [DSWiFi](https://github.com/blocksds/dswifi). Signals, also in the Signal Meter, are shown as the hardware gives them: dBm on a DSi and 0 to 255 on a DS. Which networks work: [Nintendo](https://en-americas-support.nintendo.com/app/answers/detail/a_id/498) | A real DSi has sent a report over Wi-Fi. The rest in the emulator |
 | Game card, GBA cartridge | GBATEK, "DS Cartridge Header", "GBA Cartridge Header" (checksums) | Only made-up game cards in the simulator and an emulated slot |
 
@@ -204,7 +209,10 @@ troubleshooting pages, iFixit's, or the guides of the homebrew that a tip is abo
 | Encryption of what is sent, and the check of the server's signature | [Monocypher](src/third_party/monocypher) | BSD-2-Clause or CC0 |
 | QR codes | [QR Code generator](src/third_party/qrcodegen) by Project Nayuki | MIT |
 | Unpacking the translations | [puff](src/third_party/puff) by Mark Adler, from zlib | zlib |
-| Fonts | X11 misc-fixed | public domain |
+| The live spectrum | [KISS FFT](src/third_party/kissfft) by Mark Borgerding | BSD-3-Clause |
+| The letters on the screens | [Nunito](https://github.com/googlefonts/nunito) | SIL Open Font License 1.1 |
+| The pictograms | [Phosphor Icons](https://phosphoricons.com) | MIT |
+| The letters of the logo | [DejaVu Sans](https://dejavu-fonts.github.io) | see there |
 
 SHA-1 and SHA-256 follow [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final). They are tested with its examples
 on a PC and on the DS's processor.

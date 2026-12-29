@@ -21,11 +21,12 @@ can do about it, and saves a report that you can show when you ask for help. For
   <img src="docs/screenshots/07_nand.png" width="200" alt="NAND Health: 2 of 1920 blocks are bad, which is normal">
   <img src="docs/screenshots/15_ds_lite_melonDS.png" width="200" alt="Basic Health Check on a DS Lite">
 </p>
-<p align="center">The pictures show version 2.0, which comes out as a <a href="#reports-feedback-and-updates">beta</a> first.</p>
+<p align="center">This page is about version 2.0, a beta. <a href="https://github.com/snakeyfr/DSMedic/tree/main">Version 1.5.0</a> is the finished one.</p>
 
-**[Download DS Medic 1.5.0](https://github.com/snakeyfr/DSMedic/releases/latest)** and see
+Get the **[2.0 beta](https://dsmedic.excellent-lavender.workers.dev/beta)**, or
+**[download DS Medic 1.5.0](https://github.com/snakeyfr/DSMedic/releases/latest)**, and see
 [which file you need](#which-file-do-i-need). The [website](https://dsmedic.excellent-lavender.workers.dev) shows how to
-start it, and has the [beta builds](https://dsmedic.excellent-lavender.workers.dev/beta).
+start it.
 
 <p align="center">
   <a href="https://dsmedic.excellent-lavender.workers.dev/#download"><img src="https://dsmedic.excellent-lavender.workers.dev/downloads.svg" alt="Download counter: all downloads, those on GitHub and on the website, and updates on a DS"></a>
@@ -52,12 +53,12 @@ start it, and has the [beta builds](https://dsmedic.excellent-lavender.workers.d
 
 ## What works, and what is experimental
 
-This page describes version 1.5.0. This is how far it has been tested, as of December 28, 2026:
+This page describes version 2.0, which is a beta. This is how far it has been tested, as of December 29, 2026:
 
 | | |
 |---|---|
-| **Seen on a real console** | DS Medic starts on a DSi, runs its checks and sends a report over Wi-Fi, and a few consoles have installed an update. A whole health check of a DSi with version 1.4.1 came in as a bug report. The block check of 1.5.0 has not run on a real DSi yet, so we would like to hear how it does on yours |
-| **Tested in an emulator, with the released files** | The checks and the menus on a DS Lite and a DSi, Wi-Fi, updates, and the repairs of the NAND, of a card, of the firmware settings and of the clock |
+| **Seen on a real console** | Older versions: DS Medic starts on a DSi, runs its checks and sends a report over Wi-Fi, and a few consoles have installed an update. A whole health check of a DSi with version 1.4.1 came in as a bug report. **Version 2.0 has not run on a real console yet**, so we would like to hear how it does on yours |
+| **Tested in an emulator, with the released files** | The checks and the menus on a DS Lite and a DSi, the Chip Test and the Memory Test, Wi-Fi, updates, and the repairs of the NAND, of a card, of the firmware settings and of the clock |
 | **Tested on simulated consoles only** | Most kinds of broken parts and fake cards, game cards, the 3DS, and most of the flashcarts |
 | **EXPERIMENTAL, off until you turn it on** | Everything that writes to the DSi's NAND, to the file system of a memory card or to the firmware chip. **None of it has been tried on a real console** |
 | **Not possible** | A quick answer on how worn a battery is: no chip in these consoles reports it. A certain answer on the motherboard: only the name printed on the board is certain |
@@ -97,36 +98,41 @@ each time you start it: only a report that you save keeps the results.
 
 ## What it checks
 
+DS Medic has five tabs: **Check**, **Tests**, **Fix**, **Info** and **More**.
+
 | In the app | What it does |
 |---|---|
 | **Quick Health Check** | Firmware, battery, clock, memory, card, card slots, your homebrew setup and, on a DSi, the NAND. That takes a few minutes on a DSi |
+| **Full Check-Up** | The same, and then up to nine short tests where you look, listen and press, with one list of results at the end. Good before you buy or sell a console |
 | **Battery Test** | Charge the battery, let the console run until it switches off, and compare the hours with Nintendo's for a new battery. This takes hours, and there is no quick way |
+| **Stress Test** | Memory, chips, firmware, card and NAND in turn, for 10 minutes, an hour or until you stop it. It counts every error, to find faults that come and go |
 | **All Tests** | Each test on its own |
-| Display | Test pictures for stuck or dark dots, colour faults and flicker, and a backlight test |
+| Display | Test pictures for stuck or dark dots, colour faults and flicker, and a backlight test. **Screen Lab** has the pictures that monitor testers use: black and white level, gray steps, fine lines, flicker and motion |
 | Touch | Nine targets, a steady hold, places that do not answer, and a live view |
 | Buttons | Every button and the lid sensor, read fast enough to see contacts that bounce |
-| Audio | Both speakers, a rising tone and the microphone |
+| Sound | Both speakers, a rising tone and the microphone. **Sound Lab** shows what the microphone hears as a live spectrum, plays any tone from 60 to 8000 Hz, and draws how loud each speaker is from low to high |
 | Cameras | The live picture of both cameras of a DSi |
-| Wi-Fi | The networks around you, and a test of your connection: router, DNS, internet, login pages and speed |
+| Wi-Fi | The networks around you and how full the channels 1, 6 and 11 are, and a test of your connection: router, DNS, internet, login pages and speed |
 | SD Card | Partition table, FAT12/16/32, both copies of the file table, free space, real speed, and a test for fake cards that hold less than they say |
+| Chips | **Chip Test**: gives the maths unit, the timers, memory copying, interrupts and the 3D graphics work whose result is known, and compares. **Memory Test**: seven patterns for the main memory, the video memory and the small fast memories, also whether cells disturb each other and keep what they hold |
 | NAND | The DSi's internal memory, read-only: how many blocks are bad (one or two are normal) and which files they hit, partitions, file systems, system files, installed titles and their checksums. It knows Unlaunch and homebrew titles, so a jailbreak is not taken for damage |
 | Power | The battery's gauge as the console reports it, the charger and the power light |
-| System | The firmware chip with both copies of your settings, a full memory test, the clock and the card slots |
+| System | The firmware chip with both copies of your settings, the clock and the card slots |
 | Setup Check | TWiLight Menu++ and nds-bootstrap, the DSpico's files, or which flashcart you have and what works with it |
 | More | How exactly the clock runs, an automatic speaker and microphone test, and a hinge cable test |
-| **System Info** | Eleven pages, for example the model, the motherboard, the system version and the date of the factory test. Serial numbers stay hidden until you choose Show IDs |
+| **System Info** | Eleven pages, for example the model, the motherboard, the system version and the date of the factory test. Serial numbers stay hidden until you choose Show IDs. **Live Monitor** shows battery, charger, clock, memory, microphone, buttons and touch as they change |
 
 DS Medic speaks English, French, German, Italian and Spanish, and follows the language of the console. The translations
 were made with the help of AI. [Corrections are welcome](lang/README.md).
 
-**Unlocked features.** Some new tools are tried by a few testers before everybody gets them. Settings > Unlocked features
-says how to become one, and can turn that off. The server decides who gets them, and what it unlocks only works on that
-one console. Right now these are Health History, File Check, the Game Card Test, a Signal Meter for Wi-Fi, a Read Test for
+**Unlocked features.** Some new tools are tried by a few testers before everybody gets them. Would you like to be one?
+**Settings > Ask to be a tester** sends your request, and the answer comes as a message. Settings > Unlocked features can
+turn all of that off. The server decides who gets them, and what it unlocks only works on that one console. Right now these are Health History, File Check, the Game Card Test, a Signal Meter for Wi-Fi, a Read Test for
 the memory card and Card Space, which shows what fills it.
 
 ## Repair Mode
 
-Repair Mode lists what the checks found, with a repair or a tip for each. For a tip, **Search online** opens a search on
+Repair Mode is the **Fix** tab. It lists what the checks found, with a repair or a tip for each. For a tip, **Search online** opens a search on
 your phone. These repairs are always there:
 
 | Problem | What the repair does |
@@ -197,10 +203,12 @@ DS Medic never starts such a tool itself.
 
 ## Reports, feedback and updates
 
-**Reports** saves a report on the card (`DSMedic/DSMedic_Report.txt`), or shows a short one as a QR code for your phone.
+**Reports.** DS Medic saves a report on the card, as a text (`DSMedic/DSMedic_Report.txt`) and as a web page
+(`DSMedic_Report.html`) that is easier to read on a phone or a PC. Info > Share with a phone shows a short one as a QR code.
 
 **Diagnostics.** You can also send the results to us, to help improve DS Medic. It asks at the first start, and you can
-opt out. The console's report goes only when you say so, and you can read all of it first.
+opt out. After that it asks at most once each time you start it, and **Don't ask again** ends that too. The console's
+report goes only when you say so, and you can read all of it first.
 
 * **Sent:** test results and errors; the model, system version and serial number; a random device ID.
 * **Never sent:** Wi-Fi names, passwords, IP or MAC addresses; your nickname, birthday or message; your games, saves,
@@ -217,8 +225,8 @@ that your console sent.
   <img src="docs/screenshots/21_delete_my_data.png" width="200" alt="Delete my data">
 </p>
 
-**Feedback.** Type it on the touch screen and read it before it goes. It has no serial number or device ID in it. If the
-server can't be reached, a QR code opens it as an issue on this page, or it is saved on the card. The website has a
+**Feedback.** Type it on the touch screen and read it before it goes. It has no serial number in it. If the server can't be
+reached, a QR code opens it as an issue on this page, with your DS Medic ID, or it is saved on the card. The website has a
 [feedback form](https://dsmedic.excellent-lavender.workers.dev/feedback) too. What you write there lands in the same list, and
 you need no account.
 
@@ -232,10 +240,12 @@ you need no account.
 | **Beta** | What comes next, for everybody who wants to try it. On the releases page these are marked as pre-release |
 | **Tester** | Test versions, for the consoles on the testers' list. Nobody else sees this branch in the app |
 
-**Would you like to be a tester?** [Ask here](https://dsmedic.excellent-lavender.workers.dev/tester). Testers get new tools
-and versions first, and say how they do on their console.
+**Would you like to be a tester?** Ask in the app, under Settings, or
+[on the website](https://dsmedic.excellent-lavender.workers.dev/tester). Testers get new tools and versions first, and say
+how they do on their console.
 
-DS Medic shows what changed in a newer version, downloads the file of your build and checks it. Only then does it replace
+When DS Medic is online for something else and there is a newer version, it asks whether you want it: Yes, No, or Don't ask
+again. It shows what changed, downloads the file of your build and checks it. Only then does it replace
 the copy that you are running, and the old one is kept as `.bak`. It then tells the server the new version and build,
 which adds one to the download counter on this page.
 
@@ -369,6 +379,7 @@ addresses in them are made up.
 
 ## Licence
 
-MIT, see `LICENSE`. DS Medic is built with [BlocksDS](https://blocksds.skylyrac.net/) (libnds, DSWiFi) and contains Monocypher, Project
-Nayuki's QR Code generator and puff from zlib: [their licences](SOURCES.md#code-by-others). The fonts are X11 misc-fixed (public domain). Nintendo DS, DSi and 3DS are
-trademarks of Nintendo. DS Medic is not made or endorsed by Nintendo.
+MIT, see `LICENSE`. DS Medic is built with [BlocksDS](https://blocksds.skylyrac.net/) (libnds, DSWiFi) and contains Monocypher,
+Project Nayuki's QR Code generator, puff from zlib, KISS FFT, the font Nunito and the Phosphor icons:
+[their licences](SOURCES.md#code-by-others). Nintendo DS, DSi and 3DS are trademarks of Nintendo. DS Medic is not made or
+endorsed by Nintendo.
