@@ -191,7 +191,7 @@ test('Beta is for everybody who asks for it, in the app and on the website', asy
   assert.match(await text('/beta'), /href="\/#download">Get 9\.0\.0</, 'and what to take instead');
   const first = await text('/');
   assert.match(first, /There is no beta right now: Main has the newest version\./);
-  assert.match(first, /href="\/beta">Go to the beta builds</);
+  assert.match(first, /href="\/beta">Beta builds</);
   for (const what of ['TWiLight Menu\\+\\+', 'DSpico', 'flashcarts']) assert.match(first, new RegExp(`>Download 9\\.0\\.0 for ${what} <span>`));
   assert.match(first, /class="button betas" href="\/beta">Beta builds </);
   assert.equal((await get('/get/beta/' + FILES[0])).where, `${DOWNLOAD}v9.0.0/${FILES[0]}`, 'so an old link still leads to a good file');

@@ -185,15 +185,11 @@ test('pages are for people: over https, without scripts, and honest about the da
 const values = (page, name) => [...new Set([...page.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'g'))].map((m) => m[1]))];
 const PROJECT = 'https://github.com/snakeyfr/DSMedic';
 
-// The part of the home page for each kind of console: { file, note, other }.
-// file: the one that fits. note and other: what it says below about another
-// card, and the file for that.
+// The part of the home page for each kind of console: [console, the file that fits, what to do with it].
 function waysOf(page) {
   const ways = page.slice(page.indexOf('id="download"'), page.indexOf('id="features"'));
-  return Object.fromEntries([...ways.matchAll(/<section class="card">\s*<h3>([^<]+)<\/h3>(.*?)<\/section>/gs)].map(([, console, card]) => {
-    const [, note, other] = /<div class="also"><h4>(.*?)<\/p>.*?<a class="button plain" href="\/get\/([^"]+)"/s.exec(card) || [];
-    return [console, { file: /<ol>\s*<li><a class="button" href="\/get\/([^"]+)" rel="nofollow">Download [\d.]+ <span>\1, 646 KB<\/span>/.exec(card)?.[1], note, other }];
-  }));
+  return [...ways.matchAll(/<section class="card">\s*<h3>([^<]+)<\/h3>\s*<a class="button" href="\/get\/([^"]+)" rel="nofollow">Download [\d.]+ <span>\2, 646 KB<\/span><\/a>\s*<p class="quiet">(.*?)<\/p>/gs)]
+    .map((m) => m.slice(1));
 }
 
 test('the home page offers the newest release that is out', async () => {
@@ -221,11 +217,9 @@ test('the home page offers the newest release that is out', async () => {
     // each console with the file that fits. On a DSi, 3DS or 2DS, the DSpico is the only flashcart that is
     // compatible, and the page says so next to its file
     const ways = waysOf(page);
-    assert.deepEqual(Object.entries(ways).map(([console, w]) => [console, w.file, w.other]),
-      [['DSi or DSi XL', FILES[0], FILES[1]], ['DS or DS Lite', FILES[2], FILES[1]], ['3DS or 2DS', FILES[0], FILES[1]]]);
-    for (const console of ['DSi or DSi XL', '3DS or 2DS'])
-      assert.match(ways[console].note, /^On a flashcart<\/h4>\s*<p class="quiet">Only compatible with the <b>DSpico<\/b>\./);
-    assert.match(ways['DS or DS Lite'].note, /^On a DSpico<\/h4>/);
+    assert.deepEqual(ways.map(([console, file]) => [console, file]),
+      [['DSi or DSi XL', FILES[0]], ['3DS or 2DS', FILES[0]], ['DS or DS Lite', FILES[2]], ['DSpico', FILES[1]]]);
+    assert.match(ways[3][2], /In a DSi, 3DS or 2DS it is the <b>only flashcart that works<\/b>\./);
     assert.match(page, /<summary>Which flashcarts work\?<\/summary>\s*<p>[^<]*On a DSi, DSi XL, 3DS or 2DS, DS Medic is\s+only compatible with the <b>DSpico<\/b>/);
     const before = looked;
     for (let i = 0; i < 5; i++) await (await h.get('/')).text();
@@ -257,8 +251,7 @@ test('a release without a file for the DSpico: the one for flashcarts is right f
     const page = await (await h.get('/')).text();
     assert.match(page, />Version 9\.0\.0<\/a>/);
     assert.ok(!page.includes(FILES[1]) && !page.includes('for DSpico <span>') && page.includes('DSi, 3DS, 2DS: DSpico only'));
-    const ways = waysOf(page);
-    assert.deepEqual(Object.values(ways).map((w) => [w.file, w.other]), [[two[0], two[1]], [two[1], undefined], [two[0], two[1]]]);
+    assert.deepEqual(waysOf(page).map(([, file]) => file), [two[0], two[0], two[1], two[1]]);
     // somebody has the address all the same
     assert.equal((await h.get('/get/' + FILES[1])).headers.get('Location'), `${DOWNLOAD}v9.0.0/${FILES[2]}`);
     assert.deepEqual((await (await h.store()).all("SELECT file, n FROM downloads WHERE place = 'website'")), [{ file: '9.0.0/' + FILES[2], n: 1 }]);
@@ -289,7 +282,7 @@ test('everything the home page points to is there', async () => {
     else if (to.startsWith('/')) assert.equal((await s.get(to, { method: 'HEAD' })).status, to.startsWith('/get/') ? 302 : 200, to);
     else assert.match(to, /^https:\/\//);
   }
-  assert.match(page, /<h2 id="made">How it is made<\/h2>\s*<ul class="news">\s*<li>Claude, an AI assistant, helped write the code, the tests, and the website\./);
+  assert.match(page, /<b>AI notice:<\/b> DS Medic was made with the help of AI\. <a href="\/ai">/);
   // the browser would refuse these, because of the page's own rules
   assert.ok(!/<script|<style|\sstyle=|\son\w+=/i.test(page));
   // what changes gets a new address, or browsers would show the old one for a while

@@ -250,8 +250,8 @@ needs it.
 * **It is encrypted.** A DS cannot open `https://` pages, so DS Medic encrypts everything it sends by itself, for this server
   only. Others on the network can see that a console talks to the server and which tools or updates it downloads, but not
   what it sends.
-* **It keeps little.** Reports and feedback, for 180 days, and requests to be a tester until they are answered. It does not store internet addresses. For the download counter it
-  keeps numbers, and nothing about who downloads.
+* **It keeps little.** Reports and feedback, for 180 days, and requests to be a tester until they are answered. It does not
+  store internet addresses. For the download counter it keeps numbers, and nothing about who downloads.
 * **Unlocked features.** While DS Medic is online for something that you chose, it asks whether your console is on the
   testers' list. For that it sends its version, build and update branch, the secret number behind the device ID and, on a
   DSi, a code made from the serial number. If that number is not on the list, the server keeps nothing of it. The answer is
