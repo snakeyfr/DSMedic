@@ -2,7 +2,7 @@
 //
 // They ask in the app, under Settings, or with the form of the website (site/apply.js). Whoever runs the
 // server says yes or no on the admin page (admin/applicants.js), or asks something back first, and the console
-// gets that as a message. To answer, people send their request again: it takes the place of the first one.
+// gets that as a message. To answer, people send their request again.
 //
 // A request goes by the DS Medic ID. The app proves that it is its own, with the token. On the website anybody
 // can type one, so such a request never takes the place of one from the app.
@@ -23,6 +23,9 @@ const OFF = 'DS Medic is not looking for testers right now. Please try again ano
 const ENOUGH = 'There are enough requests for now. Please try again another day.';
 
 export const applicants = (store) => store.db.all('SELECT * FROM applicants ORDER BY at, device');
+// What was written back to a request, and has no answer yet.
+export const questionsTo = (store, a) => store.db.all('SELECT at, sent, text FROM letters WHERE who = ? AND at >= ? ORDER BY id', a.device, a.at)
+  .map((x) => ({ ...x, words: x.text.replace(`\n\n${QUESTION.below}`, '').replace(`\n\n${QUESTION_SITE.below}`, '') }));
 // How many wait for an answer. One that was asked something back does not, until the person writes again.
 export const howManyWait = (store) => store.db.one(`SELECT count(*) AS n FROM applicants AS a
   WHERE NOT EXISTS (SELECT 1 FROM letters WHERE who = a.device AND at >= a.at)`).n;
@@ -44,13 +47,25 @@ function needRoom(store, now) {
   if (n >= LIMITS.applicants || store.db.counted('applicants', now) >= LIMITS.applicantsDay) throw new Refused(503, ENOUGH);
 }
 
+const TALK = 4000; // characters of a request with questions and answers
+
+// A new request takes the place of the one before. When that one was asked something, this is the answer, and
+// goes below what was said so far.
+function wordsOf(store, a) {
+  const before = applicant(store, a.device);
+  const asked = before ? questionsTo(store, before) : [];
+  if (!asked.length) return a.text;
+  return [before.text, ...asked.map((x) => `You wrote: ${x.words}`), a.text].join('\n\n').slice(-TALK);
+}
+
 function keep(store, a, now) {
+  const words = wordsOf(store, a);
   store.db.run(
     `INSERT INTO applicants (device, at, serial, name, text, model, version, edition, site) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (device) DO UPDATE SET at = excluded.at, serial = excluded.serial, name = excluded.name, text = excluded.text,
        model = excluded.model, version = excluded.version, edition = excluded.edition, site = excluded.site
      WHERE applicants.site = 1 OR excluded.site = 0`,
-    a.device, now, a.serial, a.name, a.text, a.model, a.version, a.edition, a.site);
+    a.device, now, a.serial, a.name, words, a.model, a.version, a.edition, a.site);
   store.db.count('applicants', now);
 }
 

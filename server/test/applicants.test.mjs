@@ -77,7 +77,7 @@ test('a DS Lite asks, is declined, and is told so', async () => {
   await answer(false, device);
 });
 
-test('writing back: the request stays, the console gets the question, and its answer takes the place', async () => {
+test('writing back: the request stays, the console gets the question, and its answer goes below', async () => {
   const me = { tok: token(), serial: 'TW1100000031' };
   const device = await deviceId(me.tok);
   await apply({ ...me, name: 'Lee', text: 'I would like to help.' });
@@ -96,7 +96,8 @@ test('writing back: the request stays, the console gets the question, and its an
   await new Promise((ok) => setTimeout(ok, 5)); // a later millisecond
   await apply({ ...me, name: 'Lee', text: 'An R4 and a DSpico.' });
   list = (await b.get('/admin/testers')).text;
-  assert.match(list, /An R4 and a DSpico\.[^]*You wrote/);
+  assert.match(list, /<p class="said">I would like to help\.\n\nYou wrote: Hi Lee! Which flashcart\ndo you have\?\n\nAn R4 and a DSpico\.<\/p>/);
+  assert.doesNotMatch(list, /<b>You wrote<\/b>/);
   assert.match(list, /Testers <span class="open">1<\/span>/, 'and now it waits again');
   assert.equal((await message(me)).button, false, 'the question is answered');
   assert.match(await answer(true, device, 'Welcome, Lee!'), /^Lee is a tester now\./);

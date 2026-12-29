@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 import { html } from '../shared/html.js';
 import { LIMITS } from '../shared/limits.js';
-import { accept, applicants, decline, nameOfConsole, testerLineOf, writeBack } from '../store/applicants.js';
+import { accept, applicants, decline, nameOfConsole, questionsTo, testerLineOf, writeBack } from '../store/applicants.js';
 import { isSerial } from '../store/consoles.js';
-import { TEXT_ROOM, lettersTo } from '../store/letters.js';
+import { TEXT_ROOM } from '../store/letters.js';
 import { EDITIONS } from '../store/rom.js';
 import { ago, hidden, many } from './pieces.js';
 import { countOf } from './reports.js';
@@ -26,7 +26,6 @@ export function applicantCard(c, a) {
   const { store } = c;
   const [who, t] = [nameOfConsole(store, a), testerLineOf(store, a)];
   const reports = countOf(store, who);
-  const letters = lettersTo(store, a.device).slice(0, 3).reverse(); // the last ones, the oldest first
   const about = [a.model, a.version && `DS Medic ${a.version}${a.edition ? ` (${EDITIONS[a.edition]?.name || a.edition})` : ''}`].filter(Boolean).join(', ');
   return html`<article class="card"><p><b>${a.name}</b> <span class="quiet">${ago(a.at, c.now)}, from the ${a.site ? 'website' : 'app'}</span></p>
 <p class="said">${a.text}</p>
@@ -34,8 +33,8 @@ export function applicantCard(c, a) {
   reports ? html`<a href="/admin/consoles/${who}">${many(reports, 'report')}</a>` : 'no reports yet'}</p>
 ${t && html`<p class="note">This serial number belongs to the tester <a href="/admin/testers/${t.who}">${t.name || t.who}</a> already. It can be the same person with another
 memory card, or somebody who only knows the number. Ask them before you accept.</p>`}
-${letters.map((x) => html`<div class="note"><b>You wrote</b> <span class="quiet">${ago(x.at, c.now)}, ${
-  x.sent ? 'their console has it' : 'it waits until their console goes online'}</span><div class="said">${x.text}</div></div>`)}
+${questionsTo(store, a).map((x) => html`<div class="note"><b>You wrote</b> <span class="quiet">${ago(x.at, c.now)}, ${
+  x.sent ? 'their console has it' : 'it waits until their console goes online'}</span><div class="said">${x.words}</div></div>`)}
 ${answerForm(c, a)}</article>`;
 }
 
@@ -43,7 +42,7 @@ export function applicantsPart(c) {
   const all = applicants(c.store);
   return html`<h2 id="requests">Requests${all.length > 0 && ` (${all.length})`}</h2>
 ${all.length ? html`<p>These people would like to be testers. What you write goes to their console as a message, the next time it goes online. After <b>Only write
-back</b> the request stays here, and their answer takes its place.</p>
+back</b> the request stays here, and their answer comes below it.</p>
 ${all.map((a) => applicantCard(c, a))}` : html`<p class="quiet">Nobody waits for an answer. People ask in the app, under <b>Settings</b> (from version 2.0 on), or on <a href="/tester">the website</a>.
 A request that nobody answers is deleted after ${LIMITS.keepDays} days.${!c.store.db.on('applicants') && html` Right now, requests are turned off in <a href="/admin/settings">Settings</a>.`}</p>`}`;
 }
