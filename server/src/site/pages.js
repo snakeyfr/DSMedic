@@ -11,7 +11,7 @@ export const PROJECT = 'https://github.com/snakeyfr/DSMedic';
 export const PICTURE = 'DS Medic on a DSi: the first screen, with the Quick Health Check';
 // Goes into the address of every picture, so that no browser shows old ones: the first
 // digits of a checksum over all of them. test/server.test.mjs says what it has to be.
-export const PICTURES = '3dc2f0e1';
+export const PICTURES = 'ca1e21c3';
 export const PUBLIC = { 'Cache-Control': 'public, max-age=300' };
 
 // At the top and the bottom of every page for visitors.
