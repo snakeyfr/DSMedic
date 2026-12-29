@@ -1,7 +1,8 @@
 // DS Medic server - people who would like to be testers.
 //
 // They ask in the app, under Settings, or with the form of the website (site/apply.js). Whoever runs the
-// server says yes or no on the admin page (admin/applicants.js), and the console gets the answer as a message.
+// server says yes or no on the admin page (admin/applicants.js), or asks something back first, and the console
+// gets that as a message. To answer, people send their request again: it takes the place of the first one.
 //
 // A request goes by the DS Medic ID. The app proves that it is its own, with the token. On the website anybody
 // can type one, so such a request never takes the place of one from the app.
@@ -15,13 +16,16 @@ import { withoutNote } from '../shared/text.js';
 import { blockedLine, refuseBlocked } from './blocked.js';
 import { IN, putCard, setCard } from './cards.js';
 import { codeOf, isSerial, ownerOf, readIdentity, senderOf, whoIs } from './consoles.js';
-import { writeLetter } from './letters.js';
+import { checkMessage, fits, writeLetter } from './letters.js';
 import { putTester } from './testers.js';
 
 const OFF = 'DS Medic is not looking for testers right now. Please try again another time.';
 const ENOUGH = 'There are enough requests for now. Please try again another day.';
 
 export const applicants = (store) => store.db.all('SELECT * FROM applicants ORDER BY at, device');
+// How many wait for an answer. One that was asked something back does not, until the person writes again.
+export const howManyWait = (store) => store.db.one(`SELECT count(*) AS n FROM applicants AS a
+  WHERE NOT EXISTS (SELECT 1 FROM letters WHERE who = a.device AND at >= a.at)`).n;
 export const applicant = (store, device) => store.db.one('SELECT * FROM applicants WHERE device = ?', device);
 export const forgetApplicant = (store, device) => store.db.run('DELETE FROM applicants WHERE device = ?', device);
 
@@ -80,35 +84,63 @@ export function applyFromSite(store, form, now) {
 
 // ---- the answer ----------------------------------------------------------------------------------
 
-const YES = ['You are a tester now', `Thank you for helping! New tools are unlocked for this console, and test versions are under More > Updates > Tester.
+// text: what goes out when whoever answers typed nothing. below: what stands under their own words, when it fits.
+const YES = {
+  title: 'You are a tester now',
+  text: `Thank you for helping! New tools are unlocked for this console, and test versions are under More > Updates > Tester.
 
-Please say how they do with Send Feedback.`];
-const NO = ['About being a tester', `Thank you for asking to be a tester. It does not work out right now, sorry.
+Please say how they do with Send Feedback.`,
+  below: 'Test versions: More > Updates > Tester.',
+};
+const NO = {
+  title: 'About being a tester',
+  text: `Thank you for asking to be a tester. It does not work out right now, sorry.
 
-You can ask again later.`];
+You can ask again later.`,
+};
+const QUESTION = { title: 'About your request', below: 'To answer: Settings > Ask to be a tester.' };
+const QUESTION_SITE = { title: 'About your request', below: 'To answer, send the form on the website again.' };
 
 const waiting = (store, device) => applicant(store, device) || refuse('This request is not here any more.');
 
-// Puts the console on the testers' list and returns its line there.
-export async function accept(store, device, now) {
+// The text of the message, checked, so that nothing is done yet when it does not fit.
+function letterText({ title, text, below }, words) {
+  if (!words && !text) refuse('Please write your message first.');
+  const both = `${words}\n\n${below}`;
+  const all = !words ? text : below && fits(both) ? both : words;
+  checkMessage(title, all);
+  return all;
+}
+
+// Puts the console on the testers' list and returns its line there. words: what to say with it, or ''.
+export async function accept(store, device, words, now) {
   const a = waiting(store, device);
   const who = nameOfConsole(store, a);
   if (blockedLine(store, who) || blockedLine(store, device)) refuse(`${who} is blocked. Unblock it first, under Blocked.`);
+  const text = letterText(YES, words);
   if (!testerLineOf(store, a)) await putTester(store, who, a.name, now, device);
   const t = testerLineOf(store, a);
   if (isSerial(t.who)) { // a tester's other memory card, too
     putCard(store, t.who, device, await codeOf(t.who), now);
     setCard(store, t.who, device, IN);
   }
-  writeLetter(store, device, ...YES, now);
+  writeLetter(store, device, YES.title, text, now);
   forgetApplicant(store, device);
   return t;
 }
 
-export function decline(store, device, now) {
+export function decline(store, device, words, now) {
   const a = waiting(store, device);
-  writeLetter(store, device, ...NO, now);
+  writeLetter(store, device, NO.title, letterText(NO, words), now);
   forgetApplicant(store, device);
+  return a;
+}
+
+// Asks or tells something, and the request stays.
+export function writeBack(store, device, words, now) {
+  const a = waiting(store, device);
+  const kind = a.site ? QUESTION_SITE : QUESTION;
+  writeLetter(store, device, kind.title, letterText(kind, words), now);
   return a;
 }
 

@@ -32,9 +32,15 @@ async function hello(me) {
   const r = await s.ask('hello', who(me), { ip: nextIp() });
   return { features: r.text.split('feature = ').length - 1, title: /^title = (.*)$/m.exec(r.text)?.[1] };
 }
+// The message that it gets, as DS Medic puts it together, and whether there is a button to answer it.
+async function message(me) {
+  const { text } = await s.ask('hello', who(me), { ip: nextIp() });
+  return { text: [...text.matchAll(/^text = (.*)$/gm)].map((m) => m[1].replace(/\\n$/, '\n')).join(''), button: /^answer = tester$/m.test(text) };
+}
 const site = (fields, more = {}) => browser(s, more.ip || nextIp()).post('/tester', { name: 'Kim', model: 'Nintendo DS Lite', text: 'A DS Lite with an R4', ...fields }, more.headers);
 const rows = async (what = '*') => (await s.store()).all(`SELECT ${what} FROM applicants ORDER BY at, device`);
-const answer = (yes, device) => b.done(b.act({ act: yes ? 'applicant-yes' : 'applicant-no', device }));
+const answer = (yes, device, words = '') => b.done(b.act({ act: yes ? 'applicant-yes' : 'applicant-no', device, words }));
+const writeBack = (device, words) => b.done(b.act({ act: 'applicant-reply', device, words }));
 
 test('a DSi asks, is accepted, and gets its features and a message', async () => {
   const me = { tok: token(), serial: 'TW1100000001' };
@@ -69,6 +75,59 @@ test('a DS Lite asks, is declined, and is told so', async () => {
   assert.match(await answer(true, device), /not here any more/);
   assert.equal((await apply({ ...me, name: 'Sam' })).status, 200, 'and can ask again');
   await answer(false, device);
+});
+
+test('writing back: the request stays, the console gets the question, and its answer takes the place', async () => {
+  const me = { tok: token(), serial: 'TW1100000031' };
+  const device = await deviceId(me.tok);
+  await apply({ ...me, name: 'Lee', text: 'I would like to help.' });
+  assert.match((await b.get('/admin')).text, /1 person would like to be a tester\./);
+  assert.equal(await writeBack(device, ''), 'Please write your message first.');
+  assert.match(await writeBack(device, 'Hi Lee! Which flashcart\r\ndo you have?'), /^Sent\. Lee gets it the next time the console goes online\./);
+  let list = (await b.get('/admin/testers')).text;
+  assert.deepEqual(wrongTags(list), []);
+  assert.match(list, /You wrote<\/b>[^]*it waits until their console goes online[^]*Hi Lee! Which flashcart\ndo you have\?/);
+  assert.match(list, /Requests \(1\)/);
+  assert.doesNotMatch(list, /class="open"/, 'nobody waits for an answer right now');
+  assert.doesNotMatch((await b.get('/admin')).text, /person would like to be/);
+  assert.deepEqual(await hello(me), { features: 0, title: 'About your request' });
+  assert.deepEqual(await message(me), { text: 'Hi Lee! Which flashcart\ndo you have?\n\nTo answer: Settings > Ask to be a tester.', button: true });
+  assert.match((await b.get('/admin/testers')).text, /You wrote<\/b>[^]*their console has it/);
+  await new Promise((ok) => setTimeout(ok, 5)); // a later millisecond
+  await apply({ ...me, name: 'Lee', text: 'An R4 and a DSpico.' });
+  list = (await b.get('/admin/testers')).text;
+  assert.match(list, /An R4 and a DSpico\.[^]*You wrote/);
+  assert.match(list, /Testers <span class="open">1<\/span>/, 'and now it waits again');
+  assert.equal((await message(me)).button, false, 'the question is answered');
+  assert.match(await answer(true, device, 'Welcome, Lee!'), /^Lee is a tester now\./);
+  assert.deepEqual(await message(me), { text: 'Welcome, Lee!\n\nTest versions: More > Updates > Tester.', button: false });
+});
+
+test('an answer that does not fit changes nothing and stays in its box', async () => {
+  const [one, two] = [{ tok: token() }, { tok: token() }];
+  const [device, other] = [await deviceId(one.tok), await deviceId(two.tok)];
+  await apply({ ...one, name: 'Kim' });
+  await apply({ ...two, name: 'Sam' });
+  const long = 'Please read this. '.repeat(30).trim();
+  const r = await b.act({ act: 'applicant-yes', device, words: long }, { Referer: 'https://ds.example/admin/testers' });
+  const page = (await b.get(r.where)).text;
+  assert.match(page, /the text can have 11 lines of 40 characters/);
+  assert.equal(page.split(long).length, 2, 'only in the box where it was typed');
+  assert.match(page, new RegExp(`<textarea id="words-${device}"[^>]*>${long}</textarea>`));
+  assert.equal((await rows()).length, 2);
+  assert.equal((await hello(one)).title, undefined);
+  const full = 'Sorry, there are enough testers with a DS Lite. '.repeat(8).trim(); // fits, but nothing more below it
+  assert.match(await answer(false, device, full), /^Declined/);
+  assert.equal((await message(one)).text, full);
+  await site({ id: other, name: 'Sam' }); // the request of the app stays
+  assert.match(await writeBack(other, 'Which one?'), /^Sent/);
+  assert.match((await message(two)).text, /Settings > Ask to be a tester/);
+  await answer(false, other);
+  const third = await deviceId(token());
+  await site({ id: third, name: 'Ann' });
+  assert.match(await writeBack(third, 'Which one?'), /^Sent/);
+  assert.match((await (await s.store()).all('SELECT text FROM letters WHERE who = ?', third))[0].text, /send the form on the website again/);
+  await answer(false, third);
 });
 
 test('a second request takes the place of the first, and only the owner can do that', async () => {

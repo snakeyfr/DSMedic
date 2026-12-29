@@ -16,16 +16,18 @@ import { updateMessage } from './outdated.js';
 
 // DS Medic shows a message in a box with 40 characters in 11 lines.
 export const MESSAGE = { title: 28, wide: 40, lines: 11 };
-export const MESSAGE_ROOM = `There is room for a title of ${MESSAGE.title} characters and a text of about ${MESSAGE.lines * MESSAGE.wide - 80}.`;
+export const TEXT_ROOM = MESSAGE.lines * MESSAGE.wide - 80; // about that many characters fit, because words are not split
+export const MESSAGE_ROOM = `There is room for a title of ${MESSAGE.title} characters and a text of about ${TEXT_ROOM}.`;
 const FOR = 30 * DAY; // how long one is offered
 const NEWS_TOO = 7 * DAY; // how long news stand below the words about an update
 const lines = (text) => linesOf(plain(text), MESSAGE.wide);
+export const fits = (text) => lines(text) <= MESSAGE.lines;
 
 // Refuses what does not fit on the screen of a DS.
 export function checkMessage(title, text, longer = 'Make it shorter.') {
   if (!plain(title) || !plain(text)) refuse('A DS can only show plain letters: write the title and the text with them.');
   if (plain(title).length > MESSAGE.title) refuse(`For the app, the title can have ${MESSAGE.title} characters. This one has ${plain(title).length}.`);
-  if (lines(text) > MESSAGE.lines) refuse(`For the app, the text can have ${MESSAGE.lines} lines of ${MESSAGE.wide} characters. This one has ${lines(text)}. ${longer}`);
+  if (!fits(text)) refuse(`For the app, the text can have ${MESSAGE.lines} lines of ${MESSAGE.wide} characters. This one has ${lines(text)}. ${longer}`);
 }
 
 // The time in seconds, so that a message is also newer than what old versions were told about an update
@@ -60,7 +62,7 @@ export const textLines = (text) => plain(text).split('\n').map((x, i, all) => `t
 function updateAndNews(update, news, now) {
   if (!news || news.at < now - NEWS_TOO) return update;
   const text = `${update.text}\n\n${news.title}\n${news.text}`;
-  if (lines(text) <= MESSAGE.lines) return { id: Math.max(update.id, news.id), title: update.title, text };
+  if (fits(text)) return { id: Math.max(update.id, news.id), title: update.title, text };
   return news.at > now - DAY ? news : update;
 }
 
@@ -79,11 +81,17 @@ function pick(store, tester, me, now) {
   return !last || news?.id > last.id ? news : last;
 }
 
+// Whether it is about a request to be a tester that is still open (applicants.js): then DS Medic has a
+// button to answer it.
+const isQuestion = (store, m, me) =>
+  m.who === me.device && Boolean(store.db.one('SELECT 1 AS x FROM applicants WHERE device = ? AND at <= ?', me.device, m.at));
+
 // The same as a block of the answer, or nothing. me: what the hello said. tester: the console's line on the
 // list, or null.
 export function messageFor(store, tester, me, now) {
   const m = pick(store, tester, me, now);
   if (!m) return '';
   store.db.run('UPDATE letters SET sent = ? WHERE id = ? AND sent IS NULL', now, m.id);
-  return ['', '[message]', `id = ${m.id}`, `title = ${plain(m.title).replace(/\n/g, ' ')}`, ...textLines(m.text), ''].join('\n');
+  return ['', '[message]', `id = ${m.id}`, `title = ${plain(m.title).replace(/\n/g, ' ')}`, ...textLines(m.text),
+    ...(isQuestion(store, m, me) ? ['answer = tester'] : []), ''].join('\n');
 }

@@ -271,7 +271,9 @@ place of the one before. The [form of the website](https://dsmedic.excellent-lav
 the same kind of request from a device ID that somebody typed. It never replaces one that came from the app.
 
 Whoever runs the server accepts or declines the request on the admin page. Then the console gets a message,
-and the request is deleted. The same happens with `forget`, and after 180 days without an answer. This is the
+and the request is deleted. They can also write back first, for example to ask something. That message has the
+line `answer = tester` in its block, and DS Medic shows a button under it that opens the request again. The
+request is also deleted with `forget`, and after 180 days without an answer. This is the
 only thing that the server keeps about a console that is not on the list, and only because its owner asks.
 
 ### One serial number, one console

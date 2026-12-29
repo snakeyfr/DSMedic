@@ -83,6 +83,7 @@ export const PRIVATE = `
 .search { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
 .search input:not([type=hidden]) { flex: 1 1 240px; max-width: none; }
 .search button { margin: 0; }
+.card .form { padding: 0; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .choices button, .choices .button { margin: 0; }
 .chosen { background: var(--pass); border-color: var(--pass); }

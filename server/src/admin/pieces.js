@@ -9,6 +9,7 @@ import { html, page } from '../shared/html.js';
 import { DAY, HOUR, MINUTE, day } from '../shared/limits.js';
 import { icon } from '../site/icons.js';
 import { PROJECT } from '../site/pages.js';
+import { howManyWait } from '../store/applicants.js';
 
 export const PER_PAGE = 50;
 export const GUIDE = `${PROJECT}/blob/main/server/README.md`;
@@ -42,7 +43,7 @@ const NAV = [['', 'Overview', 'squares-four'], ['/reports', 'Reports', 'file-tex
 const menu = (store, here) => {
   const open = { // what waits for an answer
     '/feedback': store.db.one('SELECT count(*) AS n FROM feedback WHERE done IS NULL').n,
-    '/testers': store.db.one('SELECT count(*) AS n FROM applicants').n,
+    '/testers': howManyWait(store),
   };
   return html`<nav class="side" aria-label="Admin">${NAV.map(([to, name, sign]) => html`<a href="/admin${to}"${here === to ? html` aria-current="page"` : ''}>${icon(sign)}${name}${
     open[to] > 0 && html` <span class="open">${num(open[to])}</span>`}</a>`)}</nav>`;
