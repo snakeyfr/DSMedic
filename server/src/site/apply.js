@@ -19,7 +19,8 @@ const off = () => show('Become a tester', 'DS Medic is not looking for testers r
   html`<p>Everybody can try new versions early: <a href="/beta">get the beta</a>.</p>`);
 
 const thanks = () => show('Thank you!', 'The people who run DS Medic have your request now.', html`<p>The answer comes as a message in DS Medic, when it goes online the next
-time after somebody has looked at it. Leave <b>Unlocked features</b> on in its settings: the message comes with them.</p>
+time after somebody has looked at it. Leave <b>Unlocked features</b> on in its settings: the message comes with them. If it is a question, send this form again
+with your answer.</p>
 <p>Is the console a tester already? Then nothing changes.</p>
 <p><a class="button" href="/">Home page</a> <a class="button plain" href="/beta">Beta builds</a></p>`);
 

@@ -107,7 +107,9 @@ Visitors have a page as well that says whether the server works: `/status`. It i
 
 1. Open **Testers**. People who would like to help ask in the app, under **Settings > Ask to be a tester**
    (from 2.0 on), or on the website under `/tester`, and stand on top of the page: choose **Accept** or
-   **Decline**, and the console gets a message about it. You can also choose **Make tester** in **Reports**,
+   **Decline**, and the console gets a message about it, in your own words if you type some. **Only write
+   back** sends your message and keeps the request, for example to ask which flashcart they have. Their answer
+   takes the place of the request. You can also choose **Make tester** in **Reports**,
    or type a serial number under **Testers**. A DS or DS Lite cannot tell its serial number to software, so it goes by its **DS
    Medic ID**. The console shows both under **Settings > Unlocked features**.
 2. The next time the console goes online, DS Medic unlocks the features. **Check now** on the same page

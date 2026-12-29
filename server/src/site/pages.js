@@ -56,7 +56,7 @@ version 1.5.0 on in a file that starts with <code>DSMedic/unlocked_</code>.</li>
 <li>The same answer tells a console that it was blocked. The list of blocked consoles has the serial number or device ID, and a reason. The server also
 notes when a blocked console last tried, and with which DS Medic version. <b>Delete my data</b> deletes that too, but not the block.</li>
 <li>Each console on the list also has a private download page. The server counts how often a version is downloaded there, but not by whom.</li>
-<li>The answer can hold a message for your console, for example a question about a report that it sent. The server keeps such a message with the console's
+<li>The answer can hold a message for your console, for example a question about a report that it sent, or about your request to be a tester. The server keeps such a message with the console's
 device ID for ${LIMITS.keepDays} days at most, and <b>Delete my data</b> deletes it at once.</li>
 </ul>
 <h2 id="testers">When you ask to be a tester</h2>
