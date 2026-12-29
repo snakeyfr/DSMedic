@@ -168,6 +168,11 @@ the app under **More > Updates**, or on the website. **Tester** is for the conso
 4. **Take it back** stops offering it. Consoles that already have it keep it. Their owners can go back
    under **More > Updates**.
 
+Copies that are older than the newest version are told so when they go online. 1.3.0 and 1.3.1 get no update
+from the server, because updating fails in them on many networks: they say "Please get 1.3.2+ for updates to
+function as intended". [PROTOCOL.md](PROTOCOL.md#old-versions) lists what each version shows. **Take it back**
+and the switch for updates under **Settings** turn that off too.
+
 You can also publish a beta on GitHub: make a release with the tag `v1.5.0-beta.1`, choose **Set as a
 pre-release**, and add the three `.nds` files. Within ten minutes it shows up under **Updates**, and one
 click takes it from there.
@@ -189,7 +194,8 @@ no answer to it: people answer with **Send Feedback**.
 ### News, files and tips
 
 * **News** appear on the home page, in the app, or in both. The app shows each one once, the next time
-  it is online.
+  it is online. A copy that is not the newest version shows it for a week, below the words that there is an
+  update.
 * **Files** get a place under "More downloads" on the home page, in the app's Install Tools, or in both.
   Offer only files that you made or may share.
 * **Tips** tell people in Repair Mode what to do about a problem. **Insights** shows which common
@@ -335,6 +341,7 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 | `store/blocked.js` | The consoles that may not use the server |
 | `store/lists.js`, `store/files.js`, `store/releases.js` | The lists that consoles get, the files behind them, and which version is out on GitHub |
 | `store/pushed.js`, `store/rom.js` | The three branches with the versions pushed on the admin page, and the look into a file whether it is DS Medic |
+| `store/outdated.js` | What copies are told that are not the newest version |
 | `store/extras.js` | News, files and tips from the admin page |
 | `store/counter.js`, `store/tests.js` | The numbers of the download counter, and downloads that were tests |
 | `store/wait.js` | How long a console may have to wait for GitHub |

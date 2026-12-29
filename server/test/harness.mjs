@@ -167,12 +167,13 @@ export async function start({ github = () => new Response('nothing', { status: 4
     store,
     get: (path, init) => mf.dispatchFetch('https://ds.example' + path, { redirect: 'manual', ...init }),
     // One sealed request, as a console sends it.
-    async ask(op, body = '', { ip = '198.51.100.7', seed, change } = {}) {
+    // agent: the DS Medic that asks, such as DSMedic/1.4.1.1 (Nintendo DS).
+    async ask(op, body = '', { ip = '198.51.100.7', seed, change, agent } = {}) {
       const { box, answer } = await sealBox(key, op, typeof body === 'object' && !(body instanceof Uint8Array) ? JSON.stringify(body) : body, seed);
       const r = await mf.dispatchFetch('http://ds.example/box', {
         method: 'POST',
         body: change ? change(box) : box,
-        headers: { 'CF-Connecting-IP': ip, 'Content-Type': 'application/octet-stream' },
+        headers: { 'CF-Connecting-IP': ip, 'Content-Type': 'application/octet-stream', ...(agent && { 'User-Agent': agent }) },
       });
       const bytes = new Uint8Array(await r.arrayBuffer());
       const got = openAnswer(answer, bytes);

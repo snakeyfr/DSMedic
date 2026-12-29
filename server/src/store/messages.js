@@ -1,6 +1,7 @@
 // DS Medic server - what consoles send and ask, after their request was opened
-// (PROTOCOL.md). Each operation gets the text of the request, and { e, address, now }:
-// the request's one-time key, the sender's address for the limits, and the time.
+// (PROTOCOL.md). Each operation gets the text of the request, and { e, address, now, version }:
+// the request's one-time key, the sender's address for the limits, the time, and the version of
+// the DS Medic that asks, when it is known.
 //
 // What it returns is the answer: a list as text, or an object that becomes
 // JSON. A Refused is an answer too, with a sentence that DS Medic shows.
@@ -12,6 +13,7 @@ import { forgetTries } from './blocked.js';
 import { deviceOf } from './consoles.js';
 import { fixesFor, someTools, toolsFor } from './extras.js';
 import { deleteReports, keepFeedback, keepReport } from './inbox.js';
+import { hasMessages, idWithNote, refuseUpdates } from './outdated.js';
 import { updateText } from './pushed.js';
 import { forgetSeen, getsTests, hello } from './testers.js';
 
@@ -32,7 +34,10 @@ const OPERATIONS = {
   },
   'get tools.txt': toolsList,
   // Main. The first 1.4.0 knows no branches: a tester's says who it is, and gets test versions here
-  'get update.txt': async (store, text, { now }) => updateList(store, now, (await getsTests(store, text, now)) ? 'tester' : 'main'),
+  async 'get update.txt'(store, text, { now, version }) {
+    refuseUpdates(version);
+    return updateList(store, now, (await getsTests(store, text, now)) ? 'tester' : 'main');
+  },
   'get beta.txt': (store, text, { now }) => updateList(store, now, 'beta'),
   async 'get tester.txt'(store, text, { now }) {
     if (!(await getsTests(store, text, now))) throw new Refused(403, "This console is not on the testers' list.");
@@ -47,16 +52,18 @@ export async function handle(store, op, text, from) {
 
 // ---- what consoles send --------------------------------------------------------------------------
 
-async function sendReport(store, json, { address, now }) {
+async function sendReport(store, json, { address, now, version }) {
   if (!store.db.on('reports')) throw new Refused(503, 'The server is not taking reports right now.');
   if (!store.limiter.take('upload', address, now)) throw new Refused(429, 'Too many reports. Try again in an hour.');
-  return { ok: true, id: await keepReport(store, json, now) };
+  const id = await keepReport(store, json, now);
+  return { ok: true, id: hasMessages(version) ? id : idWithNote(store, id, version) };
 }
 
-function sendFeedback(store, json, { e, address, now }) {
+function sendFeedback(store, json, { e, address, now, version }) {
   if (!store.db.on('feedback')) throw new Refused(503, 'The server is not taking feedback right now.');
   if (!store.limiter.take('feedback', address, now)) throw new Refused(429, 'Too much feedback at once. Try again in an hour.');
-  return { ok: true, id: keepFeedback(store, checkFeedback(json), hex(e), 'feedback', LIMITS.feedbackDay, now) };
+  const id = keepFeedback(store, checkFeedback(json), hex(e), 'feedback', LIMITS.feedbackDay, now);
+  return { ok: true, id: idWithNote(store, id, version) };
 }
 
 // "Delete my data": the console sends its token, the server works out the ID
@@ -106,10 +113,10 @@ async function updateList(store, now, branch) {
   throw new Refused(404, 'The server has no update to offer.');
 }
 
-async function toolsList(store, text, { now }) {
+async function toolsList(store, text, { now, version }) {
   store.db.countLater('get.tools', now);
   if (!store.db.on('tools')) throw new Refused(404, 'The server offers no tools right now.');
   await store.releases.freshen(now, someTools(store));
   if (!someTools(store)) throw new Refused(503, NOT_YET);
-  return toolsFor(store);
+  return toolsFor(store, version);
 }

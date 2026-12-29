@@ -40,7 +40,15 @@ body:
     id: version
     attributes:
       label: Version of DS Medic
-      placeholder: "for example 1.4.1"
+      placeholder: "for example 1.5.0"
+    validations:
+      required: true
+  - type: input
+    id: dsmedic-id
+    attributes:
+      label: DS Medic ID
+      description: "With it, the reports that your console sent can be found. It is under More > Settings > Unlocked features > Serial number and ID, from version 1.4.0 on. It is made from a random number, so everybody may see it. Please leave the serial number out. Is there no ID, or does DS Medic not start? Then write: none."
+      placeholder: "for example 1A2B-3C4D-5E6F-7081"
     validations:
       required: true
   - type: textarea

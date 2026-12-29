@@ -25,10 +25,11 @@ export const VISITORS = `
   font-size: 16px; font-weight: 800; background: #ffffff1c; text-decoration: none; }
 .pill:hover { background: #ffffff33; }
 .get { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-width: 540px; margin: 26px 0 16px; }
-.get .button { margin: 0; padding: 10px 14px 11px; color: #fff; background: #ffffff1c; border-color: #ffffff55; }
+.get .button { margin: 0; padding: 10px 8px 11px; font-size: 15.5px; color: #fff; background: #ffffff1c; border-color: #ffffff55; }
 .get .button:hover { background: #ffffff33; }
 .get .button:first-child { grid-column: 1 / -1; padding: 13px 18px 14px; font-size: 20px; color: #0a3c80; background: #fff; border-color: #fff; }
 .get .button:first-child:hover { background: #dcebfb; border-color: #dcebfb; }
+.get .betas { grid-column: 1 / -1; background: none; }
 .get span, .ways .button span, .beta .button span { display: block; font-size: 14.5px; font-weight: 600; }
 .under { color: var(--on-bar-quiet); }
 .under a[href^="#"] { white-space: nowrap; margin-right: 12px; }

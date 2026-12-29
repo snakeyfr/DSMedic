@@ -11,11 +11,11 @@ export const PROJECT = 'https://github.com/snakeyfr/DSMedic';
 export const PICTURE = 'DS Medic on a DSi: the first screen, with the Quick Health Check';
 // Goes into the address of every picture, so that no browser shows old ones: the first
 // digits of a checksum over all of them. test/server.test.mjs says what it has to be.
-export const PICTURES = 'dda486b1';
+export const PICTURES = '3dc2f0e1';
 export const PUBLIC = { 'Cache-Control': 'public, max-age=300' };
 
 // At the top and the bottom of every page for visitors.
-export const NAV = html`<nav class="site" aria-label="DS Medic"><a href="/#download">Download</a><a class="wide" href="/#features">What it does</a><a href="/#questions">Questions</a><a
+export const NAV = html`<nav class="site" aria-label="DS Medic"><a href="/#download">Download</a><a class="wide" href="/beta">Beta</a><a class="wide" href="/#features">What it does</a><a href="/#questions">Questions</a><a
 href="/feedback">Feedback</a><a class="wide" href="/privacy">Privacy</a><a href="${PROJECT}">GitHub</a></nav>`;
 export const FOOT = html`<footer><div>
 <p><a href="/feedback">Send feedback</a> <a href="${PROJECT}">Source code</a> <a href="/privacy">Your data and privacy</a> <a href="/status">Is the server working?</a></p>

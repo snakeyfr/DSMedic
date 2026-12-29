@@ -60,7 +60,7 @@ async function countingServer(more = []) {
     },
     // DS Medic downloads the update. Whether it was installed is another thing
     fetchUpdate: async (file) => {
-      const r = await h.get('/update/9.0.0/' + file, { headers: { 'User-Agent': 'DSMedic/1.3.0 (Nintendo DS)', 'CF-Connecting-IP': '192.0.2.201' } });
+      const r = await h.get('/update/9.0.0/' + file, { headers: { 'User-Agent': 'DSMedic/1.4.1.1 (Nintendo DS)', 'CF-Connecting-IP': '192.0.2.201' } });
       assert.equal(r.status, 200);
       assert.equal(sha1(Buffer.from(await r.arrayBuffer())), sha1(bytes(file)));
     },

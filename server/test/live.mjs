@@ -38,7 +38,7 @@ const get = (url, init = {}) =>
     redirect: 'manual',
     signal: AbortSignal.timeout(60000),
     ...init,
-    headers: { 'User-Agent': 'DSMedic/1.3.0 (Nintendo DS)', Connection: 'close', ...init.headers },
+    headers: { 'User-Agent': 'DSMedic/1.5.0.1 (Nintendo DS)', Connection: 'close', ...init.headers },
   });
 
 // ---- the key ---------------------------------------------------------------
@@ -57,10 +57,11 @@ if (wanted[1]) say(signKey === wanted[1].toLowerCase(), 'the key for signatures 
 
 // ---- sealed requests -------------------------------------------------------
 
-async function ask(op, body = '') {
+async function ask(op, body = '', version = '1.5.0.1') {
   const { box, answer } = await sealBox(Buffer.from(key, 'hex'), op, body);
   const from = performance.now();
-  const r = await get(base + 'box', { method: 'POST', body: box, headers: { 'Content-Type': 'application/octet-stream' } });
+  const r = await get(base + 'box', { method: 'POST', body: box,
+    headers: { 'Content-Type': 'application/octet-stream', 'User-Agent': `DSMedic/${version} (Nintendo DS)` } });
   const bytes = new Uint8Array(await r.arrayBuffer());
   const got = openAnswer(answer, bytes);
   const ms = Math.round(performance.now() - from);
@@ -112,6 +113,19 @@ const [, signed, sign] = /^(\[unlocked\]\n(?:.+\n)*?)sign = ([0-9a-f]{128})\n/.e
 const spki = Buffer.from('302a300506032b6570032100' + signKey, 'hex'); // RFC 8410
 say(Boolean(sign) && signed.includes(`\ndevice = ${id}\n`) && verify(null, Buffer.from(signed), createPublicKey({ key: spki, format: 'der', type: 'spki' }), Buffer.from(sign, 'hex')),
   'the answer is signed for this console only');
+
+// older versions are told about the newest one, each in the way that it can show (outdated.js)
+const newest = /^version = ([\d.]+)\.\d+$/m.exec(lists.update)?.[1];
+if (newest) {
+  const words = (r) => r.text.trim().replaceAll('\n', ', ').slice(0, 160);
+  const stopped = await ask('get update.txt', '', '1.3.1');
+  say(stopped.status === 403 && /1\.3\.2\+/.test(stopped.text), `1.3.1 asks for an update: ${stopped.status} ${words(stopped)}`);
+  const link = await ask('get tools.txt', '', '1.3.2');
+  say(link.text.includes(`\nname = DS Medic ${newest} is out\n`), `1.3.2 has the update on top of its tools: ${newest}`);
+  const old = await ask('hello', `version = 1.4.1.1\nedition = twl\ntoken = ${token.toString('hex')}\n`, '1.4.1.1');
+  const message = old.text.split('[message]\n')[1] || '';
+  say(message.includes(`DS Medic ${newest} is out. You have 1.4.1.`), `1.4.1 gets a message: ${message.trim().replaceAll('\n', ', ').slice(0, 160)}`);
+}
 
 let sent = 0;
 try {

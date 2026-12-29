@@ -4,7 +4,7 @@
 import { KINDS, refuse } from '../shared/check.js';
 import { html } from '../shared/html.js';
 import { LIMITS } from '../shared/limits.js';
-import { nameOf } from '../shared/text.js';
+import { nameOf, withoutNote } from '../shared/text.js';
 import { PER_PAGE, address, ago, area, badge, button, form, hidden, many, notHere, search, show, tabs } from './pieces.js';
 
 // what came from the form of the website, and not from a console
@@ -48,7 +48,7 @@ function listPage(c) {
     ['n < ?', Number(url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER],
     box !== 'all' && [box === 'done' ? 'done IS NOT NULL' : 'done IS NULL'],
     kind && (kind === 'website' ? [FROM_SITE] : ['kind = ?', kind]),
-    q && ["(id = ? OR instr(lower(ifnull(text, '') || ' ' || ifnull(model, '') || ' ' || ifnull(note, '')), lower(?)) > 0)", q.toUpperCase(), q],
+    q && ["(id = ? OR instr(lower(ifnull(text, '') || ' ' || ifnull(model, '') || ' ' || ifnull(note, '')), lower(?)) > 0)", withoutNote(q).toUpperCase(), q],
   ].filter(Boolean);
   const rows = store.db.all(`SELECT * FROM feedback WHERE ${conditions.map((x) => x[0]).join(' AND ')} ORDER BY n DESC LIMIT ${PER_PAGE + 1}`,
     ...conditions.flatMap((x) => x.slice(1)));
