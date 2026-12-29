@@ -358,7 +358,7 @@ def _(c):
 
 @scenario("twl_list_again", "twl", "dsi", card_twl, args=["--builtin-server", "http://dsmedic.example/",
                                                           "--builtin-key", SERVER_KEY, "--fixes", FIXES_ONLINE,
-                                                          "--net-trouble", "closed,cut,ok,busy,ok"],
+                                                          "--net-trouble", "closed,cut,ok,ok,busy,ok"],
           desc="The fixes list from the built-in server: no answer, then half of one, then the list. The next time an "
                "error page comes first. Each time it is asked for again, and nothing is said about it")
 def _(s):
@@ -373,5 +373,6 @@ def _(s):
 def _(c):
     c.exit_ok()
     get = "get fixes.txt: "
-    c.wifi(["on", get + "closed", get + "cut", get + "ok", "off", "on", get + "busy", get + "ok", "off"])
+    c.wifi(["on", get + "closed", get + "cut", get + "ok", "get update.txt: ok", "off",
+            "on", get + "busy", get + "ok", "off"])
     c.ok(card_bytes(c, "DSMedic/fixes.txt") == open(FIXES_ONLINE, "rb").read(), "the list is on the card, whole")

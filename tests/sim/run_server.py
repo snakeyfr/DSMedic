@@ -156,8 +156,7 @@ def biggest(ctx):
           desc="After the update from 1.2.0: the biggest report DS Medic can make waits on the card and is taken; "
                "one that is not complete is refused, deleted, and does not hold up the others")
 def _(s):
-    s.until("ask3 Diagnostics").press("A").until("msg What's new in " + RELEASED_AS).press("A")
-    s.until("msg What goes online").press("A")
+    s.until("ask3 Diagnostics").press("A").news(shots=False)
     s.simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
     return s.exit()
@@ -185,7 +184,7 @@ def _(c):
                "stays; asked again, there is nothing left to delete")
 def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
-    s.simple("clock", "clock").upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
+    s.send_now().until("msg Diagnostics sent", 20000).press("A")
     return s.exit()
 
 

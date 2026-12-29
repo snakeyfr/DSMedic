@@ -8,7 +8,7 @@ from cards import card_pico, card_r4, card_twl, put
 from config import RELEASED_AS, VERSION
 from harness import check, scenario, second_start
 from pictures import decode_qr
-from pretend_server import (BUILTIN, OLD_SELF, SELF_DS, SELF_DSI, SETTINGS_ASKS, SETTINGS_SERVER, TOOLS_ARGS,
+from pretend_server import (BUILTIN, OLD_SELF, SELF_DS, SELF_DSI, SETTINGS_ASKS, SETTINGS_ON, SETTINGS_SERVER, TOOLS_ARGS,
                             check_tool_gets, check_update, check_update_list, hellos, sealed, update_files, update_server,
                             uploads)
 from signing import ALL_UNLOCKED, SERIAL, serial_code
@@ -19,8 +19,7 @@ from steps import card_bytes, install_log, settings_of
           settings="diagnostics=off\r\nask_after_tests=on\r\nlast_version=1.1.0\r\n",
           desc="Updated from 1.1.0: \"What's new\" once at the start, then the changelog from the menu")
 def _(s):
-    s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
-    s.until("msg What goes online").shot("goes_online").press("A")
+    s.news()
     s.until("DS Medic").menu("changelog")
     s.until("changelog").shot("changelog").press("RIGHT").press("RIGHT").shot("third_page")
     for _ in range(140):  # to the last page (paging stops there)
@@ -50,8 +49,7 @@ def _(c):
           settings="diagnostics=on\r\nask_after_tests=off\r\nlast_version=1.3.0\r\ntold_server=on\r\n",
           desc="Updated from 1.3.0, which had the server already: \"What's new\" says only what is new since then")
 def _(s):
-    s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
-    s.until("msg What goes online").shot("goes_online").press("A")
+    s.news()
     s.until("DS Medic")
     return s.exit()
 
@@ -71,8 +69,7 @@ def _(c):
           settings="diagnostics=on\r\nask_after_tests=off\r\nunlocked_features=on\r\nlast_version=1.4.0.2\r\ntold_server=on\r\n",
           desc="Updated from 1.4.0: \"What's new\" has only what came after it, and nothing new goes online")
 def _(s):
-    s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
-    s.until("DS Medic")
+    s.news(online=False, thorough="A").setting("thorough", False).shot("settings").press("B")
     return s.exit()
 
 
@@ -80,7 +77,11 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("whats_new", r"A completely new look\. .* NAND Health counts bad blocks\.")
-    c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
+    c.shot_text("ask_thorough", r"walk through every folder, follow every file and verify every installed title")
+    c.shot_text("ask_thorough", r"Turn on A Don't ask again Y Not now B")
+    c.shot_text("settings", r"Thorough checks ON")
+    st = settings_of(c)
+    c.ok("last_version=" + VERSION in st and "thorough=on" in st, f"settings.ini: last_version={VERSION}, thorough=on")
 
 
 @scenario("twl_whats_new_tester", "twl", "dsi", card_twl,
@@ -90,7 +91,7 @@ def _(c):
                "more, and DS Medic says once how the features come back")
 def _(s):
     s.until("msg What's new in " + RELEASED_AS).press("A")
-    s.until("msg Unlocked features").shot("testers").press("A").until("DS Medic")
+    s.until("msg Unlocked features").shot("testers").press("A").until("ask3 Thorough checks").press("B").until("DS Medic")
     s.menu("card tests").until("Memory Card").shot("card").press("B")
     return s.exit()
 
@@ -114,8 +115,7 @@ def _(c):
           desc="Updated from 1.3.1, on a DS Lite: \"What's new\" does not repeat what 1.3.1 said, nor what the Basic "
                "Health Check is")
 def _(s):
-    s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
-    s.until("msg What goes online").shot("goes_online").press("A").until("DS Medic")
+    s.news(thorough="Y").until("DS Medic")
     return s.exit()
 
 
@@ -125,7 +125,10 @@ def _(c):
     c.shot_text("whats_new", r"The full list is in More > About")
     c.shot_text("goes_online", r"looks for features unlocked for this console")
     c.shot_text("goes_online", r"is counted", present=False)
-    c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
+    c.shot_text("ask_thorough", r"NAND", present=False)
+    st = settings_of(c)
+    c.ok("last_version=" + VERSION in st and "ask_thorough=off" in st and "thorough=on" not in st,
+         f"settings.ini: last_version={VERSION}, no thorough checks and no question any more")
 
 
 @scenario("pico_dslite_update_from_110", "pico", "dslite", card_pico, basic=True, settings=None,
@@ -136,8 +139,7 @@ def _(c):
 def _(s):
     s.until("msg Basic Health Check").press("A")
     s.until("ask Diagnostics").press("B")
-    s.until("msg What's new in " + RELEASED_AS).shot("whats_new").press("A")
-    s.until("msg What goes online").press("A")
+    s.news()
     s.until("DS Medic").shot("main_menu")
     return s.exit()
 
@@ -155,6 +157,76 @@ def _(c):
     c.ok(not any("whats_new" in n for n in c.r.screens), "second start: no What's new")
     st = settings_of(c)
     c.ok("diagnostics=off" in st and "last_version=" + VERSION in st, "settings.ini: opted out, version noted")
+
+
+@scenario("twl_update_found", "twl", "dsi", card_twl, settings=SETTINGS_ON, args=BUILTIN + ["--tools", "{out}/server"],
+          prep=update_server(SELF_DSI),
+          desc="DS Medic sends a report, and finds a newer version while it is online: it asks once, and Yes installs it")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).press("A").until("ask3 Update available").shot("found").press("A")
+    s.until("msg Updated", 40000).press("A")
+    s.go("more").until("More").shot("more")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("found", r"What's new in 9\.9\.0")
+    c.shot_text("found", r"DS Medic 9\.9\.0 is out\. You have " + re.escape(VERSION) + r"\. *Update now\? It takes the "
+                         r"place of /_nds/DSMedic\.nds \(\d+ KB, checked first\)\. The old copy is kept as \.bak\.")
+    c.shot_text("found", r"Yes A Don't ask again Y No B")
+    c.shot_text("more", r"is out", present=False)
+    c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the running copy is the new version")
+    sealed(c, want=["upload", "get update.txt", "GET /update/DSMedic_TWL.nds", "updated"])
+
+
+@scenario("pico_update_found_no", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_ON + "updates=beta\r\n",
+          args=BUILTIN + ["--tools", "{out}/server"], args2=BUILTIN + ["--tools", "{out}/server"],
+          prep=update_server(SELF_DS, branch="beta"),
+          desc="The same on the Beta branch. No: it does not ask again in this start, and More shows what is out. The next "
+               "start asks once more: Don't ask again, and Updates can turn the question back on")
+def _(s):
+    s.boot().send_info_only().until("msg Diagnostics sent", 20000).press("A")
+    s.until("ask3 Update available").press("B")
+    s.send_info_only().until("msg Diagnostics sent", 20000).press("A").until("DS Medic").shot("quiet")
+    s.go("more").until("More").press("DOWN").shot("more")
+    return s.exit()
+
+
+@second_start
+def _(s):
+    s.boot().send_info_only().until("msg Diagnostics sent", 20000).press("A")
+    s.until("ask3 Update available").press("Y").until("msg Update available").press("A")
+    s.menu("ask_updates").until("Updates").shot("on_again")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    first = c.r.first
+    sealed(c, run=first, want=["upload", "get beta.txt", "upload"])
+    c.shot_text("more", r"9\.9\.0 is out", run=first)
+    c.ok("ask_updates=off" not in (settings_of(c)), "settings.ini: the question is on again")
+    c.shot_text("on_again", r"Ask about updates ON")
+    c.ok(card_bytes(c, SELF_DS) == OLD_SELF, "nothing was installed")
+
+
+@scenario("twl_update_not_asked", "twl", "dsi", card_twl, settings=SETTINGS_ON + "ask_updates=off\r\n",
+          args=BUILTIN + ["--tools", "{out}/server"], prep=update_server(SELF_DSI),
+          desc="The question is off: DS Medic does not look for a newer version by itself either")
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("A")
+    s.until("msg Diagnostics sent", 20000).press("A").until("DS Medic")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    sealed(c, want=["upload"])
 
 
 @scenario("twl_update_no_server", "twl", "dsi", card_twl,

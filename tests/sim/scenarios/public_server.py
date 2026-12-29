@@ -2,27 +2,20 @@
 
 SPDX-License-Identifier: MIT
 """
-import hashlib
 import json
 import os
 import re
 
 from cards import card_pico, card_pico_broken, card_r4, card_twl, put
-from config import RELEASED_AS
+from config import VERSION
 from harness import check, scenario, second_start
 from images import nand_backup
 from pictures import decode_qr
 from pretend_server import (BUILTIN, OLD_ID, SELF_DSI, SERVER_KEY, SETTINGS_120, SETTINGS_ON, TOOLS_ARGS,
-                            check_payload, check_update, no_private, outbox_of, sealed, server_file, tools_server,
+                            check_payload, check_update, device_id_of, no_private, outbox_of, sealed, server_file, tools_server,
                             update_files, update_server, uploads)
 from steps import (FIXES_ONLINE, KB_DONE, SETTINGS_NAND, card_bytes, diag_settings, install_log, kb_tap, kb_type,
                    online_check, repair_from_menu, settings_of)
-
-
-def device_id_of(token):
-    """The device ID in the reports of the console with this token (hex): server/PROTOCOL.md."""
-    h = hashlib.sha512(b"DSMedic device v2" + bytes.fromhex(token)).hexdigest().upper()
-    return "-".join(h[i:i + 4] for i in range(0, 16, 4))
 
 
 def report_of(c, req, what, **facts):
@@ -68,7 +61,8 @@ def _(c):
     c.shot_text("view_data", r"TW1234567890")
     c.shot_text("delete_ask", r"every report this console sent to the server")
     c.shot_text("deleted", r"Deleted: 2 reports on the server, and what was on this card")
-    req = sealed(c, want=["upload", "upload", "forget"])
+    req = sealed(c, want=["upload", "get update.txt", "upload", "forget"])
+    del req[1:2]  # once after each start it looks for a newer version, too
     ids = set()
     for i, r in enumerate(req[:2]):
         j = report_of(c, r, f"report {i + 1}", serial="TW1234567890", sysver="1.4.5U",
@@ -106,7 +100,7 @@ def waiting_reports(profile, n):
                "go now; they are sent with the next one, all under the new device ID; the next start does not ask")
 def _(s):
     s.until("ask3 Diagnostics").shot("notice").press("A")
-    s.until("msg What's new in " + RELEASED_AS).press("A").until("msg What goes online").press("A")
+    s.news(shots=False)
     s.simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).shot("sent_all").press("A")
     return s.exit()
@@ -127,8 +121,8 @@ def _(c):
     c.shot_text("notice", r"2 reports are waiting on this card\. Send them with your next one\?", run=first)
     c.shot_text("notice", r"Yes, with the next one A No, delete them Y Turn diagnostics off B", run=first)
     c.shot_text("sent_all", r"3 reports were sent \(2 had been waiting\)", run=first)
-    req = sealed(c, run=first, want=["upload"] * 3)
-    docs = [json.loads(b) for _, b in req]
+    req = sealed(c, run=first, want=["upload", "get update.txt", "upload", "upload"])
+    docs = [json.loads(b) for op, b in req if op == "upload"]
     c.ok([(d.get("upload") or {}).get("trigger") for d in docs] == ["after-test:old1", "after-test:old2",
                                                                     "after-test:firmware"], "the oldest first")
     ids = {(d.get("device") or {}).get("id") for d in docs}
@@ -143,7 +137,7 @@ def _(c):
           desc="The same on a DS Lite with one report waiting: \"No, delete it\"; diagnostics stay on")
 def _(s):
     s.until("ask3 Diagnostics").shot("notice").press("Y")
-    s.until("msg What's new in " + RELEASED_AS).press("A").until("msg What goes online").press("A").until("DS Medic")
+    s.news(shots=False).until("DS Medic")
     return s.exit()
 
 
@@ -167,7 +161,7 @@ def _(c):
           desc="The same with nothing waiting: Opt out")
 def _(s):
     s.until("ask Diagnostics").shot("notice").press("B")
-    s.until("msg What's new in " + RELEASED_AS).press("A").until("msg What goes online").press("A")
+    s.news(shots=False)
     s.simple("firmware", "firmware")  # no "Upload info?"
     return s.exit()
 
@@ -238,7 +232,7 @@ def _(c):
     c.shot_text("blocked", says + r" The report is", run=c.r.first)
     c.shot_text("no_tools", says, run=c.r.first)
     sealed(c, run=c.r.first, want=["upload", "get tools.txt"])
-    sealed(c, want=["upload", "upload"])
+    sealed(c, want=["upload", "get update.txt", "upload"])
     c.ok(not outbox_of(c), "nothing waits on the card any more")
 
 
@@ -455,6 +449,7 @@ def _(s):
     s.until("qr").shot("qr_unlaunch").press("B")
     s.until("Install Tools").press("DOWN").press("A").until("qr").shot("qr_pico").press("B")
     s.until("Install Tools").press("B")
+    s.until("ask3 Update available").shot("found").press("B")  # it asks by itself, once. No:
     repair_from_menu(s)
     online_check(s, "online_detail", "Fixes list updated", "online_updated")
     check_update(s).until("ask3 Update available", 20000).shot("update").press("A")
@@ -481,11 +476,12 @@ def _(c):
         if text is not None:
             c.ok(text == url, f"{shot} opens {url} (got {text!r})")
     c.shot_text("online_updated", r"Downloaded 1 tip")
+    c.shot_text("found", r"DS Medic 9\.9\.0 is out\. You have " + re.escape(VERSION) + r"\. *Update now\?")
     c.shot_text("update", r"DS Medic 9\.9\.0 \(2027-01-15\) is out")
     c.shot_text("updated", r"Exit and start DS Medic again")
     c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the running copy is the new version")
-    sealed(c, want=["get tools.txt", "GET /tools/godmode9i/GodMode9i.nds", "get fixes.txt", "get update.txt",
-                    "GET /update/DSMedic_TWL.nds", "updated"])
+    sealed(c, want=["get tools.txt", "get update.txt", "GET /tools/godmode9i/GodMode9i.nds", "get fixes.txt",
+                    "get update.txt", "GET /update/DSMedic_TWL.nds", "updated"])
     c.ok(re.search(r"dsmedic 9\.9\.0 -> download counter: told", install_log(c)), "install_log.txt: the server was told")
 
 
@@ -498,6 +494,7 @@ def _(s):
     repair_from_menu(s).press("A").until("repair detail").shot("files_detail").press("A")
     s.until("ask Get new files").press("A")
     s.until("msg Not repaired", 40000).shot("page").press("A")
+    s.until("ask3 Update available").press("Y").until("msg Update available").shot("never").press("A")
     return s.exit()
 
 
@@ -507,7 +504,9 @@ def _(c):
     c.shot_text("files_detail", r"Get new copies from the DS Medic server")
     c.shot_text("page", r"Pico Launcher fixes this, but DS Medic cannot put it on the card itself\. More > Install "
                         r"Tools has its page as a QR code")
-    sealed(c, want=["get tools.txt"])
+    c.shot_text("never", r"DS Medic will not ask about updates any more\. *More > Updates still has them")
+    c.ok("ask_updates=off" in settings_of(c), "settings.ini: ask_updates=off")
+    sealed(c, want=["get tools.txt", "get update.txt"])
     c.ok(card_bytes(c, "_picoboot.nds") == b"\xff" * 0x400, "nothing on the card was changed")
 
 
@@ -529,7 +528,7 @@ def _(c):
     c.shot_text("review", r"It goes encrypted to the DS Medic server over your saved Wi-Fi\. It is never shared or "
                           r"used against you")
     c.shot_text("thanks", r"Feedback ID: SIM-0001")
-    req = sealed(c, want=["feedback"])
+    req = sealed(c, want=["feedback", "get update.txt"])
     if req:
         j = json.loads(req[0][1])
         c.ok((j.get("feedback") or {}).get("text") == "Works well on my DSpico", "the text as typed")

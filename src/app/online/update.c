@@ -189,6 +189,11 @@ void update_asked(void)
     g_asked = true;
 }
 
+void update_installed(void)
+{
+    g_found.version[0] = 0;
+}
+
 void update_along(const char *op)
 {
     app_server_info s;

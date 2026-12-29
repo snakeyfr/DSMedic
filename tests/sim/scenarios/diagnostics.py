@@ -209,11 +209,9 @@ def _(c):
           desc="\"Don't ask again\", then Settings > Diagnostics: where the data goes, and turning diagnostics off "
                "(the waiting report is deleted)")
 def _(s):
-    s.boot().simple("clock", "clock").upload_prompt("B")          # Not now
-    s.simple("firmware", "firmware").upload_prompt("Y", "dont_ask")  # Don't ask again
+    s.boot().simple("clock", "clock").upload_prompt("Y", "dont_ask")  # Don't ask again
     s.until("msg Upload info?").press("A")
-    s.simple("clock", "clock")                                     # no question now
-    s.diag_button().until("ask Send Diagnostics").press("A")      # no server: queued
+    s.send_now()                                                    # no server: it waits on the card
     s.until("msg Not sent").press("A")
     diag_settings(s, 2).until("msg Where your data goes").shot("where").press("A")
     s.until("Diagnostics").press("UP").press("UP").press("A")     # Diagnostics: ON -> OFF
@@ -243,6 +241,30 @@ def _(c):
     c.screen("dont_ask")
 
 
+@scenario("twl_diag_once", "twl", "dsi", card_twl, settings=f"diagnostics=on\r\nask_after_tests=on\r\nlast_version={VERSION}\r\n",
+          args2=[],
+          desc="\"Upload info?\" comes once after each start, whatever the answer was: not after the next test. The next "
+               "start asks again, until \"Don't ask again\"")
+def _(s):
+    s.boot().simple("clock", "clock").upload_prompt("B")
+    s.simple("firmware", "firmware").until("Chips & Memory").shot("quiet").simple("clock", "clock")
+    return s.exit()
+
+
+@second_start
+def _(s):
+    s.boot().simple("firmware", "firmware").upload_prompt("Y").until("msg Upload info?").press("A")
+    s.simple("clock", "clock")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("quiet", r"Upload", present=False, run=c.r.first)
+    c.ok("ask_after_tests=off" in settings_of(c), "settings.ini: ask_after_tests=off")
+
+
 @scenario("twl_diag_again", "twl", "dsi", card_twl,
           settings=f"diagnostics=on\r\nask_after_tests=on\r\nlast_version={VERSION}\r\nserver={SERVER}\r\n",
           args=["--net-trouble", "refused,refused,ok,silent"],
@@ -250,8 +272,8 @@ def _(c):
                "it waits on the card and goes with the next, never twice in a row")
 def _(s):
     s.boot().simple("clock", "clock").upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
-    s.simple("firmware", "firmware").upload_prompt("A").until("msg Not sent", 20000).shot("no_answer").press("A")
-    s.simple("clock", "clock").upload_prompt("A").until("msg Diagnostics sent", 20000).shot("sent_both").press("A")
+    s.send_now().until("msg Not sent", 20000).shot("no_answer").press("A")
+    s.send_now().until("msg Diagnostics sent", 20000).shot("sent_both").press("A")
     return s.exit()
 
 
@@ -262,9 +284,9 @@ def _(c):
             "on", "upload", "upload", "off"])
     c.shot_text("no_answer", r"The DS Medic server did not answer\. The report is saved on the card")
     c.shot_text("sent_both", r"2 reports were sent \(1 had been waiting\)")
-    trig = [(json.loads(b).get("upload") or {}).get("trigger") for _, b in uploads(c.r.dir)]
-    c.ok(trig == ["after-test:clock", "after-test:firmware", "after-test:firmware", "after-test:clock"],
-         f"what went out, in order ({trig})")
+    sent = [json.loads(b).get("upload") or {} for _, b in uploads(c.r.dir)]
+    sent = [(u.get("trigger"), u.get("seq")) for u in sent]
+    c.ok(sent == [("after-test:clock", 1), ("menu", 2), ("menu", 2), ("menu", 3)], f"what went out, in order ({sent})")
 
 
 def outbox_blocked(ctx):

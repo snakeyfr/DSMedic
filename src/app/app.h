@@ -247,6 +247,7 @@ void after_action(uint32_t gen, const char *key); // its second half. gen: what 
 
 void about_menu(void); // about.c
 void settings_menu(void);
+const char *thorough_about(void); // what the thorough checks do on this console
 
 // ---- menus/language_menu.c: the language of the texts (src/core/common/lang.h) -------------------------
 // Uses the language from A.set.language ("console" follows the console's settings).

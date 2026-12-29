@@ -167,7 +167,7 @@ def _(s):
     s.press("A").until("ask Game Card Test").press("B")
     s.menu("repair")
     s.repair_tool("photos").until("ask Save your photos").press("A")
-    s.until("msg Photos saved", 60000).shot("photos").press("A").repair_first().until("Repair Mode")
+    s.until("msg Photos saved", 60000).shot("photos").press("A").repair_first()
     s.full_report()
     s.exit()
 

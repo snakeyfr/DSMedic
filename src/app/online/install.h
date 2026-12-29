@@ -61,7 +61,8 @@ bool fetch_update(dm_update *up, const char *title, const char *edition, char *w
 void update_failed(const char *title, const char *why);
 // The newer version that update_along() found, for the question about it. NULL: there is none, or the user was asked.
 const dm_update *update_unasked(void);
-void update_asked(void); // the user knows now what there is
+void update_asked(void);     // the user knows now what there is
+void update_installed(void); // and has it: it starts the next time
 // Whether this copy of DS Medic can become the version that the server has.
 bool can_update(const dm_update *up, const char *edition);
 // Where this copy is on the card ("/DSMedic_TWL.nds"), from the path it was

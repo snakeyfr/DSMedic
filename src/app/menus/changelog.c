@@ -333,14 +333,10 @@ static void ask_thorough(void)
 {
     if (A.set.thorough || !A.set.ask_thorough)
         return;
+    top_describe("Settings", ICO_TARGET, "Thorough checks", thorough_about(), -1);
     const int c = ask_choice3("Thorough checks",
-                              app_dsi() ? "Would you like to turn on Thorough checks?\n\nThe NAND and card checks then "
-                                          "also walk through every folder, follow every file and verify every installed "
-                                          "title. That finds more and takes a few minutes longer.\n\nSettings can change "
-                                          "it at any time."
-                                        : "Would you like to turn on Thorough checks?\n\nThe card check then also walks "
-                                          "through every folder and follows every file. That finds more and takes longer, "
-                                          "a few minutes on a full card.\n\nSettings can change it at any time.",
+                              "Would you like to turn on Thorough checks? They find more, but take longer.\n\nSettings can "
+                              "change it at any time.",
                               "Turn on", "Don't ask again", "Not now");
     if (c < 0)
         return;

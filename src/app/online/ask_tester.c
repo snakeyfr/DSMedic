@@ -16,11 +16,12 @@
 #include <string.h>
 
 #define TITLE "Ask to be a tester"
+#define WORDS_MAX 240 // what fits on the top screen, where all of it is shown before it goes
 
 static struct
 {
-    char name[41], text[DM_FB_TEXT_MAX + 1]; // as typed, kept until it is sent
-    char clean_name[41], clean[DM_FB_TEXT_MAX * 2];
+    char name[41], text[WORDS_MAX + 1]; // as typed, kept until it is sent
+    char clean_name[41], clean[WORDS_MAX * 2];
     char id[20];
     bool sent; // since the start
 } T;
@@ -34,18 +35,18 @@ const char *tester_state(void)
 static void top_request(void)
 {
     enum { X = 14, W = SCR_W - 2 * X, WORDS_Y = 45 };
-    char lines[8][UI_LINE];
-    int y = A.ident_serial[0] ? 148 : 160;
+    char lines[8][UI_LINE], also[120];
+    int y = A.ident_serial[0] ? 136 : 148;
     top_page(TITLE);
     ui_card(SCR_TOP, 6, 24, SCR_W - 12, 164);
     ui_text_raw(SCR_TOP, &font_bold, X, 28, C_ACC_L, T.clean_name);
-    const int n = ui_wrap_clip_raw(&font_small, T.clean, W, lines, DM_ARRAY_LEN(lines));
+    const int n = ui_wrap_clip_raw(&font_small, T.clean, W, lines, A.ident_serial[0] ? 7 : 8);
     for (int i = 0; i < n; i++)
         ui_text_raw(SCR_TOP, &font_small, X, WORDS_Y + i * font_small.step, C_TEXT, lines[i]);
     ui_hline(SCR_TOP, X, y - 3, W, C_LINE);
-    ui_textf(SCR_TOP, &font_small, X, y, C_DIM, "Also sent: DS Medic %s %s, %s", DM_VERSION_FULL, DM_EDITION_SHORT,
-             A.con.name);
-    ui_textf(SCR_TOP, &font_small, X, y += font_small.step, C_DIM, "DS Medic ID: %s", T.id);
+    phrase(also, sizeof(also), "Also sent: DS Medic %-s %-s, %-s", DM_VERSION_FULL, DM_EDITION_SHORT, A.con.name);
+    ui_para(SCR_TOP, &font_small, X, y, W, 2, C_DIM, also);
+    ui_textf(SCR_TOP, &font_small, X, y += 2 * font_small.step, C_DIM, "DS Medic ID: %s", T.id);
     if (A.ident_serial[0])
         ui_textf(SCR_TOP, &font_small, X, y + font_small.step, C_DIM, "Serial number: %s", A.ident_serial);
 }

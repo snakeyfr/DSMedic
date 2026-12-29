@@ -276,9 +276,8 @@ def _(s):
     s.until("splash").shot("splash").until("msg Basic Health Check").shot("basic_notice").press("A")
     s.consent("B").until("DS Medic").shot("main_menu")
     s.quick_check().press("B")
-    s.menu("moretests").until("More Tests").press("A").until("ask3 Clock Accuracy").press("A")
-    s.until("extra", 20000).shot("clock_result").press("B")
-    s.until("More Tests").press("B")
+    s.menu("drift").until("ask3 Clock Accuracy").press("A")
+    s.until("drift", 20000).shot("clock_result").press("B")
     if SERVER:
         s.menu("tools").until("ask Install Tools").shot("tools_ask").press("B")
     else:
@@ -297,7 +296,7 @@ def _(c):
     c.exit_ok("powered off")
     c.no_emulator_errors()
     c.reached("splash", "msg Basic Health Check", "ask Diagnostics", "DS Medic", "results",
-              "ask3 Clock Accuracy", "extra", ("ask" if SERVER else "msg") + " Install Tools", "changelog",
+              "ask3 Clock Accuracy", "drift", ("ask" if SERVER else "msg") + " Install Tools", "changelog",
               "ask Show IDs?", "msg Report saved", "results", "ask Exit")
     c.ok(not any(n.startswith("msg What's new") for n in c.r.snaps), "no \"What's new\" at a first start")
     st = c.r.settings or ""
@@ -306,7 +305,7 @@ def _(c):
     c.file("DSMedic/settings.tmp", present=False)
     c.file("DSMedic/outbox", present=False)  # opted out: nothing waits to be sent
     c.report_saved()
-    c.section("More Tests", "PASS", "INFO")
+    c.section("Clock Accuracy", "PASS", "INFO")
     c.number(r"Clock rate \.+ ([+-]?\d+) ppm", -60, 60)  # the clock chip and the CPU agree
     c.durations_sane()
     c.privacy()  # the IDs were hidden again before the report
@@ -476,7 +475,7 @@ def _(s):
     s.until("msg Clock set", 30000).shot("clock_set").press("A")
     s.until("Repair Mode").press("A").until("repair detail").press("A")
     s.until("pixel warning").press("A")
-    s.until("pixel settings").press("A")
+    s.until("Stuck Pixel Fixer").press("A")
     s.until("pixel run").wait(180).shot("pixel_run").press("B")
     s.until("ask Stuck Pixel Fixer").press("B")
     s.until("msg Still there").press("A")

@@ -12,7 +12,8 @@ from cards import card_pico, card_twl, nds_image, put
 from config import VERSION
 from harness import between, check, scenario, second_start
 from pictures import decode_qr
-from pretend_server import BUILTIN, SELF_DSI, SERVER_KEY, SETTINGS_ASKS, check_update, hellos, sealed, update_server
+from pretend_server import (BUILTIN, SELF_DSI, SERVER_KEY, SETTINGS_ASKS, check_update, device_id_of, hellos, sealed,
+                            update_server)
 from signing import ALL_UNLOCKED, SERIAL, device_id, public_key, serial_code, unlocked_txt
 from steps import KB_DONE, check_now, diag_settings, info_end, kb_tap, kb_type, online_check, settings_of, to_unlock
 
@@ -75,8 +76,8 @@ def _(c):
         c.ok(re.fullmatch(r"[0-9a-f]{64}", h.get("token", "")) is not None, "its token")
         c.ok(h.get("serial") == serial_code(SERIAL), "and the code of its serial number, as the server makes it")
         c.ok(sorted(h) == ["branch", "edition", "serial", "token", "version"], f"and nothing else ({sorted(h)})")
-    c.wifi(["on", "hello", "off", "on", "hello", "off"], run=first)
-    sealed(c, run=first, want=[])
+    c.wifi(["on", "hello", "get update.txt", "off", "on", "hello", "off"], run=first)
+    sealed(c, run=first, want=["get update.txt"])  # once after each start it looks for a newer version, too
     c.shot_text("card_later", r"File Check \(beta\)")
     hellos(c, 0)      # nothing was online in the second start
     c.wifi([])
@@ -100,10 +101,10 @@ def _(c):
     c.exit_ok()
     c.shot_text("come", r"Health History, in System Info")
     c.shot_text("come", r"File Check|Tester colours|Tester branch", present=False)
-    sealed(c, want=["upload"])
+    sealed(c, want=["upload", "get update.txt"])
     q = hellos(c, 1)
     c.ok(q and q[0].get("serial") == serial_code(SERIAL), "the code of its serial number")
-    c.wifi(["on", "upload", "hello", "off"])
+    c.wifi(["on", "upload", "hello", "get update.txt", "off"])
     c.ok("unlocked_features=on" in settings_of(c), "settings.ini: on")
 
 
@@ -237,9 +238,9 @@ def _(c):
     c.shot_text("card_off", r"File Check \(beta\)", present=False)
     c.shot_text("on_again", r"Tester branch .*Unlocked features ON")
     c.shot_text("card_on", r"File Check \(beta\)")
-    sealed(c, want=["upload"])
+    sealed(c, want=["upload", "get update.txt"])
     hellos(c, 0)
-    c.wifi(["on", "upload", "off"])
+    c.wifi(["on", "upload", "get update.txt", "off"])
     c.ok("unlocked_features=on" in settings_of(c), "settings.ini: on again")
 
 
@@ -260,7 +261,7 @@ def _(c):
     c.shot_text("off", r"Unlocked features OFF")
     c.shot_text("on", r"Unlocked features ON")
     hellos(c, 1)
-    sealed(c, want=[])
+    sealed(c, want=["get update.txt"])
     st = settings_of(c)
     c.ok("diagnostics=off" in st and "unlocked_features=on" in st, "settings.ini: diagnostics off, the other on")
 
@@ -297,7 +298,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    sealed(c, want=["upload"])
+    sealed(c, want=["upload", "get update.txt"])
     hellos(c, 1)
     c.shot_text("sent", r"unlocked|did not answer", present=False)
     c.shot_text("card", r"File Check \(beta\)")
@@ -471,8 +472,7 @@ def _(c):
 def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).press("A").until("msg Hello").shot("first").press("A")
-    s.simple("firmware", "firmware").upload_prompt("A")
-    s.until("msg Diagnostics sent", 20000).press("A").until("Chips & Memory").shot("quiet")
+    s.send_now().until("msg Diagnostics sent", 20000).press("A").until("DS Medic").shot("quiet")
     return s.exit()
 
 
@@ -481,8 +481,7 @@ def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).press("A").until("Chips & Memory").shot("quiet")
     s.add("says 13|News|Two.")
-    s.menu("firmware").until("firmware").press("B").upload_prompt("A")
-    s.until("msg Diagnostics sent", 20000).press("A").until("msg News").shot("second").press("A")
+    s.send_now().until("msg Diagnostics sent", 20000).press("A").until("msg News").shot("second").press("A")
     return s.exit()
 
 
@@ -497,6 +496,111 @@ def _(c):
     hellos(c, 2, run=first)
     hellos(c, 2)
     c.ok("last_message=13" in settings_of(c), "settings.ini: the newest message that was shown")
+
+
+# ---- asking to be a tester -----------------------------------------------------------------------
+
+def tester_request(s, name="", words=""):
+    """Settings > Ask to be a tester, up to the question whether to send it."""
+    s.setting("tester").until("ask Ask to be a tester").shot("intro").press("A").until("keyboard")
+    kb_tap(kb_type(s, name), KB_DONE)
+    s.until("keyboard")
+    kb_tap(kb_type(s, words), KB_DONE)
+    return s.until("ask Ask to be a tester")
+
+
+def request_of(c, body):
+    """The lines of a request to be a tester: {name: value}."""
+    return dict(line.split(" = ", 1) for line in body.decode().splitlines() if " = " in line)
+
+
+@scenario("twl_tester_ask", "twl", "dsi", card_twl, settings=None, args=BUILTIN + ["--unlock", "none"],
+          desc="Ask to be a tester, on a console that opted out at the first start: a name and a few words are typed, "
+               "all that goes out is shown, and unlocked features are turned on, because the answer comes with them")
+def _(s):
+    s.consent("B")
+    tester_request(s, "Sam", "DSi XL and a DSpico").shot("review").press("A")
+    s.until("msg Thank you!", 20000).shot("thanks").press("A").until("Settings").shot("sent").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("intro", r"Testers get new tools and versions before everybody else")
+    c.shot_text("intro", r"This also turns on Unlocked features")
+    c.shot_text("review", r"Only the people who run it can read it")
+    c.shot_text("thanks", r"The answer comes as a message in DS Medic")
+    c.shot_text("sent", r"Ask to be a tester sent")
+    req = sealed(c, want=["apply", "get update.txt"])
+    q = request_of(c, req[0][1]) if req else {}
+    c.ok(sorted(q) == ["branch", "edition", "model", "name", "number", "serial", "text", "token", "version"],
+         f"the request says who the console is, and what was typed ({sorted(q)})")
+    c.ok((q.get("name"), q.get("text"), q.get("number")) == ("Sam", "DSi XL and a DSpico", SERIAL), f"as typed ({q})")
+    c.shot_text("review", r"Sam *DSi XL and a DSpico .*DS Medic ID: " + device_id_of(q.get("token", "")) +
+                          r" *Serial number: " + SERIAL)
+    c.wifi(["on", "apply", "hello", "get update.txt", "off"])
+    st = settings_of(c)
+    c.ok("diagnostics=off" in st and "unlocked_features=on" in st, "settings.ini: diagnostics off, unlocked features on")
+
+
+@scenario("pico_tester_ask_refused", "pico", "dslite", card_pico, basic=True, settings=SETTINGS_ASKS,
+          args=BUILTIN + ["--server-status", "409", "--server-says", "This console is on the testers' list already."],
+          desc="The same on a DS Lite, which has no serial number to send. Without a name nothing happens; the server says "
+               "no; what was typed is still there the next time")
+def _(s):
+    s.boot().setting("tester").until("ask Ask to be a tester").shot("intro").press("A").until("keyboard")
+    kb_tap(s, KB_DONE)
+    s.until("msg Ask to be a tester").shot("no_name").press("A").until("keyboard")
+    kb_tap(kb_type(s, "Kim"), KB_DONE)
+    s.until("keyboard")
+    kb_tap(kb_type(s, "R4 and DSpico"), KB_DONE)
+    s.until("ask Ask to be a tester").shot("review").press("A")
+    s.until("msg Not sent", 20000).shot("refused").press("A").until("Settings").press("B")
+    tester_request(s).shot("again").press("B").until("keyboard").press("SELECT").until("keyboard").press("SELECT")
+    s.until("Settings").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("intro", r"turns on Unlocked features", present=False)  # they are on already
+    c.shot_text("no_name", r"Please type a name first")
+    for shot in ("review", "again"):
+        c.shot_text(shot, rf"Kim *R4 and DSpico .*DS Medic ID: {ID['dslite']}")
+        c.shot_text(shot, r"Serial number", present=False)
+    c.shot_text("refused", r"This console is on the testers' list already\. *Nothing was sent")
+    req = sealed(c)
+    c.ok(req and req[0][0] == "apply" and "number" not in request_of(c, req[0][1]), "no serial number in the request")
+
+
+@scenario("twl_tester_is_one", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, tester=ALL_UNLOCKED, args=BUILTIN,
+          args2=[],
+          desc="A tester cannot ask again, and DS Medic says where the test versions are. Without the DS Medic server "
+               "there is nobody to ask")
+def _(s):
+    s.boot().setting("tester").until("msg Ask to be a tester").shot("already").press("A").until("Settings").shot("settings")
+    return s.press("B").exit()
+
+
+@between
+def _(ctx):
+    os.remove(os.path.join(ctx["card"], KEPT.format(ID["dsi"])))
+
+
+@second_start
+def _(s):
+    s.boot().setting("tester").until("msg Ask to be a tester").shot("nobody").press("A").until("Settings").press("B")
+    return s.exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("already", r"This console is on the list of testers already", run=c.r.first)
+    c.shot_text("settings", r"Ask to be a tester you are one", run=c.r.first)
+    c.shot_text("nobody", r"On the website you can ask as well")
 
 
 @scenario("twl_history", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, tester=ALL_UNLOCKED, args=["--battery", "0x05"],
@@ -603,6 +707,6 @@ def _(c):
     c.accent("last", 28, run=c.r.first)
     c.accent("aurora", 318, run=c.r.first)
     c.shot_text("chosen", r"Colours Aurora", run=c.r.first)
-    c.accent("splash", 318, tol=60)     # the build's name has a colour of its own
+    c.accent("splash", 165, tol=30)     # the logo is green with every palette
     c.accent("main_menu", 318)
     c.ok("theme=aurora" in settings_of(c), "settings.ini: theme=aurora")

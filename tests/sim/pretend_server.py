@@ -99,6 +99,12 @@ def sealed(c, run=None, want=None):
     return out
 
 
+def device_id_of(token):
+    """The device ID in the reports of the console with this token (hex): server/PROTOCOL.md."""
+    h = hashlib.sha512(b"DSMedic device v2" + bytes.fromhex(token)).hexdigest().upper()
+    return "-".join(h[i:i + 4] for i in range(0, 16, 4))
+
+
 def outbox_of(c):
     p = os.path.join(c.r.card, "DSMedic", "outbox")
     return sorted(os.listdir(p)) if os.path.isdir(p) else []

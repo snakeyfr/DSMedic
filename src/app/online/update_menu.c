@@ -167,6 +167,8 @@ static void offer(const dm_update *up, const dm_update_file *f, bool by_itself)
     net_down();
     top_update();
     say_result(rc, how, up->version, msg);
+    if (rc == INST_OK)
+        update_installed(); // up may be what was found: not before its last use
 }
 
 // Asks the server for the newest version on the branch of this copy.

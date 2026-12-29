@@ -44,7 +44,7 @@ def _(c):
     first = c.r.first
     # --snap-all keeps every new screen: "splash" is the first frame, before the console is identified
     c.shot_text("splash", r"Identifying your console", run=first)
-    c.accent("splash", 214, run=first)
+    c.accent("splash", 165, tol=30, run=first)  # the logo is green with every palette
     c.accent("main_menu", 214, run=first)
     c.shot_text("colours_ocean", r"Colours Ocean \(default 2\)", run=first)
     c.shot_text("list", r"Aurora|Sunset", present=False, run=first)      # for testers
@@ -54,7 +54,7 @@ def _(c):
     c.accent("colours_mint", 157, run=first)
     c.shot_text("colours_mint", r"Colours Mint \(default 1\)", run=first)
     c.shot_text("splash", r"Identifying your console")
-    c.accent("splash", 157, tol=30)  # with the blue sign of this build
+    c.accent("splash", 165, tol=30)
     c.accent("main_menu", 157)
     c.accent("colours_console", 218)
     c.shot_text("colours_console", r"Colours Console colour \(Blue\)")

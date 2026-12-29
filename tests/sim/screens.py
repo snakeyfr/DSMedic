@@ -7,6 +7,8 @@ it opens: s.menu("firmware") goes there from wherever the last test ended.
 import os
 import re
 
+from config import RELEASED_AS
+
 # What stands on each screen, in its order: the title, how it looks, and the names used in the tests. The first five
 # are the tabs. "tiles" are on the first tab, "grid" is the one with the parts of the console, the others are lists.
 MENUS = {
@@ -26,8 +28,9 @@ MENUS = {
     "power tests": ("Battery & Power", "list", ["gauge", "runtime", "led"]),
     "chip tests": ("Chips & Memory", "list", ["chips", "memory", "firmware", "clock", "drift"]),
     "slot tests": ("Card Slots", "list", ["slots", "gamecard"]),
-    "updates": ("Updates", "list", ["main", "beta", "tester", "better_build", "all_versions"]),
-    "settings": ("Settings", "list", ["theme", "lang", "privacy", "diagnostics", "unlock", "thorough", "experimental"]),
+    "updates": ("Updates", "list", ["main", "beta", "tester", "better_build", "all_versions", "ask_updates"]),
+    "settings": ("Settings", "list", ["theme", "lang", "privacy", "diagnostics", "unlock", "tester", "thorough",
+                                      "experimental"]),
     "about": ("About", "list", ["about_app", "ai", "changelog", "website", "github"]),
 }
 TABS = list(MENUS)[:5]
@@ -199,6 +202,18 @@ class Script:
             self.until("ask3 DSi mode detected").shot("build_notice").press("B")
         return self.until("DS Medic").shot("main_menu")
 
+    def news(self, online=True, thorough="B", shots=True):
+        """What it says at the first start after an update. online: also what is new about going online. thorough: the
+        answer to the question about the thorough checks."""
+        said = [("msg What's new in " + RELEASED_AS, "whats_new", "A")]
+        said += [("msg What goes online", "goes_online", "A")] if online else []
+        for title, shot, key in said + [("ask3 Thorough checks", "ask_thorough", thorough)]:
+            self.until(title)
+            if shots:
+                self.shot(shot)
+            self.press(key)
+        return self
+
     def setting(self, name, open_it=True):
         """Settings: to one of its lines, and A."""
         self.menu("settings").until("Settings").first_line(8)
@@ -359,6 +374,14 @@ class Script:
     def diag_button(self):
         """The button on the first tab (SELECT)."""
         return self.until("DS Medic").press("SELECT")
+
+    def send_now(self):
+        """The same, and yes: a report of everything so far."""
+        return self.diag_button().until("ask Send Diagnostics").press("A")
+
+    def send_info_only(self):
+        """The same before any test: what the console says about itself."""
+        return self.diag_button().until("ask3 Send Diagnostics").press("Y").until("ask Send Diagnostics").press("A")
 
     def text(self):
         return "\n".join(self.lines) + "\n"

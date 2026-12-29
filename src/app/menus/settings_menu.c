@@ -25,6 +25,14 @@ static int on_off(bool on)
     return on ? LIST_ON : LIST_OFF;
 }
 
+const char *thorough_about(void)
+{
+    return app_dsi() ? "ON: the NAND and card checks also walk through every folder, follow every file and verify every "
+                       "installed title. That takes longer. The Full Report asks each time."
+                     : "ON: the card check also walks through every folder and follows every file. That takes longer. The "
+                       "Full Report asks each time.";
+}
+
 static const char *on_off_word(int consent)
 {
     return consent == DM_CONSENT_IN ? "ON" : "OFF";
@@ -59,8 +67,7 @@ static int choose(int *sel)
                              "name and a few words, and the answer comes as a message." },
         [HEAD_CHECKS] = { .label = "Checks and repairs", .head = true, .sec = -1 },
         [THOROUGH] = { .label = "Thorough checks", .icon = ICO_TARGET, .sec = -1, .toggle = on_off(A.set.thorough),
-                       .desc = "ON: the NAND and card checks also walk through every folder, follow every file and verify "
-                               "every installed title. That takes longer. The Full Report asks each time." },
+                       .desc = thorough_about() },
         [EXPERIMENTAL] = { .label = "Experimental tools", .icon = ICO_WARNING, .sec = -1,
                            .toggle = on_off(A.set.experimental),
                            .desc = "Repairs and tools that write straight to the NAND, the card's file system or the "
