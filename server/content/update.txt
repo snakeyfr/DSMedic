@@ -7,6 +7,37 @@
 # v1.4.0 for 1.4.0.2, and v1.5.0-beta.2 for the beta 1.5.0.2.
 
 [update]
+version = 2.0.0.1
+date    = 2026-12-29
+branch  = beta
+notes   = A completely new look with five tabs: Check, Tests, Fix, Info and More
+notes   = This is a beta. It ran in a simulator and an emulator, but not on a real console yet
+notes   = Full Check-Up: every check, then the tests you help with. Good before you buy or sell a console
+notes   = New: Chip Test, a deeper Memory Test, and a Stress Test that finds faults that come and go
+notes   = New: Screen Lab, Sound Lab and Live Monitor. The report is also saved as a web page
+notes   = Fewer questions: "Upload info?" at most once per start, with Don't ask again
+notes   = New in Settings: Ask to be a tester. The answer comes as a message in DS Medic
+notes   = The green colours are still there: Settings > Colours > Mint
+[file]
+edition = twl
+file    = 2.0.0.1/DSMedic_TWL.nds
+size    = 1145856
+sha1    = 3ae0f6d8af19b3a90b7fc3e887a97060103b5a2a
+sha256  = c5f4d425ae2115851d7b44710eb473d9bc9b97bdc50d9fe301b16dc5cdda7f92
+[file]
+edition = dspico
+file    = 2.0.0.1/DSMedic_DSpico.nds
+size    = 1145856
+sha1    = ef395f243e6e4a843d573bc04075aac7eaf8e8cb
+sha256  = df54f4c5fb22215742fb58c98a4befe766fbdeadcaef315227b92653cdf487ad
+[file]
+edition = flashcart
+file    = 2.0.0.1/DSMedic_Flashcart.nds
+size    = 1123840
+sha1    = 7c121052a6a948da3291f7e7c7cb0da5ee51eb6b
+sha256  = f8f599d90da63b66ea082ed5e5217d315dace097bf248b3702815c397955a14c
+
+[update]
 version = 1.5.0.1
 date    = 2026-12-28
 notes   = NAND Health reads every block of a DSi's NAND and says how many are bad. Y shows a map of them all
