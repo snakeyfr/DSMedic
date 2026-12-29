@@ -6,11 +6,12 @@ import { html } from '../shared/html.js';
 import { day } from '../shared/limits.js';
 import { blockedLine } from '../store/blocked.js';
 import { IN, OUT, WAITING, cardsOf, setCard } from '../store/cards.js';
-import { isSerial, senderOf, whoIs } from '../store/consoles.js';
+import { isSerial, ownerOf, senderOf, whoIs } from '../store/consoles.js';
 import { EDITIONS } from '../store/rom.js';
 import { FEATURES, STATES, changeTester, linkOf, newLink, putTester, removeTester, stateOf } from '../store/testers.js';
 import { letterPart } from './consoles.js';
 import { ago, badge, button, facts, field, form, hidden, many, notHere, show, table, whoField } from './pieces.js';
+import { readConsoles } from './reports.js';
 
 // The console that was typed or chosen.
 export const whichConsole = (store, given) => whoIs(store, given)
@@ -104,14 +105,13 @@ function testerPage(c, who) {
   const { store } = c;
   const t = store.db.one('SELECT * FROM testers WHERE who = ?', who);
   if (!t) return notHere(c, html`${who} is not on the list. <a href="/admin/testers">All testers</a>`);
-  const reports = store.db.one('SELECT count(*) AS n, max(at) AS at FROM reports WHERE serial = ? OR device = ?', who, who);
-  const model = store.db.one('SELECT model FROM reports WHERE serial = ? OR device = ? ORDER BY n DESC LIMIT 1', who, who)?.model;
+  const [sent] = readConsoles(store, 'WHERE who = ?', ownerOf(store, who));
   const online = t.seen ? html`${ago(t.seen, c.now)}, with DS Medic ${t.version} ${t.edition && `(${EDITIONS[t.edition]?.name || t.edition})`}`
     : 'Not yet. It gets its features the next time it goes online.';
   return show(t.name || who, html`<h1>${t.name || 'Tester'}</h1>
 ${facts([
-    [isSerial(who) ? 'Serial number' : 'DS Medic ID', html`<code>${who}</code>`], ['Console', model], ['Added', day(t.at)], ['Last online', online],
-    ['Reports', reports.n ? html`<a href="/admin/reports?q=${who}">${many(reports.n, 'report')}</a>, the last one ${ago(reports.at, c.now)}` : 'None yet']])}
+    [isSerial(who) ? 'Serial number' : 'DS Medic ID', html`<code>${who}</code>`], ['Console', sent?.model], ['Added', day(t.at)], ['Last online', online],
+    ['Reports', sent ? html`<a href="/admin/consoles/${sent.who}">${many(sent.reports, 'report')}</a>, the last one ${ago(sent.at, c.now)}` : 'None yet']])}
 ${getsPart(c, t)}
 ${isSerial(who) && cardsPart(c, who)}
 ${letterPart(c, who, t.name || 'this tester')}

@@ -6,7 +6,7 @@ import { DAY, LIMITS, SWITCHES } from '../shared/limits.js';
 import { newOnGitHub } from '../store/pushed.js';
 import { feedbackCards } from './feedback.js';
 import { activity, many, num, show, size, table } from './pieces.js';
-import { REPORT_HEAD, readReports, reportRows } from './reports.js';
+import { CONSOLE_HEAD, consoleRows, readConsoles } from './reports.js';
 import { whatWentWrong } from './selfcheck.js';
 import { waitingFor } from './testers.js';
 import { wrongFiles } from './updates.js';
@@ -48,7 +48,7 @@ const shortcut = (to, what, more) => html`<a class="card do" href="/admin${to}">
 
 function overview(c) {
   const { store } = c;
-  const [newest, open] = [readReports(store, 'ORDER BY n DESC LIMIT 6'), store.db.all('SELECT * FROM feedback WHERE done IS NULL ORDER BY n DESC LIMIT 3')];
+  const [newest, open] = [readConsoles(store, 'ORDER BY n DESC LIMIT 6'), store.db.all('SELECT * FROM feedback WHERE done IS NULL ORDER BY n DESC LIMIT 3')];
   return show('Overview', html`<h1>Overview</h1>
 ${notes(c)}
 <div class="tiles">${shortcut('/updates', 'Push an update', 'Give consoles a new DS Medic')}${shortcut('/testers', 'Add a tester', 'Unlock features for a console')}${
@@ -56,7 +56,7 @@ ${notes(c)}
 <h2>In numbers</h2>
 ${numbers(c)}
 <h2>Newest reports</h2>
-${table(REPORT_HEAD, reportRows(c, newest), 'No reports yet.')}
+${table(CONSOLE_HEAD, consoleRows(c, newest), 'No reports yet.')}
 ${newest.length === 6 && html`<p><a href="/admin/reports">All reports</a></p>`}
 <h2>Newest feedback</h2>
 ${open.length ? feedbackCards(c, open, true) : html`<p class="quiet">No open feedback.</p>`}

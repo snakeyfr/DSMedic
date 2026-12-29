@@ -119,7 +119,7 @@ test('a hostile report is shown as text, wherever it shows up', async () => {
     assert.ok(!/<script|<img src=x|onerror=alert\(2\)>/.test(text), p);
   }
   assert.ok(list.text.includes('&lt;script&gt;'));
-  assert.ok((await b.get(problem)).text.includes(r.json.id), 'a common problem leads to its reports');
+  assert.ok((await b.get(problem)).text.includes(`"/admin/consoles/${doc.device.serial}"`), 'a common problem leads to the consoles that have it');
 });
 
 test('reports can be found and deleted', async () => {
@@ -127,40 +127,84 @@ test('reports can be found and deleted', async () => {
   const ip = '198.51.100.40';
   const a = (await s.ask('upload', report(id, { serial: 'TW7654321098', lines: [['FAIL', 'Card has 12 bad sectors']] }), { ip })).json.id;
   const c = (await s.ask('upload', report(id, { serial: 'TW7654321098', lines: [['FAIL', 'Card has 99 bad sectors']] }), { ip })).json.id;
-  const other = (await s.ask('upload', report(await deviceId(token()), { serial: null, model: 'Nintendo DS Lite', lines: [['PASS', 'Fine']] }), { ip })).json.id;
+  const lite = await deviceId(token());
+  const other = (await s.ask('upload', report(lite, { serial: null, model: 'Nintendo DS Lite', lines: [['PASS', 'Fine']] }), { ip })).json.id;
   const b = browser(s);
   await b.login();
+  // the list has one line for each console
   const found = async (q) => {
     const { text } = await b.get('/admin/reports?' + q);
-    return [a, c, other].map((x) => text.includes(`/admin/reports/${x}"`));
+    return ['TW7654321098', lite].map((x) => text.split(`<a class="name" href="/admin/consoles/${x}"`).length - 1);
   };
-  assert.deepEqual(await found('q=' + a.toLowerCase()), [true, false, false]);
-  assert.deepEqual(await found('q=' + id), [true, true, false]);
-  assert.deepEqual(await found('q=tw7654321098'), [true, true, false]);
-  assert.deepEqual(await found('q=ds+lite'), [false, false, true]);
-  assert.deepEqual(await found('q=100%25'), [false, false, false]);
-  assert.deepEqual(await found('only=problems'), [true, true, false]);
-  assert.deepEqual(await found('problem=' + encodeURIComponent('storage Card has # bad sectors')), [true, true, false]);
+  for (const x of [a.toLowerCase(), a + '_UPDATE-9-9-9-IS-OUT']) assert.equal((await b.get('/admin/reports?q=' + x)).where, '/admin/reports/' + a, 'an ID leads to the report');
+  assert.deepEqual(await found(''), [1, 1]);
+  assert.deepEqual(await found('q=' + id), [1, 0]);
+  assert.deepEqual(await found('q=tw7654321098'), [1, 0]);
+  assert.deepEqual(await found('q=ds+lite'), [0, 1]);
+  assert.deepEqual(await found('q=100%25'), [0, 0]);
+  assert.deepEqual(await found('only=problems'), [1, 0]);
+  assert.deepEqual(await found('problem=' + encodeURIComponent('storage Card has # bad sectors')), [1, 0]);
   assert.match((await b.get('/admin/insights')).text, /<div>1<\/div><\/td><td data-th="Check"><div><span class="badge fail">FAIL<\/span> SD card<\/div><\/td><td data-th="Problem"><div><a [^>]+>Card has # bad sectors/,
     'one console counts once');
-  assert.deepEqual(await found('only=dsi'), [true, true, false], 'a DS cannot say its serial number');
-  assert.deepEqual(await found('only=ds'), [false, false, true]);
-  assert.match((await b.get('/admin/reports')).text, /<code>TW7654321098<\/code>/, 'the list has the serial numbers');
+  assert.deepEqual(await found('only=dsi'), [1, 0], 'a DS cannot say its serial number');
+  assert.deepEqual(await found('only=ds'), [0, 1]);
+  assert.match((await b.get('/admin/reports')).text, /TW7654321098">2 reports</, 'and says how many there are');
+  // a click on the number: all of its reports
+  const on = async (who) => {
+    const { text } = await b.get('/admin/consoles/' + who);
+    return [a, c, other].map((x) => text.includes(`<a class="name" href="/admin/reports/${x}"`));
+  };
+  assert.deepEqual([await on('TW7654321098'), await on('tw7654321098'), await on(id)], Array(3).fill([true, true, false]), 'by its number or its DS Medic ID');
+  assert.deepEqual(await on(lite), [false, false, true]);
   const page = await b.get('/admin/reports/' + a);
   assert.match(page.text, /TW7654321098/);
   assert.match(page.text, /Card has 12 bad sectors/);
   await b.act({ act: 'delete-report', id: a });
-  assert.deepEqual(await found('q=' + id), [false, true, false]);
-  await b.act({ act: 'delete-console', device: id });
-  assert.deepEqual(await found(''), [false, false, true]);
+  assert.deepEqual(await on(id), [false, true, false]);
+  await b.act({ act: 'delete-consoles', who: 'TW7654321098' });
+  assert.deepEqual(await found(''), [0, 1]);
   assert.equal((await b.get('/admin/reports/' + a)).status, 404);
   // several at once
   const more = [];
   for (let i = 0; i < 3; i++) more.push((await s.ask('upload', report(id, { serial: 'TW7654321098', lines: [['PASS', 'Fine ' + i]] }), { ip })).json.id);
   assert.equal(await b.done(b.act([['token', await b.token()], ['act', 'delete-chosen'], ['id', more[0]], ['id', more[2]]])), 'Deleted 2 reports.');
-  const left = (await b.get('/admin/reports')).text;
-  assert.deepEqual(more.map((x) => left.includes(`/admin/reports/${x}"`)), [false, true, false]);
+  const left = (await b.get('/admin/consoles/' + id)).text;
+  assert.deepEqual(more.map((x) => left.includes(`<a class="name" href="/admin/reports/${x}"`)), [false, true, false]);
   assert.match(await b.done(b.act({ act: 'delete-chosen' })), /Tick the reports first/);
+  assert.match(await b.done(b.act({ act: 'delete-consoles' })), /Tick the consoles first/);
+  assert.equal(await b.done(b.act([['token', await b.token()], ['act', 'delete-consoles'], ['who', 'TW7654321098'], ['who', lite]])), 'Deleted 2 reports.');
+  assert.deepEqual(await found(''), [0, 0]);
+});
+
+test('reports of one console stand together, from every card and also from DS mode', async () => {
+  const [serial, first, second, ds] = ['TW7654321111', await deviceId(token()), await deviceId(token()), await deviceId(token())];
+  const ip = '198.51.100.41';
+  const send = async (id, number, lines, model) => (await s.ask('upload', report(id, { serial: number, lines, ...(model && { model }) }), { ip })).json.id;
+  const sent = [
+    await send(first, serial, [['FAIL', 'Card has 12 bad sectors'], ['WARN', 'Slow card']]),
+    await send(second, serial, [['PASS', 'Another card']]),
+    await send(first, null, [['PASS', 'Fine now, in DS mode']]),
+  ];
+  const lite = await send(ds, null, [['PASS', 'Fine']], 'Nintendo DS Lite');
+  const b = browser(s);
+  await b.login();
+  for (const page of ['/admin/reports', '/admin', '/admin/search?q=' + first]) {
+    const { text } = await b.get(page);
+    assert.match(text, new RegExp(`/admin/consoles/${serial}">3 reports<`), page);
+    for (const id of [first, second]) assert.ok(!text.includes(`/admin/consoles/${id}"`), `${page}: no line of its own`);
+  }
+  assert.ok((await b.get('/admin/reports?only=problems')).text.indexOf(serial) < 0, 'the newest report counts, and it is fine');
+  for (const who of [serial, first, second]) {
+    const { text } = await b.get('/admin/consoles/' + who);
+    assert.deepEqual([...text.matchAll(/<a class="name" href="\/admin\/reports\/([^"]+)"/g)].map((m) => m[1]), [sent[2], sent[1], sent[0]], who);
+    assert.match(text, /SD card: Card has 12 bad sectors and 1 more</, 'the first problem in the words of the console');
+    assert.ok(!text.includes(lite));
+  }
+  assert.match(await b.done(b.act({ act: 'block', who: sent[2] })), new RegExp(serial), 'the one from DS mode is known by its number, too');
+  await b.act({ act: 'unblock', who: serial });
+  assert.equal(await b.done(b.act({ act: 'delete-consoles', who: serial })), 'Deleted 3 reports.');
+  assert.equal((await b.get('/admin/reports/' + lite)).status, 200, 'others stay');
+  await b.act({ act: 'delete-consoles', who: ds });
 });
 
 test('feedback can be found and deleted', async () => {

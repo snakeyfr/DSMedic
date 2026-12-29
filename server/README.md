@@ -88,7 +88,7 @@ Open `https://<the server>/admin` in a browser.
 | Page | What it is for |
 |---|---|
 | **Overview** | What is new, what needs a look, and what went wrong on the server |
-| **Reports** | Every report, with its serial number. One click makes a console a tester. Each console has a page with all its reports, what changed between them, and a form to send it a message |
+| **Reports** | One line for each console, with its serial number or DS Medic ID and how many reports it sent. A click on the number opens the page of that console, with all its reports, what changed between them, and a form to send it a message. One click makes a console a tester |
 | **Feedback** | What people wrote, in the app and with the form on the website. Mark what is dealt with as done, and add a note for yourself |
 | **Testers** | The consoles that get features before everybody else, and who gets which feature |
 | **Blocked** | The consoles that you have shut out of the server |

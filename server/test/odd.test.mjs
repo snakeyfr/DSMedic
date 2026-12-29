@@ -147,13 +147,18 @@ test('whatever was kept of it can be looked at and copied', async () => {
     const list = await me.get(next);
     assert.equal(list.status, 200, next);
     checkPage(next, list.headers, list.text);
-    for (const [, where] of list.text.matchAll(/<a href="(\/admin\/reports\/DM-[^"]+)"/g)) {
-      const one = await me.get(where);
-      assert.equal(one.status, 200, where);
-      checkPage(where, one.headers, one.text);
-      seen++;
+    for (const [, who] of list.text.matchAll(/<a class="name" href="(\/admin\/consoles\/[^"]+)"/g)) {
+      const its = await me.get(who);
+      assert.equal(its.status, 200, who);
+      checkPage(who, its.headers, its.text);
+      for (const [, where] of its.text.matchAll(/<a class="name" href="(\/admin\/reports\/DM-[^"]+)"/g)) {
+        const one = await me.get(where);
+        assert.equal(one.status, 200, where);
+        checkPage(where, one.headers, one.text);
+        seen++;
+      }
     }
-    next = /<a class="button" href="([^"]+)">Older reports/.exec(list.text)?.[1].replaceAll('&amp;', '&');
+    next = /<a class="button" href="([^"]+)">Older ones/.exec(list.text)?.[1].replaceAll('&amp;', '&');
   }
   assert.ok(seen > 40, `${seen} reports`);
   for (const what of ['reports', 'feedback'])

@@ -8,7 +8,7 @@ import { whichConsole } from './testers.js';
 
 function listPage(c) {
   const rows = c.store.db.all('SELECT * FROM blocked ORDER BY at DESC, who').map((x) => [
-    html`<a href="/admin/reports?q=${x.who}"><code>${x.who}</code></a>`, html`<span class="said">${x.why || '-'}</span>`, ago(x.at, c.now),
+    html`<a href="/admin/consoles/${x.who}"><code>${x.who}</code></a>`, html`<span class="said">${x.why || '-'}</span>`, ago(x.at, c.now),
     x.tried ? html`${ago(x.tried, c.now)} <span class="quiet more">${x.version}</span>` : html`<span class="quiet">not yet</span>`,
     button(c, 'unblock', 'Unblock', { who: x.who }, 'small plain')]);
   return show('Blocked', html`<h1>Blocked consoles</h1>
