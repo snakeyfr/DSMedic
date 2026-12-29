@@ -99,6 +99,23 @@ def _(c):
     c.sec_text("NAND Health", r"\[INFO\] 1 homebrew title, not signed by Nintendo")
 
 
+@scenario("dsi_bad_blocks", *TWL, dsi="dsinand.img", args=["--nand-bad", "7875:1", "--nand-bad", "300000:1"],
+          desc="Two places of the NAND cannot be read any more, one of them in a game: two bad blocks are normal, and "
+               "the game's file is named")
+def _(s):
+    s.boot().quick_check().save_report().press("B").exit()
+
+
+@check
+def _(c):
+    common(c, r"TWiLight Menu\+\+ build")
+    c.nand_unchanged()
+    c.sec_text("NAND Health", r"\[PASS\] Bad blocks: 2 of 1920")
+    c.sec_text("NAND Health", r"That is normal: flash memory has a few bad blocks")
+    c.sec_text("NAND Health", r"\[WARN\] A file is on a bad block")
+    c.sec_text("NAND Health", r"^ +Block \d+: /title/00030004/4b475545/content/00000000\.app$")
+
+
 @scenario("dsi_tests", *TWL, dsi="dsinand.img",
           desc="The tests that need the user: cameras, touch screen, buttons, display, sound, Wi-Fi, then the Full Report")
 def _(s):
@@ -167,7 +184,7 @@ def _(s):
     s.press("A").until("ask Game Card Test").press("B")
     s.menu("repair")
     s.repair_tool("photos").until("ask Save your photos").press("A")
-    s.until("msg Photos saved", 60000).shot("photos").press("A").repair_first()
+    s.until("msg Photos saved", 60000).shot("photos").press("A")
     s.full_report()
     s.exit()
 

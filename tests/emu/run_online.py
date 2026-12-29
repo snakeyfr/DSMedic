@@ -236,7 +236,7 @@ def reports(name, build):
         s.until("msg Basic Health Check").press("A").consent("A").until("DS Medic")
         s.simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 20000).shot("sent_test")
         s.press("A").menu("report").until("ask Generate Full Report").press("B").until("msg Report saved", 400000)
-        s.press("A").until("results").press("B").upload_prompt("A")
+        s.press("A").until("results").press("B").send_now()  # DS Medic asks by itself only once per start
         s.until("msg Diagnostics sent", 20000).shot("sent_full").press("A")
         diag_settings(s, 4).until("ask Delete my data").press("A").until("msg Deleted", 20000).shot("deleted")
         s.press("A").until("Diagnostics").press("B").until("Settings").press("B")
@@ -244,7 +244,8 @@ def reports(name, build):
 
     @check
     def _(c):
-        check_online(c, ["box", "box"] * 2 + ["box"])  # each report, then: is anything unlocked?
+        # each report, then: is anything unlocked? After the first one also: is there a newer version?
+        check_online(c, ["box"] * 3 + ["box"] * 2 + ["box"])
         full = max((len(q) for q, _ in c.r.ctx["net"].seen), default=0)
         c.ok(full > 3000, f"the full report went out whole ({full} bytes)")
         if not LIVE:
@@ -274,15 +275,15 @@ if not LIVE:
         s.consent("A").until("DS Medic").simple("firmware", "firmware").upload_prompt("A")
         s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
         s.until("msg Features unlocked", 20000).shot("unlocked").press("A")
-        s.network().upload_prompt("B")
+        s.until("ask3 Update available", 20000).shot("update_along").press("B").network()
         check_update(s).until("ask3 Update available", 20000).press("A")
         s.until("msg Updated", 60000).shot("updated").press("A")
         s.exit()
 
     @check
     def _(c):
-        # the report, "is anything unlocked?", then the same question along with the one for an update
-        check_online(c, ["box"] * 4 + ["/update/9.9.0/DSMedic_TWL.nds"], end="console restarted")
+        # the report, "is anything unlocked?", "is there a newer version?", then both questions again for Updates
+        check_online(c, ["box"] * 5 + ["/update/9.9.0/DSMedic_TWL.nds"], end="console restarted")
         c.nand_unchanged()
         got = c.r.ctx["server"].reports()
         c.ok(len(got) == 1 and got[0][1]["device"]["serial"] == SERIAL, "the report arrived, with the serial number")
@@ -319,6 +320,8 @@ def _(s):
         s.press("DOWN")
     s.press("A").until("ask Install?").press("A")
     s.until("msg Installed", 60000).shot("gm9i").press("A").until("Install Tools").press("B")
+    if not LIVE:
+        s.until("ask3 Update available").shot("update_along").press("B")
     repair_from_menu(s)
     online_check(s, "fixes", "Fixes list updated", "fixes_updated")
     check_update(s)
@@ -332,7 +335,9 @@ def _(s):
 
 @check
 def _(c):
-    check_online(c, ["box", "/tools/nds-bootstrap-release-2.17.0.nds", "/tools/GodMode9i-3.10.0.nds", "box", "box"] +
+    # the list of tools, "is there a newer version?", the tools, the fixes and Updates
+    check_online(c, ["box"] * 2 + ["/tools/nds-bootstrap-release-2.17.0.nds", "/tools/GodMode9i-3.10.0.nds"] +
+                 ["box"] * 2 +
                  ([] if LIVE else ["/update/9.9.0/DSMedic_TWL.nds"]))  # and no "box" after it: an emulator is no DS
     listed = json.load(open(os.path.join(CONTENT, "tools.json"))) if LIVE else TOOLS
     by = {t["id"]: t for t in listed["tools"]}
@@ -365,13 +370,14 @@ if not LIVE:
         kb_tap(s, KB_DONE)
         s.until("ask Add test results?").press("A").until("ask3 Send Feedback").shot("review").press("A")
         s.until("msg Thank you", 20000).shot("thanks").press("A")
+        s.until("ask3 Update available", 20000).press("B")
         check_update(s).until("ask3 Update available", 20000).press("A")
         s.until("msg Updated", 60000).shot("updated").press("A")
         s.exit()
 
     @check
     def _(c):
-        check_online(c, ["box", "box", "/update/9.9.0/DSMedic_Flashcart.nds"])
+        check_online(c, ["box"] * 3 + ["/update/9.9.0/DSMedic_Flashcart.nds"])
         rows = c.r.ctx["server"].sql("SELECT kind, rating, text, body FROM feedback")
         c.ok(len(rows) == 1 and rows[0]["text"] == WORDS, f"the words as typed ({[r['text'] for r in rows]})")
         if rows:
@@ -388,17 +394,17 @@ if not LIVE:
               desc="The connection breaks, nobody answers, a filter blocks it, half an answer is lost: each time "
                    "the report waits on the card. Then all of them arrive, each once")
     def _(s):
-        s.boot()
+        s.boot().simple("firmware", "firmware").upload_prompt("A")
         for how in TROUBLE:
-            s.simple("firmware", "firmware").upload_prompt("A").until("msg Not sent", 40000)
-            s.shot(how.__name__).press("A")
-        s.simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 40000).shot("sent")
-        s.press("A").exit()
+            s.until("msg Not sent", 40000).shot(how.__name__).press("A")
+            s.simple("firmware", "firmware").send_now()
+        s.until("msg Diagnostics sent", 40000).shot("sent").press("A").exit()
 
     @check
     def _(c):
         n = len(TROUBLE)
-        check_online(c, ["box"] * (n + n + 2), bad=range(n))  # the last one: is anything unlocked?
+        # the last two: is anything unlocked, and is there a newer version?
+        check_online(c, ["box"] * (n + n + 3), bad=range(n))
         why = re.findall(r"not sent: (.*)", on_card(c, "DSMedic/diag_log.txt").decode().replace("\r", ""))
         c.ok(why == ["The DS Medic server did not answer"] * 2 +
              ["This Wi-Fi was blocked on the way to the server. Try another Wi-Fi, or try again later",
@@ -473,14 +479,15 @@ if not LIVE:
               desc="At home, with IPv6 and a slow router: a report, the Network Test, another report, and the update")
     def _(s):
         s.boot().simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
-        s.network().upload_prompt("A").until("msg Diagnostics sent", 20000).press("A")
+        s.until("ask3 Update available", 20000).press("B")
+        s.network().send_now().until("msg Diagnostics sent", 20000).press("A")
         check_update(s).until("ask3 Update available", 20000).press("A")
         s.until("msg Updated", 60000).shot("updated").press("A")
         s.exit()
 
     @check
     def _(c):
-        check_online(c, ["box", "box"] * 3 + ["/update/9.9.0/DSMedic_DSpico.nds"])
+        check_online(c, ["box"] * 3 + ["box"] * 2 + ["box"] * 2 + ["/update/9.9.0/DSMedic_DSpico.nds"])
         net = [r for _, d in c.r.ctx["server"].reports() for r in d["results"] if r["id"] in ("net", "network")]
         text = json.dumps(net)
         c.ok("Internet: FULL" in text and "No IP address" not in text, "the Network Test found the whole internet")

@@ -6,7 +6,7 @@ the other. The last three are not part of it: they go on for as long as you let 
 
 | Command | What it does | Needs |
 | --- | --- | --- |
-| `make test` | **Unit tests** of `src/core`: every check, every repair, encryption, lists, reports | gcc, Python 3, dosfstools, mtools |
+| `make test` | **Unit tests** of `src/core`: every check, every repair, encryption, lists, reports. Then the project's files: do all links lead somewhere, and are the fonts, icons and fixes that are built in the ones from their sources? | gcc, Python 3, dosfstools, mtools |
 | `make sim` | **Simulator**: the whole app on pretend consoles, with a script as its user | the same |
 | `make sim-lang` | The same in French, German, Italian and Spanish: does every text fit? | the same |
 | `make server-test` | The **server's** own tests, then the app's real code against the real server code | Node.js 22 or later |

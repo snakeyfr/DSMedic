@@ -380,7 +380,6 @@ def card_repairs(s):
     s.boot().menu("report").until("ask Generate Full Report").press("A")
     s.until("msg Report saved", 400000).press("A")
     s.until("ask Problems found").shot("offer").press("A")
-    s.until("msg Repair Mode").press("A")
     for i in range(len(CARD_FAULTS)):
         s.until("Repair Mode").press("A").until("repair detail").press("A")
         s.until("warning").press("A")
@@ -394,7 +393,7 @@ def check_card_repairs(c):
     n = len(CARD_FAULTS)
     c.exit_ok("powered off")
     c.no_emulator_errors()
-    c.reached("ask Problems found", "msg Repair Mode", "repair list", *(["msg Repaired"] * n), "results",
+    c.reached("ask Problems found", "Repair Mode", *(["msg Repaired"] * n), "results",
               "msg Report saved", "ask Exit")
     c.report_saved()
     c.text(r"^\[Repair Mode\]")
@@ -464,7 +463,6 @@ def keep_firmware(ctx):
 def _(s):
     s.boot().display(answers=("A", "B", "B"))
     s.quick_check(offer="A")
-    s.until("msg Repair Mode").press("A")
     # all three are warnings: listed in the order firmware, clock, pixels
     s.until("Repair Mode").shot("repair_list").press("A").until("repair detail").press("A")
     s.until("warning strong").shot("warning_fw").press("L+R+A")
@@ -475,7 +473,7 @@ def _(s):
     s.until("msg Clock set", 30000).shot("clock_set").press("A")
     s.until("Repair Mode").press("A").until("repair detail").press("A")
     s.until("pixel warning").press("A")
-    s.until("Stuck Pixel Fixer").press("A")
+    s.until("Stuck Pixel Fixer").press("START")
     s.until("pixel run").wait(180).shot("pixel_run").press("B")
     s.until("ask Stuck Pixel Fixer").press("B")
     s.until("msg Still there").press("A")

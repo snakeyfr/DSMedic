@@ -7,9 +7,10 @@ next to a link to the home page.
     make sim emu                      # the simulator and emulator runs
     python3 tools/make_doc_shots.py build docs/screenshots
 
-Every screenshot comes from a test run: the simulator's consoles and the
-emulator's (melonDS, running the real .nds file). Their serial numbers and
-addresses are made up for the tests. Needs Pillow.
+Every screenshot comes from a test run: the simulator's consoles
+(tests/sim/scenarios/doc_pictures.py) and the emulator's (melonDS, running the
+real .nds file). Their serial numbers and addresses are made up for the tests.
+Needs Pillow.
 
 SPDX-License-Identifier: MIT
 """
@@ -19,21 +20,15 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-SHOTS = [
-    ("sim/twl_dsi_quick/*_main_menu.png", "01_main_menu.png"),
-    ("sim/twl_dsi_quick/*_quick_results.png", "02_quick_health_check.png"),
-    ("sim/twl_repair_card/*_card_list.png", "03_repair_mode.png"),
-    ("sim/twl_dsi_battery/*_page.png", "04_battery_test.png"),
-    ("sim/twl_dsi_quick/*_sysinfo_console.png", "05_system_info.png"),
-    ("sim/twl_dsi_interactive/*_buttons_report.png", "06_buttons_test.png"),
-    ("sim/twl_nand_few_bad/*_result.png", "07_nand_health.png"),
-    ("emu/out/flash_dslite_basic/*_quick_results.png", "08_ds_lite_basic_check_melonDS.png"),
-    ("sim/twl_server_first_start/*_consent.png", "09_diagnostics_choice.png"),
-    ("sim/twl_nand_tools_switch/*_switch.png", "10_experimental_tools.png"),
-    ("sim/twl_server_first_start/*_where.png", "11_where_your_data_goes.png"),
-    ("sim/twl_server_first_start/*_delete_ask.png", "12_delete_my_data.png"),
-    ("sim/twl_updates_beta/run1/*_about_beta.png", "13_updates.png"),
-]
+PICTURES = 21
+
+
+def shots(build):
+    """{file in docs/screenshots: screenshot of a test run}"""
+    found = {os.path.basename(p)[4:]: p for p in glob.glob(os.path.join(build, "sim", "doc_*", "*_[0-9][0-9]_*.png"))}
+    for p in glob.glob(os.path.join(build, "emu", "out", "flash_dslite_basic", "*_quick_results.png")):
+        found["15_ds_lite_melonDS.png"] = p
+    return found
 
 
 def gradient(size, top, bottom):
@@ -91,18 +86,14 @@ def main():
         sys.exit(__doc__)
     build, out = sys.argv[1], sys.argv[2]
     os.makedirs(out, exist_ok=True)
-    missing = 0
-    for pattern, name in SHOTS:
-        found = sorted(glob.glob(os.path.join(build, pattern)))
-        if not found:
-            print(f"missing: {pattern}")
-            missing += 1
-            continue
-        img = Image.open(found[0]).convert("RGB")
+    found = shots(build)
+    for name, path in sorted(found.items()):
+        img = Image.open(path).convert("RGB")
         img = img.resize((img.width * 2, img.height * 2), Image.NEAREST)
         img.save(os.path.join(out, name), optimize=True)
-        print(f"{name}: {os.path.relpath(found[0], build)}")
-    if missing:
+        print(f"{name}: {os.path.relpath(path, build)}")
+    if len(found) != PICTURES:
+        print(f"{len(found)} pictures instead of {PICTURES}: did all test runs end well?")
         return 1
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     social(os.path.join(out, "01_check.png"), os.path.join(root, "assets"), os.path.join(root, "tools", "fonts"),

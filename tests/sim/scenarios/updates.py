@@ -45,6 +45,23 @@ def _(c):
     c.ok("diagnostics=off" in st, "settings.ini keeps diagnostics=off")
 
 
+def colours_after_update(before, after, desc):
+    @scenario(f"twl_{before}_after_update", "twl", "dsi", card_twl,
+              settings=f"diagnostics=off\r\ntheme={before}\r\nlast_version=1.5.0\r\ntold_server=on\r\n", desc=desc)
+    def _(s):
+        s.news(online=False).until("DS Medic")
+        return s.exit()
+
+    @check
+    def _(c):
+        c.exit_ok()
+        c.ok(f"theme={after}" in settings_of(c), f"settings.ini: theme={after}")
+
+
+colours_after_update("mint", "ocean", "Updated from 1.5.0 with the colours it started with: the new ones take their place")
+colours_after_update("rose", "rose", "Updated from 1.5.0 with colours that somebody chose: they stay")
+
+
 @scenario("twl_whats_new_from_130", "twl", "dsi", card_twl,
           settings="diagnostics=on\r\nask_after_tests=off\r\nlast_version=1.3.0\r\ntold_server=on\r\n",
           desc="Updated from 1.3.0, which had the server already: \"What's new\" says only what is new since then")

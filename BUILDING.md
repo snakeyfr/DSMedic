@@ -45,7 +45,7 @@ This is quicker when you want to change something, because only what changed is 
 | --- | --- |
 | `make` | all three builds |
 | `make twl`, `make pico`, `make flash` | one of them: TWiLight Menu++, DSpico, Flashcart |
-| `make test` | the unit tests, on the PC. [tests/README.md](tests/README.md) has the other tests |
+| `make test` | the unit tests, on the PC, and a check of all texts, links and built-in files. [tests/README.md](tests/README.md) has the other tests |
 | `make clean` | deletes the folder `build` |
 
 Releases are built with BlocksDS 2.0.2. The source builds with 2.1.0 too, and the emulator tests pass with both.

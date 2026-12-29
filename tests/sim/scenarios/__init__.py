@@ -19,9 +19,10 @@
     unlocked_features.py  what the server lets single consoles use before everybody else
     views.py              colours, results, hidden IDs, long lists, every menu line
     builds.py             the differences between the three builds
+    doc_pictures.py       the pictures in README.md and on the website
 
 SPDX-License-Identifier: MIT
 """
 from . import (consoles, hardware_tests, wifi, card_tests, stopped, trouble, nand_blocks, nand_repair,  # noqa: F401
                nand_tools, card_repair, other_repairs, diagnostics, public_server, tips_and_tools, updates, feedback,
-               unlocked_features, views, builds)
+               unlocked_features, views, builds, doc_pictures)
