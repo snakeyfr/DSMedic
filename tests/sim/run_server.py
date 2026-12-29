@@ -43,7 +43,8 @@ def shown(c, name, pattern, run=None):
 
 
 def check_wire(c, want):
-    """The requests in order ("box" or a path), and that nobody on the way could read what a sealed one says."""
+    """The requests in order ("box" or a path), and that nobody on the way could read what a sealed one says.
+    After the first thing that worked, DS Medic also asks once whether there is a newer version."""
     seen = c.r.ctx["wire"].seen
     lines = [q.split(b"\r\n", 1)[0].decode() for q, _ in seen]
     asked = ["POST /box HTTP/1.1" if w == "box" else f"GET {w} HTTP/1.1" for w in want]
@@ -79,7 +80,7 @@ def _(s):
     s.menu("report").until("ask Generate Full Report").press("B").until("msg Report saved", 400000).press("A")
     s.until("results").press("B").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).shot("sent_full").press("A")
-    s.simple("firmware", "firmware").upload_prompt("A")
+    s.simple("firmware", "firmware").send_now()  # it only asks by itself once after a start
     s.until("msg Diagnostics sent", 20000).shot("sent_test").press("A")
     return s.exit()
 
@@ -98,14 +99,14 @@ def _(c):
     c.ok(test == last_sent(c), "the server stored exactly what the console sent")
     c.ok(len(full["results"]) >= 8 and sum(len(r["lines"]) for r in full["results"]) > 40,
          f"the full report has {len(full['results'])} tests with their lines")
-    c.ok((full["upload"]["trigger"], test["upload"]["trigger"]) == ("after-test:report", "after-test:firmware"),
+    c.ok((full["upload"]["trigger"], test["upload"]["trigger"]) == ("after-test:report", "menu"),
          "what each was made after")
     c.ok(full["device"]["board"] and full["device"]["system_version"] == "1.4.5U" and full["overall"]["good"] >= 5,
          f"motherboard, system version and what was fine ({full['device']['board']}, {full['overall']})")
     rows = c.r.ctx["server"].sql("SELECT serial, model, sysver, fails FROM reports ORDER BY n LIMIT 1")
     c.ok(rows == [dict(serial="TW1234567890", model=full["device"]["model"], sysver="1.4.5U",
                        fails=0)], f"its columns for the admin page ({rows})")
-    check_wire(c, ["box", "box"] * 2)  # each report, then: is anything unlocked?
+    check_wire(c, ["box", "box"] * 2 + ["box"])  # each report, then: is anything unlocked?
 
 
 # ---------------------------------------------------------------------------
@@ -128,7 +129,7 @@ def _(c):
         d = got[0][1]["device"]
         check_payload(c, json.dumps(got[0][1]), "report", serial=None, mode="DS")
         c.ok(d["flashcart"] and "DSpico" in d["flashcart"] and d["basic"] is True, f"the flashcart ({d['flashcart']})")
-    check_wire(c, ["box"] * 2)
+    check_wire(c, ["box"] * 3)
 
 
 # ---------------------------------------------------------------------------
@@ -173,7 +174,7 @@ def _(c):
              "both under this console's new device ID")
     c.card_text("DSMedic/diag_log.txt", r"the server refused report_00002\.json, deleted: The report is not complete")
     c.ok(not outbox_of(c), "nothing waits on the card any more")
-    check_wire(c, ["box"] * 4)
+    check_wire(c, ["box"] * 5)
 
 
 # ---------------------------------------------------------------------------
@@ -212,7 +213,8 @@ def _(c):
     c.shot_text("again", r"The server has no reports from this console and card")
     left = c.r.ctx["server"].sql("SELECT id FROM reports")
     c.ok(left == [{"id": "DM-2222-2222"}], f"only the other console's report is left ({left})")
-    check_wire(c, ["box", "box"] * 2 + ["box"] * 2)  # after "Delete my data" it says nothing more about itself
+    # After "Delete my data" it says nothing more about itself: only the question for a newer version, without a name.
+    check_wire(c, ["box"] * 5 + ["box"] * 3)
 
 
 # ---------------------------------------------------------------------------
@@ -243,7 +245,7 @@ def _(c):
         c.ok([r["id"] for r in doc["results"] or []] == ["firmware"], "with the firmware check's result")
         c.ok(shown(c, "thanks", r"Feedback ID: (\S+)") == f["id"], f"the console shows its ID ({f['id']})")
         c.ok("TW1234567890" not in rows[0]["body"] and "secret" not in rows[0]["body"], "no serial number in it")
-    check_wire(c, ["box"])
+    check_wire(c, ["box"] * 2)
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +273,7 @@ def _(s):
     s.press("A").until("ask Install?").shot("bootstrap").press("A")
     s.until("msg Installed", 40000).press("A").until("Install Tools").press("DOWN").press("A")
     s.until("ask Install?").shot("gm9i").press("A").until("msg Installed", 40000).press("A")
-    s.until("Install Tools").press("B")
+    s.until("Install Tools").press("B").until("ask3 Update available").shot("asked").press("B")
     repair_from_menu(s)
     online_check(s, "online_detail", "Fixes list updated", "online_updated")
     check_update(s).until("ask3 Update available", 20000).shot("update").press("A")
@@ -289,7 +291,8 @@ def _(c):
     c.shot_text("update", r"DS Medic 9\.9\.0 \([\d-]+\) is out|DS Medic 9\.9\.0 is out")
     here = open(os.path.join(ROOT, "tools", "fixes.txt"), "rb").read()
     c.ok(card_bytes(c, "DSMedic/fixes.txt") == here, "the fixes list is tools/fixes.txt")
-    check_wire(c, ["box", "/tools/nds-bootstrap-release-2.17.0.nds", "/tools/GodMode9i-3.10.0.nds", "box", "box",
+    c.shot_text("asked", r"9\.9\.0")
+    check_wire(c, ["box", "box", "/tools/nds-bootstrap-release-2.17.0.nds", "/tools/GodMode9i-3.10.0.nds", "box", "box",
                    "/update/9.9.0/DSMedic_TWL.nds", "box"])
     c.ok(counted(c) == {"9.9.0/DSMedic_TWL.nds": 1}, f"the download counter has one update on a DS ({counted(c)})")
     c.ok(told(c) == ["9.9.0 -> /_nds/DSMedic.nds: installed", "9.9.0 -> download counter: told"], f"the log: {told(c)}")
@@ -469,7 +472,7 @@ def _(c):
     c.shot_text("enough", r"Enough reports from this console for today\. The report is saved on the card")
     c.shot_text("no_tools", r"The server offers no tools right now")
     c.ok(len(outbox_of(c)) == 1 and len(c.r.ctx["server"].reports()) == 20, "it waits on the card, not on the server")
-    check_wire(c, ["box"] * 4)
+    check_wire(c, ["box"] * 5)
 
 
 # ---------------------------------------------------------------------------
@@ -480,13 +483,13 @@ def flip(data, at):
 
 
 def tamper(ctx):
-    """prep: somebody on the way changes the 1st answer, the 2nd request, and gives an old answer to the 4th."""
+    """prep: somebody on the way changes the 1st answer, the 2nd request, and gives an old answer to the 5th."""
     def change(n, request, answer):
         if n == 1 and answer:
             answer = flip(answer, len(answer) - 3)
         if n == 2:
             request = flip(request, len(request) - 9)
-        if n == 4 and answer:
+        if n == 5 and answer:
             answer = ctx["wire"].seen[2][1]
         return request, answer
     ctx["wire"].change = change
@@ -499,11 +502,11 @@ def tamper(ctx):
 def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Not sent", 20000).shot("answer_changed").press("A")
-    s.simple("clock", "clock").upload_prompt("A")
+    s.simple("clock", "clock").send_now()
     s.until("msg Not sent", 20000).shot("request_changed").press("A")
-    s.simple("firmware", "firmware").upload_prompt("A")
+    s.simple("firmware", "firmware").send_now()
     s.until("msg Not sent", 20000).shot("old_answer").press("A")
-    s.simple("firmware", "firmware").upload_prompt("A").until("msg Diagnostics sent", 20000).shot("sent").press("A")
+    s.simple("firmware", "firmware").send_now().until("msg Diagnostics sent", 20000).shot("sent").press("A")
     return s.exit()
 
 
@@ -516,7 +519,7 @@ def _(c):
     c.ok(not outbox_of(c), "in the end every report was sent")
     got = c.r.ctx["server"].reports()
     trig = sorted(d["upload"]["trigger"] for _, d in got)
-    c.ok(trig == ["after-test:clock"] + ["after-test:firmware"] * 3, f"each is stored once ({trig})")
+    c.ok(trig == ["after-test:firmware"] + ["menu"] * 3, f"each is stored once ({trig})")
 
 
 # ---------------------------------------------------------------------------
@@ -524,12 +527,12 @@ def _(c):
 
 
 def taken_back(ctx):
-    """prep: the admin takes the console off the list right before its 6th request; the answer to the 5th is changed
+    """prep: the admin takes the console off the list right before its 8th request; the answer to the 7th is changed
     on the way."""
     def change(n, request, answer):
-        if n == 5 and answer:
+        if n == 7 and answer:
             answer = flip(answer, len(answer) - 5)
-        if n == 6 and answer is None:
+        if n == 8 and answer is None:
             ctx["removed"] = ctx["server"].admin("tester-remove", who=SERIAL)
         return request, answer
     ctx["wire"].change = change
@@ -585,18 +588,18 @@ def _(c):
     c.ok(all(ctx["server"].sql(f"SELECT who FROM {x}") == [] for x in ("testers", "codes", "cards")),
          "the server keeps nothing about it")
     c.ok(not [x for x in os.listdir(os.path.join(c.r.card, "DSMedic")) if x.startswith("unlocked")], "nor does the card")
-    check_wire(c, ["box"] * 6)
+    check_wire(c, ["box"] * 8)
 
 
 def number_taken(ctx):
     """prep: this console's serial number is a tester's, and locked to another one. Whoever runs the server lets this
-    one in right before its 2nd question."""
+    one in right before it asks again."""
     sv = ctx["server"]
     sv.admin("tester-add", who=SERIAL, name="Sam")
     sv.sql("INSERT INTO cards (who, device, state, at, seen) VALUES (?, '1A2B-3C4D-5E6F-7081', 'in', 1, 1)", SERIAL)
 
     def change(n, request, answer):
-        if n == 2 and answer is None:
+        if n == 3 and answer is None:
             ctx["waits"] = sv.sql("SELECT device, state FROM cards WHERE state <> 'in'")
             ctx["said"] = sv.admin("card-in", who=SERIAL, device=ctx["waits"][0]["device"])
         return request, answer
@@ -618,12 +621,12 @@ def _(c):
     c.exit_ok()
     ctx, mine = c.r.ctx, device_id("00:09:BF:12:34:56", 0x57)
     c.shot_text("nothing", r"Nothing is unlocked for this console at the moment\..* A tester's other or newly formatted "
-                           r"memory card needs that, too")
+                           r"memory card has to ask, too")
     c.ok(ctx["waits"] == [dict(device=mine, state="waiting")], f"it waited ({ctx['waits']})")
     c.ok("is let in" in (ctx["said"] or ""), f"the admin page says so ({ctx['said']})")
     c.shot_text("come", r"Tester branch, Health History, File Check")
     c.card_text(f"DSMedic/unlocked_{mine}.txt", r"^sign = [0-9a-f]{128}$", count=1)
-    check_wire(c, ["box"] * 2)
+    check_wire(c, ["box"] * 3)
 
 
 @scenario("server_blocked", "twl", "dsi", card_twl, settings=SETTINGS_ON, prep=real(), args=REAL, args2=REAL,
@@ -663,7 +666,7 @@ def _(c):
         c.shot_text(name, r"This console is blocked from the DS Medic server")
     c.shot_text("told", r"The checks and repairs still do")
     c.ok(ctx["server"].reports() == [], "its report is deleted, and none came after the block")
-    check_wire(c, ["box"] * 6)  # a report and a question, twice, then only the question and Delete my data
+    check_wire(c, ["box"] * 7)  # a report and a question, twice, then only the question and Delete my data
 
 
 # ---------------------------------------------------------------------------

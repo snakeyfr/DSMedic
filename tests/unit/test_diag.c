@@ -16,6 +16,7 @@ static void test_settings_file(void)
     dm_settings_defaults(&s);
     CHECK_EQ(s.diag_consent, DM_CONSENT_UNSET);
     CHECK(s.ask_after_tests);
+    CHECK(s.ask_updates && s.ask_thorough && !s.thorough);
     CHECK_STR(s.theme, "ocean");
     CHECK_STR(s.language, "console");
     CHECK_EQ(s.unlock, DM_CONSENT_UNSET);
@@ -30,11 +31,12 @@ static void test_settings_file(void)
                           "device_secret=00112233445566778899aabbccddeeff\r\nuploads=7\r\nreports=12\r\n"
                           "server=http://example.com/dsm/\r\nlast_version=1.2.0\r\nbogus line\r\nunknown=1\r\n"
                           "language=de\r\ntold_server=yes\r\nunlocked_features=on\r\ntester=yes\r\nlast_message=12\r\nblocked=yes\r\n"
-                          "updates=beta\r\n"
+                          "updates=beta\r\nask_updates=off\r\nthorough=on\r\nask_thorough=off\r\n"
                           "unlocked=history later files\r\ndsi_mode_notice=off\r\nexperimental=on\r\n"
                           "server_key=13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d\r\n");
     CHECK_EQ(s.diag_consent, DM_CONSENT_IN);
     CHECK(!s.ask_after_tests);
+    CHECK(!s.ask_updates && !s.ask_thorough && s.thorough);
     CHECK_STR(s.theme, "teal");
     CHECK_STR(s.language, "de");
     CHECK(s.have_secret);

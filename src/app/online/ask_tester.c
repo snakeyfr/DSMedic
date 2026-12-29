@@ -1,6 +1,7 @@
 // DS Medic - Settings > Ask to be a tester: a name and a few words, typed on the
 // touch screen. Whoever runs the DS Medic server says yes or no, and the answer
-// comes as a message, like what is unlocked (unlocked_features.c).
+// comes as a message, like what is unlocked (unlocked_features.c). They can also
+// ask something back: then the message has a button that comes back here.
 //
 // Testers go by the serial number of a DSi and by the DS Medic ID, so both go
 // with it. This is the only place where DS Medic sends them for something other
@@ -130,10 +131,39 @@ static void introduce(char *t, size_t len)
         phrase_add(t, len, "\n\n%s", "This also turns on Unlocked features: the answer comes with them.");
 }
 
+// Both keyboards, until it is sent or left.
+static void type_it(const char *title, const char *prompt)
+{
+    uint8_t token[32];
+    app_identity();
+    app_device_token(token, NULL);
+    dm_device_id(token, T.id);
+    while (kbd_edit("Your name", "A nickname is fine.", T.name, sizeof(T.name)))
+    {
+        if (!dm_fb_clean(T.name, T.clean_name, sizeof(T.clean_name)))
+        {
+            msg_box(TITLE, "Please type a name first. A nickname is fine.");
+            continue;
+        }
+        while (kbd_edit(title, prompt, T.text, sizeof(T.text)))
+        {
+            if (!dm_fb_clean(T.text, T.clean, sizeof(T.clean)))
+                msg_box(TITLE, "Please type a few words first.");
+            else if (review())
+                return;
+        }
+    }
+}
+
+void tester_answer(void)
+{
+    T.text[0] = 0; // the server still has what was said before
+    type_it("Your answer", "It goes below what you wrote before.");
+}
+
 void tester_ask(void)
 {
     char t[480], why[200];
-    uint8_t token[32];
     app_server_info s;
     top_describe(TITLE, ICO_FLASK, TITLE, "New things first, and your word on how they do", -1);
     if (unlock_is_tester())
@@ -150,27 +180,6 @@ void tester_ask(void)
         return;
     }
     introduce(t, sizeof(t));
-    if (!ask_yes_no(TITLE, t, "Go on", "Back"))
-        return;
-    app_identity();
-    app_device_token(token, NULL);
-    dm_device_id(token, T.id);
-    for (;;)
-    {
-        if (!kbd_edit("Your name", "A nickname is fine.", T.name, sizeof(T.name)))
-            return;
-        if (!dm_fb_clean(T.name, T.clean_name, sizeof(T.clean_name)))
-        {
-            msg_box(TITLE, "Please type a name first. A nickname is fine.");
-            continue;
-        }
-        while (kbd_edit("About you", "Which consoles and flashcarts do you have, and what would you like to try?", T.text,
-                        sizeof(T.text)))
-        {
-            if (!dm_fb_clean(T.text, T.clean, sizeof(T.clean)))
-                msg_box(TITLE, "Please type a few words first.");
-            else if (review())
-                return;
-        }
-    }
+    if (ask_yes_no(TITLE, t, "Go on", "Back"))
+        type_it("About you", "Which consoles and flashcarts do you have, and what would you like to try?");
 }

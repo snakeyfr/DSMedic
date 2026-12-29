@@ -14,6 +14,13 @@
 
 # flashcarts by name
 @ k_models
+
+# the report as a web page
+@ report_page.c
+
+# what goes to the server
+number = 
+%s%s%smodel = %s\nname = %s\ntext = %s\n
 Nintendo DS
 DSi
 DS
@@ -340,3 +347,15 @@ DSWiFi %d.%d.%d
 %d with a problem, %d to check, %d fine\n
 DMSNAP:
  badblocks=%d
+%lu Hz (%s)
+%lu Hz
+%d kHz
+Hz
+125 Hz
+VRAM B
+VRAM D
+VRAM E
+VRAM F
+VRAM G
+VRAM H
+VRAM I

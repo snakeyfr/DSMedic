@@ -86,6 +86,13 @@ static void test_unlock_answer(void)
     // lines of a text
     CHECK(parse(&u, "[unlocked]\n[message]\nid=3\ntitle=Hello\ntext=One\\n\ntext=\\n\ntext=Two\x01\xC3\xA4 end\n"));
     CHECK_STR(u.msg, "One\n\nTwo? end");
+    CHECK(!u.msg_answer);
+
+    // a question about the request to be a tester
+    CHECK(parse(&u, "[unlocked]\n[message]\nid = 3\ntitle = Hello\ntext = Which one?\nanswer = tester\n"));
+    CHECK(u.msg_id == 3 && u.msg_answer);
+    CHECK(parse(&u, "[unlocked]\n[message]\nid = 3\ntitle = Hello\ntext = Which one?\nanswer = later\n"));
+    CHECK(u.msg_id == 3 && !u.msg_answer);
 
     // half a message is none
     CHECK(parse(&u, "[unlocked]\n[message]\nid = 4\ntitle = Only a title\n"));

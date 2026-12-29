@@ -298,7 +298,10 @@ bool unlock_tell(void)
         app_settings_save();
         top_describe(NULL, ICO_SPEECH, "A message from the makers", "of DS Medic", -1);
         g_message.msg_id = 0;
-        msg_box(g_message.msg_title, g_message.msg);
+        if (!g_message.msg_answer)
+            msg_box(g_message.msg_title, g_message.msg);
+        else if (ask_yes_no(g_message.msg_title, g_message.msg, "Answer", "Later"))
+            tester_answer();
     }
     return said;
 }

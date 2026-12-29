@@ -105,6 +105,8 @@ bool dm_unlock_parse(dm_unlock *u, const char *text, size_t len)
             dm_textlist_line(u->msg_title, sizeof(u->msg_title), v);
         else if (in == MESSAGE && !strcmp(key, "text"))
             dm_textlist_add(u->msg, sizeof(u->msg), v, &full);
+        else if (in == MESSAGE && !strcmp(key, "answer"))
+            u->msg_answer = !strcmp(v, "tester");
     }
     if (!found)
         memset(u, 0, sizeof(*u));

@@ -114,6 +114,7 @@ static void test_fb_json(void)
 {
     char j[2048];
     dm_feedback f = sample("He said \"hi\" \\ ok");
+    f.device = "1A2B-3C4D-5E6F-7081"; // the server does not get it
     size_t n = dm_fb_json(&f, j, sizeof(j));
     CHECK(n > 0);
     CHECK_EQ(n, strlen(j));
@@ -126,6 +127,7 @@ static void test_fb_json(void)
     CHECK(strstr(j, "\"results\":[{\"id\":\"nand\",\"status\":\"PASS\"},{\"id\":\"battery\",\"status\":\"WARN\"},"
                     "{\"id\":\"touch\",\"status\":\"FAIL\"},{\"id\":\"sysinfo\",\"status\":\"INFO\"}]") != NULL);
     // nothing that names the console or its owner
+    CHECK(strstr(j, "1A2B") == NULL);
     CHECK(strstr(j, "serial") == NULL);
     CHECK(strstr(j, "\"id\":\"") == strstr(j, "\"id\":\"nand\"")); // only test ids
     CHECK(strstr(j, "mac") == NULL);
@@ -200,6 +202,17 @@ static void test_fb_issue_url(void)
                  "Nintendo DSi, System Menu 1.4.5U, DSi mode\nTests: 4 run, 1 passed, 1 warned, 1 failed\n"
                  "Problems: battery (WARN), touch (FAIL)");
     CHECK(strstr(u, "%0A") != NULL);
+
+    // the DS Medic ID stands at the end, and in the copy on the card
+    f.device = "1A2B-3C4D-5E6F-7081";
+    CHECK(dm_fb_issue_url(&f, "https://github.com/me/app/", 700, v, sizeof(v), &cut) > 0 && !cut);
+    CHECK(query_field(v, "body", u, sizeof(u)));
+    CHECK(strstr(u, "\nDS Medic ID: 1A2B-3C4D-5E6F-7081") != NULL);
+    char copy[2048];
+    CHECK(dm_fb_text(&f, NULL, NULL, copy, sizeof(copy)) > 0);
+    CHECK(strstr(copy, "DS Medic ID: 1A2B-3C4D-5E6F-7081\n") != NULL);
+    f.device = NULL;
+    CHECK(dm_fb_issue_url(&f, "https://github.com/me/app/", 520, u, sizeof(u), &cut) > 0);
 
     // too long for the code: first the problem list goes...
     size_t full = n;

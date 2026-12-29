@@ -110,7 +110,13 @@ static uint8_t *hello_answer(const char *me, size_t *n)
         w += (size_t)sprintf(t + w, "\n[unlocked]\ntester = yes\nfeature = %.20s\n", O.unlock_unsigned);
     char id[12], title[40], text[340];
     if (sscanf(O.says, "%11[^|]|%39[^|]|%339[^\n]", id, title, text) == 3)
-        w += (size_t)sprintf(t + w, "\n[message]\nid = %s\ntitle = %s\ntext = %s\n", id, title, text);
+    {
+        char *asks = strchr(id, '?'); // "12?": it waits for an answer
+        if (asks)
+            *asks = 0;
+        w += (size_t)sprintf(t + w, "\n[message]\nid = %s\ntitle = %s\ntext = %s\n%s", id, title, text,
+                             asks ? "answer = tester\n" : "");
+    }
     *n = w;
     return (uint8_t *)strdup(t);
 }

@@ -18,8 +18,9 @@ There are three layers:
 the clock and the firmware chip are connected to.
 
 `src/third_party` has code by others, unchanged: [Monocypher](third_party/monocypher/README.md) (encryption),
-[QR Code generator](third_party/qrcodegen/README.md) and [puff](third_party/puff/README.md) (unpacking).
-Each folder says where it comes from.
+[QR Code generator](third_party/qrcodegen/README.md), [puff](third_party/puff/README.md) (unpacking) and
+[KISS FFT](third_party/kissfft/README.md) (the live spectrum). Each folder says where it comes from, and
+[check_built_in.py](../tests/tools/check_built_in.py) compares them with it.
 
 [SOURCES.md](../SOURCES.md) lists where the facts come from: for everything that DS Medic checks, the public
 source, how it was tested, and what was not.
@@ -53,22 +54,26 @@ The firmware check, as an example:
    ([core/results/report.h](core/results/report.h)).
 3. [app/checks/checks.c](app/checks/checks.c) starts it, and [health_check.c](app/checks/health_check.c) runs one check
    after the other.
-4. [app/checks/results.c](app/checks/results.c) shows the list, [app/ui/view.c](app/ui/view.c) one result, and
+4. [app/checks/results.c](app/checks/results.c) shows the list, [app/ui/facts.c](app/ui/facts.c) one result, and
    [core/results/reportfile.c](core/results/reportfile.c) writes them into the report on the card.
 5. [app/repair/repair_list.c](app/repair/repair_list.c) turns what was found into repairs and tips.
 
 ## src/app: the screens
 
-[app.h](app/app.h) has what the screens share. [app.c](app/app.c) is where DS Medic starts.
+[app.h](app/app.h) has what the screens share. [app.c](app/app.c) is where DS Medic starts. [catalog.c](app/catalog.c) is
+the list of all checks and tests: what each is called, what it does, which console it needs and what starts it. The tabs,
+the results and the Full Check-Up go by it, so a new test only needs a line there.
 
 | Folder | What is in it |
 | --- | --- |
-| [`ui/`](app/ui) | Drawing and everything that looks the same on every screen: buttons, lists, questions, results, the keyboard |
-| [`menus/`](app/menus) | The start screen, All Tests, Reports, Settings, About |
+| [`ui/`](app/ui) | Drawing and everything that looks the same on every screen: tiles, lists, questions, results, long texts, the keyboard. [page.h](app/ui/page.h) has the parts that a screen is made of, [look.c](app/ui/look.c) the colours |
+| [`tabs/`](app/tabs) | The five tabs: Check, Tests, Fix (in `repair/`), Info and More |
+| [`menus/`](app/menus) | Settings, languages, About and what is new |
 | [`checks/`](app/checks) | The checks that run by themselves, their results, System Info |
 | [`tests/`](app/tests) | The tests that need you: touch, buttons, display, sound, cameras, battery, Wi-Fi |
 | [`repair/`](app/repair) | Repair Mode, NAND backups, saving photos. [repairmode.h](app/repair/repairmode.h) has the steps that every repair takes |
-| [`online/`](app/online) | Wi-Fi, the DS Medic server, reports, feedback, updates, tools |
+| [`online/`](app/online) | Wi-Fi, the DS Medic server, reports, feedback, updates, tools, asking to be a tester |
+| [`gen/`](app/gen) | Fonts, pictograms and pictures, made by [tools/gen_assets.py](../tools/gen_assets.py) |
 
 ## src/core: right and wrong
 

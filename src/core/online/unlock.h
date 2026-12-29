@@ -49,6 +49,7 @@ typedef struct
     uint32_t msg_id;   // a message for the user; 0: there is none
     char msg_title[32];
     char msg[480];     // as msg_box() shows it: up to 11 lines of 40 characters
+    bool msg_answer;   // it is about this console's request to be a tester, and waits for an answer
 } dm_unlock;
 
 // The name that the server knows a feature by ("history"), and the ones for

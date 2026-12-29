@@ -537,6 +537,7 @@ void unlock_menu(void);      // Settings > Unlocked features
 
 // ---- online/ask_tester.c ------------------------------------------------------------------------
 void tester_ask(void);          // Settings > Ask to be a tester
+void tester_answer(void);       // the server asked something about the request (unlock_tell)
 const char *tester_state(void); // for its line there: "sent", ... or NULL
 
 // ---- online/send_feedback.c ---------------------------------------------------------------------

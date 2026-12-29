@@ -137,6 +137,7 @@ def _(c):
         c.ok(body.startswith("Please add a test for the (hidden) wifi speed\n\n---\n"), f"issue body ({body!r})")
         c.ok("Nintendo DS Lite, DS mode" in body and "Rating" not in body and "Tests:" not in body,
              "the body names the console, no rating and no tests")
+        c.ok(re.search(r"DS Medic ID: [0-9A-F]{4}(-[0-9A-F]{4}){3}", body), "and the DS Medic ID")
         no_private(c, urllib.parse.unquote_plus(text), "QR code")
     f = feedback_file(c)
     c.ok(f is not None, "DSMedic/feedback/feedback_0001.txt")

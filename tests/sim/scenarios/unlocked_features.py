@@ -575,6 +575,34 @@ def _(c):
     c.ok(req and req[0][0] == "apply" and "number" not in request_of(c, req[0][1]), "no serial number in the request")
 
 
+QUESTION = r"Hi Sam! Which flashcart do you have?\n\nTo answer: Settings > Ask to be a tester."
+
+
+@scenario("twl_tester_answer", "twl", "dsi", card_twl, settings=SETTINGS_ASKS,
+          args=BUILTIN + ["--unlock", "none", "--says", "12?|About your request|" + QUESTION],
+          desc="The server asks something about the request to be a tester, and the message has a button to answer it")
+def _(s):
+    check_now(s.boot()).until("ask About your request", 20000).shot("question").press("A")
+    s.until("keyboard").shot("name")
+    kb_tap(kb_type(s, "Sam"), KB_DONE)
+    s.until("keyboard").shot("answer")
+    kb_tap(kb_type(s, "R4 and DSpico"), KB_DONE)
+    s.until("ask Ask to be a tester").press("A").until("msg Thank you!", 20000).press("A").until("Unlocked features")
+    return s.press("B").until("Settings").press("B").exit()
+
+
+@check
+def _(c):
+    c.exit_ok()
+    c.shot_text("question", r"About your request *Hi Sam! Which flashcart do you have\? *To answer: Settings > Ask to be a tester")
+    c.shot_text("question", r"Later.*Answer")
+    c.shot_text("answer", r"Your answer")
+    req = sealed(c)
+    c.ok([x[0] for x in req if x[0] == "apply"] == ["apply"], "the answer is sent as a request")
+    q = request_of(c, next((x[1] for x in req if x[0] == "apply"), b""))
+    c.ok((q.get("name"), q.get("text")) == ("Sam", "R4 and DSpico"), f"as typed ({q.get('text')})")
+
+
 @scenario("twl_tester_is_one", "twl", "dsi", card_twl, settings=SETTINGS_ASKS, tester=ALL_UNLOCKED, args=BUILTIN,
           args2=[],
           desc="A tester cannot ask again, and DS Medic says where the test versions are. Without the DS Medic server "

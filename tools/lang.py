@@ -35,7 +35,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGUAGES = ["fr", "de", "it", "es"]  # in the order of dm_lang in src/core/common/lang.h
 NAMES = {"fr": "French", "de": "German", "it": "Italian", "es": "Spanish"}
 BUILDS = ["-DDM_EDITION_TWL", "-DDM_EDITION_DSPICO", "-DDM_EDITION_FLASHCART"]
-CORE_INC = sorted({"-I" + os.path.dirname(p) for p in glob.glob("src/core/*/*.h", root_dir=ROOT)})  # as in the Makefile
+CORE_INC = sorted({"-I" + os.path.dirname(p) for d in ("core", "third_party")  # as in the Makefile
+                   for p in glob.glob(f"src/{d}/*/*.h", root_dir=ROOT)})
 
 SIGNS = "✓✗▲▼◀▶•°♥➤⚠ⓘ"  # the fonts have these as 0x80, 0x81, ...
 PLAIN = {"œ": "oe", "Œ": "OE", "’": "'", "‘": "'", "“": '"', "”": '"', "„": '"', "–": "-", "—": "-", "…": "...",
