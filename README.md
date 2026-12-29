@@ -8,17 +8,18 @@ the clock, the screens, the buttons, the sound, the cameras and Wi-Fi. It says i
 can do about it, and saves a report that you can show when you ask for help. For some problems it has a repair.
 
 <p align="center">
-  <img src="docs/screenshots/01_main_menu.png" width="200" alt="The start screen">
-  <img src="docs/screenshots/02_quick_health_check.png" width="200" alt="The results of a Quick Health Check">
-  <img src="docs/screenshots/03_repair_mode.png" width="200" alt="Repair Mode">
-  <img src="docs/screenshots/04_battery_test.png" width="200" alt="Battery Test">
+  <img src="docs/screenshots/01_check.png" width="200" alt="The start screen">
+  <img src="docs/screenshots/02_results.png" width="200" alt="The results of a Quick Health Check">
+  <img src="docs/screenshots/04_repair.png" width="200" alt="Repair Mode">
+  <img src="docs/screenshots/16_battery_test.png" width="200" alt="Battery Test">
 </p>
 <p align="center">
-  <img src="docs/screenshots/05_system_info.png" width="200" alt="System Info: model, motherboard and factory date">
-  <img src="docs/screenshots/06_buttons_test.png" width="200" alt="The buttons test found a double contact">
-  <img src="docs/screenshots/07_nand_health.png" width="200" alt="NAND Health: 2 of 1920 blocks are bad, which is normal">
-  <img src="docs/screenshots/08_ds_lite_basic_check_melonDS.png" width="200" alt="Basic Health Check on a DS Lite">
+  <img src="docs/screenshots/05_info.png" width="200" alt="System Info: model, motherboard and factory date">
+  <img src="docs/screenshots/09_buttons.png" width="200" alt="The buttons test found a double contact">
+  <img src="docs/screenshots/07_nand.png" width="200" alt="NAND Health: 2 of 1920 blocks are bad, which is normal">
+  <img src="docs/screenshots/15_ds_lite_melonDS.png" width="200" alt="Basic Health Check on a DS Lite">
 </p>
+<p align="center">The pictures show version 2.0, which comes out as a <a href="#reports-feedback-and-updates">beta</a> first.</p>
 
 **[Download DS Medic](https://github.com/snakeyfr/DSMedic/releases/latest)** and see
 [which file you need](#which-file-do-i-need). The [website](https://dsmedic.excellent-lavender.workers.dev) shows how to
@@ -135,7 +136,7 @@ your phone. These repairs are always there:
 
 ### EXPERIMENTAL repairs
 
-<img src="docs/screenshots/10_experimental_tools.png" width="200" align="right" alt="The switch for the experimental tools: not tested on real hardware as of December 23, 2026">
+<img src="docs/screenshots/18_experimental.png" width="200" align="right" alt="The switch for the experimental tools: not tested on real hardware as of December 23, 2026">
 
 These write to places where a mistake can cost files, or keep a DSi from starting. They are hidden behind
 **Settings > Experimental tools**, which is off. As of December 23, 2026 they have only run on simulated consoles and in an
@@ -209,9 +210,9 @@ opt out. The console's report goes only when you say so, and you can read all of
 that your console sent.
 
 <p align="center">
-  <img src="docs/screenshots/09_diagnostics_choice.png" width="200" alt="The question at the first start">
-  <img src="docs/screenshots/11_where_your_data_goes.png" width="200" alt="Where your data goes">
-  <img src="docs/screenshots/12_delete_my_data.png" width="200" alt="Delete my data">
+  <img src="docs/screenshots/19_first_start.png" width="200" alt="The question at the first start">
+  <img src="docs/screenshots/20_your_data.png" width="200" alt="Where your data goes">
+  <img src="docs/screenshots/21_delete_my_data.png" width="200" alt="Delete my data">
 </p>
 
 **Feedback.** Type it on the touch screen and read it before it goes. It has no serial number or device ID in it. If the
@@ -219,7 +220,7 @@ server can't be reached, a QR code opens it as an issue on this page, or it is s
 [feedback form](https://dsmedic.excellent-lavender.workers.dev/feedback) too. What you write there lands in the same list, and
 you need no account.
 
-<img src="docs/screenshots/13_updates.png" width="200" align="right" alt="More > Updates: Main, Beta and all versions">
+<img src="docs/screenshots/17_updates.png" width="200" align="right" alt="More > Updates: Main, Beta and all versions">
 
 **Updates.** Versions come out on three branches. You choose one under More > Updates, and can go back to Main at any time:
 

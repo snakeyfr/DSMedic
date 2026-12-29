@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { LIMITS, DAY } from '../src/limits.js';
-import { PICTURES } from '../src/pages.js';
+import { LIMITS, DAY } from '../src/shared/limits.js';
+import { PICTURES } from '../src/site/pages.js';
 import { DOWNLOAD, FILES, RELEASES, ROOT, browser, deviceId, feedback, releases, report, start, token, updateBlock } from './harness.mjs';
 
 const HEX = (b) => Buffer.from(b).toString('hex');
@@ -181,35 +181,6 @@ test('pages are for people: over https, without scripts, and honest about the da
   assert.match(await (await s.get('/style.css')).text(), /--bg/);
 });
 
-test('light or dark: as the device is set, until somebody chooses', async () => {
-  const b = browser(s);
-  const css = async () => (await b.get('/look.css')).text;
-  assert.match(await css(), /^@media \(prefers-color-scheme: dark\) \{\s*:root \{ color-scheme: dark; --bg: #/);
-  const press = (look, headers) => b.post('/look/' + look, {}, headers);
-  const dark = await press('dark', { Referer: 'https://ds.example/feedback?sent=DM-2345-6789' });
-  assert.deepEqual([dark.status, dark.where], [303, 'https://ds.example/feedback?sent=DM-2345-6789'], 'back to the same page');
-  assert.match(dark.set, /^look=dark; Path=\/; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax$/);
-  assert.match(await css(), /^\s*:root \{ color-scheme: dark; --bg: #/);
-  assert.equal((await press('light')).where, 'https://ds.example/');
-  assert.equal(await css(), '', 'light is what style.css has');
-  const r = await b.get('/look.css');
-  assert.deepEqual([r.headers.get('Cache-Control'), r.headers.get('Content-Type')], ['no-store', 'text/css; charset=utf-8']);
-  // only from a page of this site, and only to one
-  assert.equal((await press('dark', { Referer: 'https://evil.example/x' })).where, 'https://ds.example/');
-  assert.equal((await press('dark', { Referer: 'https://ds.example//evil.example/' })).where, 'https://ds.example//evil.example/');
-  assert.equal((await press('dark', { Origin: 'https://evil.example', 'Sec-Fetch-Site': 'cross-site' })).set, null);
-  assert.equal((await b.get('/look/dark')).status, 404);
-  assert.equal((await press('pink')).status, 404);
-  // every colour of the light look has a dark one, or is named here
-  const names = (text) => new Set([...text.matchAll(/(--[\w-]+): #/g)].map((m) => m[1]));
-  const light = names(await (await s.get('/style.css')).text());
-  b.cookie = 'look=dark';
-  const both = names(await css());
-  assert.deepEqual([...light].filter((x) => !both.has(x)), ['--pass', '--warn', '--fail'], 'the same in both: white text is on them');
-  for (const page of ['/', '/privacy', '/ai', '/beta', '/feedback', '/nothing', '/admin/login'])
-    assert.match((await b.get(page)).text, /<link rel="stylesheet" href="\/look\.css">[^]*formaction="\/look\/dark"[^]*formaction="\/look\/light"/, page);
-});
-
 // The values of an attribute in a page, each once.
 const values = (page, name) => [...new Set([...page.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'g'))].map((m) => m[1]))];
 const PROJECT = 'https://github.com/snakeyfr/DSMedic';
@@ -269,7 +240,7 @@ test('the home page offers the newest release that is out', async () => {
     const page = await r.text();
     assert.equal(r.status, 200);
     assert.ok(!/Version \d/.test(page) && !page.includes('undefined') && !page.includes('null'));
-    assert.ok(!page.includes('NaN') && !page.includes('#new') && !page.includes('New in'));
+    assert.ok(!page.includes('NaN') && !page.includes('"#new"') && !page.includes('id="new"'));
     for (const file of FILES) assert.equal((await b.get(`/get/${file}`)).headers.get('Location'), `${PROJECT}/releases/latest/download/${file}`);
   } finally {
     await b.stop();
@@ -324,21 +295,21 @@ test('everything the home page points to is there', async () => {
   // what changes gets a new address, or browsers would show the old one for a while
   const all = readdirSync(join(ROOT, 'docs/screenshots')).sort().map((f) => 'docs/screenshots/' + f).concat('docs/social.png');
   const sum = createHash('sha256').update(Buffer.concat(all.map((f) => readFileSync(join(ROOT, f))))).digest('hex').slice(0, 8);
-  assert.equal(PICTURES, sum, `the pictures have changed: PICTURES in src/pages.js has to be '${sum}'`);
+  assert.equal(PICTURES, sum, `the pictures have changed: PICTURES in src/site/pages.js has to be '${sum}'`);
   for (const path of pictures) assert.match(path, path.startsWith('/icon') ? /^\/icon\.svg\?v=[0-9a-f]{6,8}$/ : new RegExp(`^/screenshots/\\w+\\.png\\?v=${sum}$`));
   const style = values(page, 'href').find((x) => x.startsWith('/style.css'));
   assert.match(style, /^\/style\.css\?v=[0-9a-f]{6,8}$/);
   assert.match(await (await s.get(style)).text(), /\.hero/);
 });
 
-test('the folder that Cloudflare hands out holds pictures only', () => {
+test('the folder that Cloudflare hands out holds pictures and the font only', () => {
   // A file there comes before the server: docs/key would answer consoles that
   // ask for /key. And whatever is there is public.
-  const all = readdirSync(join(ROOT, 'docs'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+  const all = readdirSync(join(ROOT, 'docs'), { recursive: true }).filter((f) => f.includes('.') || f === '_headers').sort();
   assert.ok(all.length > 8);
-  for (const f of all) assert.match(f.name, /^(_headers|[\w-]+\.png)$/);
+  for (const f of all) assert.match(f, /^(_headers|social\.png|screenshots\/\d\d_\w+\.png|fonts\/(nunito\.woff2|Nunito-OFL\.txt))$/);
   const folders = readdirSync(join(ROOT, 'docs'), { withFileTypes: true }).filter((f) => f.isDirectory()).map((f) => f.name);
-  assert.deepEqual(folders, ['screenshots']);
+  assert.deepEqual(folders.sort(), ['fonts', 'screenshots']);
   const settings = readFileSync(join(ROOT, 'wrangler.jsonc'), 'utf8');
   assert.match(settings, /"assets": \{ "directory": "\.\/docs", "html_handling": "none" \}/, 'as in harness.mjs');
 });
@@ -348,7 +319,7 @@ test('the same key after a restart, and SERVER_SEED brings a key back', async ()
   assert.equal(await store.publicKey(), HEX(s.key));
   const b = await start({ vars: { SERVER_SEED: '07'.repeat(32) } });
   try {
-    const { keysFromSeed } = await import('../src/seal.js');
+    const { keysFromSeed } = await import('../src/shared/seal.js');
     assert.equal(HEX(b.key), HEX((await keysFromSeed(new Uint8Array(32).fill(7))).pub));
     assert.notEqual(HEX(b.key), HEX(s.key));
   } finally {

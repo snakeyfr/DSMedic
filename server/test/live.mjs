@@ -14,7 +14,7 @@
 // SPDX-License-Identifier: MIT
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { openAnswer, sealBox } from '../src/seal.js';
+import { openAnswer, sealBox } from '../src/shared/seal.js';
 
 const [given, ...wanted] = process.argv.slice(2);
 if (!/^https?:\/\/[^/]+\/?$/.test(given || '') || wanted.some((x) => !/^[0-9a-f]{64}$/i.test(x))) {

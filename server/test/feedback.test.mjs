@@ -50,7 +50,7 @@ test('a message lands in the list with the feedback from consoles', async () => 
   assert.deepEqual(wrongTags(thanks.text), []);
   // on the admin page: both, and the one from the website says so
   const page = (await admin.get('/admin/feedback')).text;
-  assert.ok(page.includes('From a console') && page.includes(`${f.id}, from the website</span>`) && page.includes('Nintendo DSi XL, DS Medic 1.3.2'));
+  assert.ok(page.includes('From a console') && page.includes(`${f.id}</a>, from the website</span>`) && page.includes('Nintendo DSi XL, DS Medic 1.3.2'));
   assert.deepEqual(wrongTags(page), []);
   const only = (await admin.get('/admin/feedback?kind=website')).text;
   assert.ok(only.includes(f.id) && !only.includes('From a console'));

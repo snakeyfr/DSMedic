@@ -1,4 +1,7 @@
-# How Cloudflare hands out this folder's pictures on the home page (wrangler.jsonc)
+# How Cloudflare hands out this folder's files on the home page (wrangler.jsonc)
 /*
   Cache-Control: public, max-age=3600
   X-Content-Type-Options: nosniff
+/fonts/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable

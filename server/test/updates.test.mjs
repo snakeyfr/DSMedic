@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { ask } from '../src/ask.js';
-import { LIMITS } from '../src/limits.js';
+import { LIMITS } from '../src/shared/limits.js';
 import { DOWNLOAD, FILES, RELEASES, ROOT, browser, give, madeUp, releases, sha1, start, updateBlock } from './harness.mjs';
 
 const NOT_YET = 'The server is still getting its files. Try again in a few minutes.';

@@ -6,7 +6,7 @@ encrypted too. Whoever is in between (the Wi-Fi's owner, a provider) can see tha
 the server, how much it sends, and which tool or update files it downloads. They cannot read
 messages, change them, or answer in the server's place.
 
-The app's side is `src/core/online/seal.c`, the server's is `server/src/seal.js`. Both are tested against
+The app's side is `src/core/online/seal.c`, the server's is `server/src/shared/seal.js`. Both are tested against
 each other and against the values at the end of this page.
 
 ## A message
@@ -94,7 +94,7 @@ Medic never uses anything else from an answer that is not encrypted.
 | 503 | Turned off on the admin page, enough for today, or the server is still getting its files |
 | 507 | The server's storage is full |
 
-`server/src/check.js` lists the fields of a report and of feedback, and `src/core/online/diag.c` and
+`server/src/shared/check.js` lists the fields of a report and of feedback, and `src/core/online/diag.c` and
 `src/core/online/feedback.c` make them. The server stores only those fields.
 
 Sending the same report twice gives the same ID and stores it once, for when an answer got lost. A
@@ -224,8 +224,11 @@ is on the list, it keeps when it asked, with which version and build, and its de
 deletes these.
 
 The answer replaces what DS Medic knew before. So a feature that was taken away is gone after the next
-answer, and stays until then. DS Medic ignores features that it does not know. The message is optional.
-DS Medic shows each one once, going by its `id`.
+answer, and stays until then. DS Medic ignores features that it does not know.
+
+The message is optional. It is news for many consoles, or a letter to this one, which the server finds by the
+device ID and never by a serial number alone. DS Medic shows a message only when its `id` is higher than the
+last one it showed, so all of them share one row of numbers.
 
 ### One serial number, one console
 

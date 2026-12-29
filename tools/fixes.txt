@@ -8,7 +8,8 @@
 ; Each [fix] block is one tip:
 ;   section  = the check it belongs to: nand firmware storage speed power clock
 ;              memory touch input display audio camera wifi network setup
-;              slots, extra (More Tests), or * for any check
+;              slots chips stress, extra (Clock Accuracy, Speaker & Mic Auto
+;              Test and Hinge Cable Test), or * for any check
 ;   status   = results it is for: PASS INFO WARN FAIL (default: WARN FAIL)
 ;   contains = optional words from the result line, any case; | separates
 ;              alternatives. A tip with words wins over a tip without, and a
@@ -16,7 +17,8 @@
 ;              Versions up to 1.3.2 use this list too, so their words stay.
 ;   title    = up to 36 characters
 ;   text     = up to 320 characters. More text lines are joined with a space;
-;              \n starts a new line. The DS shows 9 lines of 40 characters.
+;              \n starts a new line. Versions up to 1.5 show 9 lines of 40
+;              characters.
 ; Lines that start with ; are comments. Keep to plain ASCII.
 ;
 ; Every tip has its source above it. "Nintendo 4643" is the page
@@ -186,7 +188,7 @@ status = WARN
 contains = Bad blocks:
 title = Check again in a few weeks
 text = One or two bad blocks are normal. With more, make a NAND backup and copy
-text = it to a PC: it is in More repair tools. Then run NAND Health again in a
+text = it to a PC: Repair Mode can make one. Then run NAND Health again in a
 text = few weeks. The number should not grow.
 
 [fix]
@@ -195,7 +197,7 @@ contains = Bad blocks: | on a bad block
 title = Save what can still be read
 text = The chip of the internal memory does not get these places back any more.
 text = Make a NAND backup now: it holds everything that can still be read. Copy
-text = it to a PC, and save your photos too. Both are in More repair tools.
+text = it to a PC, and save your photos too. Repair Mode can do both.
 text = Install and delete nothing until you know what is damaged.
 
 [fix]
@@ -746,7 +748,25 @@ text = contacts: dirt comes off with a little isopropyl alcohol on a cotton bud.
 text = Let it dry first. If only this one card fails, the fault is most likely
 text = in the card, says Nintendo.
 
-; ---- More Tests -------------------------------------------------------
+; ---- chips and long runs (new in version 2.0) ---------------------------
+
+; Our own advice: this test is new, and it says so itself.
+[fix]
+section = chips
+title = Run it once more
+text = If the answer is different each time, the console may have a fault. If
+text = it is the same every time, DS Medic may be wrong: this test has only run
+text = in an emulator so far. Please tell us with More > Feedback.
+
+; Cleaning the contacts: the sources of the tip for game cards above.
+[fix]
+section = stress
+title = Run that test by itself
+text = Errors that come and go can be loose or dirty contacts. Take the card
+text = out, look at its contacts and push it in until it clicks. If the memory
+text = or the chips have errors, that is a job for a repair shop.
+
+; ---- clock accuracy, speakers and microphone, hinge cable ("extra") ------
 
 ; the crystal sets the speed: https://en.wikipedia.org/wiki/Quartz_clock
 [fix]

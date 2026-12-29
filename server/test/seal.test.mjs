@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { createHash, diffieHellman, createPrivateKey, createPublicKey } from 'node:crypto';
 import { test } from 'node:test';
 import { xchacha20poly1305 } from '../vendor/noble-ciphers/chacha.js';
-import { hex, unhex, utf8 } from '../src/bytes.js';
-import { Refused, checkFeedback, checkReport, problemsOf, scrub } from '../src/check.js';
-import { LIMITS, MINUTE, RateLimiter, addressKey } from '../src/limits.js';
-import { keysFromSeed, openAnswer, openBox, sealAnswer, sealBox } from '../src/seal.js';
-import { signer, signerFromSeed } from '../src/sign.js';
+import { hex, unhex, utf8 } from '../src/shared/bytes.js';
+import { Refused, checkFeedback, checkReport, problemsOf, scrub } from '../src/shared/check.js';
+import { LIMITS, MINUTE, RateLimiter, addressKey } from '../src/shared/limits.js';
+import { keysFromSeed, openAnswer, openBox, sealAnswer, sealBox } from '../src/shared/seal.js';
+import { signer, signerFromSeed } from '../src/shared/sign.js';
 import { feedback, report } from './harness.mjs';
 
 const seed = (n) => new Uint8Array(32).fill(n);

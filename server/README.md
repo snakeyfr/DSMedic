@@ -87,15 +87,21 @@ Open `https://<the server>/admin` in a browser.
 
 | Page | What it is for |
 |---|---|
-| **Overview** | How many reports came in, the most common problems and whether Repair Mode has a tip for each, which consoles and versions people have, and what went wrong on the server |
-| **Reports** | Every report, with its serial number. Search for an ID (`DM-7K3F-9QXC`), a serial number, a device ID or a word. One click makes a console a tester |
-| **Feedback** | What people wrote, in the app and with the form on the website |
+| **Overview** | What is new, what needs a look, and what went wrong on the server |
+| **Reports** | Every report, with its serial number. One click makes a console a tester. Each console has a page with all its reports, what changed between them, and a form to send it a message |
+| **Feedback** | What people wrote, in the app and with the form on the website. Mark what is dealt with as done, and add a note for yourself |
 | **Testers** | The consoles that get features before everybody else, and who gets which feature |
 | **Blocked** | The consoles that you have shut out of the server |
 | **Updates** | Push a new version to Tester, Beta or Main, and take it back |
 | **Website** | News for the home page and the app, files to download, and tips for Repair Mode |
-| **Data** | Download copies, delete old data, and see what was done on the admin page |
-| **Settings** | Turn parts of the server off for a while, download the key, and sign out everywhere |
+| **Insights** | Reports, downloads and updates over time, the most common problems and whether Repair Mode has a tip for each, how often each check finds something in each version, and which consoles people have |
+| **Data** | A backup of the server, copies of the reports and feedback, deleting old data, and what was done on the admin page |
+| **Settings** | Turn parts of the server off for a while, download the key, sign out everywhere, and let the server check itself |
+
+The search at the top takes an ID (`DM-7K3F-9QXC`), a serial number, a DS Medic ID or a word, and looks in the reports, the
+feedback and the testers.
+
+Visitors have a page as well that says whether the server works: `/status`. It is for people whose console could not reach it.
 
 ### Let a console try new features
 
@@ -170,13 +176,23 @@ Two different files can never have the same number. So raise `DM_BUILD` in
 `src/core/common/dm_common.h` for every version that you give to somebody: the third build of 1.5.0 is
 1.5.0.3, and `v1.5.0-beta.3` on GitHub. A new version number starts again at build 1.
 
+### Write to one console
+
+You can send a message to a single console, for example to ask a tester how a new version does. Open its page under
+**Reports** or **Testers**, and write a title and a short text. The console shows it once, the next time it goes online for
+something else. The page says when it was sent.
+
+A message goes by the DS Medic ID and never by a serial number that somebody only typed, so nobody else gets to read it. It is
+only offered for 30 days, and only while Unlocked features is on in the console's settings. DS Medic shows it since 1.4.0. There is
+no answer to it: people answer with **Send Feedback**.
+
 ### News, files and tips
 
 * **News** appear on the home page, in the app, or in both. The app shows each one once, the next time
   it is online.
 * **Files** get a place under "More downloads" on the home page, in the app's Install Tools, or in both.
   Offer only files that you made or may share.
-* **Tips** tell people in Repair Mode what to do about a problem. The overview shows which common
+* **Tips** tell people in Repair Mode what to do about a problem. **Insights** shows which common
   problems have no tip yet. Consoles get new tips with **Check online for fixes**.
 
 DS Medic promises its users that their data is only used to improve the app, and is never shared or
@@ -196,7 +212,7 @@ you did not create the Worker from GitHub, connect it now: open the Worker, then
 |---|---|
 | Repair Mode's tips | Edit `tools/fixes.txt` and run `make fixes` |
 | The tools | Run `python3 tools/pin_server_tools.py --latest`, which moves each tool to its newest release, and look at the changes. New tools and links go into `content/tools.json` |
-| The home page | Edit `src/home.js`. News and files need no change here: add them on the admin page. It always offers the newest version that is out and lists what is new in it. Its pictures are the ones in `docs/`, made by `tools/make_doc_shots.py` |
+| The home page | Edit `src/site/home.js`. News and files need no change here: add them on the admin page. It always offers the newest version that is out and lists what is new in it. Its pictures are the ones in `docs/`, made by `tools/make_doc_shots.py` |
 | The update that consoles get | Write its notes into `content/update.txt`. DS Medic shows them before the update, and the home page as "New in" that version. `make dist` then adds the files' sizes and checksums (`make dist BRANCH=beta` for a beta). Publish the release with exactly the files from `dist/` |
 
 The server offers a new version of DS Medic once its files are on the releases page and the server has
@@ -243,7 +259,7 @@ gh api repos/snakeyfr/DSMedic/releases/latest --jq '.assets[] | "\(.digest)  \(.
 ```
 
 `test/live.mjs` changes nothing on the counter. If a test had to download from GitHub after all, add
-it to `src/tests.js`, and it is taken off.
+it to `src/store/tests.js`, and it is taken off.
 
 ## Limits
 
@@ -260,14 +276,14 @@ it to `src/tests.js`, and it is taken off.
 | Downloads counted for one internet address | 10 an hour. It still gets the files after that |
 | Storage | 800 MB. A report takes a few KB |
 
-They are in `src/limits.js`. Cloudflare's free plan allows
+They are in `src/shared/limits.js`. Cloudflare's free plan allows
 [100,000 requests a day](https://developers.cloudflare.com/workers/platform/limits/) and has
 [its own limits](https://developers.cloudflare.com/durable-objects/platform/pricing/) for the
 database. When a day's limit is used up, the server stops answering until midnight UTC. Reports then
 wait on the consoles' cards and nothing is lost.
 
 The home page's pictures do not count towards these limits, because Cloudflare hands out the `docs/`
-folder by itself. Everything in that folder is public, so keep only pictures in it.
+folder by itself. Everything in that folder is public, so it holds the pictures and the font, and nothing else.
 
 ## Move it or bring it back
 
@@ -280,7 +296,10 @@ account, or after it was deleted:
 3. If the address changed, build and publish a new DS Medic with it. Copies with the old address stop
    reaching the server. Their owners get the new version from the releases page.
 
-The reports do not move. Download them first under **Data** if you need them.
+**Data** > **Download the backup** saves the testers, the blocked consoles, news, tips and settings as one file. **Put a backup
+back** on the new server brings in what is missing there, and never deletes anything. Make a backup now and then.
+
+It holds no reports, no files and no key. Download the reports first under **Data** if you need them, and upload your files again.
 
 If somebody else got hold of the key file, delete the `SERVER_SEED` secret if you use one, delete the
 Worker, put it online again so that it makes a new key, and publish a new DS Medic with that key.
@@ -301,32 +320,42 @@ code, with somebody in between who listens and changes things (`tests/sim/run_se
 
 ## Files
 
-| File | What it does |
+| In `src/` | What it does |
 |---|---|
-| `src/index.js` | Takes the requests and gives out the answers and files |
-| `src/ask.js` | Asks the database again when it has just started anew |
-| `src/store.js` | The database: opens the messages, keeps reports and feedback, deletes them in time, and keeps the files that consoles download |
-| `src/seal.js` | The encryption ([PROTOCOL.md](PROTOCOL.md)) |
-| `src/check.js` | What a report and a feedback message may hold |
-| `src/feedback.js`, `src/forms.js` | The feedback form of the website |
-| `src/home.js`, `src/pages.js` | The home page, and the other public pages |
-| `src/counter.js` | The download counter, as a row of numbers and as a picture |
-| `src/tests.js` | Downloads that were tests, for the counter to leave out |
-| `src/admin.js`, `src/panel.js` | The admin page: signing in and what its buttons do, and its pages |
-| `src/consoles.js` | Which console it is: serial numbers, DS Medic IDs and what a console says about itself |
-| `src/testers.js` | Which console gets which feature |
-| `src/cards.js` | The lock on a tester's serial number: only one console and card can use it |
-| `src/sign.js` | Signs what a console keeps on its card |
-| `src/blocked.js` | The consoles that may not use the server |
-| `src/testpage.js` | The download pages for Beta and for each tester |
-| `src/pushed.js`, `src/rom.js` | The three branches, versions pushed on the admin page, and the look into a file whether it is DS Medic |
-| `src/extras.js` | News, files and tips from the admin page |
-| `src/copies.js` | Copies of the data to download |
-| `src/text.js` | Text that a DS can show, and version numbers |
-| `src/style.js`, `src/html.js` | What all pages look like, and how they are put together |
-| `src/look.js` | The dark colours, and the button for light and dark |
-| `src/limits.js`, `src/lists.js` | The limits, and the lists consoles get, with where each file comes from |
+| `index.js` | Takes every request and passes it on: to a page, to a file or to the database |
+| `ask.js` | Asks the database again when it has just started anew |
+| **`store/`** | **The database, and everything that is kept in it** |
+| `store/store.js` | The Durable Object: opens the messages from consoles, and cleans up once a day |
+| `store/database.js` | The tables, and the steps that bring an older database up to date |
+| `store/messages.js` | What a console can ask for, and the answers |
+| `store/inbox.js` | Keeps reports and feedback |
+| `store/letters.js` | Messages in the app: news for many consoles, and letters for a single one |
+| `store/consoles.js` | Which console it is: serial numbers, DS Medic IDs and what a console says about itself |
+| `store/testers.js`, `store/cards.js` | Which console gets which feature, and the lock on a tester's serial number: only one console and card can use it |
+| `store/blocked.js` | The consoles that may not use the server |
+| `store/lists.js`, `store/files.js`, `store/releases.js` | The lists that consoles get, the files behind them, and which version is out on GitHub |
+| `store/pushed.js`, `store/rom.js` | The three branches with the versions pushed on the admin page, and the look into a file whether it is DS Medic |
+| `store/extras.js` | News, files and tips from the admin page |
+| `store/counter.js`, `store/tests.js` | The numbers of the download counter, and downloads that were tests |
+| `store/wait.js` | How long a console may have to wait for GitHub |
+| **`site/`** | **The pages for visitors** |
+| `site/home.js`, `site/pages.js`, `site/status.js` | The home page, the pages about privacy and AI, and the one that says whether the server works |
+| `site/feedback.js`, `site/testpage.js` | The feedback form, and the download pages for Beta and for each tester |
+| `site/counter.js` | The download counter, as a row of numbers and as a picture |
+| `site/style/`, `site/look.js`, `site/icons.js` | What all pages look like, the dark colours, and the icons |
+| **`admin/`** | **The private pages**, one file for each, with what its buttons do |
+| `admin/admin.js`, `admin/session.js` | Finds the page or button that was asked for, and signs in |
+| `admin/pieces.js`, `admin/charts.js` | What the pages are made of: the menu, tables, forms and charts |
+| `admin/backup.js`, `admin/selfcheck.js` | The backup and putting it back, and the server's check of itself |
+| **`shared/`** | **What the others need** |
+| `shared/seal.js`, `shared/sign.js` | The encryption ([PROTOCOL.md](PROTOCOL.md)), and signing what a console keeps on its card |
+| `shared/check.js` | What a report and a feedback message may hold |
+| `shared/html.js`, `shared/forms.js` | How a page is put together, and reading what a form sent |
+| `shared/text.js`, `shared/bytes.js`, `shared/limits.js` | Text that a DS can show and version numbers, bytes, and the limits |
+
+| Next to it | |
+|---|---|
 | `content/` | The tools and updates |
 | `vendor/` | One cipher that Cloudflare does not have built in (unchanged from npm) |
-| `../docs/` | The pictures of the home page, and in `_headers` how Cloudflare hands them out |
+| `../docs/` | The pictures and the font of the website, and in `_headers` how Cloudflare hands them out |
 | `../wrangler.jsonc` | The settings for Cloudflare |

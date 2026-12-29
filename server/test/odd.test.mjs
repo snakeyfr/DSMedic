@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { FEATURES } from '../src/testers.js';
+import { FEATURES } from '../src/store/testers.js';
 import { browser, deviceId, feedback, report, start, token, wrongTags } from './harness.mjs';
 
 let seed = Number(process.env.ODD || 1);

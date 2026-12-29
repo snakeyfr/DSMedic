@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { DAY } from '../src/limits.js';
-import { passwordProblem } from '../src/check.js';
+import { DAY } from '../src/shared/limits.js';
+import { passwordProblem } from '../src/shared/check.js';
 import { PASSWORD, browser, deviceId, feedback, give, madeUp, report, start, token } from './harness.mjs';
 
 const EVIL = `<script>alert(1)</script><img src=x onerror=alert(2)>"'&`;
@@ -108,9 +108,10 @@ test('a hostile report is shown as text, wherever it shows up', async () => {
   const b = browser(s);
   await b.login();
   const list = await b.get('/admin/reports');
-  const problem = /href="(\/admin\/reports\?problem=[^"]+)"/.exec((await b.get('/admin')).text)[1]
+  const problem = /href="(\/admin\/reports\?problem=[^"]+)"/.exec((await b.get('/admin/insights')).text)[1]
     .replaceAll('&#39;', "'").replaceAll('&amp;', '&'); // as a browser reads it
-  for (const p of ['/admin', '/admin/reports', `/admin/reports/${r.json.id}`, '/admin/feedback', problem,
+  for (const p of ['/admin', '/admin/insights', '/admin/reports', `/admin/reports/${r.json.id}`, `/admin/consoles/${doc.device.id}`, '/admin/feedback', problem,
+    `/admin/search?q=${encodeURIComponent(EVIL)}`, '/admin/search?q=script',
     `/admin/reports?q=${encodeURIComponent(EVIL)}`, `/admin/reports?problem=${encodeURIComponent('x ' + EVIL)}`,
     `/admin/reports/${encodeURIComponent(EVIL)}`, `/admin/feedback?kind=${encodeURIComponent(EVIL)}`,
     `/admin/feedback?q=${encodeURIComponent(EVIL)}`, `/admin/website/tips?section=${encodeURIComponent(EVIL)}&words=${encodeURIComponent(EVIL)}`]) {
@@ -140,7 +141,7 @@ test('reports can be found and deleted', async () => {
   assert.deepEqual(await found('q=100%25'), [false, false, false]);
   assert.deepEqual(await found('only=problems'), [true, true, false]);
   assert.deepEqual(await found('problem=' + encodeURIComponent('storage Card has # bad sectors')), [true, true, false]);
-  assert.match((await b.get('/admin')).text, /<div>1<\/div><\/td><td data-th="Check"><div><span class="badge fail">FAIL<\/span> SD card<\/div><\/td><td data-th="Problem"><div><a [^>]+>Card has # bad sectors/,
+  assert.match((await b.get('/admin/insights')).text, /<div>1<\/div><\/td><td data-th="Check"><div><span class="badge fail">FAIL<\/span> SD card<\/div><\/td><td data-th="Problem"><div><a [^>]+>Card has # bad sectors/,
     'one console counts once');
   assert.deepEqual(await found('only=dsi'), [true, true, false], 'a DS cannot say its serial number');
   assert.deepEqual(await found('only=ds'), [false, false, true]);
@@ -171,7 +172,7 @@ test('feedback can be found and deleted', async () => {
   await b.login();
   const found = async (q) => {
     const { text } = await b.get('/admin/feedback?' + q);
-    return [a, c].map((x) => text.includes(x + '</span>'));
+    return [a, c].map((x) => text.includes(`/admin/feedback/${x}">${x}</a>`));
   };
   assert.deepEqual(await found(''), [true, true]);
   assert.deepEqual(await found('q=' + a.toLowerCase()), [true, false]);
@@ -271,7 +272,7 @@ test('the key is only given out for the password, and brings the same server bac
   assert.match(yes.headers.get('Content-Disposition'), /attachment/);
   const seed = /^([0-9a-f]{64})$/m.exec(yes.text)[1];
   assert.ok(!pages.includes(seed), 'no page shows it');
-  const { keysFromSeed } = await import('../src/seal.js');
+  const { keysFromSeed } = await import('../src/shared/seal.js');
   assert.equal(Buffer.from((await keysFromSeed(Buffer.from(seed, 'hex'))).pub).toString('hex'), Buffer.from(s.key).toString('hex'));
 });
 

@@ -201,11 +201,11 @@ test('Beta is for everybody who asks for it, in the app and on the website', asy
 
   const page = await text('/beta');
   assert.deepEqual(wrongTags(page), []);
-  assert.match(page, /DS Medic 9\.1\.1\.2 <span class="badge warn">Beta<\/span>[^]*A &lt;new&gt; graph/);
+  assert.match(page, /DS Medic 9\.1\.1 beta 2 <span class="badge warn">Beta<\/span>[^]*A &lt;new&gt; graph/);
   assert.deepEqual([...new Set([...page.matchAll(/href="\/get\/beta\/([^"]+)"/g)].map((m) => m[1]))].sort(), [...FILES].sort());
   const home = await text('/');
   assert.match(home, /Version 9\.0\.0/);
-  assert.match(home, /href="\/beta">Get the beta <span>DS Medic 9\.1\.1\.2</);
+  assert.match(home, /href="\/beta">Get the beta <span>DS Medic 9\.1\.1 beta 2</);
   const website = async () => (await (await s.store()).downloads()).website;
   const was = await website();
   assert.equal((await get('/get/beta/' + FILES[1])).where, '/update/9.1.1.2/' + FILES[1]);
@@ -326,7 +326,7 @@ test('every page is put together right, in every state', async () => {
     if (r.status !== 200) return;
     assert.deepEqual(wrongTags(r.text), [], path);
     assert.ok(!/undefined|\[object|NaN|null</.test(r.text), path);
-    for (const [, to] of r.text.matchAll(/href="(\/[^"#]*)"/g)) if (!/^\/(get|update|files|style|look|icon)/.test(to)) await look(to.replaceAll('&amp;', '&'));
+    for (const [, to] of r.text.matchAll(/href="(\/[^"#]*)"/g)) if (!/^\/(get|update|files|fonts|style|look|icon)/.test(to)) await look(to.replaceAll('&amp;', '&'));
   };
   for (const path of ['/', '/admin', '/admin/nothing', `/admin/reports/${sent}`, ...['9.0.0', '9.5.0', '9.6.0', '9.7.0'].map((v) => '/admin/updates/' + v), `/admin/testers/${id}`]) {
     if (path === '/admin/nothing') assert.deepEqual(wrongTags((await b.get(path)).text), []);

@@ -122,11 +122,11 @@ test('own tips come first in the list for Repair Mode', async () => {
   const at = before.indexOf('\n[fix]\n') + 1;
   assert.equal(after.slice(at, at + 130), '[fix]\nsection = storage\ncontains = bad sectors\ntitle = Replace this card\ntext = Copy your files.\\n\ntext = Then buy a new card.\n\n[fix]\n'.slice(0, 130));
   assert.equal(after.length - before.length, 128);
-  // the overview says which common problems have a tip
+  // the page with the common problems says which ones have a tip
   const lines = [['FAIL', 'Card has 12 bad sectors'], ['WARN', 'Something nobody has seen before 7'], ['WARN', 'File system is FAT12']];
   await s.ask('upload', report(await deviceId(token()), { lines, results: [{ id: 'nonsense', title: 'x', status: 'WARN', warn: 1, fail: 0, summary: 'x', lines: [['WARN', 'Odd: 5 things of 9']] },
     { id: 'storage', title: 'x', status: 'FAIL', warn: 1, fail: 1, summary: 'x', lines }] }), { ip: '198.51.100.94' });
-  const page = (await b.get('/admin')).text;
+  const page = (await b.get('/admin/insights')).text;
   assert.match(page, /Card has # bad sectors<\/a><\/div><\/td><td data-th="Tip"><div><span class="quiet">Replace this card</);
   const link = /Odd: # things of #<\/a><\/div><\/td><td data-th="Tip"><div><a href="([^"]+)">Write one/.exec(page)[1].replaceAll('&amp;', '&');
   assert.match((await b.get(link)).text, /<option value="\*" selected>[^]*name="words" value="things of"/);

@@ -40,7 +40,7 @@ const push = (version, to) => act({ act: 'version', version, to, notes: 'A <new>
 async function pageOf(who) {
   const { text } = await b.get('/admin/testers/' + who);
   assert.deepEqual(wrongTags(text), []);
-  return /<code class="pick">https:\/\/ds\.example(\/test\/[0-9a-f]{24})<\/code>/.exec(text)[1];
+  return /<code class="address">https:\/\/ds\.example(\/test\/[0-9a-f]{24})<\/code>/.exec(text)[1];
 }
 async function look(path) {
   const r = await get(path);

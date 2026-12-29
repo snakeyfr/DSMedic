@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { deflateRawSync } from 'node:zlib';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { openAnswer, sealBox } from '../src/seal.js';
+import { openAnswer, sealBox } from '../src/shared/seal.js';
 
 const run = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -304,6 +304,13 @@ export function browser(server, ip = `203.0.114.${++browsers}`) {
     },
   };
   return me;
+}
+
+// Turns the database of a test server into one from before the numbered steps
+// (src/store/database.js): what the later steps added goes, and so does their number.
+export async function asBeforeSteps(store) {
+  for (const x of ['ALTER TABLE feedback DROP COLUMN done', 'ALTER TABLE feedback DROP COLUMN note', 'DROP TABLE letters', "DELETE FROM meta WHERE k = 'steps'"])
+    await store.all(x);
 }
 
 // An archive that holds one file, packed, at some place in it.

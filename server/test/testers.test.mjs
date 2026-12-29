@@ -7,9 +7,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { DAY } from '../src/limits.js';
-import { FEATURES } from '../src/testers.js';
-import { browser, deviceId, report, start, token } from './harness.mjs';
+import { DAY } from '../src/shared/limits.js';
+import { FEATURES } from '../src/store/testers.js';
+import { asBeforeSteps, browser, deviceId, report, start, token } from './harness.mjs';
 
 let s;
 let b;
@@ -275,7 +275,7 @@ test('the consoles of testers from before the lock keep their features', async (
   let old = await start({ keep });
   try {
     const mine = await deviceId(tokenOf('TW8000000006'));
-    // as the server before this one left it
+    await asBeforeSteps(await old.store()); // as the server before the lock left it
     await (await old.store()).all(`INSERT INTO testers (who, name, at, seen, version, edition, device) VALUES
       ('TW8000000006', 'Old', 5, 9, '1.4.1.1', 'twl', '${mine}'), ('${await deviceId(token())}', 'DS', 5, NULL, NULL, NULL, NULL)`);
     await old.stop();

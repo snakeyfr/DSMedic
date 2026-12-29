@@ -12,13 +12,13 @@ import os
 import sys
 
 SECTIONS = {"nand", "firmware", "storage", "speed", "power", "clock", "memory", "touch", "input", "display",
-            "audio", "camera", "wifi", "network", "setup", "slots", "extra", "*"}
+            "audio", "camera", "wifi", "network", "setup", "slots", "chips", "stress", "extra", "*"}
 STATUSES = {"pass", "info", "warn", "fail", "any", "*"}
 TITLE_MAX, TEXT_MAX, COLS, ROWS = 36, 320, 40, 9
 
 
 def wrap(text, cols=COLS):
-    """The DS wrap (src/app/ui/ui.c wrap_lines): break at the last space, hard split if none in the last 2/3."""
+    """How versions up to 1.5 wrap: break at the last space, hard split if none in the last 2/3."""
     lines, s = [], text
     while s:
         nl = s.find("\n")

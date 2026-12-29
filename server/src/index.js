@@ -1,37 +1,28 @@
 // DS Medic public server, a Cloudflare Worker.
 //
-//   POST /box              everything a console sends and asks, encrypted (seal.js)
-//   GET  /tools/<file>     official tool and update files; DS Medic checks each
-//   GET  /update/<v>/<f>   one against the encrypted lists before it uses it
-//   GET  /key              this server's public key, for what consoles send
-//   GET  /sign-key         and the one that shows them what it has signed (sign.js)
-//   GET  /, /privacy, /ai  pages for people. Their pictures never get here:
-//                          Cloudflare hands out docs/ by itself (wrangler.jsonc)
-//        /feedback         the website's feedback form (feedback.js)
-//        /look.css         light or dark, and POST /look/dark to choose (look.js)
-//   GET  /get/<file>       the website's download buttons: counted, then GitHub
-//        /get/beta/<file>  gives the file
-//        /beta             the page with the newest beta (testpage.js)
-//   GET  /files/<file>     other downloads of the website
-//   GET  /test/<code>      a tester's own page, and its files (testpage.js)
-//   GET  /downloads.svg    the download counter as a picture, for GitHub
-//        /admin            what was sent, only with the password (admin.js)
+// This file says which address does what. It only passes things on: the keys
+// and the data are in one Durable Object (store/store.js). Nothing is logged.
 //
-// This part only passes things on: the keys and the data live in one Durable
-// Object (store.js). It logs nothing.
+//   shared/   small helpers, the limits, and what may be in a message
+//   store/    everything that is kept, and what consoles are answered
+//   site/     the pages for visitors
+//   admin/    the private pages, only with the password
+//
+// PROTOCOL.md has what consoles send and get.
 // SPDX-License-Identifier: MIT
 import { ask } from './ask.js';
-import { readBytes } from './bytes.js';
-import { counterPicture } from './counter.js';
-import { feedbackPage, sendFeedback } from './feedback.js';
-import { home } from './home.js';
-import { LIMITS } from './limits.js';
-import { BUTTONS, latest } from './lists.js';
-import { chooseLook, lookStyle, LOOK_URL } from './look.js';
-import { ai, icon, notFound, privacy, robots, style } from './pages.js';
-import { looksSealed } from './seal.js';
-import { Store } from './store.js';
-import { betaPage, testPage } from './testpage.js';
+import { readBytes } from './shared/bytes.js';
+import { LIMITS } from './shared/limits.js';
+import { looksSealed } from './shared/seal.js';
+import { counterPicture } from './site/counter.js';
+import { feedbackPage, sendFeedback } from './site/feedback.js';
+import { home } from './site/home.js';
+import { LOOK_URL, chooseLook, lookStyle } from './site/look.js';
+import { ai, icon, notFound, privacy, robots, style } from './site/pages.js';
+import { statusPage } from './site/status.js';
+import { betaPage, testPage } from './site/testpage.js';
+import { BUTTONS, latest } from './store/lists.js';
+import { Store } from './store/store.js';
 
 export { Store };
 
@@ -39,47 +30,49 @@ const NO_STORE = { 'Cache-Control': 'no-store, no-transform' };
 const text = (status, message, headers = {}) =>
   new Response(message + '\n', { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...NO_STORE, ...headers } });
 
-const PAGES = { '/privacy': privacy, '/ai': ai, '/style.css': style, '/icon.svg': icon, '/robots.txt': robots };
-
-// What versions before 1.3.0 ask for, without encryption. They sent JSON to
-// /feedback, which is a form of the website now.
-const OLD = ['/upload', '/fixes.txt', '/tools.txt', '/update.txt'];
-const isForm = (request) => /^application\/x-www-form-urlencoded/i.test(request.headers.get('Content-Type'));
-const isOld = (path, request) => OLD.includes(path) || (path === '/feedback' && request.method === 'POST' && !isForm(request));
-
 const theStore = (env) => env.STORE.get(env.STORE.idFromName('main'));
+const askStore = (env, what) => ask(() => theStore(env), what);
+const addressOf = (request) => request.headers.get('CF-Connecting-IP');
 
-async function box(request, env) {
+// ---- for consoles --------------------------------------------------------------------------------
+
+async function box({ request, env }) {
   if (request.method !== 'POST') return text(405, 'DS Medic sends its messages here.', { Allow: 'POST' });
   const bytes = await readBytes(request, LIMITS.box);
   if (!bytes) return text(413, 'Too large.');
   if (!looksSealed(bytes)) return text(421, 'This was not sealed for this server.'); // the store need not see it
-  const r = await ask(() => theStore(env), (store) => store.box(bytes, request.headers.get('CF-Connecting-IP')));
+  const r = await askStore(env, (store) => store.box(bytes, addressOf(request)));
   if (!r.sealed) return text(r.status, r.text);
   return new Response(r.sealed, { headers: { 'Content-Type': 'application/octet-stream', ...NO_STORE } });
 }
 
-const fileHeaders = (size) => ({
-  'Content-Type': 'application/octet-stream',
-  'Content-Length': String(size),
-  'Cache-Control': 'public, max-age=3600, no-transform',
-  'X-Content-Type-Options': 'nosniff',
-});
-
 // A tool, an update, or a file of the website. Only names from the lists of
 // this repository and of the admin page work, so this cannot be used to fetch
 // anything else. Browsers save it, whatever it is: they never open it here.
-async function download(request, env, kind, name) {
+async function download({ request, env }, kind, name) {
   const head = request.method === 'HEAD';
-  const r = await ask(() => theStore(env), (store) => store.download(kind, name, request.headers.get('CF-Connecting-IP'), head));
+  const r = await askStore(env, (store) => store.download(kind, name, addressOf(request), head));
   if (r.status) return text(r.status, r.text);
   const headers = {
-    ...fileHeaders(r.size),
+    'Content-Type': 'application/octet-stream',
+    'Content-Length': String(r.size),
+    'Cache-Control': 'public, max-age=3600, no-transform',
+    'X-Content-Type-Options': 'nosniff',
     ...((kind === 'files' || kind === 'test') && { 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox" }),
     ...(kind === 'test' && NO_STORE), // the next version has the same address
   };
   return new Response(head ? null : r.bytes, { headers });
 }
+
+const publicKey = async ({ env }) => text(200, await askStore(env, (store) => store.publicKey()));
+const signKey = async ({ env }) => text(200, await askStore(env, (store) => store.signKey()));
+
+// What versions before 1.3.0 ask for, without encryption. They sent JSON to
+// /feedback, which is a form of the website now.
+const tooOld = () => Response.json({ ok: false, error: 'This server only takes encrypted messages. Please update DS Medic.' }, { status: 426, headers: NO_STORE });
+const isForm = (request) => /^application\/x-www-form-urlencoded/i.test(request.headers.get('Content-Type'));
+
+// ---- for people ----------------------------------------------------------------------------------
 
 // What the store says, or null when it takes too long. The pages for people
 // can do without.
@@ -89,7 +82,7 @@ const soon = (answer) => Promise.race([answer, new Promise((done) => setTimeout(
 // does not answer: what it said last.
 let last = { release: null, beta: null, downloads: null };
 async function front(env) {
-  last = (await soon(ask(() => theStore(env), (store) => store.front()))) || last;
+  last = (await soon(askStore(env, (store) => store.front()))) || last;
   return last;
 }
 
@@ -106,53 +99,88 @@ function isDownload(request) {
 }
 
 // A download button of the website. It works even when the counting does not.
-async function button(request, env, name, branch) {
-  const url = await soon(
-    theStore(env).button(name, request.headers.get('CF-Connecting-IP'), isDownload(request), request.method === 'GET', branch));
+async function button({ request, env }, beta, name) {
+  if (!Object.hasOwn(BUTTONS, name)) return notFound();
+  const branch = beta ? 'beta' : 'main';
+  const url = await soon(theStore(env).button(name, addressOf(request), isDownload(request), request.method === 'GET', branch));
   return new Response(null, { status: 302, headers: { Location: url || latest(name), ...NO_STORE } });
+}
+
+// A tester's own page, and its files.
+async function forTester(c, code, name) {
+  if (name) return download(c, 'test', `${code}/${name}`);
+  const t = await askStore(c.env, (store) => store.testPage(code));
+  return t ? testPage(c.url.pathname, t.release) : notFound();
+}
+
+const feedback = async ({ url, env }) => feedbackPage(url, await soon(askStore(env, (store) => store.takesFeedback())));
+const takeFeedback = ({ request, url, env }) =>
+  sendFeedback(request, url, (typed) => askStore(env, (store) => store.siteFeedback(typed, addressOf(request))));
+
+// ---- which address does what ---------------------------------------------------------------------
+//
+// [methods, address, what it does]. The first one that fits counts. What is
+// in brackets in an address goes to the function as well. GET means HEAD too.
+
+const PLAIN = [ // DS consoles have no https, so these work without it as well
+  ['*', /^\/box$/, box],
+  ['GET', /^\/tools\/([A-Za-z0-9][\w.+\-/]{0,80})$/, (c, name) => download(c, 'tools', name)],
+  ['GET', /^\/update\/([A-Za-z0-9][\w.+\-/]{0,80})$/, (c, name) => download(c, 'updates', name)],
+  ['GET', /^\/files\/([A-Za-z0-9][\w.+\-/]{0,80})$/, (c, name) => download(c, 'files', name)],
+  ['GET', /^\/key$/, publicKey],
+  ['GET', /^\/sign-key$/, signKey],
+  ['*', /^\/(?:upload|fixes\.txt|tools\.txt|update\.txt)$/, tooOld],
+];
+
+const PAGES = [
+  ['*', /^\/admin(?:\/.*)?$/, ({ request, env }) => theStore(env).fetch(request)],
+  ['GET', /^\/$/, async ({ url, env }) => home(url.origin, await front(env))],
+  ['GET', /^\/beta$/, async ({ env }) => betaPage((await front(env)).beta)],
+  ['GET', /^\/get\/(beta\/)?(\w+\.nds)$/, button],
+  ['GET', /^\/test\/([0-9a-f]{24})(?:\/([\w.-]{1,40}))?$/, forTester],
+  ['GET', /^\/feedback$/, feedback],
+  ['POST', /^\/feedback$/, takeFeedback],
+  ['GET', /^\/status$/, async ({ env }) => statusPage(await soon(askStore(env, (store) => store.status())))],
+  ['GET', /^\/downloads\.svg$/, async ({ env }) => counterPicture((await front(env)).downloads)],
+  ['GET', /^\/privacy$/, privacy],
+  ['GET', /^\/ai$/, ({ url }) => ai(url.origin)],
+  ['GET', /^\/style\.css$/, style],
+  ['GET', new RegExp(`^${LOOK_URL.replace('.', '\\.')}$`), ({ request }) => lookStyle(request)],
+  ['POST', /^\/look\/(dark|light)$/, ({ request, url }, look) => chooseLook(request, url, look)],
+  ['GET', /^\/icon\.svg$/, icon],
+  ['GET', /^\/robots\.txt$/, robots],
+];
+
+function find(routes, method, path) {
+  const as = method === 'HEAD' ? 'GET' : method;
+  for (const [methods, address, run] of routes) {
+    const found = (methods === '*' || methods === as) && address.exec(path);
+    if (found) return (c) => run(c, ...found.slice(1));
+  }
+  return null;
+}
+
+async function answer(request, env) {
+  const url = new URL(request.url);
+  const c = { request, env, url };
+  const { method } = request;
+  if (url.pathname === '/feedback' && method === 'POST' && !isForm(request)) return tooOld();
+  const plain = find(PLAIN, method, url.pathname);
+  if (plain) return plain(c);
+  // Pages for people: only over https (a DS never opens them).
+  const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+  if (url.protocol === 'http:' && !local) {
+    url.protocol = 'https:';
+    return Response.redirect(url.toString(), method === 'GET' || method === 'HEAD' ? 301 : 303);
+  }
+  const run = find(PAGES, method, url.pathname);
+  return run ? run(c) : notFound();
 }
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    const path = url.pathname;
-    const get = request.method === 'GET' || request.method === 'HEAD';
     try {
-      if (path === '/box') return await box(request, env);
-      const file = /^\/(tools|update|files)\/([A-Za-z0-9][A-Za-z0-9._+\-/]{0,80})$/.exec(path);
-      if (file && get) return await download(request, env, file[1] === 'update' ? 'updates' : file[1], file[2]);
-      if (path === '/key' && get) return text(200, await ask(() => theStore(env), (store) => store.publicKey()));
-      if (path === '/sign-key' && get) return text(200, await ask(() => theStore(env), (store) => store.signKey()));
-      if (isOld(path, request))
-        return Response.json({ ok: false, error: 'This server only takes encrypted messages. Please update DS Medic.' },
-          { status: 426, headers: NO_STORE });
-      // Pages for people: only over https (a DS never opens them).
-      const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
-      if (url.protocol === 'http:' && !local) {
-        url.protocol = 'https:';
-        return Response.redirect(url.toString(), get ? 301 : 303);
-      }
-      if (path === '/admin' || path.startsWith('/admin/')) return await theStore(env).fetch(request);
-      const tester = /^\/test\/([0-9a-f]{24})(?:\/([\w.-]{1,40}))?$/.exec(path);
-      if (tester && get) {
-        const [, code, name] = tester;
-        if (name) return await download(request, env, 'test', `${code}/${name}`);
-        const t = await ask(() => theStore(env), (store) => store.testPage(code));
-        return t ? testPage(path, t.release) : notFound();
-      }
-      if (path === '/feedback' && get) return feedbackPage(url, await soon(ask(() => theStore(env), (store) => store.takesFeedback())));
-      if (path === '/feedback' && request.method === 'POST')
-        return await sendFeedback(request, url, (typed) => ask(() => theStore(env), (store) => store.siteFeedback(typed, request.headers.get('CF-Connecting-IP'))));
-      if (get && path === LOOK_URL) return lookStyle(request);
-      const [, look] = /^\/look\/(dark|light)$/.exec(path) || [];
-      if (look && request.method === 'POST') return chooseLook(request, url, look);
-      if (get && path === '/') return home(url.origin, await front(env));
-      if (get && path === '/downloads.svg') return counterPicture((await front(env)).downloads);
-      if (get && path === '/beta') return betaPage((await front(env)).beta);
-      const [, beta, wanted] = /^\/get\/(beta\/)?(\w+\.nds)$/.exec(path) || [];
-      if (get && Object.hasOwn(BUTTONS, wanted)) return await button(request, env, wanted, beta ? 'beta' : 'main');
-      if (get && Object.hasOwn(PAGES, path)) return PAGES[path](url.origin);
-      return notFound();
+      return await answer(request, env);
     } catch {
       return text(503, 'The server has a problem. Try again later.');
     }

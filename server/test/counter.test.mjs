@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LIMITS } from '../src/limits.js';
-import { TESTED, TESTS } from '../src/tests.js';
+import { LIMITS } from '../src/shared/limits.js';
+import { TESTED, TESTS } from '../src/store/tests.js';
 import { DOWNLOAD, FILES, RELEASES, releases, sha1, start, updateBlock } from './harness.mjs';
 
 const nds = (size, fill) => Buffer.alloc(size, fill);
