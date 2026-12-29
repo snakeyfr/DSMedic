@@ -6,8 +6,10 @@
   src/app/gen/icon_ids.h   the names of the icons
   assets/icon*.png         the 32x32 icons of the three .nds files (each has its own colour, to tell them apart)
   assets/logo.png          the logo for the README
+  assets/sign.png          only its sign, 512x512
 
-The letters are Nunito, the icons are Phosphor (tools/fonts, with their licences). FreeType turns them into pixels.
+The letters are Nunito, those of the logo DejaVu Sans, and the icons are Phosphor (tools/fonts, with their licences).
+FreeType turns them into pixels.
 
   pip install freetype-py pillow
   python3 tools/gen_assets.py <repo root>          (make assets)
@@ -15,6 +17,7 @@ The letters are Nunito, the icons are Phosphor (tools/fonts, with their licences
 
 SPDX-License-Identifier: MIT
 """
+import colorsys
 import os
 import re
 import sys
@@ -26,14 +29,12 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "."
 FONTS = os.path.join(ROOT, "tools", "fonts")
 
-# The icons of the .nds files: outline, case, its upper edge, screens, heartbeat, buttons. Each build has its own
-# colour, to tell them apart in a menu.
+# The icons of the .nds files: their hue, and how bright they are next to the pink that they are drawn in. Each build has
+# its own colour, to tell them apart in a menu.
 WHITE = (0xFF, 0xFF, 0xFF)
-ICONS = {
-    "icon.png": ((18, 46, 88), (47, 127, 224), (108, 170, 245), (14, 38, 84), (140, 224, 255), (190, 220, 255)),
-    "icon_dspico.png": ((86, 16, 48), (226, 46, 136), (246, 110, 176), (78, 12, 44), (255, 184, 220), (255, 206, 230)),
-    "icon_flashcart.png": ((86, 42, 14), (226, 116, 44), (248, 162, 98), (78, 38, 12), (255, 214, 164), (255, 226, 194)),
-}
+PINK, PINK_DARK, PINK_WHITE, PINK_HUE = (0xFF, 0x4F, 0xA3), (0xB8, 0x1E, 0x6E), (0xFF, 0xF4, 0xFA), 331
+NOTHING = (0xFF, 0x00, 0xFF)
+ICONS = {"icon.png": (152, 0.72), "icon_dspico.png": (PINK_HUE, 1.0), "icon_flashcart.png": (22, 0.94)}
 
 # name in the code: file, size in pixels, distance of two lines, only these letters (None: all)
 TEXT_FONTS = {
@@ -177,14 +178,14 @@ def icons_c():
     return out
 
 
-def name_c():
-    """The name "DS Medic" as one shape for the first screen."""
-    face, px, pen = open_font("Nunito-900.ttf", 34), Shapes(), 0
+def words_c(name, file, size, words, split=None):
+    """Words of the logo as one shape. split: the letter that the second word begins with (it has another colour)."""
+    face, px, pen, at = open_font(file, size), Shapes(), 0, 0
     parts = []
-    for ch in "DS Medic":
-        if ch == "M":
-            split = pen
-        parts.append((pen, shape(face, ch)))
+    for ch in words:
+        if ch == split:
+            at = pen
+        parts.append((pen, shape(face, ch, hint=False)))
         pen += parts[-1][1][3]
     top = max(p[1][1] for p in parts)
     low = max(len(p[1][2]) - p[1][1] for p in parts)
@@ -194,90 +195,116 @@ def name_c():
         for j, row in enumerate(bits):
             for i, v in enumerate(row):
                 rows[top - t + j][pen + x + i] = max(rows[top - t + j][pen + x + i], v)
-    out = bytes_c("name_px", (px.add(rows), px.data)[1])
-    return out + [f"const ui_shape ui_name = {{ {w}, {len(rows)}, {split}, name_px }};", ""]
+    out = bytes_c(name + "_px", (px.add(rows), px.data)[1])
+    return out + [f"const ui_shape {name} = {{ {w}, {len(rows)}, {at}, {name}_px }};", ""]
 
 
 # --------------------------------------------------------------------------
-# the sign of DS Medic: an open DS with a cross on one screen and a heartbeat on the other
+# the logo: a green square with a white cross and a heartbeat, and the name in the letters of DejaVu Sans.
+# server/src/site/style.js has the same sign for the website
 # --------------------------------------------------------------------------
 
-def make_icon(path, colours):
-    """32x32 pixels, drawn one by one, with the transparent colour as number 0: what a .nds file can hold."""
-    outline, case, edge, screen, beat, buttons = range(1, 7)
-    im = Image.new("P", (32, 32), 0)
-    im.putpalette((255, 0, 255) + sum(colours, ()) + WHITE + (0, 0, 0) * 248)
-
-    def box(x0, y0, x1, y1, colour, corner=0):  # corner: how much of each corner is left out
-        for y in range(y0, y1 + 1):
-            for x in range(x0, x1 + 1):
-                if min(x - x0, x1 - x) + min(y - y0, y1 - y) >= corner:
-                    im.putpixel((x, y), colour)
-
-    for y in (0, 16):  # the two halves, each with its screen
-        box(2, y, 29, y + 15, outline, 2)
-        box(3, y + 1, 28, y + 14, case, 1)
-        box(4, y + 1, 27, y + 1, edge)
-        box(7, y + 3, 24, y + 12, outline, 1)
-        box(8, y + 4, 23, y + 11, screen)
-    box(6, 14, 25, 17, outline)  # the hinge
-    box(7, 15, 24, 16, case)
-    box(14, 4, 17, 11, 7)  # the cross
-    box(12, 6, 19, 9, 7)
-    for x, y0, y1 in ((12, 22, 23), (13, 21, 22), (14, 23, 24), (15, 25, 26), (16, 24, 25), (17, 22, 23), (18, 23, 23)):
-        box(x, y0, x, y1, beat)
-    box(8, 24, 11, 24, beat)
-    box(19, 24, 23, 24, beat)
-    for y in (6, 8):  # the speakers
-        box(4, y, 5, y, outline)
-        box(26, y, 27, y, outline)
-    box(4, 23, 6, 23, buttons)
-    box(5, 22, 5, 24, buttons)
-    for x, y in ((26, 22), (25, 23), (27, 23), (26, 24)):
-        im.putpixel((x, y), buttons)
-    im.save(path, transparency=0)
+GREEN, DARK_GREEN, PALE_GREEN = (0x08, 0x86, 0x56), (0x05, 0x5E, 0x3D), (0xBF, 0xE6, 0xD4)
+BEHIND, GREY = (0xCF, 0xEB, 0xDE), (0x44, 0x5C, 0x52)
+SS = 4  # drawn this much bigger and then made smaller, for smooth edges
 
 
-SS = 4  # the logo is drawn this much bigger and then made smaller, for smooth edges
+def sign_layers(size):
+    """The square, the cross and the heartbeat, each as a picture that says where it is (0..255)."""
+    one = size * SS / 32  # the sign is 32 units wide
+
+    def layer(draw):
+        im = Image.new("L", (size * SS, size * SS), 0)
+        draw(ImageDraw.Draw(im))
+        return im.resize((size, size), Image.LANCZOS)
+
+    def cross(d):
+        d.rectangle((13 * one, 5 * one, 19 * one - 1, 25 * one - 1), 255)
+        d.rectangle((6 * one, 12 * one, 26 * one - 1, 18 * one - 1), 255)
+    beat = [(x * one, y * one) for x, y in ((4, 26), (12, 26), (14, 22), (17, 28), (19, 26), (28, 26))]
+    return (layer(lambda d: d.rounded_rectangle((one, one, 31 * one - 1, 31 * one - 1), 7 * one, 255)), layer(cross),
+            layer(lambda d: d.line(beat, 255, round(2 * one), joint="curve")))
+
+
+def make_sign(size):
+    im = Image.new("RGBA", (size, size), GREEN + (0,))
+    for where, colour in zip(sign_layers(size), (GREEN, WHITE, PALE_GREEN)):
+        im = Image.alpha_composite(im, Image.merge("RGBA", [Image.new("L", im.size, v) for v in colour] + [where]))
+    return im
+
+
+def sign_c(size):
+    """The three layers for the app's first screen."""
+    out = []
+    for name, im in zip(("square", "cross", "beat"), sign_layers(size)):
+        left, top, right, bottom = im.getbbox()
+        im = im.crop((0, top, size, bottom))
+        px = Shapes()
+        px.add([[round(im.getpixel((x, y)) / 17) for x in range(size)] for y in range(im.height)])
+        out += bytes_c(f"sign_{name}_px", px.data)
+        out += [f"const ui_shape ui_sign_{name} = {{ {size}, {im.height}, {top}, sign_{name}_px }};", ""]
+    return out
 
 
 def make_logo(path):
-    """The same sign with smooth edges, and the name. Its colours can be read on a light and on a dark page."""
-    w, h = 720, 200
+    """The sign and the name on a light green card, which can be read on a light and on a dark page."""
+    w, h, k = 1100, 300, 5 * SS
     im = Image.new("RGBA", (w * SS, h * SS), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    outline, case, edge, screen, beat, buttons = ICONS["icon.png"]
-    one = 5.4 * SS  # a pixel of the icon
+    d.rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), 36 * SS, BEHIND + (255,))
+    big = ImageFont.truetype(os.path.join(FONTS, "DejaVuSans-Bold.ttf"), 30 * k)
+    small = ImageFont.truetype(os.path.join(FONTS, "DejaVuSans.ttf"), 10 * k)
+    x, y = 56 * k, 5 * k
+    d.text((x, y), "DS", DARK_GREEN + (255,), big)
+    d.text((x + big.getlength("DS "), y), "Medic", GREEN + (255,), big)
+    d.text((x + 2 * k, 39 * k), "SYSTEM  DIAGNOSTIC", GREY + (255,), small)
+    im = im.resize((w, h), Image.LANCZOS)
+    sign = make_sign(212)
+    im.alpha_composite(sign, (44, 44))
+    im.save(path, optimize=True)
 
-    def box(x0, y0, x1, y1, radius, colour):
-        at = [14 * SS + x0 * one, 13 * SS + y0 * one, 14 * SS + x1 * one, 13 * SS + y1 * one]
-        d.rounded_rectangle(at, radius=radius * one, fill=colour + (255,))
 
-    for y in (0, 17):
-        box(0, y, 28, y + 15, 3.4, outline)
-        box(0.8, y + 0.8, 27.2, y + 14.2, 2.7, case)
-        box(3, y + 1.3, 25, y + 1.9, 0.3, edge)
-        box(4.6, y + 2.6, 23.4, y + 12.8, 1.4, outline)
-        box(5.4, y + 3.4, 22.6, y + 12, 0.8, screen)
-    box(3.6, 13.8, 24.4, 18.2, 1, outline)
-    box(4.4, 14.6, 23.6, 17.4, 0.6, case)
-    box(12.7, 4.1, 15.3, 11.3, 0.6, WHITE)
-    box(10.4, 6.4, 17.6, 9, 0.6, WHITE)
-    line = ((6.2, 25), (9.6, 25), (11.2, 22.2), (13.6, 27.6), (15.6, 22.6), (17, 25), (21.8, 25))
-    d.line([(14 * SS + x * one, 13 * SS + y * one) for x, y in line], fill=beat + (255,), width=round(1.1 * one), joint="curve")
-    for x in (1.7, 24.5):
-        for y in (6, 8.2):
-            box(x, y, x + 1.8, y + 0.8, 0.4, outline)
-    box(2.2, 22.8, 3.2, 26.2, 0.3, buttons)
-    box(1, 24, 4.4, 25, 0.3, buttons)
-    for x, y in ((25.4, 23.4), (24.2, 24.5), (26.6, 24.5), (25.4, 25.6)):
-        box(x - 0.55, y - 0.55, x + 0.55, y + 0.55, 0.55, buttons)
+# --------------------------------------------------------------------------
+# the icons of the .nds files
+# --------------------------------------------------------------------------
 
-    big = ImageFont.truetype(os.path.join(FONTS, "Nunito-900.ttf"), 112 * SS)
-    x = 196 * SS
-    d.text((x, 100 * SS), "DS", font=big, fill=(0x22, 0x70, 0xD6, 255), anchor="lm")
-    d.text((x + big.getlength("DS "), 100 * SS), "Medic", font=big, fill=(0x3C, 0x8C, 0xE7, 255), anchor="lm")
-    im.resize((w, h), Image.LANCZOS).save(path, optimize=True)
+def turned(rgb, hue, bright):
+    """A colour with another hue, as strong as it was. bright: for strong colours, 1 leaves them as they are."""
+    h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
+    v *= 1 - (1 - bright) * min(1, 2 * s)
+    return tuple(round(c * 255) for c in colorsys.hsv_to_rgb((h + (hue - PINK_HUE) / 360) % 1, s, v))
+
+
+def draw_icon():
+    """The sign as 32x32 pixels. It is drawn in pink, the first colour that DS Medic had."""
+    im = Image.new("RGBA", (32 * SS, 32 * SS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, 32 * SS - 1, 32 * SS - 1), radius=7 * SS, fill=PINK_DARK + (255,))
+    d.rounded_rectangle((SS, SS, 31 * SS - 1, 31 * SS - 1), radius=6 * SS, fill=PINK + (255,))
+    for x, y in ((3, 9), (9, 3)):  # half as wide and as high as each arm of the cross
+        d.rounded_rectangle(((16 - x) * SS, (12 - y) * SS, (16 + x) * SS, (12 + y) * SS), radius=SS, fill=PINK_WHITE + (255,))
+    beat = ((3, 26), (10, 26), (12, 23), (14, 29), (16, 21), (18, 27), (19, 26), (29, 26))
+    d.line([(x * SS, y * SS) for x, y in beat], fill=PINK_DARK + (255,), width=int(1.6 * SS), joint="curve")
+    return im.resize((32, 32), Image.LANCZOS)
+
+
+def make_icon(path, hue, bright):
+    """An icon with 16 colours, the first of them transparent: what a .nds file can hold."""
+    im, flat = draw_icon(), Image.new("RGB", (32, 32), NOTHING)
+    places = [(x, y) for y in range(32) for x in range(32) if im.getpixel((x, y))[3] >= 128]
+    for at in places:
+        *rgb, a = im.getpixel(at)
+        flat.putpixel(at, tuple(int(c * (a / 255) + d * (1 - a / 255)) for c, d in zip(rgb, PINK_DARK)))
+    few = flat.quantize(colors=15, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    pal = few.getpalette()[:15 * 3]
+    colours = [tuple(pal[i:i + 3]) for i in range(0, 15 * 3, 3)]
+    keep = [c for c in colours if c != NOTHING]
+    out = Image.new("P", (32, 32), 0)
+    out.putpalette((NOTHING + sum((turned(c, hue, bright) for c in keep), ())).__add__((0,) * 768)[:768])
+    for at in places:
+        c = colours[few.getpixel(at)]
+        out.putpixel(at, keep.index(c) + 1 if c in keep else 1)
+    out.save(path, transparency=0)
 
 
 def write_all(folder):
@@ -286,10 +313,13 @@ def write_all(folder):
     os.makedirs(pictures, exist_ok=True)
     note = "// DS Medic - made by tools/gen_assets.py. Do not edit.\n// SPDX-License-Identifier: MIT\n"
     out = [note + "//\n// Letters: Nunito, (c) The Nunito Project Authors, SIL Open Font License 1.1.\n"
-           f"// Icons: Phosphor Icons, MIT License. Both are in tools/fonts. Drawn by {FREETYPE}.\n#include \"ui.h\"\n"]
+           "// Icons: Phosphor Icons, MIT License. The logo: DejaVu Sans, tools/fonts/DejaVu-LICENSE.txt.\n"
+           f"// All of them are in tools/fonts. Drawn by {FREETYPE}.\n#include \"ui.h\"\n"]
     for name, font in TEXT_FONTS.items():
         out += text_font(name, *font)
-    out += icons_c() + name_c()
+    out += icons_c() + sign_c(64)
+    out += words_c("ui_name", "DejaVuSans-Bold.ttf", 30, "DS Medic", split="M")
+    out += words_c("ui_below_name", "DejaVuSans.ttf", 10, "SYSTEM  DIAGNOSTIC")
     with open(os.path.join(gen, "assets.c"), "w") as f:
         f.write("\n".join(out))
     with open(os.path.join(gen, "icon_ids.h"), "w") as f:
@@ -297,8 +327,9 @@ def write_all(folder):
         f.writelines(f"    ICO_{n},\n" for n, _ in icon_names())
         f.write("    ICO_COUNT\n} ui_icon_id;\n")
     make_logo(os.path.join(pictures, "logo.png"))
-    for name, colours in ICONS.items():
-        make_icon(os.path.join(pictures, name), colours)
+    make_sign(512).save(os.path.join(pictures, "sign.png"), optimize=True)
+    for name, look in ICONS.items():
+        make_icon(os.path.join(pictures, name), *look)
 
 
 def same_picture(a, b):
@@ -319,12 +350,12 @@ def check():
         for name in ("src/app/gen/assets.c", "src/app/gen/icon_ids.h"):
             if open(os.path.join(folder, name)).read() != open(os.path.join(ROOT, name)).read():
                 wrong.append(name)
-        for name in ["assets/logo.png"] + ["assets/" + n for n in ICONS]:
+        for name in ["assets/logo.png", "assets/sign.png"] + ["assets/" + n for n in ICONS]:
             if not same_picture(os.path.join(folder, name), os.path.join(ROOT, name)):
                 wrong.append(name)
     for name in wrong:
         print(f"{name} is not what tools/gen_assets.py makes: run make assets")
-    print(f"assets: 6 files made again, {len(wrong)} different")
+    print(f"assets: 7 files made again, {len(wrong)} different")
     return 1 if wrong else 0
 
 

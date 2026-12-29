@@ -73,17 +73,16 @@ def social(screenshot, assets, fonts, out):
     draw = ImageDraw.Draw(img)
     ds = open_ds(Image.open(screenshot).convert("RGB"))
     img.paste(ds, (1350, 120), ds)
-    logo = Image.open(os.path.join(assets, "logo.png"))
-    sign = logo.crop((0, 0, 180, 200)).resize((288, 320), Image.LANCZOS)
-    img.paste(sign, (100, 130), sign)
+    sign = Image.open(os.path.join(assets, "sign.png")).resize((320, 320), Image.LANCZOS)
+    img.paste(sign, (110, 120), sign)
 
-    def write(y, text, weight, size, colour):
-        draw.text((120, y), text, colour, ImageFont.truetype(os.path.join(fonts, f"Nunito-{weight}.ttf"), size))
+    def write(y, text, font, size, colour):
+        draw.text((120, y), text, colour, ImageFont.truetype(os.path.join(fonts, font), size))
 
-    write(440, "DS Medic", 900, 236, "#ffffff")
-    write(780, "A health check for the", 700, 84, "#dce8f9")
-    write(884, "DSi, DSi XL, DS and DS Lite", 700, 84, "#dce8f9")
-    write(1050, "Free and open source", 700, 64, "#8ce0ff")
+    write(450, "DS Medic", "DejaVuSans-Bold.ttf", 212, "#ffffff")
+    write(780, "A health check for the", "Nunito-700.ttf", 84, "#dce8f9")
+    write(884, "DSi, DSi XL, DS and DS Lite", "Nunito-700.ttf", 84, "#dce8f9")
+    write(1050, "Free and open source", "Nunito-700.ttf", 64, "#8ce0ff")
     img.resize((1200, 630), Image.LANCZOS).save(out, optimize=True)
 
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Cuts the two fonts down to the letters and icons that DS Medic draws. Only needed after a change to icons.txt.
+"""Cuts the fonts down to the letters and icons that DS Medic draws. Only needed after a change to icons.txt.
 README.md has the versions, and the checksums of what comes out.
 
-  npm pack @fontsource/nunito@6.0.1 @phosphor-icons/web@2.1.2     (and unpack both)
+  npm pack @fontsource/nunito@6.0.1 @phosphor-icons/web@2.1.2 dejavu-fonts-ttf@2.37.3     (and unpack all three)
   pip install fonttools brotli
-  python3 tools/fonts/cut.py <folder of @fontsource/nunito> <folder of @phosphor-icons/web>
+  python3 tools/fonts/cut.py <folder of @fontsource/nunito> <folder of @phosphor-icons/web> <folder of dejavu-fonts-ttf>
 
 SPDX-License-Identifier: MIT
 """
@@ -38,10 +38,12 @@ def icon_codes(folder, style):
     return {n: int(c, 16) for n, c in re.findall(r'\.ph-([a-z0-9-]+):before\s*\{\s*content:\s*"\\([0-9a-f]+)"', css)}
 
 
-def main(nunito, phosphor):
+def main(nunito, phosphor, dejavu):
     letters = list(range(0x20, 0x7F)) + list(range(0xA0, 0x100)) + [0x2022]
     for weight in (600, 700, 800, 900):
         cut(os.path.join(nunito, "files", f"nunito-latin-{weight}-normal.woff2"), f"Nunito-{weight}.ttf", letters)
+    for name, words in (("DejaVuSans-Bold.ttf", "DS Medic"), ("DejaVuSans.ttf", "SYSTEM DIAGNOSTIC")):  # the logo
+        cut(os.path.join(dejavu, "ttf", name), name, sorted({ord(c) for c in words}))
     names = [line.split() for line in open(os.path.join(HERE, "icons.txt")) if line.strip() and line[0] != "#"]
     fill, bold = icon_codes(phosphor, "fill"), icon_codes(phosphor, "bold")
     cut(os.path.join(phosphor, "src/fill/Phosphor-Fill.ttf"), "Phosphor-Fill.ttf", [fill[n] for _, n in names])
@@ -55,4 +57,4 @@ def main(nunito, phosphor):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])

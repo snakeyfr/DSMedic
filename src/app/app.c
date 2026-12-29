@@ -13,13 +13,12 @@ static void splash_top(void)
 {
     char version[40];
     ui_page(SCR_TOP);
-    ui_badge(SCR_TOP, (SCR_W - 64) / 2, 26, 64);
-    ui_logo(SCR_TOP, SCR_W / 2, 100);
+    ui_logo(SCR_TOP, 18);
     const int w = ui_width(&font_bold, DM_EDITION_NAME) + 22;
-    ui_round(SCR_TOP, (SCR_W - w) / 2, 134, w, 19, 9, DM_EDITION_COLOR);
-    ui_text_inside(SCR_TOP, &font_bold, (SCR_W - w) / 2, 134, w, 19, C_BLACK, DM_EDITION_NAME);
+    ui_round(SCR_TOP, (SCR_W - w) / 2, 142, w, 19, 9, DM_EDITION_COLOR);
+    ui_text_inside(SCR_TOP, &font_bold, (SCR_W - w) / 2, 142, w, 19, C_BLACK, DM_EDITION_NAME);
     phrase(version, sizeof(version), "Version %s", DM_VERSION_STR);
-    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 162, C_DIM, version);
+    ui_text_center(SCR_TOP, &font_small, SCR_W / 2, 167, C_DIM, version);
 }
 
 // A line that beats like the one on a heart monitor, until the console is known. Then the console comes up.

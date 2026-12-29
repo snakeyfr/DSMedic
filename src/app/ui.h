@@ -214,14 +214,14 @@ extern const uint8_t *const ui_icon_px;
 typedef struct
 {
     uint16_t w, h;
-    uint16_t split; // the second word begins here
+    uint16_t at; // of the name: where the second word begins. Of a part of the sign: how far down it is
     const uint8_t *px;
 } ui_shape;
-extern const ui_shape ui_name; // "DS Medic"
+extern const ui_shape ui_sign_square, ui_sign_cross, ui_sign_beat; // the logo's sign, 64 pixels wide
+extern const ui_shape ui_name, ui_below_name;                      // "DS Medic", "SYSTEM DIAGNOSTIC"
 
 void ui_icon(int scr, ui_icon_id id, int size, int x, int y, uint16_t c); // size: UI_SMALL ...
-void ui_badge(int scr, int x, int y, int size);                           // the logo's square with the cross
-void ui_logo(int scr, int cx, int y);                                     // the name
+void ui_logo(int scr, int y);                                             // the sign and the name, 107 pixels high
 // The look of a result: its colour, its icon, and a tag with a word in it ("Good").
 uint16_t ui_status_color(dm_status st);
 ui_icon_id ui_status_icon(dm_status st);

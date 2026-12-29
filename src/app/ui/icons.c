@@ -14,24 +14,36 @@ void ui_icon(int scr, ui_icon_id id, int size, int x, int y, uint16_t c)
     ui_draw_shape(scr, x + g->x, y + g->y, g->w, g->h, ui_icon_px + g->px, c);
 }
 
-void ui_badge(int scr, int x, int y, int size)
+// The logo is green with every colour theme (make_sign() in tools/gen_assets.py has the same colours).
+static void name_draw(int scr, int y)
 {
-    const int arm = DM_MAX(size * 24 / 100, 2) | (size & 1), far = size * 17 / 100; // as wide an arm as it can be in the middle
-    ui_round(scr, x, y, size, size, size / 4, C_ACC);
-    ui_round(scr, x + (size - arm) / 2, y + far, arm, size - 2 * far, arm / 4, C_ON_ACC);
-    ui_round(scr, x + far, y + (size - arm) / 2, size - 2 * far, arm, arm / 4, C_ON_ACC);
-}
-
-void ui_logo(int scr, int cx, int y)
-{
-    const int x = cx - ui_name.w / 2;
+    const bool light = ui_is_light();
+    const int x = (SCR_W - ui_name.w) / 2;
     ui_text_begins(scr, x, y, "");
     // the same shape twice, each time only one of the words may be seen
-    ui_clip(x, y, ui_name.split, ui_name.h);
-    ui_draw_shape(scr, x, y, ui_name.w, ui_name.h, ui_name.px, C_TEXT);
-    ui_clip(x + ui_name.split, y, ui_name.w, ui_name.h);
-    ui_draw_shape(scr, x, y, ui_name.w, ui_name.h, ui_name.px, ui_is_light() ? C_ACC : C_ACC_L);
+    ui_clip(x, y, ui_name.at, ui_name.h);
+    ui_draw_shape(scr, x, y, ui_name.w, ui_name.h, ui_name.px, light ? RGB15C(0x05, 0x5E, 0x3D) : RGB15C(0xBF, 0xE6, 0xD4));
+    ui_clip(x + ui_name.at, y, ui_name.w, ui_name.h);
+    ui_draw_shape(scr, x, y, ui_name.w, ui_name.h, ui_name.px, light ? RGB15C(0x08, 0x86, 0x56) : RGB15C(0x4C, 0xC4, 0x90));
     ui_clip_off();
+    ui_draw_shape(scr, (SCR_W - ui_below_name.w) / 2, y + ui_name.h + 6, ui_below_name.w, ui_below_name.h, ui_below_name.px,
+                  C_DIM);
+}
+
+void ui_logo(int scr, int y)
+{
+    const struct
+    {
+        const ui_shape *part;
+        uint16_t colour;
+    } k_sign[] = { { &ui_sign_square, RGB15C(0x08, 0x86, 0x56) }, { &ui_sign_cross, RGB15C(0xFF, 0xFF, 0xFF) },
+                   { &ui_sign_beat, RGB15C(0xBF, 0xE6, 0xD4) } };
+    for (int i = 0; i < (int)DM_ARRAY_LEN(k_sign); i++)
+    {
+        const ui_shape *s = k_sign[i].part;
+        ui_draw_shape(scr, (SCR_W - s->w) / 2, y + s->at, s->w, s->h, s->px, k_sign[i].colour);
+    }
+    name_draw(scr, y + 72);
 }
 
 // ---------------------------------------------------------------------------
