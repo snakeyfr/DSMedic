@@ -105,7 +105,7 @@ bool run_memory(bool deep)
     }
     sec_kv(s, ST_NONE, "Total RAM", "%d MB (%s)", A.con.ram_mb, A.hw.dsi_mode ? "DSi mode" : "DS mode");
     if (!deep)
-        sec_note(s, "Quick test of 1 MB. Tests > Chips has the full test.");
+        sec_note(s, "Quick test of 1 MB. All Tests > Chips has the full test.");
     sec_end(s);
     return true;
 }

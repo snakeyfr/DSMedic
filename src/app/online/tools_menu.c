@@ -81,8 +81,7 @@ static void link_open(const dm_tool *t)
                                                    "says about your DSi's version first.", "Open page"))
         return;
     phrase(explain, sizeof(explain),
-           "Point your phone's camera at the top screen to open the page.\n\n%s%s%s\n\nDS Medic cannot put it on the "
-           "card itself.",
+           "Point your phone's camera at the top screen to open the page.\n\n%s%s%s",
            about(t), v != DM_TOOL_OK ? "\n" : "", v != DM_TOOL_OK ? why : "");
     if (!qr_screen(t->name, t->url, explain, t->url + strlen("https://")))
     {

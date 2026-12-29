@@ -23,7 +23,7 @@ def _(s):
     s.until("msg What goes online").shot("goes_online").press("A")
     s.until("DS Medic").menu("changelog")
     s.until("changelog").shot("changelog").press("RIGHT").press("RIGHT").shot("third_page")
-    for _ in range(24):  # to the last page (paging stops there)
+    for _ in range(140):  # to the last page (paging stops there)
         s.press("RIGHT")
     s.shot("changelog_2").press("B")
     return s.exit()
@@ -32,15 +32,15 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"Guesses are gone, such as the quick battery test")
-    c.shot_text("whats_new", r"The full list: More > About > What's New / Changelog")
+    c.shot_text("whats_new", r"A completely new look\. .* NAND Health counts bad blocks\.")
+    c.shot_text("whats_new", r"The full list is in More > About")
     c.shot_text("goes_online", r"DS Medic has its own server now\. What you send goes to it encrypted")
     c.shot_text("goes_online", r"An installed update is counted")
     c.shot_text("goes_online", r"unlocked", present=False)     # opted out of diagnostics: it does not look for any
     c.shot_text("changelog", r"Version " + re.escape(RELEASED_AS) + r", this one")
-    c.ok("theme=mint" in settings_of(c), "the light look takes the place of the one that everybody started with")
-    c.shot_text("third_page", r"New icons: green for the TWiLight Menu\+\+")  # the version before this one
-    c.shot_text("changelog_2", r"Version 1\.0\.0 \(December 2026\)")
+    c.ok("theme=ocean" in settings_of(c), "the new colours take the place of those that everybody started with")
+    c.shot_text("third_page", r"Live Monitor: battery, charger, clock")
+    c.shot_text("changelog_2", r"Two editions: TWiLight Menu\+\+ and the DSpico flashcart")
     st = settings_of(c)
     c.ok("last_version=" + VERSION in st, f"settings.ini: last_version={VERSION}")
     c.ok("diagnostics=off" in st, "settings.ini keeps diagnostics=off")
@@ -59,7 +59,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"The full list: More > About > What's New / Changelog")
+    c.shot_text("whats_new", r"The full list is in More > About")
     c.shot_text("goes_online", r"looks for features unlocked for this console\. Settings > Unlocked features turns that off")
     c.shot_text("goes_online", r"An installed update is counted: only its version and build are sent")
     c.shot_text("goes_online", r"own server", present=False)
@@ -79,9 +79,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"New icons: green for the TWiLight Menu\+\+ build", present=False)
-    c.shot_text("whats_new", r"reads every block of a DSi's NAND and says how many are bad")
-    c.shot_text("whats_new", r"Guesses are gone", present=False)
+    c.shot_text("whats_new", r"A completely new look\. .* NAND Health counts bad blocks\.")
     c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
 
 
@@ -93,7 +91,7 @@ def _(c):
 def _(s):
     s.until("msg What's new in " + RELEASED_AS).press("A")
     s.until("msg Unlocked features").shot("testers").press("A").until("DS Medic")
-    s.menu("card").until("Memory Card").shot("card").press("B")
+    s.menu("card tests").until("Memory Card").shot("card").press("B")
     return s.exit()
 
 
@@ -124,7 +122,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("whats_new", r"The full list: More > About > What's New / Changelog")
+    c.shot_text("whats_new", r"The full list is in More > About")
     c.shot_text("goes_online", r"looks for features unlocked for this console")
     c.shot_text("goes_online", r"is counted", present=False)
     c.ok("last_version=" + VERSION in settings_of(c), f"settings.ini: last_version={VERSION}")
@@ -425,20 +423,19 @@ def _(s):
 def _(c):
     c.exit_ok()
     first = c.r.first
-    c.shot_text("list", r"You have DS Medic " + re.escape(VERSION) + r" TWiLight Menu\+\+ build Updates come from Main",
-                run=first)
+    c.shot_text("list", r"You have DS Medic " + re.escape(VERSION) + r" Main in use . finished versions Beta . "
+                        r"what comes next All versions", run=first)
     c.shot_text("list", r"Finished versions\. The right choice for almost everybody", run=first)
     c.shot_text("list", r"Only the version and build are sent", run=first)
-    c.shot_text("list", r"Main . Beta All versions", run=first)              # the check mark is behind Main
     c.shot_text("list", r"Tester", present=False, run=first)
     c.shot_text("about_beta", r"What comes next, before it is finished", run=first)
     c.shot_text("question", r"something in it may not work yet\. You can go back to Main here at any time", run=first)
-    c.shot_text("still_main", r"Updates come from Main", run=first)
+    c.shot_text("question", r"TWiLight Menu\+\+ build Updates come from Main", run=first)
+    c.shot_text("still_main", r"Main in use", run=first)
     c.shot_text("beta", r"DS Medic 9\.9\.1\.1 \(2027-01-15\) is a beta: parts of it may not work yet\. You have "
                 + re.escape(VERSION), run=first)
     c.shot_text("updated", r"is installed at /_nds/DSMedic\.nds and checked", run=first)
-    c.shot_text("list", r"Updates come from Beta")
-    c.shot_text("list", r"Main . Beta . All versions")                      # the cursor stands before Beta
+    c.shot_text("list", r"Main . finished versions Beta in use . what comes next All versions")
     c.ok("updates=beta" in settings_of(c), "settings.ini: updates=beta")
     c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is the beta")
     c.ok(card_bytes(c, SELF_DSI + ".bak") == OLD_SELF, "the old copy is kept as DSMedic.nds.bak")
@@ -462,10 +459,10 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("switch_to_main", r"Main has the finished versions of DS Medic\. If this copy is newer than the newest one "
-                                  r"there, you can keep it or go back\. A: Switch B: Stay with Beta")
+                                  r"there, you can keep it or go back\. Stay with Beta Switch B A")
     c.shot_text("older", r"You have DS Medic " + re.escape(VERSION) + r"\. The newest version on Main is 1\.0\.9, which is "
                          r"older\. Go back puts it over /_nds/DSMedic\.nds \(128 KB, checked first; this copy is kept as "
-                         r"\.bak\)\. A: Go back B: Keep this one")
+                         r"\.bak\)\. Keep this one Go back B A")
     c.shot_text("back", r"is installed at /_nds/DSMedic\.nds and checked")
     c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is the one from Main")
     c.ok(card_bytes(c, SELF_DSI + ".bak") == OLD_SELF, "this copy is kept as DSMedic.nds.bak")
@@ -496,7 +493,7 @@ def _(c):
     c.shot_text("about_tester", r"Test versions, for the consoles on the list of testers")
     c.shot_text("about_tester", r"says which console this is")
     c.shot_text("offer", r"DS Medic 9\.9\.1\.1 \(2027-01-15\) is a test version, only for testers so far")
-    c.shot_text("list", r"Updates come from Tester")
+    c.shot_text("list", r"Tester in use")
     c.ok(card_bytes(c, SELF_DSI) == update_files()["twl"], "the card's DS Medic is the test version")
     req = sealed(c, want=["get tester.txt", "GET /update/tester/DSMedic_TWL.nds", "updated"])
     c.ok(req and b"token = " in req[0][1] and serial_code(SERIAL).encode() in req[0][1] and
@@ -523,7 +520,7 @@ def _(c):
     c.exit_ok()
     c.shot_text("not_a_tester", r"This console is not on the testers' list\. Nothing was downloaded")
     c.shot_text("gone", r"Not unlocked for this console any more: Tester branch")
-    c.shot_text("list", r"Updates come from Main")
+    c.shot_text("list", r"Main in use")
     c.shot_text("list", r"Tester", present=False)
     sealed(c, want=["get tester.txt", "get update.txt"])
     hellos(c, 2)

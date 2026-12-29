@@ -35,10 +35,9 @@ def check_fixes_get(c, req, what):
 def _(s):
     s.boot()
     repair_from_menu(s).press("A").until("repair detail").shot("tip_builtin").press("B")
-    s.until("repair list")
+    s.until("Repair Mode")
     online_check(s, "online_detail", "Fixes list updated", "online_updated")
-    s.until("repair list").shot("list_after").press("A").until("repair detail").shot("tip_online").press("B")
-    s.until("repair list").press("B")
+    s.repair_first().shot("list_after").press("A").until("repair detail").shot("tip_online").press("B")
     return s.exit()
 
 
@@ -46,10 +45,9 @@ def _(s):
 def _(s):
     s.boot()
     repair_from_menu(s).press("A").until("repair detail").shot("tip_cached").press("B")
-    s.until("repair list")
+    s.until("Repair Mode")
     online_check(s, "online_detail_cached", "Not updated", "online_404")
-    s.until("repair list").press("A").until("repair detail").shot("tip_still_cached").press("B")
-    s.until("repair list").press("B")
+    s.repair_first().press("A").until("repair detail").shot("tip_still_cached").press("B")
     return s.exit()
 
 
@@ -92,7 +90,6 @@ def _(s):
     s.boot()
     repair_from_menu(s)
     s.repair_tool("online", "online_detail").until("msg Online fixes").shot("no_server").press("A")
-    s.repair_tools_leave().press("B")
     s.menu("tools").until("msg Install Tools").shot("tools_no_server").press("A")
     return s.exit()
 
@@ -119,8 +116,7 @@ def _(s):
     s.boot()
     repair_from_menu(s)
     online_check(s, "online_detail", "Not updated", "cut_off")
-    s.until("repair list").press("A").until("repair detail").shot("tip_builtin").press("B")
-    s.until("repair list").press("B")
+    s.repair_first().press("A").until("repair detail").shot("tip_builtin").press("B")
     return s.exit()
 
 
@@ -129,7 +125,6 @@ def _(s):
     s.boot()
     repair_from_menu(s)
     online_check(s, "online_detail", "Not updated", "not_a_list")
-    s.until("repair list").press("B")
     return s.exit()
 
 
@@ -191,11 +186,11 @@ def _(c):
          "make_tools_list.py lists 7 tools and leaves out the one the server does not have")
     c.shot_text("tools_intro", r"downloads the list of tools from its server.* Only the app's version and build are sent")
     c.shot_text("tools_list", r"GodMode9i")
-    c.shot_text("tools_list", r"96 KB\. Not on the card yet")
+    c.shot_text("tools_list", r"GodMode9i 96 KB Not on the card yet")
     c.shot_text("ask_install", r"GodMode9i 3\.6\.0")
     c.shot_text("ask_install", r"It goes to /GodMode9i\.nds")
     c.shot_text("installed", r"GodMode9i is installed at /GodMode9i\.nds and checked")
-    c.shot_text("tools_list_after", r"96 KB\. On the card\.")
+    c.shot_text("tools_list_after", r"GodMode9i 96 KB On the card")
     c.shot_text("already", r"already on the card at /GodMode9i\.nds, exactly as the server has it")
     c.ok(card_bytes(c, "GodMode9i.nds") == server_file(c, "godmode9i/GodMode9i.nds"), "GodMode9i.nds is the server's file")
     # a newer copy over the old one
@@ -215,7 +210,7 @@ def _(c):
     c.shot_text("installed_unlaunch", r"Make a NAND backup first")
     c.ok(card_bytes(c, "UNLAUNCH.DSI") == server_file(c, "unlaunch/UNLAUNCH.DSI"), "UNLAUNCH.DSI is the server's file")
     # a file for a DSpico, not for the DSi's SD card
-    c.shot_text("list_pico", r"for another card")
+    c.shot_text("list_pico", r"Pico Loader \(ARM7\) 9 KB For another card")
     c.shot_text("pico_not_here", r"Use a supported card: a DSpico, with DS Medic's DSpico build")
     c.shot_text("pico_not_here", r"Save it here")
     c.shot_text("ask_save_here", r"It goes to /DSMedic/Downloads/picoLoader7\.bin")
@@ -250,7 +245,7 @@ def _(s):
     s.until("Install Tools", 20000).press("DOWN").press("DOWN").press("DOWN").shot("list_pico").press("A")
     s.until("ask Install?").press("A")
     s.until("msg Installed", 20000).shot("installed_pico").press("A")
-    s.until("Install Tools").press("RIGHT").shot("list_end").press("B")
+    s.until("Install Tools").first_line(8).press("UP").shot("list_end").press("B")
     return s.exit()
 
 
@@ -273,9 +268,9 @@ def _(c):
 def _(s):
     s.boot()
     s.menu("tools").until("ask Install Tools").press("A")
-    s.until("Install Tools", 20000).press("RIGHT").shot("list_end").press("UP").shot("list_dsi_only").press("A")
+    s.until("Install Tools", 20000).press("UP").shot("list_end").press("UP").shot("list_dsi_only").press("A")
     s.until("msg Can't install here").shot("dsi_only").press("A")
-    s.until("Install Tools").press("LEFT").press("A")                                  # GodMode9i
+    s.until("Install Tools").first_line(8).press("A")                                  # GodMode9i
     s.until("ask Install?").press("A")
     s.until("msg Installed", 20000).shot("installed").press("A")
     s.until("Install Tools").press("B")
@@ -286,7 +281,7 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("list_end", r"Unlaunch|NAND", present=False)
-    c.shot_text("list_dsi_only", r"not for this console")
+    c.shot_text("list_dsi_only", r"DSi tool 64 KB Not for this console")
     c.shot_text("dsi_only", r"DSi tool is for the DSi and DSi XL only\. This console is a Nintendo DS Lite")
     c.file("dsitool.nds", present=False)
     c.file("DSMedic/Downloads/dsitool.nds", present=False)
@@ -295,26 +290,23 @@ def _(c):
 
 
 def card_all_damaged(root):
-    card_twl(root)
-    for name in ("_nds/TWiLightMenu/main.srldr", "BOOT.NDS", "_nds/nds-bootstrap-release.nds",
-                 "_nds/nds-bootstrap-nightly.nds"):
-        put(root, name, bytes(0x400))
+    put(root, "_picoboot.nds", bytes(0x400))
+    for name in ("picoLoader7.bin", "picoLoader9.bin", "aplist.bin", "savelist.bin", "patchlist.bin"):
+        put(root, "_pico/" + name, bytes(8))
 
 
-@scenario("twl_repair_many_files", "twl", "dsi", card_all_damaged, settings=SETTINGS_SERVER,
+@scenario("pico_repair_many_files", "pico", "dslite", card_all_damaged, basic=True, settings=SETTINGS_SERVER,
           desc="More damaged files than Repair Mode has room for: it names some, and says how many more there are")
 def _(s):
     s.boot()
     repair_from_menu(s).press("A").until("repair detail").shot("detail").press("B")
-    s.until("repair list").press("B")
     return s.exit()
 
 
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("detail", r"The Setup Check found 4 file problems: TWiLight main menu is damaged")
-    c.shot_text("detail", r"; and \d more")
+    c.shot_text("detail", r"The Setup Check found 6 file problems: Pico Launcher \(_picoboot\.nds\) is damaged .*; and 2 more")
 
 
 @scenario("twl_repair_files", "twl", "dsi", card_twl_damaged, settings=SETTINGS_SERVER, prep=tools_server,
@@ -327,7 +319,7 @@ def _(s):
     s.press("A").until("repair detail").shot("files_detail").press("A")
     s.until("ask Get new files").shot("ask_files").press("A")
     s.until("msg Repaired", 40000).shot("files_repaired").press("A")
-    s.until("repair list").shot("repair_list_after").press("B")
+    s.until("Repair Mode").shot("repair_list_after")
     return s.exit()
 
 
@@ -374,7 +366,6 @@ def _(s):
     repair_from_menu(s)
     online_check(s, "online_detail", "Fixes list updated", "updated")
     online_check(s, "online_detail", "Fixes list updated", "updated_again")
-    s.until("repair list").press("B")
     return s.exit()
 
 

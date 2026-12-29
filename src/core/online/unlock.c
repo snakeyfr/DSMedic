@@ -14,7 +14,7 @@ static const struct
     const char *id, *name, *where;
 } k_features[DM_FEAT_COUNT] = {
     [DM_FEAT_UPDATES] = { "updates", "Tester branch", "in More > Updates" },
-    [DM_FEAT_HISTORY] = { "history", "Health History", "in Reports" },
+    [DM_FEAT_HISTORY] = { "history", "Health History", "in System Info" },
     [DM_FEAT_FILES] = { "files", "File Check", "in All Tests > Card" },
     [DM_FEAT_THEME] = { "theme", "Tester colours", "in Settings > Colours" },
     [DM_FEAT_GAMECARD] = { "gamecard", "Game Card Test", "in All Tests > Slots" },

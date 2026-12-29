@@ -93,11 +93,15 @@ void list_update(ui_list *l, int n)
 // ---------------------------------------------------------------------------
 // drawing
 
-static void switch_draw(int right, int y, bool on)
+// A switch, with the word next to it: its colour alone does not say it to everybody. Returns where it begins.
+static int switch_draw(int right, int y, int h, bool on)
 {
-    const uint16_t c = on ? C_ACC : C_DIMMER;
-    ui_round(SCR_BOT, right - 24, y, 24, 13, 6, c);
-    ui_round(SCR_BOT, on ? right - 12 : right - 22, y + 2, 10, 9, 4, on ? C_ON_ACC : C_PANEL);
+    const char *word = on ? "ON" : "OFF";
+    const int x = right - 24 - 5 - ui_width(&font_small, word), top = y + (h - 13) / 2;
+    ui_text(SCR_BOT, &font_small, x, ui_middle(&font_small, y, h), C_DIM, word);
+    ui_round(SCR_BOT, right - 24, top, 24, 13, 6, on ? C_ACC : C_DIMMER);
+    ui_round(SCR_BOT, on ? right - 12 : right - 22, top + 2, 10, 9, 4, on ? C_ON_ACC : C_PANEL);
+    return x;
 }
 
 // What stands at the right end of a row. Returns where it begins.
@@ -105,10 +109,7 @@ static int row_end(const list_row *r, int y, int h)
 {
     int x = SCR_W - 12;
     if (r->toggle != LIST_NO_SWITCH)
-    {
-        switch_draw(x, y + (h - 13) / 2, r->toggle == LIST_ON);
-        return x - 30;
-    }
+        return switch_draw(x, y, h, r->toggle == LIST_ON) - 5;
     if (r->mark != ST_NONE)
     {
         x -= 16;

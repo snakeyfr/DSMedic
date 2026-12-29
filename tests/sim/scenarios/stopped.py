@@ -12,9 +12,7 @@ from steps import enter_from_offer
                "not get to damaged, and the Setup Check and System Info don't use it")
 def _(s):
     s.boot().menu("nand").until("nand", 200000)
-    for _ in range(22):  # to the titles
-        s.press("DOWN")
-    s.shot("nand_first").press("X").until("work").press("B")
+    s.pages("nand_first", 9).press("X").until("work").press("B")
     s.until("nand", 200000).shot("nand_stopped").press("B")
     s.simple("setup", "setup", "setup_after")
     s.sysinfo()
@@ -26,7 +24,7 @@ def _(c):
     c.exit_ok()
     c.shot_text("nand_first", r"Unlaunch 1\.8 is installed")
     c.shot_text("nand_first", r"1 installed, 1 OK, 0 damaged")
-    c.shot_text("nand_stopped", r"SKIP - Cancelled .* Not run")
+    c.shot_text("nand_stopped", r"NAND Health Not run .* Cancelled")
     c.shot_text("nand_stopped", r"missing|damaged| Done |Good", present=False)
     c.status("nand", "INFO", summary=r"^Cancelled$")
     c.sec_text("NAND Health", r"Cancelled")
@@ -43,7 +41,7 @@ def _(s):
     s.boot().menu("storage").until("storage", 200000).shot("storage_first").press("X").until("work").press("B")
     s.until("storage", 200000).shot("storage_stopped").press("B")
     s.menu("speed").until("work").press("B").until("Memory Card", 200000).shot("menu_speed")   # straight back to it
-    s.menu("memory").until("work").press("B").until("System", 200000)
+    s.menu("memory").until("work").press("B").until("Chips & Memory", 200000)
     s.sysinfo()
     return s.exit()
 
@@ -52,13 +50,13 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("storage_first", r"File system is FAT32")
-    c.shot_text("storage_stopped", r"SKIP - Cancelled .* Not run")
-    c.shot_text("menu_speed", r"Speed test Writes, checks and reads .*INFO Cancelled")
+    c.shot_text("storage_stopped", r"Storage / SD Card Not run .* Cancelled")
+    c.shot_text("menu_speed", r"Speed test Writes, checks and reads .* Cancelled")
     for sec in ("storage", "speed", "memory"):
         c.status(sec, "INFO", summary=r"^Cancelled$")
     c.text(r"Speed test failed", present=False)
     c.sec_text("CPU & Memory", r"Last RAM test", present=False)
-    c.shot_text("sysinfo_storage", r"All Tests > SD Card > Check the card\s+adds partition")
+    c.sec_text("Storage", r"All Tests > Card > Check the card\s+adds partition")
     c.file("DSMedic/speedtest.tmp", present=False)
 
 
@@ -68,7 +66,7 @@ def _(s):
     s.boot().menu("clock").until("clock").shot("clock_first").press("X").until("work").press("B")
     s.until("clock").shot("clock_stopped").press("B")
     s.menu("repair")
-    enter_from_offer(s).shot("repair").press("B")
+    enter_from_offer(s).shot("repair")
     return s.exit()
 
 
@@ -76,7 +74,7 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("clock_first", r"The clock was reset")
-    c.shot_text("clock_stopped", r"SKIP - Cancelled .* Not run")
+    c.shot_text("clock_stopped", r"Clock \(RTC\) Not run .* Cancelled")
     c.shot_text("repair", r"Clock: wrong or reset", present=False)
 
 
@@ -94,9 +92,9 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("stopped", r"Stopped early\. So far: Nothing wrong was found 2 parts checked")
-    c.shot_text("stopped", r"Clock . Not run")
+    c.shot_text("stopped", r"Clock Not run")
     c.shot_text("stopped", r"RAM|Internal memory", present=False)
-    c.shot_text("finished", r"8 parts checked, more in All Tests")
+    c.shot_text("finished", r"8 parts checked")
     c.shot_text("finished", r"Stopped early|Not run", present=False)
     c.status("clock", "PASS")
 
@@ -120,10 +118,10 @@ def _(c):
     for shot in ("at_once", "in_the_second"):
         c.shot_text(shot, r"Camera test stopped early")
         c.shot_text(shot, r"No picture|completely black|[1-9]\d* (warnings?|failed)", present=False)
-    c.shot_text("at_once", r"SKIP - Camera test stopped early .* Not run")
-    c.shot_text("inner", r"Camera Test Inner camera .* fps")
+    c.shot_text("at_once", r"Cameras Not run .* Camera test stopped early")
+    c.shot_text("inner", r"Inner camera .* \d+ pictures, [\d.]+ fps")
     c.shot_text("after_a_fault", r"You said the picture looks wrong")
-    c.shot_text("after_a_fault", r"Outer camera - Not tested - Camera test stopped early")
+    c.shot_text("after_a_fault", r"Outer camera Not tested Camera test stopped early")
     c.status("camera", "FAIL")
 
 
@@ -141,18 +139,19 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("after_one", r"SKIP - Audio test stopped early .* Not run")
+    c.shot_text("after_one", r"Audio Not run .* Audio test stopped early")
     c.shot_text("after_one", r"Good|1 passed", present=False)
     c.shot_text("after_a_fault", r"Left speaker: no sound reported")
-    c.shot_text("after_a_fault", r"- Audio test stopped early")
+    c.shot_text("after_a_fault", r"Audio test stopped early")
     c.status("audio", "FAIL")
 
 
 @scenario("twl_wifi_stopped", "twl", "dsi", card_twl,
           desc="A second Wi-Fi scan stopped with B: its half list is not System Info's \"Last scan\"")
 def _(s):
-    s.boot().wifi_scan().sysinfo()
-    s.menu("wifi").until("wifi_scanning").wait(30).press("B").until("wifi").shot("stopped").press("B")
+    s.boot().wifi_scan().menu("i_wifi").until("i_wifi").pages("info_first").press("B")
+    s.menu("wifi").until("wifi_scanning").wait(30).press("B").until("Wi-Fi")  # back in the menu
+    s.menu("results").until("results").shot("results").press("B")
     s.sysinfo(shots=False)
     return s.exit()
 
@@ -160,8 +159,8 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("sysinfo_wifi", r"Last scan .*7 networks?")
-    c.shot_text("stopped", r"SKIP - Scan cancelled .* Not run")
+    c.shot_text("info_first", r"Last scan .*7 networks?")
+    c.shot_text("results", r"Wi-Fi Not run")
     c.status("wifi", "INFO", summary=r"^Scan cancelled$")
     c.sec_text("Wi-Fi", r"Last scan", present=False)
 
@@ -181,7 +180,7 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("not_full", r"First charge the console until the charge light goes out")
-    c.shot_text("still_running", r"Hold B for 2 seconds to stop the test")       # a short press does not stop it
+    c.shot_text("still_running", r"0:00:0\d .* Hold to stop B")       # a short press does not stop it
     c.shot_text("page_after", r"Last test", present=False)
     c.sec_text("Battery & Power", r"\[INFO\] No result: it ended before the battery was low")
     c.sec_text("Battery & Power", r"New, says Nintendo", present=False)

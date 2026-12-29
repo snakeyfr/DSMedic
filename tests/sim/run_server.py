@@ -275,7 +275,6 @@ def _(s):
     s.until("Install Tools").press("B")
     repair_from_menu(s)
     online_check(s, "online_detail", "Fixes list updated", "online_updated")
-    s.until("repair list").press("B")
     check_update(s).until("ask3 Update available", 20000).shot("update").press("A")
     s.until("msg Updated", 40000).press("A")
     return s.exit()

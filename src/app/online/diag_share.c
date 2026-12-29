@@ -17,12 +17,12 @@ void diag_share_qr(void)
     phrase(info, sizeof(info), "%lu characters", (unsigned long)n);
     if (!n || !qr_screen("Share with a phone", text,
                          A.privacy
-                             ? "Point your phone's camera at the top screen: it reads a short summary of the results, "
-                               "with no Wi-Fi needed.\n\nThe summary holds the model, system version, device ID and the "
-                               "problems found. No serial number, Wi-Fi names, addresses or personal info."
-                             : "Point your phone's camera at the top screen: it reads a short summary of the results, "
-                               "with no Wi-Fi needed.\n\nThe summary holds the model, system version, serial number, "
-                               "device ID and the problems found. No Wi-Fi names, addresses or personal info.",
+                             ? "Your phone's camera reads a short summary from the top screen. No Wi-Fi is needed.\n\n"
+                               "In it: the model, system version, device ID and the problems found. No serial number, "
+                               "no Wi-Fi names or addresses, no personal info."
+                             : "Your phone's camera reads a short summary from the top screen. No Wi-Fi is needed.\n\n"
+                               "In it: the model, system version, serial number, device ID and the problems found. No "
+                               "Wi-Fi names or addresses, no personal info.",
                          info))
         msg_box("Share with a phone", "The summary could not be turned into a QR code.");
 }

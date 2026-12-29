@@ -146,8 +146,9 @@ static void facts_draw(void)
         const int bar = DM_MAX(F.h * F.h / F.height, 12);
         ui_round(SCR_BOT, SCR_W - 5, F.y + (F.h - bar) * F.scroll / (F.height - F.h), 3, bar, 1, C_ACC);
     }
-    if (!F.s->ran)
-        ui_para_center(SCR_BOT, &font_text, SCR_W / 2, F.y + F.h / 2 - 20, 200, 3, C_DIM, "Not run yet.");
+    if (!F.s->nlines) // when memory ran out, the check has no lines but still a summary
+        ui_para_center(SCR_BOT, &font_text, SCR_W / 2, F.y + F.h / 2 - 20, 200, 3, C_DIM,
+                       F.s->ran ? sec_summary_shown(F.s) : "Not run yet.");
     ui_clip_off();
 }
 
@@ -192,7 +193,7 @@ static bool facts_input(void)
 // The pages of System Info, About and the changelog are only to read.
 static bool has_result(const dm_section *s)
 {
-    return s->n_pass || s->n_warn || s->n_fail || s->skipped;
+    return s->n_pass || s->n_warn || s->n_fail || s->skipped || s->lost;
 }
 
 static int count_draw(int x, dm_status st, int n, const char *words)
@@ -214,7 +215,8 @@ static void verdict_draw(const dm_section *s)
     count_draw(x, ST_FAIL, s->n_fail, "%d failed");
     char worst[64];
     if (problem_words(s, worst, sizeof(worst)))
-        ui_text_fit_raw(SCR_TOP, &font_bold, 18, 96, SCR_W - 36, c, worst);
+        ui_text_fit_raw(SCR_TOP, ui_width_raw(&font_bold, worst) <= SCR_W - 36 ? &font_bold : &font_small, 18, 96,
+                        SCR_W - 36, c, worst);
     else
         ui_text_fit_raw(SCR_TOP, &font_text, 18, 96, SCR_W - 36, C_DIM, sec_summary_shown(s));
 }

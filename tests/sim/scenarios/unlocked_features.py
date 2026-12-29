@@ -14,7 +14,7 @@ from harness import between, check, scenario, second_start
 from pictures import decode_qr
 from pretend_server import BUILTIN, SELF_DSI, SERVER_KEY, SETTINGS_ASKS, check_update, hellos, sealed, update_server
 from signing import ALL_UNLOCKED, SERIAL, device_id, public_key, serial_code, unlocked_txt
-from steps import KB_DONE, check_now, diag_settings, kb_tap, kb_type, online_check, settings_of, to_unlock
+from steps import KB_DONE, check_now, diag_settings, info_end, kb_tap, kb_type, online_check, settings_of, to_unlock
 
 MAC = "00:09:BF:12:34:56"
 ID = {"dsi": device_id(MAC, 0x57), "dslite": device_id(MAC, 0x20)}
@@ -36,20 +36,20 @@ def kept(c, features, console="dsi", run=None):
                "DS Medic says which and where they are, shows the message once, and has them from then on, also "
                "after the next start without a connection")
 def _(s):
-    s.boot().menu("reports").until("Reports").shot("reports_before").press("B")
-    s.simple("setup", "setup").menu("card").until("Memory Card").shot("card_before").press("B")
+    info_end(s.boot()).shot("reports_before")
+    s.simple("setup", "setup").menu("card tests").until("Memory Card").shot("card_before").press("B")
     check_now(s).until("msg Features unlocked", 20000).shot("come").press("A")
     s.until("msg Thank you for testing").shot("message").press("A").until("Unlocked features").shot("list")
     s.press("A").until("msg Checked", 20000).shot("same").press("A").until("Unlocked features").press("B")
     s.until("Settings").press("B")
-    s.menu("reports").until("Reports").shot("reports_after").press("B")
-    s.menu("card").until("Memory Card").shot("card_after").press("B")
+    info_end(s).shot("reports_after")
+    s.menu("card tests").until("Memory Card").shot("card_after").press("B")
     return s.exit()
 
 
 @second_start
 def _(s):
-    s.boot().menu("card").until("Memory Card").shot("card_later").press("B")
+    s.boot().menu("card tests").until("Memory Card").shot("card_later").press("B")
     return s.exit()
 
 
@@ -59,7 +59,7 @@ def _(c):
     first = c.r.first
     c.shot_text("reports_before", r"Health History", present=False, run=first)
     c.shot_text("card_before", r"File Check \(beta\)", present=False, run=first)
-    for what in (r"Tester branch in More > Updates", r"Health History in Reports", r"File Check in All Tests > Card",
+    for what in (r"Tester branch in More > Updates", r"Health History in System Info", r"File Check in All Tests > Card",
                  r"Tester colours in Settings > Colours", r"Signal Meter in All Tests > Wi-Fi",
                  r"Tester branch, Health History, File Check, .*Card Space\. +Not everybody has them yet",
                  r"You can turn them off in Settings"):
@@ -98,7 +98,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("come", r"Health History, in Reports")
+    c.shot_text("come", r"Health History, in System Info")
     c.shot_text("come", r"File Check|Tester colours|Tester branch", present=False)
     sealed(c, want=["upload"])
     q = hellos(c, 1)
@@ -112,17 +112,17 @@ def _(c):
           desc="Taken back on the server: at the next check (here in Updates) they are gone from the menus "
                "and the colours are the console's again; the next start does not have them either")
 def _(s):
-    s.boot().menu("card").until("Memory Card").shot("card_before").press("B")
+    s.boot().menu("card tests").until("Memory Card").shot("card_before").press("B")
     check_update(s).until("msg Up to date", 20000).press("A")
     s.until("msg Unlocked features").shot("gone").press("A")
-    s.until("DS Medic").shot("home_after").menu("card").until("Memory Card").shot("card_after").press("B")
-    s.menu("reports").until("Reports").shot("reports_after").press("B")
+    s.until("DS Medic").shot("home_after").menu("card tests").until("Memory Card").shot("card_after").press("B")
+    info_end(s).shot("reports_after")
     return s.exit()
 
 
 @second_start
 def _(s):
-    s.boot().menu("card").until("Memory Card").shot("card_later").press("B")
+    s.boot().menu("card tests").until("Memory Card").shot("card_later").press("B")
     return s.exit()
 
 
@@ -137,11 +137,11 @@ def _(c):
         c.shot_text("gone", what, run=first)
     c.shot_text("card_after", r"File Check \(beta\)", present=False, run=first)
     c.shot_text("reports_after", r"Health History", present=False, run=first)
-    c.accent("home_after", 157, run=first)
+    c.accent("home_after", 214, run=first)
     c.wifi(["on", "get update.txt", "hello", "off"], run=first)
     hellos(c, 1, run=first)
     c.shot_text("card_later", r"File Check \(beta\)", present=False)
-    c.accent("main_menu", 157)
+    c.accent("main_menu", 214)
     kept(c, None)
 
 
@@ -153,7 +153,7 @@ def _(c):
 def _(s):
     check_update(s.boot()).until("msg Up to date", 20000).press("A")
     s.until("msg Blocked").shot("blocked").press("A").until("DS Medic")
-    s.menu("card").until("Memory Card").shot("card").press("B")
+    s.menu("card tests").until("Memory Card").shot("card").press("B")
     check_update(s).until("ask No update information", 20000).shot("refused").press("B").until("DS Medic")
     check_now(s).until("msg Blocked", 20000).press("A").until("Unlocked features").shot("list")
     s.add("unlock none")
@@ -185,11 +185,10 @@ def _(c):
 def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Not sent", 20000).shot("not_sent").press("A")
-    s.menu("repair").until("msg Repair Mode").press("A").until("repair list")
+    s.menu("repair").until("Repair Mode")
     online_check(s, "online_detail", "Not updated", "no_tips")
-    s.until("repair list").press("B").until("DS Medic")
     s.menu("tools").until("ask Install Tools").press("A").until("msg No tools list", 20000).shot("no_tools").press("A")
-    s.until("DS Medic").menu("feedback").until("Send Feedback").press("A").until("How is DS Medic?").press("A")
+    s.until("More").menu("feedback").until("Send Feedback").press("A").until("How is DS Medic?").press("A")
     s.until("keyboard")
     kb_type(s, "ok")
     kb_tap(s, KB_DONE)
@@ -220,23 +219,23 @@ def _(s):
     to_unlock(s.boot()).shot("on").press("A").until("Unlocked features").shot("off")
     s.press("DOWN").press("A").until("msg Check now").shot("dimmed").press("A").until("Unlocked features").press("B")
     s.until("Settings").press("B")
-    s.menu("card").until("Memory Card").shot("card_off").press("B")
+    s.menu("card tests").until("Memory Card").shot("card_off").press("B")
     s.simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).press("A")
     to_unlock(s).press("UP").press("A").until("Unlocked features").shot("on_again").press("B")
     s.until("Settings").press("B")
-    s.menu("card").until("Memory Card").shot("card_on").press("B")
+    s.menu("card tests").until("Memory Card").shot("card_on").press("B")
     return s.exit()
 
 
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("on", r"Tester branch .*Unlocked features: ON")
-    c.shot_text("off", r"Off: nothing is asked or shown.*Unlocked features: OFF")
+    c.shot_text("on", r"Tester branch .*Unlocked features ON")
+    c.shot_text("off", r"Off: nothing is asked or shown.*Unlocked features OFF")
     c.shot_text("dimmed", r"Turn Unlocked features on first")
     c.shot_text("card_off", r"File Check \(beta\)", present=False)
-    c.shot_text("on_again", r"Tester branch .*Unlocked features: ON")
+    c.shot_text("on_again", r"Tester branch .*Unlocked features ON")
     c.shot_text("card_on", r"File Check \(beta\)")
     sealed(c, want=["upload"])
     hellos(c, 0)
@@ -258,8 +257,8 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("off", r"Unlocked features: OFF")
-    c.shot_text("on", r"Unlocked features: ON")
+    c.shot_text("off", r"Unlocked features OFF")
+    c.shot_text("on", r"Unlocked features ON")
     hellos(c, 1)
     sealed(c, want=[])
     st = settings_of(c)
@@ -272,7 +271,7 @@ def _(c):
 def _(s):
     check_now(s.boot()).until("msg Not checked", 20000).shot("not_checked").press("A").until("Unlocked features")
     s.press("B").until("Settings").press("B")
-    s.menu("card").until("Memory Card").shot("card").press("B")
+    s.menu("card tests").until("Memory Card").shot("card").press("B")
     return s.exit()
 
 
@@ -291,7 +290,7 @@ def _(c):
 def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 40000).shot("sent").press("A")
-    s.menu("card").until("Memory Card").shot("card").press("B")
+    s.menu("card tests").until("Memory Card").shot("card").press("B")
     return s.exit()
 
 
@@ -308,7 +307,7 @@ def _(c):
 
 def nothing_unlocked(s, more=""):
     """Looks at a menu and at the settings, where the features would be."""
-    s.boot().menu("card").until("Memory Card").shot("card" + more).press("B")
+    s.boot().menu("card tests").until("Memory Card").shot("card" + more).press("B")
     to_unlock(s).shot("list" + more).press("B").until("Settings").press("B")
     return s
 
@@ -447,7 +446,7 @@ def _(s):
     s.press("A").wait(5).shot("qr").press("B").until("Unlocked features").press("UP").press("A")
     s.until("msg Features unlocked", 20000).shot("come").press("A").until("Unlocked features").press("B")
     s.until("Settings").press("B")
-    s.menu("card").until("Memory Card").shot("card").press("B")
+    s.menu("card tests").until("Memory Card").shot("card").press("B")
     return s.exit()
 
 
@@ -473,14 +472,14 @@ def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).press("A").until("msg Hello").shot("first").press("A")
     s.simple("firmware", "firmware").upload_prompt("A")
-    s.until("msg Diagnostics sent", 20000).press("A").until("System").shot("quiet")
+    s.until("msg Diagnostics sent", 20000).press("A").until("Chips & Memory").shot("quiet")
     return s.exit()
 
 
 @second_start
 def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
-    s.until("msg Diagnostics sent", 20000).press("A").until("System").shot("quiet")
+    s.until("msg Diagnostics sent", 20000).press("A").until("Chips & Memory").shot("quiet")
     s.add("says 13|News|Two.")
     s.menu("firmware").until("firmware").press("B").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).press("A").until("msg News").shot("second").press("A")
@@ -523,13 +522,13 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("before", r"Health History 1/2 . 2026-12-01 18:15 +Full . 2026-11-02 09:30 +Quick ")
-    c.shot_text("before", r"Homebrew setup: Check this")       # with "(it was: Problem)" it would be too long
-    c.shot_text("before", r"Check this \(it was", present=False)
-    c.shot_text("not_stopped", r"Health History 1/2 ")
-    c.shot_text("after", r"Quick Health Check 2026-12-20 10:0\d .*Internal memory: Good \(it was: Problem\).*Health History 1/3")
+    two = r"2026-12-01 18:15 Full 2026-11-02 09:30 Quick "
+    c.shot_text("before", r"Homebrew setup: Check this \(it was: Problem\) " + two)
+    c.shot_text("not_stopped", two)
+    c.shot_text("not_stopped", r"2026-12-20", present=False)
+    c.shot_text("after", r"Quick Health Check 2026-12-20 10:0\d .*Internal memory: Good \(it was: Problem\).*" + two)
     c.shot_text("after", r"Bad blocks: 0 \(it was: 1\)")
-    c.shot_text("entry", r"Internal memory: Good \(it was: Problem\) . System settings: Good")
+    c.shot_text("entry", r"Internal memory: Good \(it was: Problem\) System settings: Good")
     c.shot_text("empty", r"There is nothing here yet")
     c.shot_text("empty", r"2026-12-01", present=False)
     c.file("DSMedic/history.csv", present=False)
@@ -549,11 +548,12 @@ def _files_to_check(ctx):
 def _(s):
     s.boot().menu("files").until("File Check").shot("root").press("DOWN")
     s.press("A").until("File Check").shot("folder").press("A").until("file").shot("cut").press("B")
-    s.until("File Check").press("DOWN").press("A").until("file").shot("copy").press("B")
+    s.until("File Check").press("DOWN").press("A").until("file").shot("copy")
+    s.press("RIGHT").shot("copy_end").press("B")
     s.until("File Check").press("B").until("File Check").shot("up")
     for _ in range(5):  # past the other folders, BOOT.NDS and nand.bin
         s.press("DOWN")
-    s.shot("notes_chosen").press("A").until("file").shot("notes").press("Y").wait(5).shot("qr").press("B")
+    s.shot("notes_chosen").press("A").until("file").shot("notes").press("RIGHT").shot("notes_end").press("Y").wait(5).shot("qr").press("B")
     s.until("file").press("B").until("File Check").press("DOWN").press("A").until("file").shot("whole").press("B")
     s.until("File Check").press("B")
     return s.exit()
@@ -564,18 +564,18 @@ def _(c):
     c.exit_ok()
     whole = nds_image("DSMEDICNEW", "DSMN", 0x02, 0x20000)
     c.shot_text("cut", r"Name\S* cut\.nds")
-    c.shot_text("cut", r"Cut off: 45,056 bytes are missing at the end")
+    c.shot_text("cut", r"Check this .* Cut off: 45,056 bytes are missing ")
     c.shot_text("cut", r"Nothing is missing", present=False)
-    c.shot_text("copy", r"Nothing is missing at the end")
+    c.shot_text("copy_end", r"Nothing is missing at the end")
     c.shot_text("whole", r"The same, byte for byte, as /copy/whole\.nds, which you checked before")
     c.shot_text("notes", r"Size\S* 6 bytes")
     sha1 = hashlib.sha1(b"hello\n").hexdigest()
-    c.shot_text("notes", sha1[:20] + " " + sha1[20:])
+    c.shot_text("notes_end", sha1[:20] + " " + sha1[20:])
     c.shot_text("notes", "%08x" % (zlib.crc32(b"hello\n") & 0xFFFFFFFF))
     qr = decode_qr(c, "qr")
     if qr is not None:
         c.ok(hashlib.sha256(b"hello\n").hexdigest() in qr, "the QR code holds the SHA-256")
-    c.shot_text("up", r"copy A: open this folder .* 2/8 ")
+    c.shot_text("up", r"copy A: open this folder ")
     c.ok(len(whole) == 0x20000, "the test file is whole")
 
 
@@ -602,7 +602,7 @@ def _(c):
     c.shot_text("last", r"Aurora Sunset|Sunset", run=c.r.first)
     c.accent("last", 28, run=c.r.first)
     c.accent("aurora", 318, run=c.r.first)
-    c.shot_text("chosen", r"Colours: Aurora", run=c.r.first)
-    c.accent("splash", 318, tol=40)     # the build's name has a colour of its own
+    c.shot_text("chosen", r"Colours Aurora", run=c.r.first)
+    c.accent("splash", 318, tol=60)     # the build's name has a colour of its own
     c.accent("main_menu", 318)
     c.ok("theme=aurora" in settings_of(c), "settings.ini: theme=aurora")

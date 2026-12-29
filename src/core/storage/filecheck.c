@@ -110,9 +110,9 @@ static void report_nds(const dm_filesum *f, dm_section *s)
     {
         grouped(t, sizeof(t), whole - f->size);
         if (f->size < run)
-            sec_fail(s, "Cut off: %s bytes are missing at the end, and it cannot start without them", t);
+            sec_fail(s, "Cut off: %s bytes are missing, and it cannot start without them", t);
         else
-            sec_warn(s, "Cut off: %s bytes are missing at the end", t);
+            sec_warn(s, "Cut off: %s bytes are missing", t);
         sec_note(s, "Copy or download the file again, and take the card out safely.");
     }
     else

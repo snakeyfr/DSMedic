@@ -25,7 +25,7 @@ def _(s):
     s.until("data").shot("view_data").press("DOWN", 40).shot("view_data_2").press("B")
     s.until("ask Send Diagnostics").press("X").until("qr").shot("qr_code").press("B")
     s.until("ask Send Diagnostics").press("B")
-    s.menu("sysinfo").until("i_console").press("Y").until("ask Show IDs?").press("A").until("i_console").press("B")
+    s.menu("i_console").until("i_console").press("Y").until("ask Show IDs?").press("A").until("i_console").press("B")
     s.diag_button().until("ask Send Diagnostics").press("X").until("qr").shot("qr_with_ids").press("B")
     s.until("ask Send Diagnostics").press("B")
     return s.exit()
@@ -54,7 +54,7 @@ def _(c):
     for n in ["consent", "main_menu_button", "upload_prompt", "report_saved_no_server", "send_confirm", "view_data",
               "qr_code"]:
         c.screen(n)
-    c.shot_text("qr_code", r"No serial number, Wi-Fi names")
+    c.shot_text("qr_code", r"No serial number, no Wi-Fi names or addresses")
     c.shot_text("qr_with_ids", r"system version, serial number, device ID")
     # people post the summary, so the serial number is only in it while IDs are shown
     for shot, ids in (("qr_code", False), ("qr_with_ids", True)):
@@ -73,7 +73,7 @@ def _(s):
     s.boot().quick_check()
     s.press("B").upload_prompt("A")
     s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
-    s.menu("diag").until("ask Send Diagnostics").shot("send_confirm").press("A")
+    s.diag_button().until("ask Send Diagnostics").shot("send_confirm").press("A")
     s.until("msg Diagnostics sent", 20000).press("A")
     return s.exit()
 
@@ -110,12 +110,12 @@ def _(c):
           desc="Privacy mode off, a Wi-Fi scan, the network test and every System Info page, then a report is sent: "
                "the screen shows names and addresses, the report holds none")
 def _(s):
-    s.boot().menu("settings").until("Settings").press("A").until("Settings").press("B")   # privacy mode off
+    s.boot().setting("privacy").until("Settings").press("B")   # off
     s.simple("nand", "nand").simple("storage", "storage").simple("firmware", "firmware")
-    s.wifi_scan()
+    s.menu("wifi").until("wifi_scan", 2000).press("A").until("wifi").pages("wifi_report").press("B")
     s.network()
     s.sysinfo()
-    s.menu("diag").until("ask Send Diagnostics").press("A")
+    s.diag_button().until("ask Send Diagnostics").press("A")
     s.until("msg Diagnostics sent", 20000).press("A")
     return s.exit()
 
@@ -213,13 +213,13 @@ def _(s):
     s.simple("firmware", "firmware").upload_prompt("Y", "dont_ask")  # Don't ask again
     s.until("msg Upload info?").press("A")
     s.simple("clock", "clock")                                     # no question now
-    s.menu("diag").until("ask Send Diagnostics").press("A")      # no server: queued
+    s.diag_button().until("ask Send Diagnostics").press("A")      # no server: queued
     s.until("msg Not sent").press("A")
     diag_settings(s, 2).until("msg Where your data goes").shot("where").press("A")
     s.until("Diagnostics").press("UP").press("UP").press("A")     # Diagnostics: ON -> OFF
     s.until("msg Diagnostics").shot("diag_off").press("A")
     s.until("Diagnostics").shot("settings_diag_off").press("DOWN").press("A")
-    s.until("msg Ask after tests: OFF").shot("ask_needs_on").press("A")
+    s.until("msg Ask after tests").shot("ask_needs_on").press("A")
     s.until("Diagnostics").press("B").until("Settings").press("B")
     return s.exit()
 
@@ -238,7 +238,7 @@ def _(c):
     c.shot_text("where", r"Device ID: [0-9A-F]{4}(-[0-9A-F]{4}){3}")
     c.shot_text("where", r"Reports sent: 0, waiting here: 1")
     c.shot_text("diag_off", r"1 report waiting to be sent was deleted from the card")
-    c.shot_text("settings_diag_off", r"Diagnostics: OFF")
+    c.shot_text("settings_diag_off", r"Diagnostics OFF")
     c.shot_text("ask_needs_on", r"Turn Diagnostics on first")
     c.screen("dont_ask")
 

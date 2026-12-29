@@ -50,14 +50,14 @@ static struct
 // the bottom screen
 
 #define RING_X (SCR_W / 2)
-#define RING_Y 78
+#define RING_Y 81
 #define RING_R 36
 
 // A line that beats like the one on a heart monitor runs along below the ring.
 static void beat_draw(void)
 {
     static const int8_t k_wave[] = { 0, 0, -2, 3, -11, 13, -5, 0, 2, 0 };
-    enum { X = 48, Y = 128, W_ = 160, STEP = 4 };
+    enum { X = 48, Y = 131, W_ = 160, STEP = 4 };
     ui_page_part(SCR_BOT, Y - 14, 28);
     ui_hline(SCR_BOT, X, Y, W_, C_LINE);
     const int at = W.beat * STEP % (W_ - STEP * (int)sizeof(k_wave));
@@ -86,9 +86,8 @@ static void work_draw(void)
         ring_draw();
     if (strcmp(W.what, W.shown_what))
     {
-        ui_page_part(SCR_BOT, 20, 20);
-        ui_text_fit(SCR_BOT, &font_small, DM_MAX((SCR_W - ui_width(&font_small, W.what)) / 2, 8), 23, SCR_W - 16, C_DIM,
-                    W.what);
+        ui_page_part(SCR_BOT, 20, 25);
+        ui_para_center(SCR_BOT, &font_small, SCR_W / 2, 21, SCR_W - 16, 2, C_DIM, W.what);
     }
     beat_draw();
     const uint32_t secs = (uint32_t)((dm_time_us() - W.start_us) / 1000000);

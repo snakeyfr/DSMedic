@@ -66,7 +66,8 @@ def run_one(sc, bindir, outroot):
         os.makedirs(run_out, exist_ok=True)
         exe = os.path.join(bindir, "dsmedic_sim_" + edition)
         script = script_fn(Script(sc["basic"], sc["profile"] == "dsi-dsmode" and edition != "flash",
-                                  sc["unlocked"], start_notice(edition, sc["profile"], card)))
+                                  sc["unlocked"], start_notice(edition, sc["profile"], card),
+                                  nand=sc["profile"] == "dsi" and bool(nand)))
         with open(os.path.join(run_out, "script.txt"), "w") as f:
             f.write(script.text())
         cmd = [exe, "--profile", sc["profile"], "--out", run_out, "--root", card, "--script",

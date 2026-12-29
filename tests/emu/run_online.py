@@ -321,7 +321,6 @@ def _(s):
     s.until("msg Installed", 60000).shot("gm9i").press("A").until("Install Tools").press("B")
     repair_from_menu(s)
     online_check(s, "fixes", "Fixes list updated", "fixes_updated")
-    s.until("repair list").press("B")
     check_update(s)
     if LIVE:
         s.until("msg Up to date", 20000).shot("up_to_date").press("A")

@@ -443,7 +443,7 @@ void app_error(const char *fmt, ...) DM_PRINTF(1, 2);
 void diag_startup(void);
 // After a menu action that added results: "Upload info?". key names the action.
 void diag_after_test(const char *key);
-// "Send Device Diagnostics Info" (in Reports, and the button on the start screen).
+// "Send device diagnostics info?", the button on the first tab.
 void diag_menu(void);
 // Settings > Diagnostics: on or off, where the data goes, "Delete my data".
 void diag_settings_menu(void);

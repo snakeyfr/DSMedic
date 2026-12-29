@@ -19,9 +19,9 @@ def _(s):
     s.until("ask Problems found").shot("offer").press("A")
     enter_from_offer(s).shot("card_list")
     for name in ["fatsync", "dirty", "lost"]:
-        s.until("repair list").press("A").until("repair detail").shot(f"card_{name}").press("A")
+        s.until("Repair Mode").press("A").until("repair detail").shot(f"card_{name}").press("A")
         card_repair(s, shot=f"card_{name}_done")
-    s.until("repair list").shot("card_list_after").press("B")
+    s.until("Repair Mode").shot("card_list_after").press("B")
     s.until("results").shot("results_after").save_report(exists="A")
     s.press("B")
     return s.exit()
@@ -50,9 +50,9 @@ def _(c):
 def _(s):
     s.boot().menu("report").until("ask Generate Full Report").press("A")
     s.until("msg Report saved", 400000).press("A").until("results").shot("results").press("X")
-    s.until("msg Repair Mode").shot("intro").press("A").until("repair list").shot("list")
+    s.until("Repair Mode").shot("list")
     for i in range(3):
-        s.press("A").until("repair detail").shot("advice").press("B").until("repair list").press("DOWN")
+        s.press("A").until("repair detail").shot("advice").press("B").until("Repair Mode").press("DOWN")
     s.press("B").until("results").press("B")
     return s.exit()
 
@@ -67,7 +67,7 @@ def _(c):
     c.shot_text("results", r"Repair Mode: 0 fixes, \d tips")
     c.shot_text("advice", r"Advice only: DS Medic changes nothing here")
     c.shot_text("advice", r"chkdsk")
-    c.shot_text("advice", r"A: Repair", present=False)
+    c.shot_text("advice", r"Search online Repair", present=False)
     c.image_unchanged("sd")
     c.file("DSMedic/repair_log.txt", present=False)
 
@@ -82,7 +82,7 @@ def _(s):
     card_repair(s, shot="put_back", result="Failed - put back")
     repair_open(s)
     card_repair(s, shot="repaired")
-    s.until("repair list").press("B")
+    s.until("Repair Mode").press("B")
     s.until("results").press("B")
     return s.exit()
 
@@ -106,7 +106,7 @@ def _(s):
     enter_from_offer(s)
     repair_open(s)
     card_repair(s, shot="put_back", result="Failed - put back")
-    s.until("repair list").press("B")
+    s.until("Repair Mode").press("B")
     s.until("results").press("B")
     return s.exit()
 
@@ -130,7 +130,7 @@ def _(s):
     card_repair(s, shot="repair_failed", result="Repair failed")
     s.until("ask Repair failed").shot("retry").press("A")
     s.until("ask Repair failed").press("B")
-    s.until("repair list").press("B")
+    s.until("Repair Mode").press("B")
     s.until("results").press("B")
     return s.exit()
 
@@ -189,7 +189,7 @@ def _(s):
     enter_from_offer(s)
     repair_open(s)
     card_repair(s, shot="undone", result="Repair undone")
-    s.until("repair list").press("B")
+    s.until("Repair Mode").press("B")
     s.until("results").press("B")
     return s.exit()
 
@@ -225,16 +225,12 @@ def card_twl_junk(root):
                "DSMedic/Junk with a list, and the check then finds none")
 def _(s):
     s.boot().menu("storage").until("storage", 200000)
-    for _ in range(12):
-        s.press("DOWN")
-    s.shot("storage_junk").press("B")
-    s.menu("repair")
-    s.until("msg Repair Mode", 200000).shot("junk_intro").press("A")
-    s.until("repair list").shot("junk_list")
+    s.press("RIGHT").press("RIGHT").shot("storage_junk").press("B")
+    s.menu("repair").shot("junk_list")
     s.press("A").until("repair detail").shot("junk_detail").press("A")
     s.until("ask Files from a Mac").shot("junk_ask").press("A")
     s.until("msg Moved", 200000).shot("junk_done").press("A")
-    s.until("repair list").shot("junk_list_after").press("B")
+    s.until("Repair Mode").shot("junk_list_after")
     s.simple("storage", "storage", "storage_clean")
     return s.exit()
 
@@ -245,7 +241,7 @@ def _(c):
     c.shot_text("storage_junk", r"A Mac left 4 files and 2 folders")
     c.status("storage", "PASS")     # they do no harm
     c.shot_text("junk_list", r"SD card: files from a Mac")
-    c.shot_text("junk_detail", r"4 hidden files and 2 folders.*A: Move them")
+    c.shot_text("junk_detail", r"4 hidden files and 2 folders.*Search online A Move them")
     c.shot_text("junk_done", r"6 items? moved to DSMedic/Junk")
     c.shot_text("junk_list_after", r"SD card: files from a Mac . Done")
     c.sec_text("Storage / SD Card", r"No \._ or \.DS_Store files")
@@ -267,7 +263,7 @@ def _(s):
     s.boot().quick_check(offer="A")
     enter_from_offer(s)
     s.press("A").until("repair detail").press("A").until("msg Battery too low").shot("too_low").press("A")
-    s.until("repair list").press("B").until("results").press("B")
+    s.until("Repair Mode").press("B").until("results").press("B")
     return s.exit()
 
 

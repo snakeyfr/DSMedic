@@ -31,7 +31,7 @@ def many_backups(ctx):
 
 
 @scenario("twl_nand_backup_check", "twl", "dsi", card_twl, prep=many_backups,
-          desc="Repair Mode > More repair tools > Check a NAND backup: a good one, one that is cut off, one with a damaged "
+          desc="Repair Mode > Check a NAND backup: a good one, one that is cut off, one with a damaged "
                "boot loader and one that is no backup of this console. It only reads")
 def _(s):
     repair_from_menu(s.boot())
@@ -41,8 +41,6 @@ def _(s):
             s.press("DOWN")
         s.shot(f"which_{name}").press("A")
         s.until("msg Good backup" if name == "good" else "msg Not a good backup", 200000).shot(name).press("A")
-        s.repair_tools_leave()
-    s.until("repair list").press("B")
     return s.exit()
 
 
@@ -68,13 +66,12 @@ def photo_tool(s):
 
 
 @scenario("twl_photos_save", "twl", "dsi", card_twl, prep=photos_on_card,
-          desc="More repair tools > Save your photos: the photos of the internal memory are copied to the card and checked; "
+          desc="Repair Mode > Save your photos: the photos of the internal memory are copied to the card and checked; "
                "a file with the same name is kept. Done once more, nothing has to be copied")
 def _(s):
     photo_tool(s).until("ask Save your photos").shot("ask").press("A")
-    s.until("msg Photos saved", 60000).shot("saved").press("A").until("More repair tools").press("A")
+    s.until("msg Photos saved", 60000).shot("saved").press("A").until("Repair Mode").press("A")
     s.until("ask Save your photos").press("A").until("msg Photos saved", 60000).shot("again").press("A")
-    s.repair_tools_leave().until("repair list").press("B")
     return s.exit()
 
 
@@ -127,7 +124,6 @@ def damaged_photos(ctx):
 def _(s):
     photo_tool(s).until("ask Save your photos").press("A")
     s.until("msg Photos saved", 60000).shot("saved").press("A")
-    s.repair_tools_leave().until("repair list").press("B")
     return s.exit()
 
 
@@ -158,7 +154,6 @@ def bad_block_in_a_photo(ctx):
 def _(s):
     photo_tool(s).until("ask Save your photos").press("A")
     s.until("msg Photos saved", 60000).shot("saved").press("A")
-    s.repair_tools_leave().until("repair list").press("B")
     return s.exit()
 
 
@@ -188,7 +183,6 @@ def all_photos_gone(ctx):
 def _(s):
     photo_tool(s).until("ask Save your photos").press("A")
     s.until("msg No photo saved", 60000).shot("gone").press("A")
-    s.repair_tools_leave().until("repair list").press("B")
     return s.exit()
 
 
@@ -224,7 +218,6 @@ for _name, _prep, _more, _text in [
                                            "no_room": "the card is full"}[_name])
     def _(s, msg="msg Not enough space" if _name == "no_room" else "msg Save your photos"):
         photo_tool(s).until(msg).shot("no").press("A")
-        s.repair_tools_leave().until("repair list").press("B")
         return s.exit()
 
     @check

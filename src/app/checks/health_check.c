@@ -263,7 +263,7 @@ bool write_report(void)
     A.report_written = true;
     phrase(msg, sizeof(msg), "Report saved to:\n%s\n\nPost this file when asking for help on forums or Reddit.%s", path,
            A.privacy ? "\n(Serial numbers and network names are masked.)" : "");
-    phrase_add(msg, sizeof(msg), "%s", "\n\nThe .html file next to it shows the same in a web browser.");
+    phrase_add(msg, sizeof(msg), "%s", "\nThe .html file next to it is the same for a web browser.");
     msg_box("Report saved", msg);
     return true;
 }

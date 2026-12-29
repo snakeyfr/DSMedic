@@ -7,47 +7,50 @@ it opens: s.menu("firmware") goes there from wherever the last test ended.
 import os
 import re
 
-# What stands on each menu, in its order: the title on the screen, how it looks, and the names used in the tests.
-#   "wide"  the start screen: one big button across it, the others below in two columns
-#   2 or 3  buttons in two or three columns
-#   "list"  lines
+# What stands on each screen, in its order: the title, how it looks, and the names used in the tests. The first five
+# are the tabs. "tiles" are on the first tab, "grid" is the one with the parts of the console, the others are lists.
 MENUS = {
-    "home": ("DS Medic", "wide", ["quick", "battery", "tests", "repair", "sysinfo", "reports", "more"]),
-    "tests": ("All Tests", 3, ["display", "touch", "buttons", "audio", "cameras", "wireless", "card", "nand", "power",
-                               "system", "setup", "moretests"]),
-    "wireless": ("Wi-Fi", "list", ["wifi", "network", "signal"]),
-    "card": ("Memory Card", "list", ["storage", "speed", "fakecard", "files", "readtest", "space"]),
-    "power": ("Battery & Power", "list", ["gauge", "runtime", "led"]),
-    "system": ("System", "list", ["firmware", "memory", "clock", "slots", "gamecard"]),
-    "reports": ("Reports", "list", ["report", "diag", "share", "history"]),
-    "more": ("More", 2, ["tools", "updates", "settings", "feedback", "about", "exit"]),
+    "check": ("DS Medic", "tiles", ["quick", "checkup", "battery", "stress", "results"]),
+    "tests": ("All Tests", "grid", ["display tests", "touch tests", "buttons", "sound tests", "cameras", "wifi tests",
+                                    "card tests", "nand", "power tests", "chip tests", "slot tests", "setup",
+                                    "live tile", "stress tile"]),
+    "repair": ("Repair Mode", "list", []),
+    "info": ("System Info", "list", ["i_console", "i_cpu", "i_fw", "i_wifi", "i_power", "i_clock", "i_storage", "i_nand",
+                                     "i_slots", "i_regs", "i_soft", "live", "report", "share", "history"]),
+    "more": ("More", "list", ["tools", "updates", "settings", "feedback", "about", "exit"]),
+    "display tests": ("Display", "list", ["display", "screenlab", "hinge"]),
+    "touch tests": ("Touch Screen", "list", ["touch", "accuracy", "steady", "paint", "touch live"]),
+    "sound tests": ("Sound", "list", ["audio", "loop", "soundlab"]),
+    "wifi tests": ("Wi-Fi", "list", ["wifi", "network", "signal"]),
+    "card tests": ("Memory Card", "list", ["storage", "speed", "fakecard", "readtest", "files", "space"]),
+    "power tests": ("Battery & Power", "list", ["gauge", "runtime", "led"]),
+    "chip tests": ("Chips & Memory", "list", ["chips", "memory", "firmware", "clock", "drift"]),
+    "slot tests": ("Card Slots", "list", ["slots", "gamecard"]),
     "updates": ("Updates", "list", ["main", "beta", "tester", "better_build", "all_versions"]),
+    "settings": ("Settings", "list", ["theme", "lang", "privacy", "diagnostics", "unlock", "thorough", "experimental"]),
     "about": ("About", "list", ["about_app", "ai", "changelog", "website", "github"]),
 }
+TABS = list(MENUS)[:5]
 FEATURES = ["signal", "files", "readtest", "space", "gamecard", "history"]  # entries that have to be unlocked
-SETTINGS_LINES = ["privacy", "thorough", "diag", "unlock", "theme", "lang", "experimental"]
-REPAIR_TOOLS = ["pixels", "online", "log", "photos", "backup", "check"]  # Repair Mode > More repair tools
+REPAIR_TOOLS = ["run", "pixels", "online", "photos", "backup", "check", "log"]  # the last lines of Repair Mode
+NAND_TOOLS = ["photos", "backup", "check"]  # those of them that need a DSi's NAND
+
+# The first tab: where each tile is (x, y, width, height), and the way to it from the first one with the + Control Pad.
+CHECK_TILES = {"quick": (6, 5, 244, 48, ""), "checkup": (6, 58, 119, 39, "DOWN"),
+               "battery": (131, 58, 119, 39, "DOWN RIGHT"), "stress": (6, 101, 119, 39, "DOWN DOWN"),
+               "results": (131, 101, 119, 39, "DOWN DOWN RIGHT")}
+GRID_COLUMNS, GRID_TILES = 4, 12  # of the second tab
 
 TARGETS = [(x, y) for y in (24, 96, 167) for x in (24, 128, 231)]  # of the touch accuracy test
-INFO_PAGES = ["i_console", "i_cpu", "i_fw", "i_wifi", "i_power", "i_clock", "i_storage", "i_nand", "i_slots",
-              "i_regs", "i_soft"]
+INFO_PAGES = [n for n in MENUS["info"][2] if n.startswith("i_")]
 
 
 def way_to(name):
-    """The menus to go through from the start screen to `name`."""
+    """The tab and the menu to go through to `name`."""
+    if name in TABS:
+        return []
     menu = next(m for m, (_, _, names) in MENUS.items() if name in names)
-    return ([] if menu == "home" else way_to(menu)) + [menu]
-
-
-def button_at(i, n, cols, wide, footer):
-    """Where to tap: the middle of button i of n (tile_at() in src/app)."""
-    y, bottom = 21, 171 if footer else 177
-    if wide:
-        if i == 0:
-            return 128, y + 17
-        y, i, n = y + 36, i - 1, n - 1
-    w, h = 250 // cols, min((bottom - y + 2) // ((n + cols - 1) // cols), 52)
-    return 4 + i % cols * w + (w - 2) // 2, y + i // cols * h + (h - 2) // 2
+    return way_to(menu) + [menu]
 
 
 def start_notice(edition, profile, card):
@@ -62,17 +65,19 @@ def start_notice(edition, profile, card):
 
 
 class Script:
-    def __init__(self, basic, dsi_dsmode=False, unlocked="", notice=None):
+    def __init__(self, basic, dsi_dsmode=False, unlocked="", notice=None, nand=False):
         self.lines = []
         self.notice = notice
         self.basic = basic
         self.dsi_dsmode = dsi_dsmode
+        self.nand = nand  # DS Medic can reach a DSi's NAND
         self.unlocked = unlocked.split()
         self.tester = False  # the Tester branch is unlocked: Updates shows it
         self.better_build = notice == "build"  # another build does more here: Updates has it
-        self.path = []  # the menus that are open below the start screen
-        self.dpad = False  # True: the buttons are chosen with the + Control Pad, not tapped
-        self.at = {"home": 0, "tests": 0, "more": 0}  # the button the cursor is on
+        self.tab = "check"  # the tab that is open
+        self.path = []  # the menus that are open on it
+        self.dpad = False  # True: only the buttons are used, no taps
+        self.tile = 0  # the tile of the second tab that is chosen
 
     def add(self, *lines):
         self.lines.extend(lines)
@@ -87,15 +92,9 @@ class Script:
     def tap(self, x, y, n=3):
         return self.add(f"tap {x} {y} {n}")
 
-    def back_to(self, depth):
-        """Leaves menus until only the first `depth` below the start screen are open."""
-        while len(self.path) > depth:
-            self.add(f"until {MENUS[self.path.pop()][0]}", "press B 2")
-        return self
-
     def until(self, name, limit=None):
         if name == "DS Medic":
-            self.back_to(0)
+            self.go("check")
         if limit:
             self.add(f"limit {limit}")
         self.add(f"until {name}")
@@ -106,6 +105,92 @@ class Script:
     def shot(self, name):
         return self.add(f"shot {name}")
 
+    # -- where things are ---------------------------------------------------
+    def entries(self, menu):
+        """What is on a screen of this console."""
+        # a DSi in DS mode shows NAND and Cameras too, dimmed: they say why they can't run (not in the Flashcart build)
+        gone = ["nand", "cameras"] if self.basic and not self.dsi_dsmode else []
+        gone += [n for n in ("tester", "better_build") if not getattr(self, n)]
+        gone += [n for n in FEATURES if n not in self.unlocked]
+        names = [n for n in MENUS[menu][2] if n not in gone]
+        return names[:GRID_TILES] if MENUS[menu][1] == "grid" else names
+
+    def back_to(self, depth):
+        """Leaves menus until only the first `depth` on the tab are open."""
+        while len(self.path) > depth:
+            self.add(f"until {MENUS[self.path.pop()][0]}", "press B 2")
+        return self
+
+    def go(self, tab):
+        """To one of the five tabs."""
+        self.back_to(0).add(f"until {MENUS[self.tab][0]}")
+        if tab == self.tab:
+            return self
+        here, there = TABS.index(self.tab), TABS.index(tab)
+        if self.dpad:
+            step = 1 if there > here else -1
+            for i in range(here + step, there + step, step):
+                self.press("R" if step > 0 else "L").add(f"until {MENUS[TABS[i]][0]}")
+        else:
+            self.tap(26 + 51 * there, 178)
+        self.tab = tab
+        return self.add(f"until {MENUS[tab][0]}")
+
+    def first_line(self, lines=16):
+        """To the first line of a list: LEFT goes up one screen, which are four lines or more."""
+        for _ in range(1 + lines // 4):
+            self.press("LEFT")
+        return self
+
+    def to_tile(self, name):
+        """On the second tab: opens a part of the console."""
+        there = self.entries("tests").index(name)
+        col, row = there % GRID_COLUMNS, there // GRID_COLUMNS
+        across = ["RIGHT"] * (col - self.tile % GRID_COLUMNS) + ["LEFT"] * (self.tile % GRID_COLUMNS - col)
+        down = ["DOWN"] * (row - self.tile // GRID_COLUMNS) + ["UP"] * (self.tile // GRID_COLUMNS - row)
+        self.tile = there
+        if not self.dpad:
+            return self.tap(34 + 62 * col, 28 + 53 * row)
+        for key in across + down if "DOWN" in down else down + across:  # the last row may not have every column
+            self.press(key)
+        return self.press("A")
+
+    def choose(self, menu, name):
+        """On a screen: opens one of its entries."""
+        look = MENUS[menu][1]
+        if look == "grid":
+            return self.to_tile(name)
+        if look == "tiles":
+            x, y, w, h, keys = CHECK_TILES[name]
+            if not self.dpad:
+                return self.tap(x + w // 2, y + h // 2)
+            for key in ["UP", "UP"] + keys.split():
+                self.press(key)
+            return self.press("A")
+        names = self.entries(menu)
+        self.first_line(len(names))
+        for _ in range(names.index(name)):
+            self.press("DOWN")
+        return self.press("A")
+
+    def menu(self, name):
+        """Opens something, through the tab and the menu it is on. The next menu() or until("DS Medic") leaves them
+        again."""
+        if name in TABS:
+            return self.go(name)
+        tab, *way = way_to(name)
+        if way and tab == "tests" and len(self.entries(way[-1])) == 1:
+            name = way.pop()  # a part with a single test has no menu
+        if self.tab != tab:
+            self.go(tab)
+        if self.path != way:
+            self.back_to(0)
+            for m in way:
+                self.add(f"until {MENUS[tab][0]}").choose(tab, m)
+                self.path.append(m)
+        here = self.path[-1] if self.path else tab
+        return self.add(f"until {MENUS[here][0]}").choose(here, name)
+
     # -- flows --------------------------------------------------------------
     def boot(self):
         if self.notice == "basic":
@@ -114,53 +199,19 @@ class Script:
             self.until("ask3 DSi mode detected").shot("build_notice").press("B")
         return self.until("DS Medic").shot("main_menu")
 
-    def entries(self, menu):
-        """What is on a menu of this console."""
-        # a DSi in DS mode shows NAND and Cameras too, dimmed: they say why they can't run (not in the Flashcart build)
-        gone = ["nand", "cameras"] if self.basic and not self.dsi_dsmode else []
-        gone += [n for n in ("tester", "better_build") if not getattr(self, n)]
-        gone += [n for n in FEATURES if n not in self.unlocked]
-        return [n for n in MENUS[menu][2] if n not in gone]
-
-    def choose(self, menu, name):
-        """On a menu: opens one of its entries."""
-        names, look = self.entries(menu), MENUS[menu][1]
-        i = names.index(name)
-        if look == "list":
-            self.press("LEFT")
-            for _ in range(i):
-                self.press("DOWN")
-            return self.press("A")
-        if self.dpad:
-            for _ in range((i - self.at[menu]) % len(names)):
-                self.press("RIGHT")
-            self.press("A")
-        else:
-            wide = look == "wide"
-            self.tap(*button_at(i, len(names), 2 if wide else look, wide, wide))
-        self.at[menu] = i
-        return self
-
-    def menu(self, name):
-        """Opens something, through the menus it is behind. The next menu() or until("DS Medic") leaves them again."""
-        way = way_to(name)[1:]
-        same = 0
-        while same < min(len(way), len(self.path)) and way[same] == self.path[same]:
-            same += 1
-        self.back_to(same)
-        for m in way[same:]:
-            here = self.path[-1] if self.path else "home"
-            self.add(f"until {MENUS[here][0]}").choose(here, m)
-            self.path.append(m)
-        here = self.path[-1] if self.path else "home"
-        return self.add(f"until {MENUS[here][0]}").choose(here, name)
-
     def setting(self, name, open_it=True):
         """Settings: to one of its lines, and A."""
-        self.menu("settings").until("Settings").press("LEFT")
-        for _ in range(SETTINGS_LINES.index(name)):
+        self.menu("settings").until("Settings").first_line(8)
+        for _ in range(MENUS["settings"][2].index(name)):
             self.press("DOWN")
         return self.press("A") if open_it else self
+
+    def pages(self, name, n=3):
+        """A long page: shots of its top and of what comes further down, all with the same name."""
+        self.shot(name)
+        for _ in range(n - 1):
+            self.press("RIGHT").shot(name)
+        return self
 
     def view_back(self, sec, shot=None, limit=None):
         self.until(sec, limit)
@@ -197,7 +248,7 @@ class Script:
         return self.press("B")
 
     def sysinfo(self, shots=True):
-        self.menu("sysinfo")
+        self.menu("i_console")
         for i, page in enumerate(INFO_PAGES):
             self.until(page)
             if shots:
@@ -217,19 +268,18 @@ class Script:
         if lid:
             self.add("lid close").wait(30).add("lid open").wait(10)
         self.shot("buttons_live")
-        self.tap(210, 155)
+        self.tap(200, 178)
         return self
 
     def touch_all(self):
-        self.menu("touch").until("Touch Screen").press("A")
+        self.menu("touch")
         for (x, y) in TARGETS:
             self.until("touch_accuracy").tap(x, y, 40)
         self.until("touch_accuracy_result").shot("touch_accuracy").press("A")
         self.until("touch_jitter").tap(128, 96, 200).until("touch_jitter_result").shot("touch_jitter").press("A")
         self.until("touch_paint_start").shot("touch_paint_start").add("scribble")
         self.until("touch_paint").shot("touch_paint")
-        self.until("touch").shot("touch_report").press("B")
-        return self.until("Touch Screen").press("B")
+        return self.until("touch").shot("touch_report").press("B")
 
     def display(self, answers=("B", "B", "B"), backlight="A", backlight_ok="A"):
         self.menu("display").until("msg Display test").press("A").until("Red").shot("display_red")
@@ -281,17 +331,18 @@ class Script:
 
     # -- Repair Mode ----------------------------------------------------------
     def repair_tool(self, name, shot=None):
-        """From the first line of Repair Mode's list: opens one of "More repair tools", the last line."""
-        self.until("repair list").press("UP").press("A").until("More repair tools").press("LEFT")
-        for _ in range(REPAIR_TOOLS.index(name)):
-            self.press("DOWN")
+        """Repair Mode: opens one of its tools, which are the last lines of its list."""
+        tools = [t for t in REPAIR_TOOLS if self.nand or t not in NAND_TOOLS]
+        self.until("Repair Mode").first_line()
+        for _ in range(len(tools) - tools.index(name)):  # before the first line comes the last one
+            self.press("UP")
         if shot:
             self.shot(shot)
         return self.press("A")
 
-    def repair_tools_leave(self):
-        """Back from "More repair tools" to the first line of the list."""
-        return self.until("More repair tools").press("B").until("repair list").press("DOWN")
+    def repair_first(self):
+        """Back to the first line of its list."""
+        return self.until("Repair Mode").first_line()
 
     # -- diagnostics ----------------------------------------------------------
     def consent(self, key="A", shot="consent"):
@@ -306,7 +357,7 @@ class Script:
         return self.press(key)
 
     def diag_button(self):
-        """The button below the main menu (SELECT)."""
+        """The button on the first tab (SELECT)."""
         return self.until("DS Medic").press("SELECT")
 
     def text(self):

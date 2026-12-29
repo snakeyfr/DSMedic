@@ -190,9 +190,9 @@ def _(s):
 def _(c):
     c.exit_ok()
     c.shot_text("card", r"The whole card .* in 1\d files")
-    c.shot_text("card", r"_nds/.*_pico/|_nds/.*roms/")
+    c.shot_text("card", r"_nds \d+\.\d KB .*_pico \d+\.\d KB .*roms \d+\.\d KB")
     c.shot_text("inside", r"_pico 288.0 KB|_pico \d+\.\d KB in 5 files")
-    c.shot_text("inside", r"picoLoader9\.bin .*A: open B: one folder up")
+    c.shot_text("inside", r"picoLoader9\.bin .* One folder up B")
     c.shot_text("inside", r"TWiLightMenu", present=False)
     c.shot_text("back", r"The whole card")
 

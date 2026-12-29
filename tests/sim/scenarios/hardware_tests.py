@@ -1,4 +1,4 @@
-"""The tests that need the user: touch screen, buttons, display, sound, cameras, battery, power LED and More Tests.
+"""The tests that need the user: touch screen, buttons, display, sound, cameras, battery, power LED, hinge and clock.
 
 SPDX-License-Identifier: MIT
 """
@@ -85,13 +85,9 @@ def _(c):
           desc="Digitizer with a dead 64x64 px area in the middle")
 def _(s):
     s.dpad = True  # everything can be reached without the touch screen
-    s.boot().menu("touch").until("Touch Screen")
-    s.press("DOWN").press("DOWN").press("DOWN").press("A")  # Paint the screen
-    s.until("touch_paint_start").add("scribble").wait(30).press("A")
+    s.boot().menu("paint").until("touch_paint_start").add("scribble").wait(30).press("A")
     s.until("touch").shot("touch_paint_dead").press("B")
-    s.until("Touch Screen").press("DOWN").press("A")  # Live view
-    s.until("touch_live").add("drag 20 20 230 170 60").shot("touch_live").press("B")
-    s.until("Touch Screen").press("B")
+    s.menu("touch live").until("touch_live").add("drag 20 20 230 170 60").shot("touch_live").press("B")
     return s.exit()
 
 
@@ -163,7 +159,7 @@ def _(c):
 
 @scenario("twl_3ds_no_led", "twl", "3ds", card_twl, desc="A 3DS cannot switch its power LED: there is no such test")
 def _(s):
-    s.boot().menu("power").until("Battery & Power").press("UP").shot("menu").press("B")
+    s.boot().menu("power tests").until("Battery & Power").press("UP").shot("menu").press("B")
     return s.exit()
 
 
@@ -178,9 +174,7 @@ def _(c):
           desc="A battery that was empty after 2 h 10 min: a warning, and Repair Mode has a tip")
 def _(s):
     s.boot().quick_check().press("B")
-    s.menu("repair").until("msg Repair Mode").press("A").until("repair list").shot("tips").press("DOWN").press("A")
-    s.until("repair detail").shot("tip").press("B")
-    s.until("repair list").press("B")
+    s.menu("repair").shot("tips").press("DOWN").press("A").until("repair detail").shot("tip").press("B")
     return s.exit()
 
 
@@ -230,103 +224,78 @@ def _(c):
     c.sec_text("Battery & Power", r"\d of 4 bars|nearly empty", present=False)
 
 
-def more_open(s, index):
-    """More Tests menu -> item (the cursor is kept between visits)."""
-    s.until("More Tests")
-    for _ in range(index):
-        s.press("DOWN")
-    return s.press("A")
-
-
-@scenario("twl_more_tests", "twl", "dsi", card_twl, args=["--rtc-drift", "400", "--speaker-dead", "right"],
-          desc="More Tests on a DSi whose clock runs 400 ppm fast and whose right speaker is dead: clock accuracy "
-               "(1 minute), the speaker and microphone auto test and the hinge cable test (a screen flickered)")
+@scenario("twl_clock_sound_hinge", "twl", "dsi", card_twl, args=["--rtc-drift", "400", "--speaker-dead", "right"],
+          desc="A DSi whose clock runs 400 ppm fast and whose right speaker is dead: clock accuracy (1 minute), the "
+               "speaker and microphone auto test and the hinge cable test (a screen flickered)")
 def _(s):
-    s.boot().menu("moretests").until("More Tests").shot("more_menu")
-    s.press("A").until("ask3 Clock Accuracy").shot("clock_ask").press("A")
-    s.until("work").wait(300).shot("clock_running")
-    s.until("extra", 20000).shot("clock_result").press("B")
-    more_open(s, 1).until("ask Speaker & Mic Auto Test").press("A")
+    s.boot().menu("drift").until("ask3 Clock Accuracy").shot("clock_ask").press("A")
+    s.until("work*").wait(300).shot("clock_running")
+    s.until("drift", 20000).shot("clock_result").press("B")
+    s.menu("loop").until("ask Speaker & Mic Auto Test").press("A")
     s.until("Left speaker").wait(30).shot("loop_left")
-    s.until("extra", 2000).shot("loop_result").press("B")
-    more_open(s, 1).until("ask Hinge Cable Test").press("A")
+    s.until("loop", 2000).shot("loop_result").press("B")
+    s.menu("hinge").until("ask Hinge Cable Test").press("A")
     s.until("Hinge Cable Test").wait(30).shot("hinge_bars").press("A")
     s.until("ask3 Hinge Cable Test").press("Y")
-    s.until("extra").shot("more_results").press("B")
-    more_open(s, 1).until("extra").shot("results_item").press("B")
-    s.until("More Tests").press("B")
-    s.until("All Tests").shot("main_after")
+    s.until("hinge").shot("hinge_result").press("B")
+    s.menu("results").until("results").shot("all_results").press("B")
+    s.menu("tests").shot("parts")
     return s.exit()
 
 
 @check
 def _(c):
     c.exit_ok()
-    c.status("extra", "FAIL")
-    c.sec_text("More Tests", r"Clock rate \.+ \+(39[6-9]|40[0-4]) ppm")
-    c.sec_text("More Tests", r"\[WARN\] The clock gains about 35 s a day")
-    c.sec_text("More Tests", r"Timed for \.+ 60 s")
-    c.sec_text("More Tests", r"\[WARN\] Only the left speaker reached the microphone")
-    c.sec_text("More Tests", r"Right speaker \.+ level \d+ \(not heard\)")
-    c.sec_text("More Tests", r"\[FAIL\] A screen flickered while the lid moved")
+    c.status("drift", "WARN")
+    c.sec_text("Clock Accuracy", r"Clock rate \.+ \+(39[6-9]|40[0-4]) ppm")
+    c.sec_text("Clock Accuracy", r"\[WARN\] The clock gains about 35 s a day")
+    c.sec_text("Clock Accuracy", r"Timed for \.+ 60 s")
+    c.status("loop", "WARN")
+    c.sec_text("Speakers & Microphone", r"\[WARN\] Only the left speaker reached the microphone")
+    c.sec_text("Speakers & Microphone", r"Right speaker \.+ level \d+ \(not heard\)")
+    c.status("hinge", "FAIL")
+    c.sec_text("Hinge Cable", r"\[FAIL\] A screen flickered while the lid moved")
     c.shot_text("clock_running", r"Timing the clock: \d+ s left")
-    c.shot_text("results_item", r"Clock accuracy.*Clock rate \+(39[6-9]|40[0-4]) ppm Per day.*Speakers to microphone")
+    c.shot_text("all_results", r"3 parts checked|Clock Accuracy.*Hinge Cable Test")
 
 
-@scenario("pico_dslite_more_tests", "pico", "dslite", card_pico, basic=True, args=["--rtc-drift", "-900"],
-          desc="More Tests on a DS Lite (DS mode): a clock 900 ppm slow, and both speakers and the hinge cable work; "
+@scenario("pico_dslite_clock_sound_hinge", "pico", "dslite", card_pico, basic=True, args=["--rtc-drift", "-900"],
+          desc="The same on a DS Lite (DS mode): a clock 900 ppm slow, and both speakers and the hinge cable work; "
                "Repair Mode then has a tip for the clock")
 def _(s):
-    s.boot().menu("moretests")
-    s.until("More Tests").press("A").until("ask3 Clock Accuracy").press("A")
-    s.until("extra", 20000).press("B")
-    more_open(s, 1).until("ask Speaker & Mic Auto Test").press("A")
-    s.until("extra", 2000).press("B")
-    more_open(s, 1).until("ask Hinge Cable Test").press("A")
-    s.until("Hinge Cable Test").press("A").until("ask3 Hinge Cable Test").press("A")
-    s.until("extra").shot("more_results").press("B")
-    s.until("More Tests").press("B")
-    s.menu("repair").until("msg Repair Mode").press("A")
-    s.until("repair list").shot("repair_list").press("B")
+    s.boot().menu("drift").until("ask3 Clock Accuracy").press("A").until("drift", 20000).press("B")
+    s.menu("loop").until("ask Speaker & Mic Auto Test").press("A").until("loop", 2000).press("B")
+    s.menu("hinge").until("ask Hinge Cable Test").press("A")
+    s.until("Hinge Cable Test").press("A").until("ask3 Hinge Cable Test").press("A").until("hinge").press("B")
+    s.menu("repair").shot("repair_list")
     return s.exit()
 
 
 @check
 def _(c):
     c.exit_ok()
-    c.status("extra", "WARN")
-    c.sec_text("More Tests", r"Clock rate \.+ -(89[6-9]|90[0-4]) ppm")
-    c.sec_text("More Tests", r"\[WARN\] The clock loses about 78 s a day")
-    c.sec_text("More Tests", r"\[PASS\] Both speakers and the microphone work")
-    c.sec_text("More Tests", r"\[PASS\] Both screens stayed steady while the lid moved")
+    c.status("drift", "WARN")
+    c.sec_text("Clock Accuracy", r"Clock rate \.+ -(89[6-9]|90[0-4]) ppm")
+    c.sec_text("Clock Accuracy", r"\[WARN\] The clock loses about 78 s a day")
+    c.sec_text("Speakers & Microphone", r"\[PASS\] Both speakers and the microphone work")
+    c.sec_text("Hinge Cable", r"\[PASS\] Both screens stayed steady while the lid moved")
     c.shot_text("repair_list", r"loses about 78 s a day|Set the clock")
 
 
 @scenario("twl_touch_redone", "twl", "dsi", card_twl,
           desc="Touch tests done again but stopped with B leave the earlier results alone")
 def _(s):
-    at = [0]                                    # the selected row
-
-    def item(row):
-        s.until("Touch Screen")
-        for _i in range(abs(row - at[0])):
-            s.press("DOWN" if row > at[0] else "UP")
-        at[0] = row
-        return s.press("A")
-
     def results(shot):
-        item(5).until("touch").shot(shot).press("B")
+        s.menu("results").until("results").press("A").until("touch").shot(shot).press("B").until("results").press("B")
 
-    s.boot().menu("touch")
-    item(3).until("touch_paint_start").add("scribble").until("touch").shot("painted").press("B")
-    item(3).until("touch_paint_start").add("drag 16 96 60 96 10").press("B")
+    s.boot().menu("paint").until("touch_paint_start").add("scribble").until("touch").shot("painted").press("B")
+    s.menu("paint").until("touch_paint_start").add("drag 16 96 60 96 10").press("B")
     results("paint_kept")
-    item(1).until("touch_accuracy").tap(24, 24, 40).press("B")
+    s.menu("accuracy").until("touch_accuracy").tap(24, 24, 40).press("B")
     results("no_accuracy")
     # another test makes the report again: what was stopped must not have changed what it is made of
-    item(2).until("touch_jitter").tap(128, 96, 200).until("touch_jitter_result").press("A")
-    s.until("touch").press("DOWN", 30).shot("made_again").press("B")
-    return s.until("Touch Screen").press("B").exit()
+    s.menu("steady").until("touch_jitter").tap(128, 96, 200).until("touch_jitter_result").press("A")
+    return s.until("touch").press("DOWN", 30).shot("made_again").press("B").exit()
 
 
 @check

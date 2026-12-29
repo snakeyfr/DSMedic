@@ -26,8 +26,8 @@ def _(s):
     s.boot().menu("nand").until("blocks", 200000).shot("reading").until("nand", 200000).shot("result")
     s.press("Y").until("block map").shot("map").press("B").until("nand").press("B")
     s.quick_check().save_report().press("B")
-    s.menu("repair").until("msg Repair Mode").press("A").until("repair list").shot("repair").press("A")
-    s.until("repair detail").shot("advice").press("B").until("repair list").press("B")
+    s.menu("repair").until("Repair Mode").shot("repair").press("A")
+    s.until("repair detail").shot("advice").press("B").until("Repair Mode")
     return s.exit()
 
 
@@ -44,8 +44,8 @@ def _(c):
     c.sec_text("NAND Health", r"Make a NAND backup\s+now, while the rest can be read")
     c.sec_text("NAND Health", r"Chip's answer .* its error correction failed")
     c.shot_text("reading", r"One square is one block of 128 KB")
-    c.shot_text("reading", r"Bad ones so far: 2 .* B: Skip")
-    c.shot_text("result", r"Bad blocks: 2 of 1920 .* Y: Map of the blocks")  # without scrolling
+    c.shot_text("reading", r"Bad ones so far: 2 .* Skip B")
+    c.shot_text("result", r"Bad blocks: 2 of 1920 .* Back Map Run again B Y X")  # without scrolling
     c.shot_text("map", r"Good 1918 .* Bad 2 Not read 0")
     c.shot_text("quick_results", r"A file is on a bad block")
     c.shot_text("repair", r"A file is on a bad block")
@@ -58,6 +58,7 @@ def _(c):
                "98%, and nothing is called a problem")
 def _(s):
     s.boot().menu("nand").until("blocks", 200000).shot("reading").until("nand", 200000).shot("result")
+    s.press("RIGHT").shot("result_more")
     s.press("Y").until("block map").shot("map").press("B").until("nand").press("B")
     s.quick_check().save_report().press("B")
     return s.exit()
@@ -70,9 +71,10 @@ def _(c):
     c.sec_text("NAND Health", r"\[PASS\] Bad blocks: 2 of 1920")
     c.sec_text("NAND Health", r"That is normal")
     c.sec_text("NAND Health", r"^ +Block 1875: nothing is stored on it")
-    c.shot_text("result", r"98% .* 1 block could only be read the second time .* Health 98%, 2 bad blocks")
+    c.shot_text("result_more", r"1 block could only be read the second time")
+    c.shot_text("result", r"Health 98%, 2 bad blocks .* Bad blocks: 2 of 1920 That is normal.* 98%")
     c.shot_text("map", r"Good 1917 Good at the second try 1 Bad 2 Not read 0")
-    c.shot_text("quick_results", r"Internal memory . Good ")
+    c.shot_text("quick_results", r"Internal memory Good ")
     c.sec_text("NAND Health", r"\[(WARN|FAIL)\]", present=False)
 
 
@@ -84,8 +86,8 @@ def _(c):
                "Health History shows that there are more than the last time")
 def _(s):
     s.boot().quick_check().save_report().press("B")
-    s.menu("repair").until("msg Repair Mode").press("A").until("repair list").shot("repair").press("A")
-    s.until("repair detail").shot("advice").press("B").until("repair list").press("B")
+    s.menu("repair").until("Repair Mode").shot("repair").press("A")
+    s.until("repair detail").shot("advice").press("B").until("Repair Mode")
     s.menu("history").until("Health History").shot("history").press("A").until("history").shot("entry").press("B")
     s.until("Health History").press("B")
     return s.exit()
@@ -99,11 +101,11 @@ def _(c):
     c.sec_text("NAND Health", r"One or two are normal, more can\s+mean that the chip is wearing out")
     c.sec_text("NAND Health", r"Nothing is stored there, so nothing is lost")
     c.sec_text("NAND Health", r"\[FAIL\]", present=False)
-    c.shot_text("quick_results", r"Internal memory . Check this . Health 97%, 3 bad blocks")
+    c.shot_text("quick_results", r"Internal memory Health 97%, 3 bad blocks")
     c.shot_text("repair", r"Bad blocks: 3 of 1920")
     c.shot_text("advice", r"One or two are normal.* Check again in a few weeks")
     c.shot_text("history", r"Bad blocks: 3 \(it was: 1\)")
-    c.shot_text("entry", r"Bad blocks: 3 \(it was: 1\)")
+    c.shot_text("entry", r"Internal memory: Check this \(it was: Good\)")
 
 
 @scenario("twl_nand_blocks_skipped", "twl", "dsi", card_twl, args=["--io-us", "40"],
@@ -165,9 +167,7 @@ def _(s):
     repair_from_menu(s.boot())
     s.repair_tool("backup").until("ask Make a NAND backup").press("A")
     s.until("msg Saved, but with gaps", 390000).shot("gaps").press("A")
-    s.repair_tools_leave()
     s.repair_tool("check").until("msg Check a NAND backup").shot("none_found").press("A")
-    s.repair_tools_leave().press("B")
     return s.exit()
 
 
@@ -189,7 +189,7 @@ def _(c):
 def _(s):
     repair_from_menu(s.boot())
     repair_open(s)
-    s.until("msg No repair of this NAND", 200000).shot("no_repair").press("A").until("repair list").press("B")
+    s.until("msg No repair of this NAND", 200000).shot("no_repair").press("A").until("Repair Mode")
     return s.exit()
 
 

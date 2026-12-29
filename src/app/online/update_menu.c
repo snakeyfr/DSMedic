@@ -59,13 +59,13 @@ static answer ask_update(const dm_update *up, const char *path, const char *size
     if (!path[0])
     {
         phrase(q, sizeof(q),
-               "%s You have %-s; what changes is on the top screen.\n\nDS Medic cannot tell which file it was started "
+               "%s You have %-s.\n\nDS Medic cannot tell which file it was started "
                "from, so it can save that version (%-s) in DSMedic/Downloads for you to copy over.",
                is, DM_VERSION_FULL, size);
         return ask_yes_no("Update available", q, "Save it", "Not now") ? SAVE : LEAVE_IT;
     }
     phrase(q, sizeof(q),
-           "%s You have %-s; what changes is above.\n\nUpdate puts it over %-s (%-s, checked first; the old copy is "
+           "%s You have %-s.\n\nUpdate puts it over %-s (%-s, checked first; the old copy is "
            "kept as .bak) and counts as one download.",
            is, DM_VERSION_FULL, path, size);
     int c = ask_choice3("Update available", q, "Update", "Save in DSMedic/Downloads", "Not now");

@@ -35,7 +35,8 @@ static const char *kind_words(const fix_item *it)
 
 menu_item fix_row(const fix_item *it)
 {
-    menu_item r = { .label = it->title, .note = kind_words(it), .sec = -1 };
+    // a tip is short and says what helps, and the top screen says what is wrong
+    menu_item r = { .label = it->kind == FIX_TIP && it->head[0] ? it->head : it->title, .note = kind_words(it), .sec = -1 };
     r.icon = icon_of(it, &r.icon_color);
     return r;
 }
@@ -150,8 +151,8 @@ static void search_online(const fix_item *it)
     }
     char explain[300];
     phrase(explain, sizeof(explain),
-           "Point your phone's camera at the top screen to search the web for this problem:\n\n  %s\n\nThe "
-           "search runs on your phone. Nothing is sent from the DS, and no serial numbers or addresses are in it.",
+           "Point your phone's camera at the top screen to search the web for this problem:\n%s\n\n"
+           "The search runs on your phone. Nothing is sent from the DS.",
            q);
     if (!qr_screen("Search online", url, explain, "Search: DuckDuckGo"))
         msg_box("Search online", "The search could not be turned into a QR code.");

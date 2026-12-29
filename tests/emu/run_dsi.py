@@ -165,9 +165,9 @@ def _(s):
     s.menu("space").until("card_space", 9000).shot("space").press("B")
     s.menu("gamecard").until("ask Game Card Test").press("A").until("msg The card reads fine", 9000).shot("gamecard")
     s.press("A").until("ask Game Card Test").press("B")
-    s.menu("repair").until("msg Repair Mode").press("A")
+    s.menu("repair")
     s.repair_tool("photos").until("ask Save your photos").press("A")
-    s.until("msg Photos saved", 60000).shot("photos").press("A").repair_tools_leave().until("repair list").press("B")
+    s.until("msg Photos saved", 60000).shot("photos").press("A").repair_first().until("Repair Mode")
     s.full_report()
     s.exit()
 
@@ -221,7 +221,7 @@ def _(s):
     s.until("msg NAND backup saved", 390000).shot("saved").press("A")
     s.until("warning strong").shot("warning").press("L+R+A")
     s.until("msg Repaired", 200000).shot("repaired").press("A")
-    s.until("repair list").press("B").until("results").save_report().press("B").exit()
+    s.until("Repair Mode").press("B").until("results").save_report().press("B").exit()
 
 
 @check

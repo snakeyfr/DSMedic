@@ -59,7 +59,7 @@ def _(c):
     c.shot_text("add_results", r"Add how the \d+ tests? you ran ended")
     c.shot_text("review", r"Problem")
     c.shot_text("review", re.escape("Can't finish it"))
-    c.shot_text("review", r"A: send it to your own server \(diag\.example\)")
+    c.shot_text("review", r"It goes to your own server \(diag\.example\)")
     c.shot_text("review", r"Also sent: DS Medic " + re.escape(VERSION))
     c.shot_text("review", r"are hidden", present=False)
     c.shot_text("thanks", r"Feedback ID: SIM-\d+")
@@ -151,10 +151,12 @@ def _(c):
 
 # The longest texts of the review: with something hidden, and each way to send it.
 for _name, _settings, _args, _text in [
-        ("builtin", SETTINGS_OFF, BUILTIN, r"A: send it encrypted to the DS Medic server over your saved Wi-Fi\. It is never shared "
-                                           r"or used against you\.\s+Y: a QR code opens it on your phone\."),
-        ("https", SETTINGS_OFF + "server=https://diag.example/\r\n", [], r"starts with https://, which the DS cannot use\. Use an "
-                                                                               r"http://\s+address\.\s+A QR code opens it\s+on your phone as a GitHub issue\.")]:
+        ("builtin", SETTINGS_OFF, BUILTIN,
+         r"It goes encrypted to the DS Medic server over your saved Wi-Fi\. It is never shared or used against you\. "
+         r"Send now A QR code \(GitHub issue\) Y Edit B"),
+        ("https", SETTINGS_OFF + "server=https://diag.example/\r\n", [],
+         r"starts with https://, which the DS cannot use\. Use an http:// address\. "
+         r"QR code \(GitHub issue\) A Save on the card Y Edit B")]:
     @scenario("pico_dslite_feedback_" + _name, "pico", "dslite", card_pico, basic=True, settings=_settings, args=_args,
               desc="Send Feedback with a hidden word: the review's text fits " +
                    {"builtin": "with DS Medic's own server", "https": "when the server address cannot be used"}[_name])

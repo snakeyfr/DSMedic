@@ -56,7 +56,8 @@ void ui_text_ends(int scr, bool cut_off)
         plat_text_issue("clipped", scr, x, y, g_words);
     if (g_over)
         plat_text_issue("overlap", scr, x, y, g_words);
-    if (y < ui_clip_box.y1 && y + 6 > ui_clip_box.y0) // not a line of a list that is scrolled away
-        plat_text_drawn(scr & 1, x, y, g_words, -1);
+    // Not a line of a list that is scrolled away. One that is half away counts from where it can be seen.
+    if (y < ui_clip_box.y1 && y + 6 > ui_clip_box.y0)
+        plat_text_drawn(scr & 1, x, DM_MAX(y, ui_clip_box.y0), g_words, -1);
 }
 #endif

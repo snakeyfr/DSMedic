@@ -277,11 +277,10 @@ static const struct
 {
     const char *version, *news;
 } k_news[] = {
-    { "2.0.0", G_BULLET " A completely new look, and new colours. The green ones are in Settings > Colours." },
+    { "2.0.0", G_BULLET " A completely new look. The green colours are in Settings > Colours." },
     { "2.0.0", G_BULLET " New: Chip Test, Stress Test, Screen Lab, Sound Lab and Live Monitor." },
     { "2.0.0", G_BULLET " The report is saved as a web page too." },
-    { "1.5.0", G_BULLET " NAND Health counts the bad blocks of a DSi. One or two are normal." },
-    { "1.4.0", G_BULLET " Guesses are gone, such as the quick battery test and the scores." },
+    { "1.5.0", G_BULLET " NAND Health counts bad blocks." },
 };
 
 static void tell_news(const char *from)
@@ -291,7 +290,7 @@ static void tell_news(const char *from)
     for (size_t i = 0; i < DM_ARRAY_LEN(k_news); i++)
         if (dm_version_cmp(from, k_news[i].version) < 0)
             phrase_add(t, sizeof(t), "%s\n", k_news[i].news);
-    phrase_add(t, sizeof(t), "%s", "\nThe full list: More > About > What's New / Changelog.");
+    phrase_add(t, sizeof(t), "%s", "\nThe full list is in More > About.");
     msg_box(title, t);
 }
 

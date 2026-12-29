@@ -40,10 +40,10 @@ def _(s):
     s.consent("A").until("DS Medic")
     s.simple("firmware", "firmware").upload_prompt("A", "upload_prompt")
     s.until("msg Diagnostics sent", 20000).shot("sent").press("A")
-    s.menu("diag").until("ask Send Diagnostics").shot("send_confirm").press("A")
+    s.diag_button().until("ask Send Diagnostics").shot("send_confirm").press("A")
     s.until("msg Diagnostics sent", 20000).press("A")
     diag_settings(s, 2).until("msg Where your data goes").shot("where").press("A")
-    s.until("Diagnostics").press("DOWN").shot("menu").press("A").until("data").shot("view_data").press("B")
+    s.until("Diagnostics").press("DOWN").shot("menu").press("A").until("data").press("RIGHT").shot("view_data").press("B")
     s.until("Diagnostics").press("DOWN").press("A").until("ask Delete my data").shot("delete_ask").press("A")
     s.until("msg Deleted", 20000).shot("deleted").press("A")
     s.until("Diagnostics").press("B").until("Settings").press("B")
@@ -64,7 +64,7 @@ def _(c):
     c.shot_text("where", r"Reports you send go encrypted to the DS Medic server and are deleted after 180 days")
     c.shot_text("where", r"Its address: dsmedic\.example")
     c.shot_text("where", r"Reports sent: 2, waiting here: 0")
-    c.shot_text("menu", r"Diagnostics: ON.*Ask after tests: ON.*Where your data goes.*View data.*Delete my data")
+    c.shot_text("menu", r"Diagnostics ON Ask after tests ON Where your data goes.*View data.*Delete my data")
     c.shot_text("view_data", r"TW1234567890")
     c.shot_text("delete_ask", r"every report this console sent to the server")
     c.shot_text("deleted", r"Deleted: 2 reports on the server, and what was on this card")
@@ -125,7 +125,7 @@ def _(c):
     c.shot_text("notice", r"DS Medic has its own server now\. Reports you choose to send go to it encrypted, and are "
                           r"deleted after 180 days", run=first)
     c.shot_text("notice", r"2 reports are waiting on this card\. Send them with your next one\?", run=first)
-    c.shot_text("notice", r"A: Yes, with the next one.*Y: No, delete them.*B: Turn diagnostics off", run=first)
+    c.shot_text("notice", r"Yes, with the next one A No, delete them Y Turn diagnostics off B", run=first)
     c.shot_text("sent_all", r"3 reports were sent \(2 had been waiting\)", run=first)
     req = sealed(c, run=first, want=["upload"] * 3)
     docs = [json.loads(b) for _, b in req]
@@ -282,9 +282,8 @@ def _(c):
 def _(s):
     s.boot().simple("firmware", "firmware").upload_prompt("A")
     s.until("msg Not sent", 20000).shot("forged").press("A")
-    s.menu("repair").until("msg Repair Mode").press("A").until("repair list")
+    s.menu("repair").until("Repair Mode")
     online_check(s, "online_detail", "Not updated", "forged_list")
-    s.until("repair list").press("B")
     return s.exit()
 
 
@@ -320,7 +319,7 @@ OTHER_KEY = "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"  
           desc="The server has another key than this DS Medic knows: it says to get a newer one, and Check for "
                "Updates opens the releases page on the phone instead. Then an answer stops halfway")
 def _(s):
-    s.boot().menu("diag").until("ask3 Send Diagnostics").shot("no_tests").press("Y")  # basic info only
+    s.boot().diag_button().until("ask3 Send Diagnostics").shot("no_tests").press("Y")  # basic info only
     s.until("ask Send Diagnostics").press("A")
     s.until("msg Not sent", 20000).shot("other_key").press("A")
     check_update(s).until("ask No update information", 20000).shot("other_key_update").press("A")
@@ -330,7 +329,7 @@ def _(s):
 
 @second_start
 def _(s):
-    s.boot().menu("diag").until("ask3 Send Diagnostics").press("Y").until("ask Send Diagnostics").press("A")
+    s.boot().diag_button().until("ask3 Send Diagnostics").press("Y").until("ask Send Diagnostics").press("A")
     s.until("msg Not sent", 20000).shot("cut_off").press("A")
     return s.exit()
 
@@ -446,7 +445,9 @@ def _(s):
     s.until("Install Tools", 20000)
     s.press("A").until("ask Install?").press("A").until("msg Installed", 20000).press("A")
     s.until("Install Tools")
-    s.press("RIGHT").press("UP").press("UP")  # a page down is ten lines: to the first of the three links
+    s.first_line(12)
+    for _ in range(4):  # from the end: "Get the list again" and the three links
+        s.press("UP")
     s.shot("link_twilight").press("A").until("qr").shot("qr_twilight").press("B")
     s.until("Install Tools").press("DOWN").shot("link_unlaunch").press("A")
     s.until("warning strong", 200000).shot("nand_warning").press("B")
@@ -456,7 +457,6 @@ def _(s):
     s.until("Install Tools").press("B")
     repair_from_menu(s)
     online_check(s, "online_detail", "Fixes list updated", "online_updated")
-    s.until("repair list").press("B")
     check_update(s).until("ask3 Update available", 20000).shot("update").press("A")
     s.until("msg Updated", 40000).shot("updated").press("A")
     return s.exit()
@@ -467,7 +467,7 @@ def _(c):
     c.exit_ok()
     c.ok(card_bytes(c, "GodMode9i.nds") == server_file(c, "godmode9i/GodMode9i.nds"), "GodMode9i.nds is the server's file")
     c.shot_text("link_twilight", r"Opens on your phone with a QR code")
-    c.shot_text("qr_twilight", r"DS Medic cannot put it on the card itself")
+    c.shot_text("qr_twilight", r"It comes as an archive that a PC has to unpack")
     c.shot_text("link_unlaunch", r"EXPERIMENTAL: it changes the NAND\. Opens on your phone with a QR code")
     c.shot_text("nand_warning", r"Unlaunch \(the official guide\) changes the DSi's NAND, its internal storage\. If")
     c.shot_text("nand_warning", r"the DSi may never start again")
@@ -498,7 +498,6 @@ def _(s):
     repair_from_menu(s).press("A").until("repair detail").shot("files_detail").press("A")
     s.until("ask Get new files").press("A")
     s.until("msg Not repaired", 40000).shot("page").press("A")
-    s.until("repair list").press("B")
     return s.exit()
 
 
@@ -527,7 +526,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("review", r"A: send it encrypted to the DS Medic server over your saved Wi-Fi\. It is never shared or "
+    c.shot_text("review", r"It goes encrypted to the DS Medic server over your saved Wi-Fi\. It is never shared or "
                           r"used against you")
     c.shot_text("thanks", r"Feedback ID: SIM-0001")
     req = sealed(c, want=["feedback"])

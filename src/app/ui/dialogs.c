@@ -23,7 +23,7 @@ static void dialog_draw(const char *title, const char *text, int h)
     ui_card(SCR_BOT, 5, 5, SCR_W - 10, h);
     ui_text_fit(SCR_BOT, &font_bold, 14, 10, SCR_W - 28, C_ACC_L, title);
     ui_hline(SCR_BOT, 14, 26, SCR_W - 28, C_LINE);
-    ui_text_box(SCR_BOT, 14, 31, SCR_W - 28, h - 30, C_TEXT, text);
+    longtext_draw(31, h - 30, text);
 }
 
 // Waits for one of the buttons. The Wi-Fi may be on meanwhile (wifi.c).
@@ -35,6 +35,7 @@ static uint32_t wait_button(const page_button *b, int n)
         top_refresh();
         app_wifi_idle();
         plat_frame();
+        longtext_input();
         const plat_input *in = plat_in();
         if (in->down)
             app_entropy(in, sizeof(*in));
@@ -62,6 +63,7 @@ void msg_box(const char *title, const char *text)
     {
         top_refresh();
         plat_frame();
+        longtext_input();
         const plat_input *in = plat_in();
         if (in->down)
             app_entropy(in, sizeof(*in));
@@ -112,6 +114,7 @@ int ask_choice3(const char *title, const char *text, const char *a, const char *
         top_refresh();
         app_wifi_idle();
         plat_frame();
+        longtext_input();
         const plat_input *in = plat_in();
         if (in->down)
             app_entropy(in, sizeof(*in));
@@ -137,6 +140,7 @@ static bool strong_agreed(const page_button *b)
     {
         top_refresh();
         plat_frame();
+        longtext_input();
         const plat_input *in = plat_in();
         const uint32_t key = buttons_input(b, 2);
         if (key == K_B || plat_quit_requested())
@@ -188,7 +192,7 @@ bool app_warning(bool strong, const char *title, const char *risk, const char *t
                           strong ? "for damage to your console or your data."
                                  : "DS Medic is not responsible for lost data.");
     ui_hline(SCR_BOT, 14, y + 2, SCR_W - 28, C_LINE);
-    ui_text_box(SCR_BOT, 14, y + 7, SCR_W - 28, TEXT_H - y - 6, C_TEXT, text);
+    longtext_draw(y + 7, TEXT_H - y - 6, text);
     plat_snapshot(strong ? "warning strong" : "warning");
     if (strong)
         return app_strong_yes(go, "Cancel");
@@ -219,19 +223,19 @@ bool qr_screen(const char *title, const char *payload, const char *explain, cons
             if (qrcodegen_getModule(code, x, y))
                 ui_rect(SCR_TOP, x0 + x * scale, y0 + y * scale, scale, scale, C_BLACK);
 
-    const bool more = below && below[0];
-    dialog_draw(title, explain, more ? TEXT_H - 34 : TEXT_H);
-    if (more)
-        ui_text_box(SCR_BOT, 14, FOOT_Y - 35, SCR_W - 28, 34, C_DIM, below);
+    char lines[2][UI_LINE];
+    const int low = below && below[0] ? ui_wrap(&font_small, below, SCR_W - 28, lines, 2) * font_small.step + 6 : 0;
+    dialog_draw(title, explain, TEXT_H - low);
+    if (low)
+        ui_para(SCR_BOT, &font_small, 14, FOOT_Y - low, SCR_W - 28, 2, C_DIM, below);
     buttons_draw(k_back, 1);
     plat_snapshot("qr");
     wait_release();
-    for (;;)
+    do
     {
         plat_frame();
-        if ((plat_in()->down & (K_A | K_B | K_TOUCH)) || plat_quit_requested())
-            break;
-    }
+        longtext_input();
+    } while (!buttons_input(k_back, 1) && !(plat_in()->down & K_A) && !plat_quit_requested());
     wait_release();
     return true;
 }

@@ -5,6 +5,7 @@
 //   ui/list.c         lists that are scrolled with the stylus, and menus
 //   ui/facts.c        a result, or any other page to read
 //   ui/dialogs.c      messages, questions and QR codes
+//   ui/longtext.c     the text of those, which can be scrolled when it is long
 //   ui/progress.c     what is shown while something runs
 //   ui/keyboard.c     typing a text
 //   ui/console_art.c  the drawing of the console
@@ -160,6 +161,13 @@ typedef struct
 } view_extra;
 void view_sections_ex(dm_section *const *secs, int n, int start, void (*again)(int i), const view_extra *extra);
 void view_section(dm_section *s, void (*again)(int i));
+
+// ==== ui/longtext.c ==============================================================================
+
+// A text on the bottom screen between y and y + h. When it is longer than that, longtext_input() scrolls it: call it
+// once per frame. There is one such text at a time.
+void longtext_draw(int y, int h, const char *text);
+void longtext_input(void);
 
 // ==== ui/dialogs.c ===============================================================================
 

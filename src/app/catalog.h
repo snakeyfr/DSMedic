@@ -62,6 +62,7 @@ typedef struct
 #define NO_RESULT (-1)
 
 extern const part_info catalog_parts[PART_COUNT];
+const char *part_title(part_id p); // its long name, where it has one
 extern const check_info catalog[];
 extern const int catalog_size;
 

@@ -10,15 +10,13 @@ from images import NAND_MAIN, card_faults, FatImage, fsck_fat
 
 
 def repair_from_menu(s):
-    """Main menu -> Repair Mode with no results yet: run the Quick Check, read the intro."""
-    s.menu("repair").until("ask Repair Mode").press("A")
-    s.until("msg Repair Mode", 200000).press("A")
-    return s.until("repair list")
+    """Repair Mode with no results yet: its first line runs the checks."""
+    return s.menu("repair").press("A").until("Repair Mode", 200000)
 
 
 def repair_open(s, index=0):
     """Repair Mode list -> item -> detail -> go ahead."""
-    s.until("repair list")
+    s.until("Repair Mode")
     for _ in range(index):
         s.press("DOWN")
     return s.press("A").until("repair detail").press("A")
@@ -34,8 +32,13 @@ def card_repair(s, shot=None, result="Repaired"):
 
 
 def enter_from_offer(s):
-    s.until("msg Repair Mode").shot("repair_intro").press("A")
-    return s.until("repair list")
+    """A check offered Repair Mode, and the answer was yes."""
+    return s.until("Repair Mode")
+
+
+def info_end(s):
+    """The fourth tab, at its last lines: the results, and what can be done with them."""
+    return s.menu("info").first_line().press("UP")
 
 
 SETTINGS_NAND = SETTINGS_OFF + "experimental=on\r\n"
@@ -70,9 +73,9 @@ def settings_of(c):
 
 
 def diag_settings(s, item):
-    """Main menu -> Settings -> Diagnostics -> its item (0 on or off, 1 ask after tests, 2 where your data
-    goes, 3 view data, 4 delete my data)."""
-    s.setting("diag").until("Diagnostics")
+    """Settings > Diagnostics > one of its lines (0 on or off, 1 ask after tests, 2 where your data goes, 3 view data,
+    4 delete my data)."""
+    s.setting("diagnostics").until("Diagnostics")
     for _ in range(item):
         s.press("DOWN")
     return s.press("A")
@@ -82,10 +85,9 @@ FIXES_ONLINE = os.path.join(HERE, "fixes_online.txt")
 
 
 def online_check(s, detail_shot, result, result_shot):
-    """From the first line of Repair Mode's list: More repair tools > Check online for fixes, and back."""
+    """Repair Mode: Check online for fixes."""
     s.repair_tool("online", detail_shot)
-    s.until(f"msg {result}", 20000).shot(result_shot).press("A")
-    return s.repair_tools_leave()
+    return s.until(f"msg {result}", 20000).shot(result_shot).press("A")
 
 
 def card_bytes(c, rel):

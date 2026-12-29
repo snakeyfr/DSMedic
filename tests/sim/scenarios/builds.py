@@ -44,7 +44,7 @@ def _(c):
     c.exit_ok()
     r = c.r.first
     c.shot_text("basic_notice", r"A Nintendo DS Lite was detected\. It has no NAND, cameras or SD slot", run=r)
-    c.shot_text("home", r"DS mode . Flashcart build . Basic", run=r)
+    c.shot_text("home", r"DS mode Flashcart build ", run=r)
     c.shot_text("about", r"DS Medic " + re.escape(VERSION) + r" .* Flashcart build It is for flashcarts: it checks what a DS",
                 run=r)
     for sid in ("nand", "camera"):
@@ -60,12 +60,12 @@ def _(c):
                "nothing of the NAND (which has a fault) or the cameras. \"Don't show this again\" lasts")
 def _(s):
     s.until("ask3 DSi mode detected").shot("notice").press("Y").until("DS Medic").shot("home")
-    s.menu("tests").until("All Tests").shot("tests").press("B")
+    s.menu("tests").until("All Tests").shot("tests")
     s.quick_check("basic_results").press("B")
-    s.simple("setup", "setup", "setup")
+    s.menu("setup").until("setup").pages("setup").press("B")
     s.sysinfo()
     s.menu("settings").until("Settings").shot("settings").press("B")
-    s.menu("repair").until("msg Repair Mode").press("A").until("repair list").shot("repair").press("B")
+    s.menu("repair").until("Repair Mode").shot("repair")
     return s.exit()
 
 
@@ -82,8 +82,8 @@ def _(c):
     c.shot_text("notice", r"DSi mode detected on a flashcart\. This Flashcart build only has the DS features\. If this is a "
                           r"DSpico, please get the DSpico build: it has the DSi features too, and still works in DS mode\.",
                 run=r)
-    c.shot_text("notice", r"A: Get the DSpico build Y: Don't show this again B: Not now", run=r)
-    c.shot_text("home", r"DSi mode . Flashcart build . Basic", run=r)
+    c.shot_text("notice", r"Get the DSpico build A Don't show this again Y Not now B", run=r)
+    c.shot_text("home", r"DSi mode Flashcart build ", run=r)
     c.shot_text("tests", r"NAND|Camera", present=False, run=r)
     c.shot_text("setup", r"NAND and cameras: not in this build", run=r)
     c.shot_text("sysinfo_nand", r"NAND\.* ?not in the Flashcart build", run=r)
@@ -196,7 +196,7 @@ def _(c):
     c.sec_text("Setup Check", r"TWiLight main menu")       # what is on the card is TWiLight's
     c.shot_text("updates", r"For the console's own SD card there is the TWiLight Menu\+\+ build of DS Medic, which checks "
                            r"more here\.")
-    c.shot_text("updates", r"Main . Beta . Get the TWiLight Menu\+\+ build All versions")
+    c.shot_text("updates", r"Main in use .* Beta .* Get the TWiLight Menu\+\+ build . All versions")
     c.ok(card_bytes(c, "_nds/DSMedic_TWL.nds") == update_files()["twl"], "the TWiLight Menu++ build is on the card")
     c.file("_nds/DSMedic_Flashcart.nds", present=False)
 
@@ -220,7 +220,7 @@ def _(c):
     c.sec_text("Setup Check", r"Your DSpico has its own build of DS Medic: it checks the card's menu\s+files too")
     c.sec_text("Setup Check", r"Pico Loader ARM9", present=False)
     c.shot_text("updates", r"Your card is a DSpico\. It has its own build of DS Medic, which checks more here\.")
-    c.shot_text("updates", r"Main . Beta . Get the DSpico build All versions")
+    c.shot_text("updates", r"Main in use .* Beta .* Get the DSpico build . All versions")
     c.shot_text("up_to_date", r"You have the newest version")
     c.ok(card_bytes(c, "Apps/DSMedic_DSpico.nds") == update_files()["dspico"], "the DSpico build is on the card")
     check_tool_gets(c, ["update.txt", "update.txt", "update/DSMedic_DSpico.nds"])
@@ -231,8 +231,8 @@ def _(c):
                "DSpico that Updates gets the right one; NAND and Cameras are not listed")
 def _(s):
     s.until("msg Basic Health Check").shot("first").press("A").consent("B").until("DS Medic")
-    s.menu("tests").until("All Tests").shot("tests").press("B")
-    s.simple("setup", "setup", "setup")
+    s.menu("tests").until("All Tests").shot("tests")
+    s.menu("setup").until("setup").pages("setup").press("B")
     return s.exit()
 
 

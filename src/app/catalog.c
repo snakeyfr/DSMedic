@@ -262,6 +262,11 @@ int part_checks(part_id p, const check_info *out[PART_CHECKS_MAX])
     return n;
 }
 
+const char *part_title(part_id p)
+{
+    return catalog_parts[p].name ? catalog_parts[p].name : catalog_parts[p].label;
+}
+
 bool part_possible(part_id p, char *why, size_t len)
 {
     const check_info *list[PART_CHECKS_MAX];
@@ -318,8 +323,7 @@ void part_open(part_id p)
     for (int i = 0; i < n; i++)
         items[i] = (menu_item){ .label = checks[i]->label ? checks[i]->label : checks[i]->name,
                                 .icon = checks[i]->icon, .sec = checks[i]->sec, .desc = checks[i]->what };
-    const char *title = catalog_parts[p].name ? catalog_parts[p].name : catalog_parts[p].label;
     int i;
-    while (!A.leave && (i = menu_pick(title, items, n, &sel[p], NULL)) >= 0)
+    while (!A.leave && (i = menu_pick(part_title(p), items, n, &sel[p], NULL)) >= 0)
         check_open(checks[i]);
 }

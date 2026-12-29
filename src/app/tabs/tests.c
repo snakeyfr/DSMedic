@@ -68,7 +68,6 @@ static art_part place_of(part_id p)
 static void part_top(part_id p)
 {
     enum { X = 134, W = SCR_W - X - 6 };
-    char why[320];
     const part_info *info = &catalog_parts[p];
     art_look look = { 0 };
     art_box upper;
@@ -77,14 +76,15 @@ static void part_top(part_id p)
     top_page("All Tests");
     art_console(SCR_TOP, 10, 28, 112, &look, &upper, NULL);
     ui_icon(SCR_TOP, info->icon, UI_BIG, upper.x + (upper.w - 24) / 2, upper.y + (upper.h - 24) / 2, C_WHITE);
-    const int y = ui_para(SCR_TOP, &font_bold, X, 27, W, 2, C_TEXT, info->name ? info->name : info->label);
-    ui_text_box(SCR_TOP, X, y + 3, W, 156 - y - 3, C_DIM,
-                part_possible(p, why, sizeof(why)) || !why[0] ? info->what : why);
+    const int y = ui_para(SCR_TOP, &font_bold, X, 27, W, 2, C_TEXT, part_title(p));
+    ui_text_box(SCR_TOP, X, y + 3, W, 156 - y - 3, C_DIM, info->what);
+    char why[320];
+    const bool can = part_possible(p, why, sizeof(why));
     const int worst = app_worst(part_results(p));
     ui_card(SCR_TOP, 8, 161, SCR_W - 16, 24);
-    if (worst < 0)
+    if (worst < 0 || !can)
     {
-        ui_text(SCR_TOP, &font_small, 18, 167, C_DIM, "Not checked yet");
+        ui_text(SCR_TOP, &font_small, 18, 167, C_DIM, can ? "Not checked yet" : "Not possible here: A says why");
         return;
     }
     const dm_section *s = &A.sec[worst];
@@ -124,7 +124,7 @@ page_tab tests_tab(void)
         if (part_possible(g.part[i], why, sizeof(why)))
             part_open(g.part[i]);
         else
-            msg_box(catalog_parts[g.part[i]].label, why);
+            msg_box(part_title(g.part[i]), why);
         return TAB_TESTS; // drawn anew, with the new results
     }
 }

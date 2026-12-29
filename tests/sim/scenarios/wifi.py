@@ -72,7 +72,7 @@ def _(c):
           desc="No saved Wi-Fi connection: the test says so, and Repair Mode what to do about it")
 def _(s):
     s.boot().network()
-    s.menu("repair").until("msg Repair Mode").press("A").until("repair list").shot("tip").press("B")
+    s.menu("repair").until("Repair Mode").shot("tip")
     return s.exit()
 
 

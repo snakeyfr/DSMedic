@@ -18,7 +18,7 @@ def _(s):
     s.press("A").until("firmware").shot("result_firmware")             # open the first result
     s.press("X").until("firmware").shot("result_again").press("B")     # and run its check again
     s.until("results").press("B")
-    s.menu("tests").until("All Tests").press("DOWN").press("DOWN").press("RIGHT").shot("menu_nand").press("B")
+    s.menu("tests").press("DOWN").press("RIGHT").press("RIGHT").press("RIGHT").shot("menu_nand").press("LEFT")
     s.sysinfo()
     s.full_report(exists="A")
     s.simple("about_app", "about", "about")
@@ -59,15 +59,14 @@ def _(c):
     c.shot_text("full_report_saved", r"Running diagnostics", present=False)     # the checks are done
     c.shot_text("result_firmware", r"Run again")
     c.shot_text("result_again", r"checked again at 10:0\d:\d\d")
-    c.shot_text("menu_nand", r"NAND Health The DSi's internal .* PASS Health 100%, 0 bad blocks All Tests")
-    c.shot_text("sysinfo_cpu", r"CPU & Memory 2/11 Console CPU & Memory Firmware Wi-Fi Power Clock Storage NAND Slots "
-                               r"Registers Software")   # a button for every page
+    c.shot_text("menu_nand", r"NAND Health The DSi's internal .* Health 100%, 0 bad blocks")
+    c.shot_text("sysinfo_cpu", r"CPU & Memory L 2/11 R ")
 
 
 @scenario("twl_dsi_privacy_off", "twl", "dsi", card_twl,
           desc="Privacy mode switched off: serials, MAC, SSID and message appear in the report")
 def _(s):
-    s.boot().menu("settings").until("Settings").press("A").until("Settings").shot("settings_privacy_off").press("B")
+    s.boot().setting("privacy").until("Settings").shot("settings_privacy_off").press("B")
     s.full_report()
     return s.exit()
 
@@ -86,11 +85,9 @@ def _(c):
           desc="Fault injection: stopped clock, firmware CRC error, damaged NAND with Unlaunch, almost empty "
                "battery, damaged TWiLight files, dead cameras and microphone")
 def _(s):
-    s.boot().quick_check(offer="A")
-    s.until("msg Repair Mode").shot("repair_intro").press("A")
-    s.until("repair list").shot("repair_list")
+    s.boot().quick_check(offer="A").until("Repair Mode").shot("repair_list")
     s.press("A").until("repair detail").shot("repair_detail").press("B")
-    s.until("repair list").press("DOWN").press("DOWN").press("DOWN").shot("repair_list_tip")
+    s.until("Repair Mode").press("DOWN").press("DOWN").press("DOWN").shot("repair_list_tip")
     s.press("B").until("results").shot("quick_results").save_report()
     s.press("B")
     s.menu("cameras").until("camera_inner_start").until("camera", 2000).shot("camera_dead").press("B")
@@ -117,7 +114,7 @@ def _(c):
     c.status("audio", "WARN")
     c.sec_text("Audio", r"\[WARN\] The microphone hardly responded to sound")
     c.report_saved()
-    for n in ["quick_results_offer", "repair_intro", "repair_list", "repair_detail", "repair_list_tip"]:
+    for n in ["quick_results_offer", "repair_list", "repair_detail", "repair_list_tip"]:
         c.screen(n)
 
 
@@ -139,7 +136,7 @@ def _(c):
           desc="2.2 GB FAT32 SD card with 32 KB clusters and real files")
 def _(s):
     s.boot().simple("storage", "storage", "storage_fat32")
-    s.menu("settings").until("Settings").press("DOWN").press("A").until("Settings").press("B")  # thorough ON
+    s.setting("thorough").until("Settings").press("B")
     s.simple("storage", "storage", "storage_thorough")
     return s.exit()
 
@@ -437,7 +434,7 @@ def nand_serial_xl(ctx):
                "its motherboard, C/UTL-CPU-01, how sure that is, and the day of the final factory test")
 def _(s):
     s.boot().shot("xl_main")
-    s.menu("sysinfo").until("i_console").shot("xl_console")
+    s.menu("i_console").until("i_console").shot("xl_console")
     for _ in range(8):
         s.press("DOWN")
     s.shot("xl_console_clues")
@@ -466,7 +463,7 @@ def _(c):
           desc="Reported from a real DSi: the wrong motherboard. The Wi-Fi card is a part that can be exchanged and "
                "says nothing about the board; the main chip's own number does: the second kind means C/TWL-CPU-10")
 def _(s):
-    s.boot().menu("sysinfo").until("i_console").shot("reva_console")
+    s.boot().menu("i_console").until("i_console").shot("reva_console")
     return s.press("B").exit()
 
 
@@ -487,7 +484,7 @@ def _(c):
           desc="The main chip's number cannot be read: the month of the NAND chip still gives a best guess, and System "
                "Info says that it is one")
 def _(s):
-    s.boot().menu("sysinfo").until("i_console").shot("console")
+    s.boot().menu("i_console").until("i_console").shot("console")
     return s.press("B").exit()
 
 
@@ -510,7 +507,7 @@ def _no_backup(ctx):
                "ran, and that the backup made meanwhile is seen")
 def _(s):
     s.boot().menu("setup").until("setup").shot("setup").press("X").until("setup").shot("again")
-    s.wait(120).tap(156, 155).until("setup").shot("later").press("B")
+    s.wait(120).tap(196, 178).until("setup").shot("later").press("B")  # the button Run again
     s.menu("slots").until("slots").shot("slots").press("B")
     s.sysinfo()
     return s.exit()

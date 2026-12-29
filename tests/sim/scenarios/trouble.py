@@ -115,7 +115,7 @@ def _(s):
 @check
 def _(c):
     c.exit_ok()
-    c.shot_text("saved", r"DSMedic_Report_121\.txt")
+    c.shot_text("saved", r"DSM ?edic_Report_121\.txt")
     kept = [n for n in os.listdir(os.path.join(c.r.card, "DSMedic")) if n.startswith("DSMedic_Report")
             and open(os.path.join(c.r.card, "DSMedic", n), "rb").read() == OLD_REPORT]
     c.ok(len(kept) == 120, f"the 120 old reports are as they were ({len(kept)})")

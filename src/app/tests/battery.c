@@ -48,15 +48,17 @@ static dm_battery gauge(void)
 // The battery as a picture, with the console's word for it.
 static void gauge_draw(int y, const dm_battery *b)
 {
-    enum { X = 20, W = 74, H = 36 };
+    enum { X = 20, W = 74, H = 36, TEXT_X = 110 };
+    const bool known = b->bars >= 0; // a DSi doesn't say it while it charges
     const uint16_t c = b->bars >= 2 ? C_PASS : C_FAIL;
     ui_round_edge(SCR_BOT, X, y, W, H, 7, C_DIM, C_PANEL);
     ui_round(SCR_BOT, X + W + 1, y + 11, 4, 14, 2, C_DIM);
     for (int i = 0; i < 4; i++)
         ui_round(SCR_BOT, X + 5 + i * 16, y + 5, 14, H - 10, 3, i < b->bars ? c : C_PANEL2);
-    ui_text(SCR_BOT, &font_big, 110, y, C_TEXT, dm_battery_words(b));
-    ui_icon(SCR_BOT, ICO_POWER, UI_SMALL, 110, y + 24, b->charging ? C_ACC_L : C_DIMMER);
-    ui_text(SCR_BOT, &font_small, 125, y + 23, C_DIM, b->charging ? "charger connected" : "charger not connected");
+    ui_text(SCR_BOT, &font_big, TEXT_X, y, C_TEXT, known ? dm_battery_words(b) : "not known");
+    ui_icon(SCR_BOT, ICO_POWER, UI_SMALL, TEXT_X, y + 24, b->charging ? C_ACC_L : C_DIMMER);
+    ui_text(SCR_BOT, &font_small, TEXT_X + 15, y + 23, C_DIM,
+            !known ? "while charging" : b->charging ? "charger connected" : "charger not connected");
 }
 
 // ---------------------------------------------------------------------------
